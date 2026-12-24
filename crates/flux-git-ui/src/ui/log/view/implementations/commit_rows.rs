@@ -27,7 +27,7 @@ pub(crate) fn selected_bg<E: Styled + IntoElement + 'static>(
 
 /// The font of a commit's summary in its row: the UI font, a little heavier for HEAD.
 pub(in crate::ui::log::view) fn summary_font(head: bool) -> gpui::Font {
-    let mut summary = gpui::font(theme::UI_FONT);
+    let mut summary = gpui::font(theme::ui_font());
     if head {
         summary.weight = FontWeight::MEDIUM;
     }

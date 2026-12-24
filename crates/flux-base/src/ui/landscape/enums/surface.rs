@@ -15,6 +15,8 @@ pub enum Surface {
     FirstRun,
     /// About Flux: the logo over a ridge.
     About,
-    /// A small picture: a scene or a palette to choose.
+    /// A small picture: a scene or a palette to choose ([`LandscapeCards`](crate::landscape::LandscapeCards)).
     Card,
+    /// The scene as it is now, in Settings: a large picture of its own with round corners.
+    Sample,
 }

@@ -342,6 +342,7 @@ mod tests {
                 ("flux.rust".into(), "0.1.0".into()),
                 ("flux.yandex".into(), "0.1.0, development".into()),
             ],
+            ..SystemInfo::default()
         }
     }
 

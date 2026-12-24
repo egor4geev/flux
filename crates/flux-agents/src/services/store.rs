@@ -21,6 +21,11 @@ pub fn probe_agent(factory: &dyn AgentFactory, settings: &AgentSettings) -> Agen
             ..AgentRuntimeState::default()
         };
     }
+    // The pages of the agents show invented accounts: no real one is asked for.
+    #[cfg(feature = "scenario")]
+    if std::env::var_os("FLUX_SCENARIO_AGENTS").is_some() {
+        return AgentRuntimeState::default();
+    }
     let status = factory.probe(settings);
     let (tier, models, modes, efforts) = match &status {
         AgentStatus::Ready {

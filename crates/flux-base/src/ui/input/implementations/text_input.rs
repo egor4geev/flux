@@ -120,7 +120,7 @@ impl TextInput {
         if self.code {
             theme::code_font()
         } else {
-            theme::UI_FONT
+            theme::ui_font()
         }
     }
 

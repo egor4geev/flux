@@ -35,7 +35,7 @@ pub fn popover(ui: UiColors) -> Div {
         .border_1()
         .border_color(ui.elevated_border)
         .shadow(popover_shadow(ui))
-        .font_family(theme::UI_FONT)
+        .font_family(theme::ui_font())
         .text_size(px(theme::TEXT_MD))
         .text_color(ui.foreground)
         .child(sheen(ui, RADIUS_XL))
@@ -61,7 +61,7 @@ pub fn window(ui: UiColors) -> Div {
         .border_1()
         .border_color(ui.elevated_border)
         .shadow(window_shadow(ui))
-        .font_family(theme::UI_FONT)
+        .font_family(theme::ui_font())
         .text_size(px(theme::TEXT_MD))
         .text_color(ui.foreground)
 }
@@ -117,6 +117,11 @@ fn shadow(ui: UiColors, alpha: f32, drop: f32, blur: f32) -> BoxShadow {
 /// Islands lie on the frame: a hint of a shadow.
 pub fn island_shadow(ui: UiColors) -> Vec<BoxShadow> {
     vec![shadow(ui, 0.07, 1., 4.)]
+}
+
+/// The chosen segment lies on its control.
+pub(in crate::ui::components) fn segment_shadow(ui: UiColors) -> Vec<BoxShadow> {
+    vec![shadow(ui, 0.13, 1., 2.)]
 }
 
 /// Popups float.

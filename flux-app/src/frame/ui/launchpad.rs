@@ -25,6 +25,7 @@ mod structs {
     pub(super) mod choice_row;
     pub(super) mod dragged_tool;
     pub(super) mod drop_place;
+    pub(super) mod placed_tool;
     pub(super) mod strip_shape;
     pub(super) mod strip_tool;
     pub(super) mod strip_views;
@@ -47,18 +48,24 @@ pub(crate) use enums::tool::Tool;
 pub(crate) use implementations::buttons::more_button;
 use implementations::buttons::tool_button;
 use implementations::menus::open_tool_menu;
-pub(crate) use implementations::menus::{close_open, corner_at, open_all_tools, restore_layout};
-use implementations::placement::{before, drop_place, has_buttons, pinned_zone, zones};
+pub(crate) use implementations::menus::{
+    close_open, corner_at, indicator_name, move_tool, open_all_tools, restore_layout, send_tool,
+    zone_name,
+};
+pub(in crate::frame::ui) use implementations::placement::{before, drop_place, zones};
+use implementations::placement::{has_buttons, home, pinned_zone};
 pub(crate) use implementations::strip::{
     RestorePanelLayout, ToggleClaude, ToggleCommit, ToggleSidebar, ToggleTerminal, all_hidden,
     render,
 };
+pub(crate) use implementations::tools::placed_tools;
 use implementations::tools::{available, tools};
 pub(crate) use structs::choice_menu::ChoiceMenu;
 pub(crate) use structs::choice_row::{ChoiceRow, Choose};
 use structs::dragged_tool::DraggedTool;
-use structs::drop_place::DropPlace;
-use structs::strip_shape::StripShape;
+pub(crate) use structs::drop_place::DropPlace;
+pub(crate) use structs::placed_tool::PlacedTool;
+pub(in crate::frame::ui) use structs::strip_shape::StripShape;
 use structs::strip_tool::StripTool;
 pub(crate) use structs::strip_views::StripViews;
 pub(crate) use structs::strips::Strips;

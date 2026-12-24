@@ -9,14 +9,8 @@ mod enums {
     pub(super) mod start;
     pub(super) mod tour;
 }
-/// The structs, one per file: the guide's view, and AppKit's geometry for `msg_send!`.
+/// The structs, one per file: the guide's view.
 mod structs {
-    #[cfg(target_os = "macos")]
-    pub(super) mod point;
-    #[cfg(target_os = "macos")]
-    pub(super) mod rect;
-    #[cfg(target_os = "macos")]
-    pub(super) mod size;
     pub(super) mod welcome_guide;
 }
 /// The code: the slides' and chapters' methods, the guide's actions and keys, opening its window,
@@ -30,14 +24,8 @@ mod implementations {
     pub(super) mod appkit;
     mod chapter;
     pub(super) mod guide_opening;
-    #[cfg(target_os = "macos")]
-    mod point;
-    #[cfg(target_os = "macos")]
-    mod rect;
     pub(super) mod reduced_motion;
     pub(super) mod shared_elements;
-    #[cfg(target_os = "macos")]
-    mod size;
     pub(super) mod slide;
     mod tour;
     pub(super) mod welcome_guide;
@@ -61,10 +49,4 @@ pub use implementations::slide::SLIDES;
 pub use implementations::welcome_guide::{BAR_HEIGHT, CONTEXT};
 pub use implementations::window_geometry::HEIGHT;
 use implementations::window_geometry::{free_room, front_display, window_size};
-#[cfg(target_os = "macos")]
-use structs::point::Point;
-#[cfg(target_os = "macos")]
-use structs::rect::Rect;
-#[cfg(target_os = "macos")]
-use structs::size::Size;
 pub use structs::welcome_guide::WelcomeGuide;

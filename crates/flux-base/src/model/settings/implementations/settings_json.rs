@@ -23,6 +23,10 @@ fn panels_json(panels: &PanelsSettings) -> Value {
     json!({
         "first": panels.first.key(),
         "console": panels.console,
+        "title_button": panels.title_button,
+        "strips": panels.strips,
+        "status_bar": panels.status_bar,
+        "breadcrumbs": panels.breadcrumbs,
         "tools": zones,
         "status": panels.status,
     })
@@ -133,6 +137,8 @@ pub(in crate::model::settings) fn known_json(settings: &Settings) -> Value {
             "sync_with_os": settings.appearance.sync_with_os,
             "light_theme": settings.appearance.light_theme,
             "dark_theme": settings.appearance.dark_theme,
+            "accent": settings.appearance.accent.key(),
+            "syntax": settings.appearance.syntax,
             "icon_theme": settings.appearance.icon_theme,
             "language": settings.appearance.language.key(),
             "ui_style": settings.appearance.ui_style.key(),
@@ -140,6 +146,7 @@ pub(in crate::model::settings) fn known_json(settings: &Settings) -> Value {
             "ui_scale": (f64::from(settings.appearance.ui_scale) * 100.).round() / 100.,
             "density": settings.appearance.density.key(),
             "icon_size": size_json(settings.appearance.icon_size),
+            "ui_font": settings.appearance.ui_font,
             "code_font": settings.appearance.code_font,
             "code_size": settings.appearance.code_size.map(size_json),
             "animations": settings.appearance.animations,

@@ -3,7 +3,10 @@ use std::sync::OnceLock;
 use flux_plugin::registry::PluginSource;
 use gpui::{App, Entity};
 
+use crate::agents::{AgentStore, CliState};
 use crate::app::model::feedback::{MacFacts, SystemInfo};
+use crate::base::theme::Theme;
+use crate::base::{agent_registry, settings};
 use crate::i18n::{self, trf};
 use crate::plugins::{PluginStatus, PluginStore};
 
@@ -55,28 +58,69 @@ fn mac_facts() -> &'static MacFacts {
     })
 }
 
-/// All the facts: [`machine`], the interface language and the plugins — of the active window's
-/// store. A window that is being updated can't be read: from inside one (a click in it) take
+/// All the facts: [`machine`], the interface language and look, the agents and the plugins — of the active
+/// window's stores. A window that is being updated can't be read: from inside one (a click in it) take
 /// [`system_info_with`], or defer.
 pub fn system_info(cx: &App) -> SystemInfo {
-    let plugins = crate::workspace::Workspace::workspace_window(cx)
+    let stores = crate::workspace::Workspace::workspace_window(cx)
         .and_then(|window| window.read(cx).ok())
-        .map(|workspace| workspace.plugins.clone());
-    with_plugins(plugins.as_ref(), cx)
-}
-
-/// [`system_info`] with the plugins of a given store (a window's own views).
-pub fn system_info_with(plugins: &Entity<PluginStore>, cx: &App) -> SystemInfo {
-    with_plugins(Some(plugins), cx)
-}
-
-fn with_plugins(plugins: Option<&Entity<PluginStore>>, cx: &App) -> SystemInfo {
-    let mut info = machine();
-    info.language = i18n::lang_name(i18n::lang()).to_string();
-    if let Some(plugins) = plugins {
-        info.plugins = plugin_list(plugins.read(cx));
+        .map(|workspace| (workspace.plugins.clone(), workspace.claude.clone()));
+    match stores {
+        Some((plugins, agents)) => system_info_with(&plugins, &agents, cx),
+        None => with_look(cx),
     }
-    info
+}
+
+/// [`system_info`] with the plugins and the agents of given stores (a window's own views).
+pub fn system_info_with(
+    plugins: &Entity<PluginStore>,
+    agents: &Entity<AgentStore>,
+    cx: &App,
+) -> SystemInfo {
+    SystemInfo {
+        plugins: plugin_list(plugins.read(cx)),
+        agents: agent_list(agents.read(cx), cx),
+        ..with_look(cx)
+    }
+}
+
+/// [`machine`] with the interface's language, theme and scale.
+fn with_look(cx: &App) -> SystemInfo {
+    let scale = (settings::appearance(cx).ui_scale * 100.).round();
+    SystemInfo {
+        language: i18n::lang_name(i18n::lang()).to_string(),
+        look: format!("{}, scale {scale}%", Theme::get(cx).name),
+        ..machine()
+    }
+}
+
+/// The programs of the agents that are on, in the order of Settings.
+fn agent_list(store: &AgentStore, cx: &App) -> Vec<(String, String)> {
+    agent_registry::enabled_factories(cx)
+        .into_iter()
+        .map(|factory| {
+            let agent = factory.descriptor();
+            let state = store.agent_state(agent.id.as_str());
+            let state = agent_words(state.map(|state| &state.cli));
+            (agent.cli_label.clone(), state)
+        })
+        .collect()
+}
+
+/// An agent's program in a report, in English as the rest of it: the version, or what is wrong. The error's own
+/// text stays out: it may name folders.
+fn agent_words(state: Option<&CliState>) -> String {
+    match state {
+        None | Some(CliState::Checking) => "not checked yet".to_string(),
+        Some(CliState::Missing) => "not installed".to_string(),
+        Some(CliState::SignedOut { version, .. }) => match version {
+            Some(version) => format!("{version}, signed out"),
+            None => "signed out".to_string(),
+        },
+        Some(CliState::Ready { version, .. }) => version.clone(),
+        Some(CliState::Failed(_)) => "doesn't answer".to_string(),
+        Some(CliState::NoGitBash) => "needs Git Bash".to_string(),
+    }
 }
 
 /// The plugins that aren't built in, sorted by id.

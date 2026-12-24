@@ -319,7 +319,7 @@ fn render_preview(
         .size_full()
         .relative()
         .bg(ui.island)
-        .font_family(theme::UI_FONT)
+        .font_family(theme::ui_font())
         .text_size(px(TEXT_SIZE))
         .line_height(px(TEXT_LINE))
         .text_color(ui.foreground)

@@ -391,6 +391,15 @@ pub(in crate::app::services::log) fn write_report(
     None
 }
 
+/// The crash reports kept beside the log, newest first, each with the time it was written.
+pub fn kept_crashes() -> Vec<(SystemTime, PathBuf)> {
+    let written = |path: &PathBuf| fs::metadata(path).and_then(|file| file.modified());
+    crash_reports(&dir())
+        .into_iter()
+        .map(|path| (written(&path).unwrap_or(UNIX_EPOCH), path))
+        .collect()
+}
+
 /// The folder's crash reports, newest first.
 pub(in crate::app::services::log) fn crash_reports(dir: &Path) -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir(dir) else {

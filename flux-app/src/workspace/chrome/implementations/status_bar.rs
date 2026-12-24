@@ -16,7 +16,7 @@ use crate::base::icons::{IconName, file_icon, icon};
 use crate::base::settings;
 use crate::base::theme::{self, Theme, UiColors};
 use crate::editor::Editor;
-use crate::frame::launchpad::{ChoiceMenu, ChoiceRow, close_open, corner_at};
+use crate::frame::launchpad::{ChoiceMenu, ChoiceRow, close_open, corner_at, indicator_name};
 use crate::i18n::{tr, trf, trn};
 use crate::plugins;
 use crate::workspace::chrome::{LEFT, RIGHT, has_room, status_item};
@@ -74,7 +74,7 @@ fn status_rows(cx: &App) -> Vec<ChoiceRow> {
                 checked: Some(shown),
                 stays: true,
                 ..ChoiceRow::new(
-                    item_name(id),
+                    indicator_name(id),
                     Rc::new(move |_: &mut Window, cx: &mut App| {
                         settings::set_status_shown(id, !shown, cx)
                     }),
@@ -82,25 +82,6 @@ fn status_rows(cx: &App) -> Vec<ChoiceRow> {
             }
         })
         .collect()
-}
-
-fn item_name(id: &str) -> &'static str {
-    match id {
-        "branch" => tr("Git Branch"),
-        "problems" => tr("Problems"),
-        "server" => tr("Language Server"),
-        "region" => tr("Region Check"),
-        "agents" => tr("Agent at Work"),
-        "limits" => tr("Subscription Limits"),
-        "plugins" => tr("Plugins' Items"),
-        "memory" => tr("Memory"),
-        "position" => tr("Cursor Position"),
-        "indent" => tr("Indents"),
-        "encoding" => tr("Encoding"),
-        "line_ending" => tr("Line Endings"),
-        "language" => tr("File Language"),
-        _ => tr("Notifications"),
-    }
 }
 
 impl Workspace {

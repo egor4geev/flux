@@ -1,0 +1,6 @@
+fastapi>=0.168.4,<1
+uvicorn>=0.58,<1
+
+# Tests.
+httpx2>=2.18,<3
+pytest>=9.2,<10

@@ -1,5 +1,7 @@
 //! The services' settings: language servers, updates, notifications, terminating.
 
+use std::collections::BTreeSet;
+
 use gpui::App;
 use serde_json::Value;
 
@@ -113,6 +115,13 @@ pub fn ignore_suggestion(kind: &str, cx: &mut App) {
     if settings.ignored_suggestions.insert(kind.to_string()) {
         save(settings);
     }
+}
+
+/// Replaces the kinds of files Flux doesn't suggest plugins for.
+pub fn set_ignored_suggestions(kinds: BTreeSet<String>, cx: &mut App) {
+    let settings = cx.default_global::<Settings>();
+    settings.ignored_suggestions = kinds;
+    save(settings);
 }
 
 #[cfg(test)]

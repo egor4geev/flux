@@ -94,7 +94,6 @@ fn	106	crates/flux-editor/src/ui/markdown_preview/implementations/preview_render
 file	1263	crates/flux-editor/src/ui/merge/implementations/merge_view.rs
 fn	173	crates/flux-editor/src/ui/scrollbar/implementations/problems_widget.rs	widget
 fn	214	crates/flux-editor/src/ui/scrollbar/implementations/scrollbar_element.rs	<ScrollbarElement as Element>::prepaint
-fn	169	crates/flux-editor/src/ui/settings_page/implementations/editor_settings_page.rs	<EditorSettingsPage as Render>::render
 file	1298	crates/flux-editor/src/ui/view/implementations/editor.rs
 fn	184	crates/flux-editor/src/ui/view/implementations/editor.rs	<Editor as Render>::render
 file	4435	crates/flux-flow/src/model/engine/implementations/flow_engine.rs
@@ -252,8 +251,6 @@ fn	186	crates/flux-plugins/src/model/conversation/view/implementations/formattin
 file	2200	crates/flux-plugins/src/model/store/implementations/plugin_store.rs
 fn	252	crates/flux-plugins/src/model/store/implementations/plugin_store.rs	PluginStore::handle_store_call
 fn	121	crates/flux-plugins/src/model/tools/implementations/tool_list.rs	list
-fn	151	crates/flux-plugins/src/ui/catalog/implementations/plugin_catalog.rs	PluginCatalog::render_details
-fn	118	crates/flux-plugins/src/ui/catalog/implementations/plugin_catalog.rs	PluginCatalog::render_row
 fn	190	crates/flux-plugins/src/ui/conversation/media/implementations/conversation.rs	Conversation::render_playing_bar
 fn	197	crates/flux-plugins/src/ui/conversation/media/implementations/media_state.rs	Media::render_video
 fn	183	crates/flux-plugins/src/ui/conversation/media/implementations/media_state.rs	Media::render_voice
@@ -270,15 +267,6 @@ fn	124	crates/flux-plugins/src/ui/conversation/view/implementations/pictures.rs	
 fn	126	crates/flux-plugins/src/ui/form/implementations/form_dialog.rs	<FormDialog as Render>::render
 fn	125	crates/flux-plugins/src/ui/form/implementations/form_dialog.rs	FormDialog::render_field
 fn	147	crates/flux-plugins/src/ui/manager/implementations/contributions.rs	contribution_sections
-file	1375	crates/flux-plugins/src/ui/manager/implementations/plugin_manager.rs
-fn	105	crates/flux-plugins/src/ui/manager/implementations/plugin_manager.rs	PluginManager::render_buttons
-fn	121	crates/flux-plugins/src/ui/manager/implementations/plugin_manager.rs	PluginManager::render_details
-fn	158	crates/flux-plugins/src/ui/manager/implementations/plugin_manager.rs	PluginManager::render_list
-file	1769	crates/flux-plugins/src/ui/settings/implementations/plugin_settings_page.rs
-fn	129	crates/flux-plugins/src/ui/settings/implementations/plugin_settings_page.rs	PluginSettingsPage::render_field
-fn	144	crates/flux-plugins/src/ui/settings/implementations/plugin_settings_page.rs	PluginSettingsPage::render_record
-fn	153	crates/flux-plugins/src/ui/settings/implementations/plugin_settings_page.rs	PluginSettingsPage::render_record_field
-fn	105	crates/flux-plugins/src/ui/settings/implementations/plugin_settings_page.rs	PluginSettingsPage::render_tool_confirmations
 file	2865	crates/flux-plugins/src/ui/view/implementations/plugin_view.rs
 fn	174	crates/flux-plugins/src/ui/view/implementations/plugin_view.rs	<PluginView as Render>::render
 fn	104	crates/flux-plugins/src/ui/view/implementations/plugin_view.rs	PluginView::render_content
@@ -310,26 +298,10 @@ fn	468	flux-app/src/app/services/scenario/implementations/flows_steps.rs	flows_s
 fn	176	flux-app/src/app/services/scenario/implementations/hub_steps.rs	hub_step
 fn	192	flux-app/src/app/services/scenario/implementations/steps.rs	run_step
 fn	103	flux-app/src/app/ui/update_notes/implementations/release_notes.rs	ReleaseNotes::render_footer
-fn	122	flux-app/src/app/ui/update_settings/implementations/updates_settings_page.rs	<UpdatesSettingsPage as Render>::render
 fn	135	flux-app/src/frame/model/editor_menu/implementations/menu_items.rs	build
-fn	143	flux-app/src/frame/ui/appearance_settings/implementations/appearance_page.rs	AppearancePage::render_interface
-fn	101	flux-app/src/frame/ui/appearance_settings/implementations/appearance_page.rs	AppearancePage::render_language
-fn	124	flux-app/src/frame/ui/appearance_settings/implementations/appearance_page.rs	AppearancePage::render_theme
 fn	196	flux-app/src/frame/ui/appearance_settings/implementations/previews.rs	style_preview
 fn	162	flux-app/src/frame/ui/notifications_panel/implementations/notifications_panel.rs	<NotificationsPanel as Render>::render
 fn	224	flux-app/src/frame/ui/notifications_panel/implementations/notifications_panel.rs	NotificationsPanel::render_entry
-file	3078	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs
-fn	124	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	<SettingsView as Render>::render
-fn	128	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::new
-fn	110	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_about
-fn	832	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_agent_detail
-fn	361	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_claude
-fn	103	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_countries_for
-fn	133	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_language_servers
-fn	149	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_notifications
-fn	165	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_server
-fn	151	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_sidebar
-fn	124	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_system
 fn	211	flux-app/src/main.rs	main
 file	1826	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs
 fn	163	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	<FileTreePanel as Render>::render

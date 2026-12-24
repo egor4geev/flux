@@ -4,7 +4,7 @@ use crate::base::settings::{ToolLayout, ToolZone};
 use crate::frame::ui::launchpad::{DropPlace, StripShape};
 
 /// The zones of a side: its top and its bottom.
-pub(in crate::frame::ui::launchpad) fn zones(right: bool) -> (ToolZone, ToolZone) {
+pub(in crate::frame::ui) fn zones(right: bool) -> (ToolZone, ToolZone) {
     if right {
         (ToolZone::RightTop, ToolZone::RightBottom)
     } else {
@@ -14,11 +14,7 @@ pub(in crate::frame::ui::launchpad) fn zones(right: bool) -> (ToolZone, ToolZone
 
 /// Where a button held at `y` of a strip would land: between the nearest two, at the end the
 /// pointer is closer to.
-pub(in crate::frame::ui::launchpad) fn drop_place(
-    y: f32,
-    shape: StripShape,
-    right: bool,
-) -> DropPlace {
+pub(in crate::frame::ui) fn drop_place(y: f32, shape: StripShape, right: bool) -> DropPlace {
     let (top, bottom) = zones(right);
     let top_end = shape.inset + shape.top as f32 * shape.pitch;
     let bottom_start = shape.height - shape.inset - shape.bottom as f32 * shape.pitch;
@@ -39,7 +35,7 @@ pub(in crate::frame::ui::launchpad) fn drop_place(
 
 /// The button the dragged one goes before: the one at `index` of those `shown` — not itself, when
 /// it is dropped where it was. `None` — to the end.
-pub(in crate::frame::ui::launchpad) fn before<'a>(
+pub(in crate::frame::ui) fn before<'a>(
     shown: &'a [String],
     index: usize,
     dragged: &str,
@@ -58,6 +54,22 @@ pub(in crate::frame::ui::launchpad) fn pinned_zone(default: ToolZone) -> ToolZon
         ToolZone::Hidden => ToolZone::LeftTop,
         zone => zone,
     }
+}
+
+/// The button a tool coming back to its default zone goes before: the next one of those standing there
+/// by default. `None` — to the end.
+pub fn home<'a>(
+    id: &str,
+    available: &'a [(String, ToolZone)],
+    shown: &[String],
+) -> Option<&'a str> {
+    let at = available.iter().position(|(known, _)| known == id)?;
+    let zone = available[at].1;
+    available[at + 1..]
+        .iter()
+        .filter(|(_, default)| *default == zone)
+        .map(|(known, _)| known.as_str())
+        .find(|known| shown.iter().any(|shown| shown == known))
 }
 
 /// Whether a side has a button. One without any takes no room.
@@ -131,6 +143,26 @@ mod tests {
         assert_eq!(before(&shown, 0, "search"), Some("agents"));
         assert_eq!(before(&shown, 2, "search"), None);
         assert_eq!(before(&shown, 3, "agents"), None);
+    }
+
+    #[test]
+    fn a_tool_comes_back_to_its_own_place() {
+        let tools = [
+            ("agents", ToolZone::LeftTop),
+            ("project", ToolZone::LeftTop),
+            ("terminal", ToolZone::Hidden),
+            ("commit", ToolZone::LeftTop),
+        ]
+        .map(|(id, zone)| (id.to_string(), zone));
+        let mut layout = ToolLayout::default();
+        let default = layout.arrange(ToolZone::LeftTop, &tools);
+        for id in ["agents", "project", "commit"] {
+            layout.place(id, ToolZone::Hidden, None, &tools);
+            let shown = layout.arrange(ToolZone::LeftTop, &tools);
+            layout.place(id, ToolZone::LeftTop, home(id, &tools, &shown), &tools);
+            assert_eq!(layout.arrange(ToolZone::LeftTop, &tools), default, "{id}");
+        }
+        assert_eq!(home("gone", &tools, &default), None);
     }
 
     #[test]

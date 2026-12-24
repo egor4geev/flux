@@ -216,7 +216,7 @@ impl Render for BranchesPopup {
             .on_children_prepainted(move |children, _, _| {
                 placement.popup.set(children.first().copied())
             })
-            .font_family(theme::UI_FONT)
+            .font_family(theme::ui_font())
             .text_size(px(theme::TEXT_MD))
             .text_color(ui.foreground)
             .child(popover)

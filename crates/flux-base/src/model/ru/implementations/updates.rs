@@ -93,10 +93,6 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Released {0} · you have {1}", "Вышел {0} · у вас {1}"),
     // Settings → Updates.
     ("Updates", "Обновления"),
-    (
-        "Flux looks for new versions on GitHub. An update downloads in the background and installs when Flux restarts.",
-        "Flux ищет новые версии на GitHub. Обновление скачивается в фоне и устанавливается при перезапуске.",
-    ),
     ("Stable", "Стабильный"),
     ("Beta", "Бета"),
     ("Last checked just now", "Проверено только что"),
@@ -139,8 +135,8 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Проверять обновления автоматически",
     ),
     (
-        "A few seconds after Flux starts, then once a day",
-        "Через несколько секунд после запуска, затем раз в день",
+        "A few seconds after Flux starts, then once a day.",
+        "Через несколько секунд после запуска, затем раз в день.",
     ),
     ("Update Channel", "Канал обновлений"),
     (

@@ -177,6 +177,7 @@ impl Workspace {
                 }
             },
             StartPageEvent::PickProject => self.pick_project(window, cx),
+            StartPageEvent::NewProject => self.new_project(window, cx),
             StartPageEvent::Forgotten(root) => self.forget_recent(root, cx),
             StartPageEvent::Leave => {
                 self.leave_home(window, cx);
@@ -217,7 +218,7 @@ impl Workspace {
     /// `then` runs in the window of `root`: in this one if it has the project (or has none and
     /// takes it), else in the project's own, opened if need be. `Err` — why there is no such
     /// window. `None` is a window without a project.
-    fn with_project(
+    pub(super) fn with_project(
         &mut self,
         root: Option<PathBuf>,
         window: &mut Window,
@@ -262,7 +263,7 @@ impl Workspace {
 
     /// `then` runs once the window knows whether `agent` is there — a window just opened looks for
     /// it first — and has its tabs back, so that what `then` opens stays in front.
-    fn when_agent_known(
+    pub(super) fn when_agent_known(
         &mut self,
         agent: String,
         window: &mut Window,
@@ -319,7 +320,11 @@ impl Workspace {
     /// A new chat with the task as its first message; its tab comes by itself
     /// ([`AgentStoreEvent::SessionAdded`](crate::agents::AgentStoreEvent::SessionAdded)) and takes
     /// the page away.
-    fn start_task(&mut self, task: AgentTask, cx: &mut Context<Self>) -> Result<(), SharedString> {
+    pub(super) fn start_task(
+        &mut self,
+        task: AgentTask,
+        cx: &mut Context<Self>,
+    ) -> Result<(), SharedString> {
         let session = self.claude.update(cx, |store, cx| {
             // Not ready, it would still give a chat, with nobody to answer in it.
             let ready = store.is_agent_ready(&task.agent);

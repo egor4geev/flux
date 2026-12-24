@@ -1,10 +1,11 @@
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Bounds, IntoElement, canvas, div, px};
+use gpui::{AnyElement, Bounds, Div, IntoElement, canvas, div, px};
 
 use crate::motion::{self, TransitionExt};
 use crate::theme::UiColors;
+use crate::ui::components::implementations::surfaces::segment_shadow;
 use crate::ui::components::{RADIUS_SM, Segments};
 
 impl Segments {
@@ -56,6 +57,28 @@ impl Segments {
         id: &'static str,
         ui: UiColors,
     ) -> Option<AnyElement> {
+        self.glide(selected, id, |pill| pill.bg(ui.list_selected))
+    }
+
+    /// The same pill as a raised piece of the page: for a control with a backdrop of its own
+    /// (Settings).
+    pub fn raised_pill(
+        &self,
+        selected: Option<usize>,
+        id: &'static str,
+        ui: UiColors,
+    ) -> Option<AnyElement> {
+        self.glide(selected, id, |pill| {
+            pill.bg(ui.editor).shadow(segment_shadow(ui))
+        })
+    }
+
+    fn glide(
+        &self,
+        selected: Option<usize>,
+        id: &'static str,
+        look: impl FnOnce(Div) -> Div,
+    ) -> Option<AnyElement> {
         let place = (*self.places.borrow()).get(selected?).copied().flatten()?;
         let target = [
             f32::from(place.origin.x),
@@ -64,10 +87,7 @@ impl Segments {
             f32::from(place.size.height),
         ];
         Some(
-            div()
-                .absolute()
-                .rounded(px(RADIUS_SM))
-                .bg(ui.list_selected)
+            look(div().absolute().rounded(px(RADIUS_SM)))
                 .with_transition(id, target, motion::POP, |pill, [x, y, width, height]| {
                     pill.left(px(x)).top(px(y)).w(px(width)).h(px(height))
                 })

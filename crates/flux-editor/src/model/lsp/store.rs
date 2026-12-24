@@ -74,6 +74,7 @@ mod implementations {
     pub(super) mod server_launch;
     pub(super) mod status;
     pub(super) mod status_bar_item;
+    mod status_line;
     pub(super) mod store_setup;
 }
 

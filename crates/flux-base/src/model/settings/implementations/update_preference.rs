@@ -1,7 +1,7 @@
 use crate::model::settings::UpdatePreference;
 
 impl UpdatePreference {
-    pub(in crate::model::settings) fn key(self) -> &'static str {
+    pub fn key(self) -> &'static str {
         match self {
             UpdatePreference::Ask => "ask",
             UpdatePreference::Merge => "merge",
@@ -9,7 +9,7 @@ impl UpdatePreference {
         }
     }
 
-    pub(in crate::model::settings) fn from_key(key: &str) -> Option<Self> {
+    pub fn from_key(key: &str) -> Option<Self> {
         match key {
             "ask" => Some(UpdatePreference::Ask),
             "merge" => Some(UpdatePreference::Merge),

@@ -89,7 +89,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ),
     ("Commands", "Команды"),
     ("Tool Windows", "Окна инструментов"),
-    ("Status Bar", "Статус-бар"),
+    ("Status Bar", "Строка состояния"),
     (
         "The plugin adds nothing to the window.",
         "Плагин ничего не добавляет в окно.",

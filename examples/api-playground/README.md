@@ -9,7 +9,7 @@ Plugins → API Playground → Log**): the window scrolls only with the mouse.
 The playground isn't bundled into Flux. To try it:
 
 1. Once: `rustup target add wasm32-wasip2`.
-2. In Flux: **Settings → Plugins → ⚙ → Install Plugin from Disk…**, pick this folder. Flux asks
+2. In Flux: **Settings → Plugins → … → Install Plugin from Disk…**, pick this folder. Flux asks
    about its permissions (below), then it becomes a plugin under development: Flux builds it with
    cargo and reloads it when it changes.
 3. Open the **API Playground** window from its flask in the launchpad, or **Playground: Open API

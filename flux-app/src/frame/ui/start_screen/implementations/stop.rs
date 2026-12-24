@@ -1,13 +1,14 @@
 use crate::frame::ui::start_screen::Stop;
 
 impl Stop {
-    const ALL: [Stop; 7] = [
+    const ALL: [Stop; 8] = [
         Stop::Field,
         Stop::Project,
         Stop::Agent,
         Stop::Mode,
         Stop::Shelf,
         Stop::OpenProject,
+        Stop::NewProject,
         Stop::List,
     ];
 
@@ -40,7 +41,7 @@ mod tests {
         // No agent: no mode to choose; an empty list.
         let there = |stop| !matches!(stop, Stop::Mode | Stop::List);
         assert_eq!(Stop::Agent.step(true, there), Stop::Shelf);
-        assert_eq!(Stop::Field.step(false, there), Stop::OpenProject);
+        assert_eq!(Stop::Field.step(false, there), Stop::NewProject);
         assert_eq!(Stop::Field.step(true, |_| false), Stop::Field);
     }
 }

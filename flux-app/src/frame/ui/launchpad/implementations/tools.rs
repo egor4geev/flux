@@ -7,8 +7,8 @@ use gpui::{App, Entity, SharedString};
 use crate::base::components as ui;
 use crate::base::icons::IconName;
 use crate::base::settings::{TOOLS, ToolZone, plugin_tool_id};
-use crate::frame::ui::launchpad::{StripTool, Tool};
-use crate::plugins::{ToggleToolWindow, ToolWindow};
+use crate::frame::ui::launchpad::{PlacedTool, StripTool, Tool};
+use crate::plugins::{PluginStore, ToggleToolWindow, ToolWindow};
 use crate::workspace::Workspace;
 
 /// The bundled plugins' windows that wait in the "…" menu until the user puts them on a strip.
@@ -35,13 +35,60 @@ pub fn tools(workspace: &Workspace, this: &Entity<Workspace>, cx: &App) -> Vec<S
     });
     // A plugin's window among the editor's tabs has no button: it opens from the palette, its keys,
     // the plugin; nor have its dialog and the blocks of its Settings page (API 0.5).
-    let windows = workspace.plugins.read(cx).tool_windows();
-    let left = windows.iter().filter(|window| window.on_left());
-    let right = windows.iter().filter(|window| window.on_right());
-    let plugins = left
-        .map(|window| plugin_tool(workspace, window, ToolZone::LeftTop, this, cx))
-        .chain(right.map(|window| plugin_tool(workspace, window, ToolZone::LeftBottom, this, cx)));
+    let plugins = plugin_windows(workspace.plugins.read(cx))
+        .into_iter()
+        .map(|(window, zone)| plugin_tool(workspace, window, zone, this, cx));
     own.chain(plugins).collect()
+}
+
+/// The same tools without what goes on in the window: for the page Panels of Settings, which may be
+/// asked while the window is busy.
+pub fn placed_tools(plugins: &PluginStore, cx: &App) -> Vec<PlacedTool> {
+    let own = TOOLS.iter().filter_map(|spec| {
+        let tool = Tool::from_id(spec.id)?;
+        (tool != Tool::Agents || crate::agents::enabled(cx)).then(|| PlacedTool {
+            id: spec.id.into(),
+            label: tool.label().into(),
+            icon: tool.icon().path().into(),
+            zone: spec.zone,
+        })
+    });
+    let plugins = plugin_windows(plugins)
+        .into_iter()
+        .map(|(window, zone)| PlacedTool {
+            id: plugin_tool_id(&window.plugin, &window.id).into(),
+            label: window.title.clone(),
+            icon: window_icon(window),
+            zone,
+        });
+    own.chain(plugins).collect()
+}
+
+/// The plugins' windows with buttons and where these stand by default, the ones of the left side first.
+fn plugin_windows(plugins: &PluginStore) -> Vec<(&ToolWindow, ToolZone)> {
+    let windows = plugins.tool_windows();
+    let left = windows
+        .iter()
+        .filter(|window| window.on_left())
+        .map(|window| (window, ToolZone::LeftTop));
+    let right = windows
+        .iter()
+        .filter(|window| window.on_right())
+        .map(|window| (window, ToolZone::LeftBottom));
+    left.chain(right)
+        .map(|(window, zone)| {
+            let id = plugin_tool_id(&window.plugin, &window.id);
+            let off = PLUGINS_OFF.contains(&id.as_str());
+            (window, if off { ToolZone::Hidden } else { zone })
+        })
+        .collect()
+}
+
+fn window_icon(window: &ToolWindow) -> SharedString {
+    window
+        .icon
+        .clone()
+        .unwrap_or_else(|| SharedString::from(IconName::Puzzle.path()))
 }
 
 /// A plugin's window: its icon from the manifest (a puzzle piece without one), its title, its keys,
@@ -59,18 +106,10 @@ fn plugin_tool(
     };
     let (key, this) = (window.key, this.downgrade());
     let id = plugin_tool_id(&window.plugin, &window.id);
-    let zone = if PLUGINS_OFF.contains(&id.as_str()) {
-        ToolZone::Hidden
-    } else {
-        zone
-    };
     StripTool {
         id: id.into(),
         label: window.title.clone(),
-        icon: window
-            .icon
-            .clone()
-            .unwrap_or_else(|| SharedString::from(IconName::Puzzle.path())),
+        icon: window_icon(window),
         keys: ui::shortcut_for(&action, cx),
         zone,
         open: workspace.plugin_tool_open(window.key),

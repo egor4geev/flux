@@ -371,7 +371,7 @@ impl FlowsView {
             self.builder_show_new = false;
             self.select_flow(id, cx);
             self.fit_view(cx);
-            trf("Created the workflow «{0}»", &[&name])
+            trf("Created the workflow “{0}”", &[&name])
         }
     }
 

@@ -2579,7 +2579,7 @@ impl Render for CommitPanel {
             .h_full()
             .flex()
             .flex_col()
-            .font_family(theme::UI_FONT)
+            .font_family(theme::ui_font())
             .text_size(px(theme::TEXT_MD))
             .text_color(ui.foreground)
             .on_action(cx.listener(|this, _: &CommitChanges, window, cx| {

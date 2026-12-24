@@ -155,7 +155,7 @@ pub fn render_bar(
         .flex_col()
         .px_2()
         .py_2()
-        .font_family(theme::UI_FONT)
+        .font_family(theme::ui_font())
         .text_size(px(theme::TEXT_SM))
         .text_color(ui.foreground)
         // ↵ goes up, to older output: see the module notes.

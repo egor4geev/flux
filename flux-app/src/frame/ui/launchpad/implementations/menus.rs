@@ -7,7 +7,7 @@ use gpui::{App, Context, Corner, Pixels, Point, SharedString, WeakEntity, Window
 use crate::base::icons::IconName;
 use crate::base::settings::{self, ToolZone};
 use crate::frame::ui::launchpad::{
-    ChoiceMenu, ChoiceRow, Choose, StripTool, available, pinned_zone, tools,
+    ChoiceMenu, ChoiceRow, Choose, StripTool, available, home, pinned_zone, tools,
 };
 use crate::i18n::tr;
 use crate::workspace::Workspace;
@@ -117,18 +117,14 @@ fn place_rows(
 ) -> Vec<ChoiceRow> {
     let layout = settings::panels(cx).tools;
     let now = layout.placed(&tool.id).unwrap_or(tool.zone);
-    let mut rows: Vec<ChoiceRow> = [
-        (ToolZone::LeftTop, tr("Top Left")),
-        (ToolZone::LeftBottom, tr("Bottom Left")),
-        (ToolZone::RightTop, tr("Top Right")),
-        (ToolZone::RightBottom, tr("Bottom Right")),
-    ]
-    .into_iter()
-    .map(|(zone, label)| ChoiceRow {
-        checked: Some(zone == now),
-        ..ChoiceRow::new(label, place(this, tool.id.clone(), zone))
-    })
-    .collect();
+    let mut rows: Vec<ChoiceRow> = ToolZone::ALL
+        .into_iter()
+        .filter(|zone| *zone != ToolZone::Hidden)
+        .map(|zone| ChoiceRow {
+            checked: Some(zone == now),
+            ..ChoiceRow::new(zone_name(zone), place(this, tool.id.clone(), zone))
+        })
+        .collect();
     rows.push(ChoiceRow {
         icon: Some(IconName::Hidden.path().into()),
         divided: true,
@@ -153,25 +149,75 @@ fn place_rows(
     rows
 }
 
-/// Moves the tool to the end of `zone`; where it is already, it stays.
+/// A corner of the window, or nowhere.
+pub fn zone_name(zone: ToolZone) -> &'static str {
+    match zone {
+        ToolZone::LeftTop => tr("Top Left"),
+        ToolZone::LeftBottom => tr("Bottom Left"),
+        ToolZone::RightTop => tr("Top Right"),
+        ToolZone::RightBottom => tr("Bottom Right"),
+        ToolZone::Hidden => tr("Off the strips"),
+    }
+}
+
+/// What an indicator of the status bar is called: in its menu and in Settings.
+pub fn indicator_name(id: &str) -> &'static str {
+    match id {
+        "branch" => tr("Git Branch"),
+        "problems" => tr("Problems"),
+        "server" => tr("Language Server"),
+        "region" => tr("Region Check"),
+        "agents" => tr("Agent at Work"),
+        "limits" => tr("Subscription Limits"),
+        "plugins" => tr("Plugins' Items"),
+        "memory" => tr("Memory"),
+        "position" => tr("Cursor Position"),
+        "indent" => tr("Indents"),
+        "encoding" => tr("Encoding"),
+        "line_ending" => tr("Line Endings"),
+        "language" => tr("File Language"),
+        _ => tr("Notifications"),
+    }
+}
+
+/// Moves the tool `id` to `zone`: before the tool `before`, or to the end. A tool put on a strip
+/// brings the strips back.
+pub fn move_tool(
+    id: &str,
+    zone: ToolZone,
+    before: Option<&str>,
+    known: &[(String, ToolZone)],
+    cx: &mut App,
+) {
+    settings::update_panels(cx, |panels| {
+        panels.tools.place(id, zone, before, known);
+        panels.strips |= zone != ToolZone::Hidden;
+    });
+    cx.refresh_windows();
+}
+
+/// Moves the tool to `zone`: to its own place where it stands by default, otherwise to the end.
+/// Where it is already, it stays.
+pub fn send_tool(id: &str, zone: ToolZone, known: &[(String, ToolZone)], cx: &mut App) {
+    let shown = settings::panels(cx).tools.arrange(zone, known);
+    let next = match shown.iter().position(|shown| shown == id) {
+        Some(at) => shown.get(at + 1).map(String::as_str),
+        None if known.iter().any(|tool| tool.0 == id && tool.1 == zone) => home(id, known, &shown),
+        None => None,
+    };
+    move_tool(id, zone, next, known, cx);
+}
+
 fn place(this: &WeakEntity<Workspace>, id: SharedString, zone: ToolZone) -> Choose {
     let this = this.clone();
     Rc::new(move |_, cx| {
         let known = available(&window_tools(&this, cx));
-        settings::update_panels(cx, |panels| {
-            if !panels
-                .tools
-                .arrange(zone, &known)
-                .iter()
-                .any(|shown| *shown == id.as_ref())
-            {
-                panels.tools.place(&id, zone, None, &known);
-            }
-        });
+        send_tool(&id, zone, &known, cx);
     })
 }
 
-/// Every tool where it stands by default.
+/// Every tool, strip and item of the status bar where it stands by default.
 pub fn restore_layout(cx: &mut App) {
-    settings::update_panels(cx, |panels| panels.tools = Default::default());
+    settings::update_panels(cx, |panels| *panels = panels.restored());
+    cx.refresh_windows();
 }

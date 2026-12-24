@@ -1,8 +1,8 @@
 use flux_platform::paths::tilde;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, DismissEvent, Div, EventEmitter, FocusHandle, Focusable,
-    FontWeight, MouseButton, Render, Stateful, WeakEntity, Window, div, px,
+    Action, AnyElement, App, ClickEvent, Context, DismissEvent, Div, EventEmitter, FocusHandle,
+    Focusable, FontWeight, MouseButton, Render, Stateful, WeakEntity, Window, div, px,
 };
 
 use crate::base::components::{self as ui, RADIUS_MD, RADIUS_SM};
@@ -51,9 +51,9 @@ impl ProjectPopup {
         }
     }
 
-    /// Projects and «Open…».
+    /// Projects, «Open…» and «Start a New Project».
     fn row_count(&self) -> usize {
-        self.projects.len() + 1
+        self.projects.len() + 2
     }
 
     fn step(&mut self, forward: bool, cx: &mut Context<Self>) {
@@ -74,7 +74,7 @@ impl ProjectPopup {
     }
 
     /// Opens the row: a project (in this window or a new one, as the settings say; in a new one
-    /// with ⌥), «Open…». The current project only closes the popup.
+    /// with ⌥), «Open…», the form of a new one. The current project only closes the popup.
     fn confirm(
         &mut self,
         index: usize,
@@ -97,9 +97,13 @@ impl ProjectPopup {
                     })
                     .ok();
             }),
-            None => window.defer(cx, |window, cx| {
-                window.dispatch_action(Box::new(workspace::Open), cx)
-            }),
+            None => {
+                let action: Box<dyn Action> = match index == self.projects.len() {
+                    true => Box::new(workspace::Open),
+                    false => Box::new(workspace::NewProject),
+                };
+                window.defer(cx, |window, cx| window.dispatch_action(action, cx))
+            }
         }
     }
 
@@ -233,14 +237,21 @@ impl ProjectPopup {
             .children(remove)
     }
 
-    /// «Open…» with ⌘O: the system's folder panel.
-    fn render_open(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// The row `index` under the projects: «Open…» with ⌘O (the system's folder panel), «Start a New
+    /// Project».
+    fn render_action(
+        &self,
+        index: usize,
+        name: IconName,
+        label: &'static str,
+        action: &dyn Action,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let ui = Theme::ui(cx);
-        let index = self.projects.len();
         let selected = self.selected == index;
-        let keys = ui::shortcut_for(&workspace::Open, cx);
+        let keys = ui::shortcut_for(action, cx);
         div()
-            .id("project-popup-open")
+            .id(("project-popup-action", index))
             .h(px(ACTION_HEIGHT))
             .px_2()
             .flex()
@@ -265,9 +276,9 @@ impl ProjectPopup {
                     .w(px(TILE_SIZE))
                     .flex()
                     .justify_center()
-                    .child(icon(IconName::FolderOpen, ui.text_muted).size(px(15.))),
+                    .child(icon(name, ui.text_muted).size(px(15.))),
             )
-            .child(div().flex_1().text_color(ui.foreground).child(tr("Open…")))
+            .child(div().flex_1().text_color(ui.foreground).child(label))
             .children(keys.map(|keys| ui::keys(&keys, ui)))
     }
 
@@ -309,6 +320,21 @@ impl Render for ProjectPopup {
             .enumerate()
             .map(|(index, project)| self.render_project(index, project, cx).into_any_element())
             .collect();
+        let below = self.projects.len();
+        let open = self.render_action(
+            below,
+            IconName::FolderOpen,
+            tr("Open…"),
+            &workspace::Open,
+            cx,
+        );
+        let new = self.render_action(
+            below + 1,
+            IconName::FolderPlus,
+            tr("Start a New Project"),
+            &workspace::NewProject,
+            cx,
+        );
         let others = self.projects.iter().any(|project| !project.current);
         let hints: &[(&str, &str)] = if others {
             &[
@@ -357,7 +383,7 @@ impl Render for ProjectPopup {
                     .when(!others, |list| list.child(self.render_empty(ui))),
             )
             .child(ui::divider(ui))
-            .child(div().p(px(INSET)).child(self.render_open(cx)))
+            .child(div().p(px(INSET)).children([open, new]))
             .child(ui::divider(ui))
             .child(
                 div()

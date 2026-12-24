@@ -268,7 +268,7 @@ pub fn widget(
         .bg(UiColors::tint(ui.island, 1.))
         .border_1()
         .border_color(ui.divider)
-        .font_family(theme::UI_FONT)
+        .font_family(theme::ui_font())
         .text_size(px(theme::TEXT_SM))
         .text_color(ui.text_muted)
         .block_mouse_except_scroll()

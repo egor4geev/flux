@@ -2722,7 +2722,7 @@ impl Render for PluginView {
             Chrome::Settings => frame.w_full().min_w_0(),
         };
         frame
-            .font_family(theme::UI_FONT)
+            .font_family(theme::ui_font())
             .text_size(px(TEXT_SIZE))
             .text_color(ui.foreground)
             // A click anywhere activates the window, as in JetBrains IDEs (the header's buttons then

@@ -40,11 +40,12 @@ pub fn render(workspace: &mut Workspace, cx: &mut Context<Workspace>) -> StripVi
         workspace.strips.drop = None;
     }
     let tools = tools(workspace, &cx.entity(), cx);
-    let layout = settings::panels(cx).tools;
+    let panels = settings::panels(cx);
+    let layout = panels.tools;
     let known = available(&tools);
     let (left, right) = (
-        has_buttons(&layout, &known, false),
-        has_buttons(&layout, &known, true),
+        panels.strips && has_buttons(&layout, &known, false),
+        panels.strips && has_buttons(&layout, &known, true),
     );
     let side = |is_right: bool, more: bool| {
         let (top, bottom) = zones(is_right);
@@ -69,11 +70,16 @@ pub fn render(workspace: &mut Workspace, cx: &mut Context<Workspace>) -> StripVi
     }
 }
 
-/// Whether the strips have no button at all: the "…" is in the title bar then.
+/// Whether the strips are off or have no button at all: the "…" is in the title bar then.
 pub fn all_hidden(workspace: &Workspace, cx: &Context<Workspace>) -> bool {
+    let panels = settings::panels(cx);
+    if !panels.strips {
+        return true;
+    }
     let known = available(&tools(workspace, &cx.entity(), cx));
-    let layout = settings::panels(cx).tools;
-    !has_buttons(&layout, &known, false) && !has_buttons(&layout, &known, true)
+    [false, true]
+        .into_iter()
+        .all(|right| !has_buttons(&panels.tools, &known, right))
 }
 
 /// From one button to the next.

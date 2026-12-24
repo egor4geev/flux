@@ -383,7 +383,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     // --- Agent schema fields (Claude & Gemini) ---
     (
         "Show subscription limits in status bar",
-        "Показывать лимиты подписки в статус-баре",
+        "Показывать лимиты подписки в строке состояния",
     ),
     (
         "Tell Claude about new problems after edits",

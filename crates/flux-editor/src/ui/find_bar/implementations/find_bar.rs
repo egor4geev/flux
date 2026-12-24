@@ -703,7 +703,7 @@ impl Render for FindBar {
                 .gap_1p5()
                 .px_2()
                 .py_2()
-                .font_family(theme::UI_FONT)
+                .font_family(theme::ui_font())
                 .text_size(px(theme::TEXT_SM))
                 .text_color(ui.foreground)
                 .on_action(cx.listener(|this, _: &SelectNextMatch, _, cx| this.step(false, cx)))

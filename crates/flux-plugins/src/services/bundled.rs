@@ -163,6 +163,48 @@ mod tests {
         flux_syntax::unregister(owner);
     }
 
+    /// Every palette of Flux comes with it, each but Native in a plugin of its own that can be
+    /// turned off: a profile with any of them chosen opens with its colors, without the network.
+    #[test]
+    fn every_palette_is_a_bundled_plugin() {
+        let entries: Vec<_> = plugins()
+            .iter()
+            .map(|plugin| load_bundled(plugin).unwrap())
+            .collect();
+        for (palette, id) in crate::base::theme::PALETTES.iter().zip([
+            "flux.themes",
+            "flux.graphite",
+            "flux.carbon",
+            "flux.warm-gray",
+        ]) {
+            let entry = entries
+                .iter()
+                .find(|entry| entry.id() == id)
+                .unwrap_or_else(|| panic!("{id} is bundled"));
+            let themes: Vec<_> = entry
+                .manifest
+                .themes
+                .iter()
+                .map(|spec| {
+                    let text = entry.files.read(&spec.file).expect("the theme's file");
+                    let text = String::from_utf8(text.into_owned()).unwrap();
+                    crate::base::theme::parse_theme(&text)
+                        .unwrap()
+                        .name
+                        .to_string()
+                })
+                .collect();
+            for name in [palette.dark, palette.light] {
+                assert!(themes.iter().any(|theme| theme == name), "{id}: {name}");
+            }
+            assert_eq!(crate::model::manager::is_essential(id), id == "flux.themes");
+            // The palettes alone; the bases of the themes come with Native.
+            assert_eq!(themes.len(), if id == "flux.themes" { 4 } else { 2 });
+            let description = entry.manifest.description.as_str();
+            assert_ne!(entry.translate("ru", description), description, "{id}");
+        }
+    }
+
     #[test]
     fn the_bundled_set_has_every_icon_it_names() {
         let bundled = super::plugins()

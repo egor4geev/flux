@@ -27,6 +27,7 @@ mod lsp_navigation;
 mod main_island;
 mod media;
 mod modals;
+mod new_project;
 mod open;
 mod plugin_agent_sessions;
 mod plugin_calls;
@@ -167,6 +168,8 @@ actions!(
         ShowMainMenu,
         /// The start page over the window, or back to what it covers.
         ShowHome,
+        /// "Start a New Project": the form with the project's name, folder and preset.
+        NewProject,
         /// The light theme of the pair for the dark one, or back.
         ToggleAppearance,
     ]
@@ -668,7 +671,7 @@ impl Render for Workspace {
             .flex_col()
             .bg(ui.frame)
             .text_color(ui.foreground)
-            .font_family(theme::UI_FONT)
+            .font_family(theme::ui_font())
             .text_size(px(theme::TEXT_MD));
         let root = self.register_actions(root, claude_chat, cx);
         if self.tab_drop.is_some() && !cx.has_active_drag() {

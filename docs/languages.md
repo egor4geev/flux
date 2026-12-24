@@ -326,7 +326,7 @@ has no icon of its own for them.
 
 ## Developing a language plugin
 
-**Install Plugin from Disk…** (Settings → Plugins, ⚙) with the plugin's folder links it as a plugin
+**Install Plugin from Disk…** (Settings → Plugins, the … menu) with the plugin's folder links it as a plugin
 under development. Flux reads it again when its manifest or a file it names changes — a query, a
 grammar, an icon — so an edited query shows in the open files at once. What Flux couldn't read (a
 missing query, a grammar it couldn't load) is in the plugin's log: Settings → Plugins → the plugin →

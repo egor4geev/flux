@@ -1,6 +1,6 @@
 use gpui::{
-    AnyElement, App, Bounds, ContentMask, Entity, Hsla, Pixels, Rgba, Window, canvas, div, point,
-    prelude::*, px, relative, rgb, size,
+    AnyElement, App, Bounds, ContentMask, Corners, Entity, Hsla, Pixels, Rgba, Window, canvas, div,
+    point, prelude::*, px, relative, rgb, size,
 };
 
 use crate::api::Appearance;
@@ -9,7 +9,7 @@ use crate::motion;
 use crate::settings::{self, LandscapeScene, UiStyle};
 use crate::theme::Theme;
 use crate::ui::components::RADIUS_LG;
-use crate::ui::landscape::implementations::landscape_picture::picture_size;
+use crate::ui::landscape::implementations::landscape_picture::{picture_size, whole_size};
 use crate::ui::landscape::{LandscapePicture, Surface};
 
 /// The landscape of `surface`, in its place on the screen — under what the parent draws after it;
@@ -102,13 +102,16 @@ fn mountains(
         (Surface::EmptyEditor, UiStyle::Islands) => RADIUS_LG - 1.,
         _ => 0.,
     };
+    let whole = surface == Surface::Sample;
     canvas(
         move |bounds, window, cx| {
             let theme = Theme::get(cx);
-            let (size, scale) = picture_size(
-                (bounds.size.width.into(), bounds.size.height.into()),
-                window.scale_factor(),
-            );
+            let place = (bounds.size.width.into(), bounds.size.height.into());
+            let scale = window.scale_factor();
+            let (size, scale) = match whole {
+                true => whole_size(place, scale),
+                false => picture_size(place, scale),
+            };
             let spec = PictureSpec {
                 scene,
                 period,
@@ -124,6 +127,11 @@ fn mountains(
             let Some((spec, image)) = picture.read(cx).shown.clone() else {
                 return;
             };
+            if whole {
+                let corners = Corners::all(px(RADIUS_LG - 1.));
+                window.paint_image(bounds, corners, image, 0, false).ok();
+                return;
+            }
             let width = px(spec.size.0).max(bounds.size.width);
             let whole: Bounds<Pixels> = Bounds::new(
                 point(bounds.center().x - width / 2., bounds.origin.y),

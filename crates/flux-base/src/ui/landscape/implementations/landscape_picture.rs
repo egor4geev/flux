@@ -15,6 +15,7 @@ const CLOCK: Duration = Duration::from_secs(60);
 /// resized.
 const WIDTH_STEP: f32 = 160.;
 const HEIGHT_STEP: f32 = 32.;
+const WHOLE_STEP: f32 = 4.;
 
 /// The most pixels in a picture (8 MB): on a large screen the mountains get a little softer rather
 /// than heavier.
@@ -26,6 +27,16 @@ pub(in crate::ui::landscape) fn picture_size(size: (f32, f32), scale: f32) -> ((
     let (width, height) = (step(size.0, WIDTH_STEP), step(size.1, HEIGHT_STEP));
     let scale = scale.min((MOST_PIXELS / (width * height)).sqrt());
     ((width, height), scale)
+}
+
+/// The same for a picture shown whole, never cut: its own size, but not for every pixel.
+pub(in crate::ui::landscape) fn whole_size(size: (f32, f32), scale: f32) -> ((f32, f32), f32) {
+    let step = |value: f32| (value / WHOLE_STEP).ceil().max(1.) * WHOLE_STEP;
+    let (width, height) = (step(size.0), step(size.1));
+    (
+        (width, height),
+        scale.min((MOST_PIXELS / (width * height)).sqrt()),
+    )
 }
 
 impl LandscapePicture {
@@ -94,7 +105,10 @@ impl LandscapePicture {
 }
 
 /// Draws the picture off the main thread.
-fn render(spec: PictureSpec, cx: &App) -> gpui::Task<Option<Arc<RenderImage>>> {
+pub(in crate::ui::landscape) fn render(
+    spec: PictureSpec,
+    cx: &App,
+) -> gpui::Task<Option<Arc<RenderImage>>> {
     let renderer = cx.svg_renderer();
     cx.background_spawn(async move {
         Image::from_bytes(ImageFormat::Svg, picture_svg(&spec).into_bytes())
@@ -116,6 +130,9 @@ mod tests {
         assert_ne!(picture_size((1281., 344.), 2.).0, size);
         // Never empty, even before the first layout.
         assert_eq!(picture_size((0., 0.), 1.).0, (160., 32.));
+        // A picture shown whole is as large as its place, to a few points.
+        assert_eq!(whole_size((237.4, 88.), 2.), ((240., 88.), 2.));
+        assert_eq!(whole_size((0., 0.), 1.).0, (4., 4.));
     }
 
     #[test]

@@ -773,7 +773,7 @@ impl Render for Composer {
             .px(px(10.))
             .pt(px(8.))
             .pb(px(12.))
-            .font_family(theme::UI_FONT)
+            .font_family(theme::ui_font())
             .text_size(px(theme::TEXT_MD))
             .children(queue)
             .child(card)

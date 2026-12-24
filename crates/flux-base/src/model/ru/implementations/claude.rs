@@ -154,7 +154,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ),
     (
         "Show subscription limits in the status bar",
-        "Показывать лимиты подписки в статус-баре",
+        "Показывать лимиты подписки в строке состояния",
     ),
     (
         "How much of the 5-hour and the weekly limits is used.",

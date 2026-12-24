@@ -2,7 +2,7 @@
 //! in the editor's context menu, where it knows the file — a tool window that lists the open
 //! documents (and opens the one picked), a setting. Build it with
 //! `cargo build --release --target wasm32-wasip2`; install the folder in Flux: Settings →
-//! Plugins → ⚙ → Install Plugin from Disk… — Flux rebuilds and reloads it as it changes.
+//! Plugins → … → Install Plugin from Disk… — Flux rebuilds and reloads it as it changes.
 
 use flux_plugin_api::host::editors;
 use flux_plugin_api::notify::Notice;

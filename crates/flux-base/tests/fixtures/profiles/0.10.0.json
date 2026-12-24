@@ -26,12 +26,15 @@
     "sync_with_os": false,
     "light_theme": null,
     "dark_theme": null,
+    "accent": "theme",
+    "syntax": null,
     "icon_theme": null,
     "language": "ru",
     "ui_style": "islands",
     "ui_scale": 1.0,
     "density": "compact",
     "icon_size": 18,
+    "ui_font": null,
     "code_font": "Menlo",
     "code_size": 12.5,
     "animations": true
@@ -44,6 +47,10 @@
   "panels": {
     "first": "files",
     "console": false,
+    "title_button": true,
+    "strips": true,
+    "status_bar": true,
+    "breadcrumbs": true,
     "tools": {
       "left_top": [
         "project",

@@ -26,6 +26,7 @@ mod model {
     pub mod markdown;
     pub mod motion;
     pub mod notification_center;
+    pub mod params;
     pub mod prompt_input;
     pub mod region_guard;
     mod ru;
@@ -51,6 +52,7 @@ mod ui {
     pub mod markdown;
     pub mod motion;
     pub mod notifications;
+    pub mod params;
     pub mod picker;
     pub mod popup;
     pub mod prompt_input;
@@ -86,6 +88,15 @@ pub use ui::{
     components, context_menu, dialog, find_bar, input, input_dialog, landscape, notifications,
     picker, popup, tab_strip,
 };
+
+/// The parameters of Settings: what they are and the rows that show them.
+pub mod params {
+    pub use super::model::params::{Choice, Control, Extra, Param, Query, same};
+    pub use super::ui::params::{
+        FocusNext, FocusPrevious, Item, Line, ParamList, ParamRow, Section, by_keys, card, column,
+        grid, keyboard, lead_to, link, marked, note, place, reset_button,
+    };
+}
 
 /// Markdown at its original path, from parsing to drawing.
 pub mod markdown {

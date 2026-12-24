@@ -856,7 +856,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Сценарий обновлён: {0} · ⌘Z — отменить",
     ),
     ("The workflow is already like this", "Сценарий уже такой"),
-    ("Created the workflow «{0}»", "Создан сценарий «{0}»"),
+    ("Created the workflow “{0}”", "Создан сценарий «{0}»"),
     (
         "Describe the automation. The agent asks what is unclear and puts each version on the canvas.",
         "Опишите автоматизацию. Агент уточнит непонятное и сразу выложит каждую версию на канву.",

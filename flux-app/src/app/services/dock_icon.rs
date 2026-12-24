@@ -13,10 +13,16 @@ use gpui::App;
 use objc::runtime::Object;
 use objc::{class, msg_send, sel, sel_impl};
 
+use crate::app::appkit::Size;
 use crate::app::leftovers;
 
-/// The system draws the picture on the main thread (~30 ms): the first window comes first.
+/// The system draws the picture on the main thread (12–50 ms): the first window comes first.
 const AFTER_THE_WINDOW: Duration = Duration::from_millis(500);
+
+/// The side of the picture, in points: the Dock gets one of the image's own size, twice that in pixels
+/// on a Retina screen, and stretches it over the tile. The largest tile is 128 points. The system's
+/// image is 32, which looked blurred (0.10.0-beta.2.1).
+const SIDE: f64 = 256.;
 
 /// Hands the Dock Flux's picture once the window is there, if the Dock may still show an older one.
 pub(crate) fn init(cx: &mut App) {
@@ -79,8 +85,8 @@ fn hand_over(bundle: &Path) {
     let Ok(path) = std::ffi::CString::new(bundle.as_os_str().as_encoded_bytes()) else {
         return;
     };
-    // SAFETY: AppKit's shared objects, on the main thread; the image is checked for nil and retained
-    // by the application.
+    // SAFETY: AppKit's shared objects, on the main thread; the image is checked for nil, the copy (the
+    // system may keep the image itself) is released once the application has retained it.
     unsafe {
         let path: *mut Object = msg_send![class!(NSString), stringWithUTF8String: path.as_ptr()];
         let workspace: *mut Object = msg_send![class!(NSWorkspace), sharedWorkspace];
@@ -88,8 +94,15 @@ fn hand_over(bundle: &Path) {
         if icon.is_null() {
             return;
         }
+        let icon: *mut Object = msg_send![icon, copy];
+        let size = Size {
+            width: SIDE,
+            height: SIDE,
+        };
+        let () = msg_send![icon, setSize: size];
         let app: *mut Object = msg_send![class!(NSApplication), sharedApplication];
         let () = msg_send![app, setApplicationIconImage: icon];
+        let () = msg_send![icon, release];
     }
 }
 

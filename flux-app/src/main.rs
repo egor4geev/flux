@@ -134,7 +134,7 @@ fn main() {
         editor::go_to_line::init(cx);
         search::project_search::init(cx);
         base::settings::init(cx);
-        base::theme::apply_code(cx);
+        base::theme::apply_fonts(cx);
         // Animations on or off, the hover and press fades with them (2026-10-28).
         base::motion::apply(cx);
         // The interface language, the theme and the icons as the settings choose them, from

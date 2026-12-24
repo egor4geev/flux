@@ -762,7 +762,7 @@ impl Render for PromptInput {
             .w_full()
             .min_w_0()
             .text_color(ui.foreground)
-            .font_family(theme::UI_FONT)
+            .font_family(theme::ui_font())
             .text_size(px(TEXT_SIZE))
             .cursor(CursorStyle::IBeam)
             .on_action(cx.listener(|this, _: &MoveLeft, _, cx| {

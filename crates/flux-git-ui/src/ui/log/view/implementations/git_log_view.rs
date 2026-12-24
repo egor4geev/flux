@@ -1511,7 +1511,7 @@ impl Render for GitLogView {
             .size_full()
             .flex()
             .flex_row()
-            .font_family(theme::UI_FONT)
+            .font_family(theme::ui_font())
             .text_size(px(theme::TEXT_SM))
             .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.move_cursor(1, false, cx)))
             .on_action(

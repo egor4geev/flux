@@ -40,7 +40,9 @@ impl StartPage {
                 };
                 self.show_shelf(shelf, cx);
             }
-            ("down", Stop::Shelf | Stop::OpenProject) if plain && self.row_count() > 0 => {
+            ("down", Stop::Shelf | Stop::OpenProject | Stop::NewProject)
+                if plain && self.row_count() > 0 =>
+            {
                 self.stop = Stop::List;
                 self.row = 0;
             }
@@ -78,6 +80,7 @@ impl StartPage {
             }
             Stop::Project | Stop::Agent | Stop::Mode => self.open_choice(stop, window, cx),
             Stop::OpenProject => cx.emit(StartPageEvent::PickProject),
+            Stop::NewProject => cx.emit(StartPageEvent::NewProject),
             Stop::List => self.open_row(self.row, window, cx),
         }
     }

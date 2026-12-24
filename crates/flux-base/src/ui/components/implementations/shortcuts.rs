@@ -22,7 +22,7 @@ pub fn keys(label: &str, ui: UiColors) -> Div {
         .items_center()
         .gap_1p5()
         .whitespace_nowrap()
-        .font_family(theme::UI_FONT)
+        .font_family(theme::ui_font())
         .text_size(px(theme::TEXT_XS + 0.5))
         .text_color(ui.text_muted)
         .children(
@@ -53,7 +53,7 @@ pub fn keycap(key: impl Into<SharedString>, ui: UiColors) -> Div {
         .bg(ui.keycap)
         .border_1()
         .border_color(ui.keycap_border)
-        .font_family(theme::UI_FONT)
+        .font_family(theme::ui_font())
         .text_size(px(theme::TEXT_XS))
         .text_color(ui.text_muted)
         .child(key.into())

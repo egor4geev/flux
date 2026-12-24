@@ -142,7 +142,7 @@ impl PluginServices {
                 service.stopped = Some((error.clone().into(), details.into()));
                 let name = service.name.clone();
                 let id: SharedString = plugin.to_string().into();
-                let notification = Notification::error(trf("Plugin «{0}» stopped", &[&name]))
+                let notification = Notification::error(trf("Plugin “{0}” stopped", &[&name]))
                     .body(error)
                     .group(NotificationGroup::Plugins)
                     .action(tr("Restart"), RestartPlugin(id.clone()))

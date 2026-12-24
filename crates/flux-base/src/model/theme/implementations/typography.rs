@@ -1,8 +1,8 @@
 //! Fonts and sizes: the interface's and the code's fonts, text sizes, the caret's blink.
 //!
-//! The code's font and its sizes are the user's (Settings → Appearance → Interface): [`apply_code`]
-//! puts them where [`code_font`], [`font_size`] and [`line_height`] read them — the editor's geometry
-//! asks for them all over, without the app at hand.
+//! The fonts and the code's sizes are the user's (Settings → Interface): [`apply_fonts`] puts them
+//! where [`ui_font`], [`code_font`], [`font_size`] and [`line_height`] read them — the editor's
+//! geometry asks for them all over, without the app at hand.
 
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -12,12 +12,13 @@ use gpui::App;
 
 use crate::settings::{self, Density};
 
-/// The UI font is the system font (SF Pro on macOS; gpui gives Segoe UI on Windows).
-pub const UI_FONT: &str = ".SystemUIFont";
+/// The font of the interface unless the user chose one: the system's (SF Pro on macOS; gpui gives
+/// Segoe UI on Windows).
+const SYSTEM_FONT: &str = ".SystemUIFont";
 
-/// Unless the user chose one, the code font is the first installed one from the list ([`apply_code`]): the fonts developers
-/// install, then the systems' own — Cascadia Mono comes with Windows 11, Consolas with every
-/// Windows.
+/// Unless the user chose one, the code font is the first installed one from the list
+/// ([`apply_fonts`]): the fonts developers install, then the systems' own — Cascadia Mono comes with
+/// Windows 11, Consolas with every Windows.
 const CODE_FONTS: [&str; 6] = [
     "JetBrains Mono",
     "JetBrainsMono Nerd Font Mono",
@@ -49,7 +50,7 @@ pub const CURSOR_BLINK: Option<Duration> = Some(Duration::from_millis(500));
 /// The height of a terminal's line to the size of its text: denser than the editor's.
 const TERMINAL_LINE: f32 = 18. / 13.;
 
-/// UI font sizes (for the [`UI_FONT`] font).
+/// UI font sizes (for [`ui_font`]).
 pub const TEXT_XS: f32 = 11.;
 
 pub const TEXT_SM: f32 = 12.;
@@ -67,27 +68,41 @@ static CODE_LINE: AtomicU32 = AtomicU32::new(CODE_SPACIOUS.1.to_bits());
 
 static CODE_FONT: RwLock<&'static str> = RwLock::new(FALLBACK_CODE_FONT);
 
-/// Puts the code font and the sizes the settings choose in use: before the first window opens, and
-/// whenever they change (then the windows are redrawn). The font is the chosen one if it is
-/// installed, otherwise the first installed one from `CODE_FONTS`: without this check, gpui would
-/// silently substitute a proportional system font.
-pub fn apply_code(cx: &mut App) {
+static INTERFACE_FONT: RwLock<&'static str> = RwLock::new(SYSTEM_FONT);
+
+/// Puts the fonts and the code's sizes the settings choose in use: before the first window opens,
+/// and whenever they change (then the windows are redrawn). A chosen font has to be installed:
+/// without this check, gpui would silently substitute a font of its own. Otherwise the interface has
+/// the system's font, the code — the first installed one from `CODE_FONTS`.
+pub fn apply_fonts(cx: &mut App) {
     let appearance = settings::appearance(cx);
     let installed = cx.text_system().all_font_names();
+    let interface = appearance.ui_font.as_deref();
+    let interface = interface.filter(|family| installed.iter().any(|name| name == family));
+    let interface = interface.unwrap_or(SYSTEM_FONT);
     let family = code_family(appearance.code_font.as_deref(), &installed);
     let (size, line) = code_sizes(appearance.density, appearance.code_size);
-    let changed = family != code_font() || size != font_size() || line != line_height();
+    let changed = interface != ui_font()
+        || family != code_font()
+        || size != font_size()
+        || line != line_height();
     if !changed {
         return;
     }
-    if family != code_font() {
-        // Leaked once per choice: the font's name is asked for as `&'static str` everywhere.
-        let family = Box::leak(family.to_string().into_boxed_str());
-        *CODE_FONT.write().unwrap_or_else(|lock| lock.into_inner()) = family;
-    }
+    put(&INTERFACE_FONT, interface);
+    put(&CODE_FONT, family);
     CODE_SIZE.store(size.to_bits(), Ordering::Relaxed);
     CODE_LINE.store(line.to_bits(), Ordering::Relaxed);
     cx.refresh_windows();
+}
+
+/// Puts `family` in use. A new one is leaked once per choice: a font's name is asked for as
+/// `&'static str` everywhere.
+fn put(font: &RwLock<&'static str>, family: &str) {
+    let mut font = font.write().unwrap_or_else(|lock| lock.into_inner());
+    if *font != family {
+        *font = Box::leak(family.to_string().into_boxed_str());
+    }
 }
 
 /// The family of the code: `chosen` if it is `installed`, otherwise the first installed one Flux
@@ -111,6 +126,13 @@ fn code_sizes(density: Density, chosen: Option<f32>) -> (f32, f32) {
         Some(chosen) => (chosen, (chosen * line / size).round()),
         None => (size, line),
     }
+}
+
+/// The font of the interface.
+pub fn ui_font() -> &'static str {
+    *INTERFACE_FONT
+        .read()
+        .unwrap_or_else(|lock| lock.into_inner())
 }
 
 /// The code font: editor, search fields, result rows.

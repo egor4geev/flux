@@ -1140,7 +1140,7 @@ impl PluginStore {
         let log = state.log.clone();
         let name = state.name().to_string();
         let progress = self.post(
-            Notification::info(trf("Building «{0}»…", &[&name]))
+            Notification::info(trf("Building “{0}”…", &[&name]))
                 .progress(Progress::Indeterminate)
                 .group(NotificationGroup::Plugins),
             cx,
@@ -1221,7 +1221,7 @@ impl PluginStore {
             self.plugins[index].log.write(Level::Info, why);
             if self.reload_from_disk(&id, false, cx) {
                 self.post(
-                    Notification::success(trf("Plugin «{0}» reloaded", &[&name]))
+                    Notification::success(trf("Plugin “{0}” reloaded", &[&name]))
                         .group(NotificationGroup::Plugins),
                     cx,
                 );
@@ -1512,14 +1512,14 @@ impl PluginStore {
             .collect();
         for (key, plugin) in waiting {
             let view = match self.plugin(&plugin) {
-                None => unavailable_view(trf("Plugin «{0}» isn't installed", &[&plugin]), None),
+                None => unavailable_view(trf("Plugin “{0}” isn't installed", &[&plugin]), None),
                 Some(state) => match &state.status {
                     PluginStatus::Disabled => unavailable_view(
-                        trf("Plugin «{0}» is off", &[&state.name()]),
+                        trf("Plugin “{0}” is off", &[&state.name()]),
                         Some(tr("Turn it on in Settings → Plugins").to_string()),
                     ),
                     PluginStatus::Unavailable(reason) => unavailable_view(
-                        trf("Plugin «{0}» can't run", &[&state.name()]),
+                        trf("Plugin “{0}” can't run", &[&state.name()]),
                         Some(reason.to_string()),
                     ),
                     // Starting, or stopped: its own placeholder comes.
@@ -2157,9 +2157,9 @@ impl PluginStore {
         };
         let name = state.name().to_string();
         let title = if build {
-            trf("Couldn't build plugin «{0}»", &[&name])
+            trf("Couldn't build plugin “{0}”", &[&name])
         } else {
-            trf("Plugin «{0}» stopped", &[&name])
+            trf("Plugin “{0}” stopped", &[&name])
         };
         let plugin: SharedString = id.to_string().into();
         let notification = Notification::error(title)

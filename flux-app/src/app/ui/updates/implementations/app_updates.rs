@@ -8,7 +8,7 @@ use futures::StreamExt;
 use futures::channel::mpsc;
 use gpui::{AppContext as _, Context};
 
-use crate::app::model::updates::{Mode, Outcome, Phase, State, Step, describe, due, now};
+use crate::app::model::updates::{Mode, Outcome, Phase, State, Status, Step, describe, due, now};
 use crate::app::services::updates::download_update;
 #[cfg(feature = "scenario")]
 use crate::app::ui::updates::scenario_phase;
@@ -52,8 +52,11 @@ impl Updates {
         updates
     }
 
-    pub fn checking(&self) -> bool {
-        self.checking
+    /// What Settings → Updates says.
+    pub fn status(&self) -> Status {
+        Status::of(&self.phase, self.checking, self.outcome(), |version| {
+            self.skipped(version)
+        })
     }
 
     pub fn outcome(&self) -> Option<&Outcome> {

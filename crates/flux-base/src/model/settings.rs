@@ -8,6 +8,7 @@
 
 /// The enums, one per file.
 mod enums {
+    pub(super) mod accent;
     pub(super) mod density;
     pub(super) mod first_panel;
     pub(super) mod landscape_scene;
@@ -42,6 +43,7 @@ mod structs {
 }
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
+    pub(super) mod accent;
     pub(super) mod agent_config;
     pub(super) mod agent_settings;
     pub(super) mod agents_settings;
@@ -78,6 +80,7 @@ mod implementations {
     pub(super) mod welcome_settings;
 }
 
+pub use enums::accent::Accent;
 pub use enums::density::Density;
 pub use enums::first_panel::FirstPanel;
 pub use enums::landscape_scene::LandscapeScene;
@@ -144,6 +147,7 @@ pub use implementations::service_settings::notification_display;
 pub use implementations::service_settings::set_auto_install_servers;
 pub use implementations::service_settings::set_confirm_terminate;
 pub use implementations::service_settings::set_do_not_disturb;
+pub use implementations::service_settings::set_ignored_suggestions;
 pub use implementations::service_settings::set_notification_display;
 pub use implementations::service_settings::set_update_method;
 pub use implementations::service_settings::suggestion_ignored;

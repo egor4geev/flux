@@ -58,7 +58,7 @@ pub fn render_bar(
                 .key_context("FindBar")
                 .pt(px(8.))
                 .pb(px(6.))
-                .font_family(theme::UI_FONT)
+                .font_family(theme::ui_font())
                 .text_size(px(theme::TEXT_SM))
                 .text_color(ui.foreground)
                 .on_action(cx.listener(|chat, _: &find_bar::SelectNextMatch, _, cx| {

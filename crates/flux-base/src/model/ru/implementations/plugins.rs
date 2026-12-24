@@ -4,13 +4,13 @@
 pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Plugins", "Плагины"),
     ("Disable", "Выключить"),
-    ("Plugin «{0}» stopped", "Плагин «{0}» остановлен"),
+    ("Plugin “{0}” stopped", "Плагин «{0}» остановлен"),
     (
-        "Couldn't build plugin «{0}»",
+        "Couldn't build plugin “{0}”",
         "Не удалось собрать плагин «{0}»",
     ),
-    ("Plugin «{0}» reloaded", "Плагин «{0}» перезагружен"),
-    ("Building «{0}»…", "Сборка «{0}»…"),
+    ("Plugin “{0}” reloaded", "Плагин «{0}» перезагружен"),
+    ("Building “{0}”…", "Сборка «{0}»…"),
     ("Building the plugin…", "Плагин собирается…"),
     ("The build failed", "Сборка не удалась"),
     ("The plugin is not installed", "Плагин не установлен"),

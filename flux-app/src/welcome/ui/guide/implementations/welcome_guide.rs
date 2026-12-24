@@ -554,7 +554,7 @@ impl Render for WelcomeGuide {
             .size_full()
             .relative()
             .bg(ui.frame)
-            .font_family(theme::UI_FONT)
+            .font_family(theme::ui_font())
             .text_size(px(theme::TEXT_MD))
             .text_color(ui.foreground)
             .when(!flat, |root| root.child(ui::frame_glow(ui)))

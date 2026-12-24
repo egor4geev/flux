@@ -59,23 +59,15 @@ impl StartPage {
         };
         let chats = tab("shelf-chats", tr("Continue"), Shelf::Chats, cx);
         let projects = tab("shelf-projects", tr("Projects"), Shelf::Projects, cx);
-        let open = div()
-            .id("start-open")
-            .min_w_0()
-            .flex()
-            .items_center()
-            .gap_1p5()
-            .px_2p5()
-            .py_1p5()
-            .rounded(px(RADIUS_MD))
-            .text_size(px(13.))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(ui.accent_text)
-            .hover(|style| style.bg(ui.accent_soft))
-            .active(|style| style.bg(ui.pressed))
-            .child(icon(IconName::FolderOpen, ui.accent_text).size(px(16.)))
-            .child(div().min_w_0().truncate().child(tr("Open Project")))
+        let open = shelf_button("start-open", IconName::FolderOpen, tr("Open Project"), ui)
             .on_click(cx.listener(|_, _, _, cx| cx.emit(StartPageEvent::PickProject)));
+        let new = shelf_button(
+            "start-new",
+            IconName::FolderPlus,
+            tr("Start a New Project"),
+            ui,
+        )
+        .on_click(cx.listener(|_, _, _, cx| cx.emit(StartPageEvent::NewProject)));
         let bar = div()
             .flex()
             .items_center()
@@ -84,7 +76,8 @@ impl StartPage {
             .child(chats)
             .child(projects)
             .child(div().flex_1())
-            .child(ringed(open, self.is_on(Stop::OpenProject, window), ui));
+            .child(ringed(open, self.is_on(Stop::OpenProject, window), ui))
+            .child(ringed(new, self.is_on(Stop::NewProject, window), ui));
         div()
             .w_full()
             .flex()
@@ -348,4 +341,29 @@ fn time(label: Option<String>, ui: UiColors) -> Div {
         .text_size(px(theme::TEXT_SM))
         .text_color(ui.text_muted)
         .children(label)
+}
+
+/// A button at the right end of the lists' bar.
+fn shelf_button(
+    id: &'static str,
+    name: IconName,
+    label: &'static str,
+    ui: UiColors,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .min_w_0()
+        .flex()
+        .items_center()
+        .gap_1p5()
+        .px_2p5()
+        .py_1p5()
+        .rounded(px(RADIUS_MD))
+        .text_size(px(13.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(ui.accent_text)
+        .hover(move |style| style.bg(ui.accent_soft))
+        .active(move |style| style.bg(ui.pressed))
+        .child(icon(name, ui.accent_text).flex_none().size(px(16.)))
+        .child(div().min_w_0().truncate().child(label))
 }
