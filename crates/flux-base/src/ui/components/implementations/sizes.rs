@@ -29,7 +29,7 @@ pub const STATUS_BAR_HEIGHT: f32 = 29.;
 /// The height of a button: an icon one (a square), a toggle, one with a label.
 pub const ICON_BUTTON_SIZE: f32 = 28.;
 
-/// Dialogs and search windows open this far from the top of the window, under the title bar.
+/// A tall dialog begins under the title bar, no closer to it than this.
 pub const DIALOG_TOP: f32 = TITLE_BAR_HEIGHT + 32.;
 
 /// The margin a dialog keeps above the status bar; a dialog is never lower than the minimum.
@@ -37,7 +37,7 @@ const DIALOG_MARGIN: f32 = 16.;
 
 const DIALOG_MIN_HEIGHT: f32 = 240.;
 
-/// The height of a dialog under the title bar: its own, unless a small window — or a large interface
+/// The height of a dialog in the middle of the window: its own, unless a small window — or a large interface
 /// scale (part 10.4), which makes the window logically smaller — leaves less room above the status
 /// bar.
 pub fn dialog_height(preferred: f32, window: &Window) -> f32 {

@@ -172,13 +172,17 @@ impl UiColors {
         Hsla { a: alpha, ..color }
     }
 
-    /// The color of a label on a solid accent fill (a primary button): `on_accent`, unless the theme
-    /// has one that doesn't read there — made for a knob or a tick, as Flux Night's — then black or
-    /// white, whichever reads better.
+    /// The color of a label on a solid accent fill (a primary button): [`Self::label_on`] it.
     pub fn accent_label(&self) -> Hsla {
+        self.label_on(self.accent)
+    }
+
+    /// The color of a label on a solid `fill`: `on_accent`, unless the theme has one that doesn't read there — made for a
+    /// knob or a tick, as Flux Night's — then black or white, whichever reads better.
+    pub fn label_on(&self, fill: Hsla) -> Hsla {
         /// The least contrast of a large or bold text (WCAG).
         const LEAST: f32 = 3.;
-        let against = |color: Hsla| contrast(color, self.accent);
+        let against = |color: Hsla| contrast(color, fill);
         if against(self.on_accent) >= LEAST {
             return self.on_accent;
         }
@@ -218,6 +222,7 @@ mod tests {
             assert_eq!(native.accent_label(), native.on_accent);
             for ui in [native, Theme::base(appearance).ui] {
                 assert!(contrast(ui.accent_label(), ui.accent) >= 3.);
+                assert!(contrast(ui.label_on(ui.error), ui.error) >= 3.);
             }
         }
     }

@@ -10,13 +10,15 @@ pub(in crate::ui::context_menu) enum Item {
         /// A switch's state, shown with a check mark (the editor's Soft-Wrap); `None` — not a
         /// switch.
         checked: Option<bool>,
-        /// Optional leading icon with color (e.g. agent glyphs in menus).
-        icon: Option<(IconName, gpui::Hsla)>,
+        /// The icon before the label; without a color of its own (an agent's sign) it is muted.
+        icon: Option<(IconName, Option<gpui::Hsla>)>,
+        /// It takes something away for good: red.
+        danger: bool,
     },
     Separator,
     Submenu {
         label: SharedString,
         items: Vec<Item>,
-        icon: Option<(IconName, gpui::Hsla)>,
+        icon: Option<(IconName, Option<gpui::Hsla>)>,
     },
 }

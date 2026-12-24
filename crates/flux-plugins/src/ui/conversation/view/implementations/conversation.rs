@@ -34,9 +34,9 @@ use crate::media::image_view::ImageSource;
 use crate::model::conversation::markup;
 use crate::model::conversation::view::{
     Mark, TranscriptOverlay, code_parts, code_parts_changed, file_size, fit, format_marks,
-    insertion_index, is_picture, is_web_link, layout_same, link_marks, local_seconds, message_text,
-    offers, position, quote, row_flags, select_key, selectable_texts, shown_addresses,
-    sticker_only, stretch, styling, unix_now,
+    insertion_index, is_picture, is_web_link, layout_same, local_seconds, message_text, offers,
+    position, quote, row_flags, select_key, selectable_texts, shown_addresses, sticker_only,
+    stretch, styling, unix_now,
 };
 use crate::services::conversation::view::{
     blurred_preview, can_attach, copy_part, dirs_downloads, part_path, save_pasted,
@@ -45,9 +45,9 @@ use crate::ui::conversation::view::{
     CONTEXT, CancelEdit, ClearSelection, Code, Conversation, ConversationEvent, CopySelection,
     FIELD_CONTEXT, FormatBold, FormatItalic, FormatLink, FormatMonospace, FormatSpoiler,
     FormatStrikethrough, Look, Menu, Send, ShowFieldMenu, TEXT_SIZE, Viewer, day_divider,
-    drag_listener, field_bar, loading_pill, natural_width, open_with_system, quote_block,
-    quote_lines, render_avatar, render_meta, render_notice, render_picture, reveal_path, rich_runs,
-    unread_divider, window_active,
+    drag_listener, field_bar, link_dialog, loading_pill, natural_width, open_with_system,
+    quote_block, quote_lines, render_avatar, render_meta, render_notice, render_picture,
+    reveal_path, rich_runs, unread_divider, window_active,
 };
 use crate::ui::conversation::{keyboard, media, panel, poll, selecting};
 
@@ -1420,29 +1420,7 @@ impl Conversation {
         let selected = self.input.read(cx).selected_range();
         let input = self.input.downgrade();
         (cx.global::<crate::PluginHost>().toggle_input)(
-            Box::new(move |window, cx| {
-                crate::base::input_dialog::InputDialog::new(tr("Link"), "https://", window, cx)
-                    .confirm_label(tr("Insert"))
-                    .validate(
-                        |text, _, _| {
-                            if text.is_empty() {
-                                Err(tr("Enter an address").into())
-                            } else {
-                                Ok(())
-                            }
-                        },
-                        cx,
-                    )
-                    .on_confirm(move |address, _, window, cx| {
-                        input
-                            .update(cx, |input, cx| {
-                                let edit = link_marks(&input.text(), selected, &address);
-                                input.replace_selecting(edit.range, &edit.text, edit.selected, cx);
-                                window.focus(&input.focus_handle(cx));
-                            })
-                            .ok();
-                    })
-            }),
+            Box::new(move |window, cx| link_dialog(input, selected, window, cx)),
             window,
             cx,
         );

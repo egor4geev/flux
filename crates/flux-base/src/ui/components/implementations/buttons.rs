@@ -324,6 +324,26 @@ pub fn primary_button(
     enabled: bool,
     ui: UiColors,
 ) -> Stateful<Div> {
+    filled_button(id, label, ui.accent, enabled, ui)
+}
+
+/// The main button of a question about something that doesn't come back (Delete, Roll Back): solid red.
+pub fn danger_button(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<SharedString>,
+    enabled: bool,
+    ui: UiColors,
+) -> Stateful<Div> {
+    filled_button(id, label, ui.error, enabled, ui)
+}
+
+fn filled_button(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<SharedString>,
+    fill: Hsla,
+    enabled: bool,
+    ui: UiColors,
+) -> Stateful<Div> {
     div()
         .id(id)
         .flex_none()
@@ -333,16 +353,16 @@ pub fn primary_button(
         .items_center()
         .whitespace_nowrap()
         .rounded(px(RADIUS_SM))
-        .bg(ui.accent)
+        .bg(fill)
         .text_size(px(BUTTON_TEXT))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(ui.accent_label())
+        .text_color(ui.label_on(fill))
         .when(enabled, move |button| {
             button
                 .cursor_pointer()
-                .hover(move |style| style.bg(motion::mix(ui.accent, gpui::black(), 0.07)))
+                .hover(move |style| style.bg(motion::mix(fill, gpui::black(), 0.07)))
                 .active(move |style| {
-                    motion::press(style.bg(motion::mix(ui.accent, gpui::black(), 0.14)))
+                    motion::press(style.bg(motion::mix(fill, gpui::black(), 0.14)))
                 })
         })
         .when(!enabled, |button| button.opacity(UNAVAILABLE_OPACITY))

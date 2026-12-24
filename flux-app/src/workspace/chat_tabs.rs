@@ -99,6 +99,7 @@ impl Workspace {
         let old = session.read(cx).title().to_string();
         self.toggle_dialog(window, cx, move |window, cx| {
             crate::base::input_dialog::InputDialog::new(
+                IconName::Pencil,
                 tr("Rename Session"),
                 tr("Session name"),
                 window,

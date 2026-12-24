@@ -8,6 +8,7 @@ use crate::services::stash::conflicted_names;
 use crate::{self as git, GitStore};
 use flux_base::dialog::Dialog;
 use flux_base::i18n::{tr, trf, trn};
+use flux_base::icons::IconName;
 use flux_base::input_dialog::InputDialog;
 use flux_base::notifications::Notification;
 
@@ -195,50 +196,57 @@ pub fn unstash_to_branch_dialog(
 ) -> InputDialog {
     let refs = git.read(cx).refs(repo);
     let subtitle = trf("from {0}", &[&stash_label(&stash)]);
-    InputDialog::new(tr("Unstash as Branch"), tr("Branch name"), window, cx)
-        .subtitle(subtitle)
-        .confirm_label(tr("Create Branch"))
-        .validate(
-            move |name, _, _| {
-                flux_git::check_branch_name(name)
-                    .map_err(|reason| SharedString::from(tr(reason).to_string()))?;
-                if refs.local(name).is_some() {
-                    return Err(trf("Branch “{0}” already exists", &[&name]).into());
-                }
-                Ok(())
-            },
-            cx,
-        )
-        .on_confirm(move |name, _, window, cx| {
-            let task = git.update(cx, |git, cx| git.stash_branch(repo, &stash.oid, &name, cx));
-            window
-                .spawn(cx, async move |cx| {
-                    let result = task.await;
-                    match result {
-                        Ok(Outcome::Conflicts) => {
-                            report_unstash(&git, repo, &stash, true, result, cx).await
-                        }
-                        Ok(_) => {
-                            git.update(cx, |git, cx| {
-                                git.notify(
-                                    Notification::success(trf(
-                                        "Checked out a new branch {0}",
-                                        &[&name],
-                                    ))
-                                    .body(trf("with the changes of {0}", &[&stash_label(&stash)])),
-                                    cx,
-                                )
-                            })
-                            .ok();
-                        }
-                        Err(err) => {
-                            git.update(cx, |git, cx| {
-                                git.notify_error(tr("Couldn't unstash as a branch"), &err, cx)
-                            })
-                            .ok();
-                        }
+    InputDialog::new(
+        IconName::Branch,
+        tr("Unstash as Branch"),
+        tr("Branch name"),
+        window,
+        cx,
+    )
+    .placeholder("feature/…", cx)
+    .note(subtitle, &[])
+    .confirm_label(tr("Create Branch"))
+    .validate(
+        move |name, _, _| {
+            flux_git::check_branch_name(name)
+                .map_err(|reason| SharedString::from(tr(reason).to_string()))?;
+            if refs.local(name).is_some() {
+                return Err(trf("Branch “{0}” already exists", &[&name]).into());
+            }
+            Ok(())
+        },
+        cx,
+    )
+    .on_confirm(move |name, _, window, cx| {
+        let task = git.update(cx, |git, cx| git.stash_branch(repo, &stash.oid, &name, cx));
+        window
+            .spawn(cx, async move |cx| {
+                let result = task.await;
+                match result {
+                    Ok(Outcome::Conflicts) => {
+                        report_unstash(&git, repo, &stash, true, result, cx).await
                     }
-                })
-                .detach();
-        })
+                    Ok(_) => {
+                        git.update(cx, |git, cx| {
+                            git.notify(
+                                Notification::success(trf(
+                                    "Checked out a new branch {0}",
+                                    &[&name],
+                                ))
+                                .body(trf("with the changes of {0}", &[&stash_label(&stash)])),
+                                cx,
+                            )
+                        })
+                        .ok();
+                    }
+                    Err(err) => {
+                        git.update(cx, |git, cx| {
+                            git.notify_error(tr("Couldn't unstash as a branch"), &err, cx)
+                        })
+                        .ok();
+                    }
+                }
+            })
+            .detach();
+    })
 }

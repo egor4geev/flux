@@ -8,6 +8,7 @@ use crate::GitStore;
 use crate::model::branches::dialogs::rename_error;
 use crate::ui::branches::dialogs::{notify, notify_error, titled};
 use flux_base::i18n::{tr, trf};
+use flux_base::icons::IconName;
 use flux_base::input_dialog::InputDialog;
 use flux_base::notifications::Notification;
 
@@ -31,7 +32,7 @@ pub fn rename_dialog(
         .map(|branch| branch.name.clone())
         .collect();
     let title = trf("Rename '{0}'", &[&old]);
-    let mut dialog = InputDialog::new(title, tr("New name"), window, cx)
+    let mut dialog = InputDialog::new(IconName::Pencil, title, tr("New name"), window, cx)
         .text(&old, cx)
         .confirm_label(tr("Rename"));
     if has_upstream {

@@ -42,11 +42,9 @@ fn	155	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer
 fn	175	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::user
 fn	108	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::user_text
 fn	165	crates/flux-base/src/model/markdown/implementations/inline_parsing.rs	inline
-fn	155	crates/flux-base/src/ui/context_menu/implementations/context_menu.rs	<ContextMenu as Render>::render
-fn	142	crates/flux-base/src/ui/dialog/implementations/dialog_layer.rs	DialogLayer::render_card
+fn	120	crates/flux-base/src/ui/context_menu/implementations/context_menu.rs	<ContextMenu as Render>::render
 fn	110	crates/flux-base/src/ui/input/implementations/input_element.rs	<InputElement as Element>::prepaint
 fn	133	crates/flux-base/src/ui/input/implementations/text_input.rs	<TextInput as Render>::render
-fn	104	crates/flux-base/src/ui/input_dialog/implementations/input_dialog.rs	<InputDialog as Render>::render
 fn	136	crates/flux-base/src/ui/notifications/implementations/notifications.rs	Notifications::render_card
 fn	103	crates/flux-base/src/ui/picker/implementations/picker.rs	<Picker<D> as Render>::render
 fn	108	crates/flux-base/src/ui/prompt_input/field/implementations/prompt_element.rs	<PromptElement as Element>::prepaint
@@ -256,7 +254,7 @@ fn	197	crates/flux-plugins/src/ui/conversation/media/implementations/media_state
 fn	183	crates/flux-plugins/src/ui/conversation/media/implementations/media_state.rs	Media::render_voice
 fn	104	crates/flux-plugins/src/ui/conversation/pinned/implementations/conversation.rs	Conversation::render_pinned_bar
 fn	133	crates/flux-plugins/src/ui/conversation/poll/implementations/conversation.rs	Conversation::render_poll
-file	3223	crates/flux-plugins/src/ui/conversation/view/implementations/conversation.rs
+file	3201	crates/flux-plugins/src/ui/conversation/view/implementations/conversation.rs
 fn	167	crates/flux-plugins/src/ui/conversation/view/implementations/conversation.rs	<Conversation as Render>::render
 fn	129	crates/flux-plugins/src/ui/conversation/view/implementations/conversation.rs	Conversation::apply
 fn	343	crates/flux-plugins/src/ui/conversation/view/implementations/conversation.rs	Conversation::render_composer

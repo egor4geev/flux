@@ -1,7 +1,7 @@
 use gpui::{Action, SharedString};
 
 use crate::icons::IconName;
-use crate::ui::context_menu::{Item, Submenu, push_separator};
+use crate::ui::context_menu::{Item, Submenu, push_separator, set_danger, set_icon};
 
 impl Submenu {
     pub fn entry(self, label: impl Into<SharedString>, action: impl Action) -> Self {
@@ -31,7 +31,20 @@ impl Submenu {
             enabled,
             checked: None,
             icon: None,
+            danger: false,
         });
+        self
+    }
+
+    /// The icon of the entry added last.
+    pub fn icon(mut self, name: IconName) -> Self {
+        set_icon(&mut self.items, name);
+        self
+    }
+
+    /// The entry added last takes something away for good: it is red.
+    pub fn danger(mut self) -> Self {
+        set_danger(&mut self.items);
         self
     }
 
@@ -48,7 +61,8 @@ impl Submenu {
             action: Box::new(action),
             enabled: true,
             checked: None,
-            icon: Some((glyph, color)),
+            icon: Some((glyph, Some(color))),
+            danger: false,
         });
         self
     }
@@ -66,6 +80,7 @@ impl Submenu {
             enabled: true,
             checked: Some(checked),
             icon: None,
+            danger: false,
         });
         self
     }

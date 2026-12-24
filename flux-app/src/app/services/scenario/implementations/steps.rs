@@ -247,7 +247,7 @@ fn run_step(step: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration 
     let mut handled = true;
     for keystroke in keystrokes {
         handled &= window
-            .update(cx, |_, window, cx| window.dispatch_keystroke(keystroke, cx))
+            .update(cx, |_, window, cx| press_key(keystroke, window, cx))
             .unwrap_or(false);
     }
     println!(
@@ -255,6 +255,18 @@ fn run_step(step: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration 
         if handled { "handled" } else { "ignored" }
     );
     STEP_PAUSE
+}
+
+/// The key goes down and comes up again, as under a finger: ↵ and Space press a focused control on the way up. With ⌘
+/// held, macOS says nothing of the way up.
+fn press_key(keystroke: Keystroke, window: &mut gpui::Window, cx: &mut gpui::App) -> bool {
+    let up = keystroke.clone();
+    let handled = window.dispatch_keystroke(keystroke, cx);
+    if !up.modifiers.platform {
+        let up = gpui::KeyUpEvent { keystroke: up };
+        window.dispatch_event(gpui::PlatformInput::KeyUp(up), cx);
+    }
+    handled
 }
 
 /// `x,y` in window pixels.

@@ -10,6 +10,7 @@ impl Dialog {
     pub fn new(level: PromptLevel, title: impl Into<SharedString>) -> Self {
         Self {
             level,
+            icon: None,
             title: title.into(),
             message: None,
             details: None,
@@ -30,6 +31,12 @@ impl Dialog {
     #[allow(dead_code)] // Kept with info and warning: every level has a constructor.
     pub fn critical(title: impl Into<SharedString>) -> Self {
         Self::new(PromptLevel::Critical, title)
+    }
+
+    /// What the question is about, instead of the sign of its level.
+    pub fn icon(mut self, icon: IconName) -> Self {
+        self.icon = Some(icon);
+        self
     }
 
     pub fn message(mut self, message: impl Into<SharedString>) -> Self {
@@ -149,6 +156,16 @@ impl Dialog {
         }
         right.extend(indices(ButtonRole::Primary));
         (left, right)
+    }
+
+    /// The destructive button of a dialog that has no main one ("Delete"): it is the dialog's action.
+    pub(in crate::ui::dialog) fn main_danger(&self) -> Option<usize> {
+        if self.has(ButtonRole::Primary) {
+            return None;
+        }
+        self.buttons
+            .iter()
+            .rposition(|button| button.role == ButtonRole::Danger)
     }
 
     /// The button focused first: the main one, else Cancel, else the rightmost.

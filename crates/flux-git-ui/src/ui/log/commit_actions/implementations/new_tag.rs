@@ -7,6 +7,7 @@ use crate::GitStore;
 use crate::model::log::commit_actions::short;
 use crate::ui::log::commit_actions::{notify, notify_error};
 use flux_base::i18n::{tr, trf};
+use flux_base::icons::IconName;
 use flux_base::input_dialog::InputDialog;
 use flux_base::notifications::Notification;
 
@@ -21,8 +22,9 @@ pub fn new_tag_dialog(
     cx: &mut Context<InputDialog>,
 ) -> InputDialog {
     let validate_git = git.clone();
-    InputDialog::new(tr("New Tag"), tr("Tag name"), window, cx)
-        .subtitle(trf("at {0}", &[&short(&oid)]))
+    InputDialog::new(IconName::Tag, tr("New Tag"), tr("Tag name"), window, cx)
+        .placeholder("v1.0.0", cx)
+        .note(trf("at {0}", &[&short(&oid)]), &[&short(&oid)])
         .checkbox(tr("Overwrite existing tag"), false)
         .confirm_label(tr("Create"))
         .validate(

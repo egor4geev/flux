@@ -1,11 +1,14 @@
 use gpui::{PromptLevel, SharedString};
 
+use crate::icons::IconName;
 use crate::ui::dialog::{DialogButton, DialogPoint};
 
 /// A question or a message.
 #[derive(Debug, Clone)]
 pub struct Dialog {
     pub level: PromptLevel,
+    /// The icon at the title, in the color of the level; the level's own without it.
+    pub icon: Option<IconName>,
     pub title: SharedString,
     /// Text under the title (wraps).
     pub message: Option<SharedString>,

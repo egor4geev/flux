@@ -3,31 +3,24 @@ use std::time::Instant;
 
 use gpui::prelude::*;
 use gpui::{
-    App, ClickEvent, ClipboardItem, Context, Entity, FocusHandle, Focusable, FontWeight,
-    IntoElement, PromptLevel, PromptResponse, Render, ScrollHandle, SharedString, Window, div, px,
+    App, ClickEvent, ClipboardItem, Context, Entity, FocusHandle, Focusable, IntoElement,
+    PromptLevel, PromptResponse, Render, ScrollHandle, SharedString, Window, div, px,
 };
 
 use crate::api::ButtonRole;
-use crate::components::{self as ui, CheckState, RADIUS_MD};
+use crate::components::{self as ui, RADIUS_MD};
 use crate::i18n::tr;
 use crate::icons::{IconName, icon};
 use crate::motion;
+use crate::sheet::{self, Sheet, SheetButton, SheetTone};
 use crate::theme::{self, Theme, UiColors};
 use crate::ui::dialog::{
-    Answered, Backdrop, Cancel, Confirm, CopyDetails, Dialog, DialogButton, DialogLayer, LAYERS,
-    NextButton, PressDanger, PreviousButton, Queued, REATTACH, Reattach, Request, Ticket,
+    Answered, Backdrop, Cancel, Confirm, CopyDetails, Dialog, DialogLayer, LAYERS, NextButton,
+    PressDanger, PreviousButton, Queued, REATTACH, Reattach, Request, Ticket,
 };
-
-/// Width of a dialog, and of one with details.
-const WIDTH: f32 = 420.;
-
-const WIDE: f32 = 560.;
 
 /// The details scroll beyond this height.
 const DETAILS_HEIGHT: f32 = 220.;
-
-/// The dialog's top edge: under the title bar, a little lower, as a sheet.
-const TOP: f32 = ui::TITLE_BAR_HEIGHT + 64.;
 
 /// The answer of a dialog closed by Esc without a Cancel button.
 const DISMISSED: usize = usize::MAX;
@@ -225,27 +218,31 @@ impl DialogLayer {
         }
     }
 
-    fn render_button(
+    /// The button `index` of `dialog`, with the ring while it is the `selected` one.
+    fn button(
         &self,
+        dialog: &Dialog,
         index: usize,
-        button: &DialogButton,
-        selected: bool,
+        left: bool,
+        selected: Option<usize>,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let ui = Theme::ui(cx);
-        let id = ("dialog-button", index);
-        let element = match button.role {
-            ButtonRole::Primary => ui::primary_button(id, button.label.clone(), true, ui),
-            ButtonRole::Danger => ui::text_button(id, button.label.clone(), true, ui),
-            ButtonRole::Normal | ButtonRole::Cancel => {
-                ui::text_button(id, button.label.clone(), false, ui)
-            }
+    ) -> SheetButton {
+        let button = &dialog.buttons[index];
+        let press =
+            cx.listener(move |this, _: &ClickEvent, window, cx| this.answer(index, window, cx));
+        let main = button.role == ButtonRole::Primary || dialog.main_danger() == Some(index);
+        let drawn = if main {
+            SheetButton::main(button.label.clone(), press)
+        } else {
+            SheetButton::new(button.label.clone(), press)
         };
-        let element = element.h(px(30.)).px(px(14.));
-        // The ring moves with ← → and Tab: it comes in around the next button as the last fades.
-        ui::focus_halo(element, ("dialog-button-ring", index), selected, ui).on_click(
-            cx.listener(move |this, _: &ClickEvent, window, cx| this.answer(index, window, cx)),
-        )
+        let drawn = drawn.ring(selected == Some(index));
+        let drawn = if button.role == ButtonRole::Danger {
+            drawn.danger()
+        } else {
+            drawn
+        };
+        if left { drawn.left() } else { drawn }
     }
 
     fn render_details(
@@ -256,7 +253,6 @@ impl DialogLayer {
     ) -> impl IntoElement + use<> {
         div()
             .relative()
-            .mt_3()
             .rounded(px(RADIUS_MD))
             .border_1()
             .border_color(ui.input_border)
@@ -306,156 +302,111 @@ impl DialogLayer {
         dialog: &Dialog,
         selected: Option<usize>,
         dont_ask_again: bool,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         let ui = Theme::ui(cx);
-        let (glyph, color) = match dialog.level {
-            PromptLevel::Info => (IconName::Info, ui.info),
-            PromptLevel::Warning => (IconName::Warning, ui.warning),
-            PromptLevel::Critical => (IconName::Error, ui.error),
+        let (glyph, tone) = match dialog.level {
+            PromptLevel::Info => (IconName::Info, SheetTone::Action),
+            PromptLevel::Warning => (IconName::Warning, SheetTone::Question),
+            PromptLevel::Critical => (IconName::Error, SheetTone::Error),
         };
-        let (left, right) = dialog.display_order();
-        let buttons = |indices: Vec<usize>, this: &Self, cx: &mut Context<Self>| {
-            indices
-                .into_iter()
-                .map(|index| {
-                    this.render_button(index, &dialog.buttons[index], selected == Some(index), cx)
-                        .into_any_element()
-                })
-                .collect::<Vec<_>>()
+        let width = if dialog.details.is_some() {
+            sheet::MIDDLE
+        } else {
+            sheet::WIDTH
         };
-        let left = buttons(left, self, cx);
-        let right = buttons(right, self, cx);
+        let paragraphs = dialog.message.iter().flat_map(|message| {
+            message
+                .split("\n\n")
+                .map(|paragraph| sheet::text(paragraph.to_string(), ui))
+        });
         let details = dialog
             .details
             .as_ref()
             .map(|details| self.render_details(details, ui, cx));
-        let points = (!dialog.points.is_empty()).then(|| {
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .pb_1()
-                .children(dialog.points.iter().map(|point| {
-                    let (glyph, text) = if point.warning {
-                        (ui.warning, ui.warning)
-                    } else {
-                        (ui.accent_text, ui.foreground)
-                    };
-                    div()
-                        .flex()
-                        .items_start()
-                        .gap_2()
-                        .child(
-                            div()
-                                .flex_none()
-                                .pt(px(2.))
-                                .child(icon(point.icon, glyph).size(px(14.))),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_color(text)
-                                .child(point.text.clone()),
-                        )
-                }))
-        });
         let dont_ask = dialog.dont_ask_again.then(|| {
-            div()
-                .id("dialog-dont-ask")
-                .mt_4()
-                .flex()
-                .items_center()
-                .gap_1p5()
-                .cursor_pointer()
-                .text_size(px(theme::TEXT_SM))
-                .text_color(ui.text_muted)
-                .hover(move |style| style.text_color(ui.foreground))
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                    this.dont_ask_again = !this.dont_ask_again;
-                    cx.notify();
-                }))
-                .child(ui::checkbox(
-                    "dialog-dont-ask-box",
-                    CheckState::from_bool(dont_ask_again),
-                    ui,
-                ))
-                .child(tr("Don’t ask again"))
+            sheet::check(
+                "dialog-dont-ask",
+                tr("Don’t ask again"),
+                None,
+                dont_ask_again,
+                ui,
+            )
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.dont_ask_again = !this.dont_ask_again;
+                cx.notify();
+            }))
         });
-        let width = if dialog.details.is_some() {
-            WIDE
-        } else {
-            WIDTH
-        };
-        ui::popover(ui)
-            .w(px(width))
-            .max_w(gpui::relative(0.9))
-            .p_5()
-            .flex()
-            .flex_col()
-            // Clicks on the dialog stay on it.
-            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(
-                div()
-                    .flex()
-                    .gap_3()
-                    .child(
-                        div()
-                            .flex_none()
-                            .pt(px(1.))
-                            .child(icon(glyph, color).size(px(20.))),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap_1p5()
-                            .child(
-                                div()
-                                    .text_size(px(theme::TEXT_LG))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(dialog.title.clone()),
-                            )
-                            .children(dialog.message.clone().map(|message| {
-                                div().text_color(ui.text_muted).children(
-                                    message
-                                        .split("\n\n")
-                                        .map(|paragraph| div().pb_1().child(paragraph.to_string()))
-                                        .collect::<Vec<_>>(),
-                                )
-                            }))
-                            .children(points)
-                            .children(details)
-                            .children(dont_ask),
-                    ),
-            )
-            .child(
-                div()
-                    .mt_5()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .children(left)
-                    .child(div().flex_1())
-                    .children(right),
-            )
+        let mut card = Sheet::new(dialog.icon.unwrap_or(glyph), dialog.title.clone())
+            .tone(tone)
+            .width(width)
+            .children(paragraphs)
+            .children(points(dialog, ui))
+            .children(details)
+            .children(dont_ask);
+        if let Some(cancel) = dialog
+            .cancel_button()
+            .or(dialog.buttons.is_empty().then_some(DISMISSED))
+        {
+            card =
+                card.on_close(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.answer(cancel, window, cx)
+                }));
+        }
+        let (left, right) = dialog.display_order();
+        for index in left {
+            card = card.button(self.button(dialog, index, true, selected, cx));
+        }
+        for index in right {
+            card = card.button(self.button(dialog, index, false, selected, cx));
+        }
+        card.draw(window, cx)
     }
 
-    /// A card in its place: under the title bar, in the middle of the window. Cards are placed
-    /// alone, so one leaving and the next coming overlap.
+    /// A card in its place: in the middle of the window. Cards are placed alone, so one leaving and the next coming
+    /// overlap.
     fn place(card: impl IntoElement) -> gpui::Div {
         div()
             .absolute()
-            .top(px(TOP))
-            .left_0()
-            .right_0()
+            .inset_0()
             .flex()
+            .items_center()
             .justify_center()
             .child(card)
     }
+}
+
+/// The lines with an icon under the message (a plugin's permissions).
+fn points(dialog: &Dialog, ui: UiColors) -> Option<gpui::Div> {
+    if dialog.points.is_empty() {
+        return None;
+    }
+    let lines = dialog.points.iter().map(|point| {
+        let (glyph, text) = if point.warning {
+            (ui.warning, ui.warning)
+        } else {
+            (ui.accent_text, ui.foreground)
+        };
+        div()
+            .flex()
+            .items_start()
+            .gap_2()
+            .child(
+                div()
+                    .flex_none()
+                    .pt(px(2.))
+                    .child(icon(point.icon, glyph).size(px(14.))),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_color(text)
+                    .child(point.text.clone()),
+            )
+    });
+    Some(div().flex().flex_col().gap_1().children(lines))
 }
 
 impl Render for DialogLayer {
@@ -505,6 +456,7 @@ impl Render for DialogLayer {
                 &answered.dialog,
                 answered.selected,
                 answered.dont_ask_again,
+                window,
                 cx,
             );
             let card = div().id(("dialog-leaving", answered.key)).child(card);
@@ -515,7 +467,7 @@ impl Render for DialogLayer {
             ))));
         }
         if let Some((dialog, key)) = shown {
-            let card = self.render_card(&dialog, self.selected, self.dont_ask_again, cx);
+            let card = self.render_card(&dialog, self.selected, self.dont_ask_again, window, cx);
             root = root.child(Self::place(
                 motion::Appear::dialog().apply(("dialog", key), card),
             ));

@@ -58,6 +58,7 @@ mod ui {
     pub mod prompt_input;
     pub mod region_guard;
     pub mod selection;
+    pub mod sheet;
     pub mod tab_strip;
 }
 /// System motion preferences and the scenario speed override,
@@ -86,7 +87,7 @@ pub use ui::dragged_entry::DraggedEntry;
 
 pub use ui::{
     components, context_menu, dialog, find_bar, input, input_dialog, landscape, notifications,
-    picker, popup, tab_strip,
+    picker, popup, sheet, tab_strip,
 };
 
 /// The parameters of Settings: what they are and the rows that show them.

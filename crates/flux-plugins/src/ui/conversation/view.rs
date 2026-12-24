@@ -100,6 +100,7 @@ pub(super) use implementations::conversation::{
     COLUMN_PADDING, COLUMN_WIDTH, LINE_HEIGHT, PHOTO_HEIGHT, PHOTO_WIDTH, VISIBLE_EVERY,
 };
 pub use implementations::file_access::{open_with_system, reveal_path};
+use implementations::links::link_dialog;
 pub(super) use implementations::links::rich_runs;
 pub(super) use implementations::measurement::TEXT_SIZE;
 use implementations::measurement::natural_width;

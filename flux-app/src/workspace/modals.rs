@@ -18,9 +18,6 @@ use crate::editor::find_bar::FindBar;
 use crate::search::project_search::{ProjectSearch, ProjectSearchEvent};
 use crate::search::recent_files;
 
-/// Offset of a dialog from the top of the window.
-const MODAL_TOP: f32 = TITLE_BAR_HEIGHT + 32.;
-
 /// Offset of a popup (the palette, the file finder, Quick Switch) from the top of the window: a
 /// share of its height, within the limits — under the title bar, and not too low in a tall window.
 const POPUP_TOP_SHARE: f32 = 0.13;
@@ -47,8 +44,7 @@ impl Workspace {
         self.open_modal(ModalKind::Popup, window, cx, build)
     }
 
-    /// [`Self::toggle_modal`] for a dialog ([`ModalKind::Dialog`]): modal to the window, centered
-    /// under the title bar.
+    /// [`Self::toggle_modal`] for a dialog ([`ModalKind::Dialog`]): modal to the window, in the middle of it.
     pub fn toggle_dialog<V: ManagedView>(
         &mut self,
         window: &mut Window,
@@ -531,7 +527,7 @@ impl Workspace {
             let view = crate::base::motion::leaving_style(view, progress, Self::modal_origin(over));
             layers.push(Self::place_modal(
                 over,
-                MODAL_TOP,
+                POPUP_TOP_MIN,
                 crate::base::motion::inert(view),
             ));
         }
@@ -542,7 +538,7 @@ impl Workspace {
                 .child(over.view.clone());
             let view = crate::base::motion::Appear::dialog()
                 .apply(("over", over.view.entity_id().as_u64()), view);
-            layers.push(Self::place_modal(over, MODAL_TOP, view));
+            layers.push(Self::place_modal(over, POPUP_TOP_MIN, view));
         }
         layers
     }
@@ -559,9 +555,8 @@ impl Workspace {
         }
     }
 
-    /// An overlay window's place: a dialog under the title bar in the middle (over the backdrop),
-    /// a viewer over everything under the title bar, a popup at its anchor or `popup_top` from the
-    /// top of the window.
+    /// An overlay window's place: a dialog in the middle of the window (over the backdrop), a viewer over
+    /// everything under the title bar, a popup at its anchor or `popup_top` from the top of the window.
     pub(super) fn place_modal(modal: &Modal, popup_top: f32, view: impl IntoElement) -> AnyElement {
         if modal.kind == ModalKind::Viewer {
             return div()
@@ -576,13 +571,10 @@ impl Workspace {
         if modal.kind == ModalKind::Dialog {
             return div()
                 .absolute()
-                .top(px(TITLE_BAR_HEIGHT))
-                .bottom_0()
-                .left_0()
-                .right_0()
+                .inset_0()
                 .flex()
+                .items_center()
                 .justify_center()
-                .pt(px(MODAL_TOP - TITLE_BAR_HEIGHT))
                 .child(view)
                 .into_any_element();
         }

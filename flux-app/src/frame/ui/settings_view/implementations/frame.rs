@@ -34,9 +34,6 @@ const LOW: f32 = 600.;
 /// than.
 const TOP: f32 = 56.;
 
-/// Where the dialogs begin (`Workspace`'s modal layer).
-const DIALOG_TOP: f32 = 80.;
-
 /// A window narrower than this has a narrower sidebar and margins.
 const NARROW: f32 = 760.;
 
@@ -359,7 +356,8 @@ impl Render for SettingsView {
                 this.go(Section::Memory, None, window, cx)
             }))
             .text_size(px(TEXT_SIZE))
-            .mt(px(TOP - DIALOG_TOP))
+            // Dialogs stand in the middle of the window; this one is between the title bar and the status bar.
+            .mt(px(TOP - bottom))
             .w(px(width))
             .h(px(height))
             .child(self.render_header(cx))

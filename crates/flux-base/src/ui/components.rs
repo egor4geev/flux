@@ -45,10 +45,12 @@ mod implementations {
 
 pub use enums::check_state::CheckState;
 pub use enums::notice_kind::NoticeKind;
+pub use implementations::buttons::UNAVAILABLE_OPACITY;
 pub use implementations::buttons::available;
 pub use implementations::buttons::busy_button;
 pub use implementations::buttons::copy_button;
 pub use implementations::buttons::copy_text_button;
+pub use implementations::buttons::danger_button;
 pub use implementations::buttons::icon_button;
 pub use implementations::buttons::icon_button_plugin;
 pub use implementations::buttons::primary_button;

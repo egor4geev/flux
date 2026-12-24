@@ -60,7 +60,7 @@ pub use structs::submenu::Submenu;
 use enums::item::Item;
 use implementations::context_menu::MENU_PADDING;
 use implementations::menu_geometry::{child_origin, place, step};
-use implementations::menu_items::{has_switches, push_separator};
+use implementations::menu_items::{has_marks, push_separator, set_danger, set_icon};
 use structs::geometry::Geometry;
 use structs::menu_slot::{MenuSlot, Shown};
 use structs::open::Open;
