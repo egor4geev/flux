@@ -5,12 +5,32 @@
 //! work, and a dropped player is gone. On the main thread, as in the app (AVFoundation's player
 //! is main-thread-only) — so without the test harness, which runs tests on threads of its own.
 
+/// Takes turns until `until` says yes; whether it did within `limit`. It is asked once a turn:
+/// what was true may be over by the next question.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn wait_until(
+    until: &mut dyn FnMut() -> bool,
+    limit: std::time::Duration,
+    turn: &dyn Fn(),
+) -> bool {
+    let started = std::time::Instant::now();
+    loop {
+        if until() {
+            return true;
+        }
+        if started.elapsed() >= limit {
+            return false;
+        }
+        turn();
+    }
+}
+
 #[cfg(target_os = "macos")]
 fn main() {
     use std::path::Path;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     use flux_media::Playback;
     use flux_media::video::{Frame, VideoOptions, VideoPlayer};
@@ -20,11 +40,9 @@ fn main() {
     // to replay); a working player is done long before, and the wait ends as soon as it is.
     const LIMIT: Duration = Duration::from_secs(15);
     let serve = |until: &mut dyn FnMut() -> bool, limit: Duration| {
-        let started = Instant::now();
-        while !until() && started.elapsed() < limit {
+        wait_until(until, limit, &|| {
             CFRunLoop::run_in_mode(unsafe { kCFRunLoopDefaultMode }, 0.005, false);
-        }
-        until()
+        })
     };
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny.mp4");
     objc2::rc::autoreleasepool(|_| {
@@ -72,17 +90,19 @@ fn main() {
         ));
         player.play().unwrap();
         assert!(serve(&mut || player.state() == Playback::Ended, LIMIT));
-        let duration = player.duration();
         player.play().unwrap();
+        // Until it has gone back to the start, the player still answers with a place at the end.
         assert!(
             serve(
-                &mut || player.position() > Duration::ZERO && player.position() < duration,
+                &mut || {
+                    let position = player.position();
+                    position > Duration::ZERO && position < Duration::from_millis(500)
+                },
                 LIMIT
             ),
-            "replay didn't advance from start: state={:?}, position={:?}, duration={:?}",
+            "replay didn't advance from start: state={:?}, position={:?}",
             player.state(),
             player.position(),
-            duration,
         );
         player.pause();
         assert_eq!(player.state(), Playback::Paused);
@@ -119,11 +139,9 @@ fn main() {
     // is. The waits whose length is part of the check keep their own.
     const LIMIT: Duration = Duration::from_secs(15);
     let wait = |until: &mut dyn FnMut() -> bool, limit: Duration| {
-        let started = Instant::now();
-        while !until() && started.elapsed() < limit {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        until()
+        wait_until(until, limit, &|| {
+            std::thread::sleep(Duration::from_millis(5))
+        })
     };
     // A frame's pixels: its size, BGRA rows, opaque, not all black.
     let check = |frame: Frame, size: (u32, u32)| {
@@ -235,8 +253,10 @@ fn main() {
     assert!(wait(&mut || player.state() == Playback::Ended, LIMIT));
     player.play().unwrap();
     assert!(wait(
-        &mut || player.position() > Duration::ZERO
-            && player.position() < Duration::from_millis(500),
+        &mut || {
+            let position = player.position();
+            position > Duration::ZERO && position < Duration::from_millis(500)
+        },
         LIMIT
     ));
     player.set_speed(2.0);
