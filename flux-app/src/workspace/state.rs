@@ -26,7 +26,11 @@ const STATE_SAVE_DELAY: Duration = Duration::from_millis(1500);
 fn read_tab(path: PathBuf) -> Result<Document, OpenError> {
     if image_view::is_image(&path) {
         let reason = "a picture".into();
-        return Err(OpenError { path, reason });
+        return Err(OpenError {
+            path,
+            reason,
+            binary: true,
+        });
     }
     read_document(path)
 }

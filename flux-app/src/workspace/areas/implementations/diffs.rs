@@ -61,8 +61,10 @@ impl Workspace {
         let was_empty = self.tabs.is_empty();
         let mut forward = None;
         for (saved, file) in saved.iter().zip(files) {
-            let Ok(document) = file else {
-                continue;
+            let document = match file {
+                Ok(document) => document,
+                Err(error) if error.binary => None,
+                Err(_) => continue,
             };
             let target = canonical(&saved.path);
             let open = self.tabs.iter().find_map(|tab| {

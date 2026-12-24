@@ -5,9 +5,9 @@ use gpui::{App, AsyncWindowContext, Entity, Window};
 
 use crate::model::push::is_rejected;
 use crate::ui::failures::ask_again;
-use crate::{self as git, GitStore};
+use crate::{self as git, GitEvent, GitStore};
 use flux_base::dialog::Dialog;
-use flux_base::i18n::{tr, trf};
+use flux_base::i18n::{tr, trf, trn};
 use flux_base::notifications::Notification;
 use flux_base::settings::{self, UpdatePreference};
 
@@ -51,6 +51,7 @@ pub(in crate::ui::push) fn push_and_report(
             match update.await {
                 Ok(updated) if updated.outcome == Outcome::Conflicts => {
                     git.update(cx, |git, cx| {
+                        git.report(GitEvent::ShowConflicts, cx);
                         git.notify(
                             Notification::warning(tr("Update stopped on conflicts"))
                                 .body(tr("Resolve them, then push again"))
@@ -58,10 +59,6 @@ pub(in crate::ui::push) fn push_and_report(
                                 .action(tr("Abort"), git::AbortOperation),
                             cx,
                         )
-                    })
-                    .ok();
-                    cx.update(|window, cx| {
-                        window.dispatch_action(Box::new(git::ResolveConflicts), cx)
                     })
                     .ok();
                 }
@@ -129,8 +126,17 @@ fn report_push(
     cx: &mut AsyncWindowContext,
 ) {
     let notification = match result {
-        Ok(result) if result.up_to_date => Notification::info(tr("Everything is up to date")),
-        Ok(result) => Notification::success(trf("Pushed: {0}", &[&result.summary])),
+        Ok(result) => {
+            let tags = trn(result.tags, "{n} tag", "{n} tags");
+            match (result.up_to_date, result.tags) {
+                (true, 0) => Notification::info(tr("Everything is up to date")),
+                (true, _) => Notification::success(trf("Pushed: {0}", &[&tags])),
+                (false, 0) => Notification::success(trf("Pushed: {0}", &[&result.summary])),
+                (false, _) => {
+                    Notification::success(trf("Pushed: {0}", &[&result.summary])).body(tags)
+                }
+            }
+        }
         Err(err) => {
             cx.update(|window, cx| {
                 let remote = request.remote.clone();

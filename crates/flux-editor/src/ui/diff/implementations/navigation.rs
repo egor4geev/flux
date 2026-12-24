@@ -49,6 +49,30 @@ impl DiffView {
         }
     }
 
+    /// The keyboard stays with what is drawn: a note that stands instead of the texts takes it from
+    /// them, and they take it back.
+    pub(in crate::ui::diff) fn keep_keyboard(
+        &mut self,
+        note: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !note {
+            if self.model.is_some() && self.focus_handle.is_focused(window) {
+                self.take_keyboard(window, cx);
+            }
+            return;
+        }
+        let host = Some(cx.entity_id());
+        let here = self.texts().iter().any(|editor| {
+            let editor = editor.read(cx);
+            editor.host == host && editor.focus_handle.is_focused(window)
+        });
+        if here {
+            window.focus(&self.focus_handle);
+        }
+    }
+
     /// The editors in sight, the left one first.
     pub(in crate::ui::diff) fn texts(&self) -> Vec<Entity<Editor>> {
         let editors = match self.unified {
@@ -162,7 +186,7 @@ impl DiffView {
             return self.path.exists();
         }
         match &self.compare {
-            None => self.working.is_some(),
+            None => self.working.is_some() || self.binary,
             Some(_) if self.working_copy().is_some() => true,
             Some(_) => self.path.exists(),
         }

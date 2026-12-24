@@ -20,7 +20,9 @@ const SIZE: f32 = 20.;
 const LEFT: f32 = 4.;
 
 /// The errors and warnings of the caret's line; the worst one's color is the bulb's.
-fn problems(editor: &Editor) -> impl Iterator<Item = &Diagnostic> {
+pub(in crate::ui::code_actions) fn line_problems(
+    editor: &Editor,
+) -> impl Iterator<Item = &Diagnostic> {
     let text = editor.document.text();
     let head = editor.document.selection().primary().head;
     let line = text.char_to_line(head);
@@ -39,7 +41,9 @@ pub fn bulb(editor: &Editor, window: &Window, cx: &mut Context<Editor>) -> Optio
     if editor.preview || editor.is_read_only() || editor.behind {
         return None;
     }
-    let severity = problems(editor).map(|problem| problem.severity).min()?;
+    let severity = line_problems(editor)
+        .map(|problem| problem.severity)
+        .min()?;
     let layout = editor.layout.as_ref()?;
     let ui = Theme::ui(cx);
     let color = severity.color(&ui)?;
@@ -92,10 +96,12 @@ pub fn bulb(editor: &Editor, window: &Window, cx: &mut Context<Editor>) -> Optio
 fn to_problem(editor: &mut Editor, cx: &mut Context<Editor>) {
     let selection = editor.document.selection().primary();
     let range = selection.from()..selection.to();
-    if overlapping(problems(editor), range).next().is_some() {
+    if overlapping(line_problems(editor), range).next().is_some() {
         return;
     }
-    let first = problems(editor).map(|problem| problem.range.start).min();
+    let first = line_problems(editor)
+        .map(|problem| problem.range.start)
+        .min();
     if let Some(start) = first {
         editor.select_range(start..start, cx);
     }

@@ -2,6 +2,8 @@
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Merge into “{0}”", "Слить в «{0}»"),
+    ("Commit created", "Коммит создан"),
+    ("Commit amended", "Коммит исправлен"),
     // Failures with a server.
     ("No connection to the server", "Нет связи с сервером"),
     ("No access to {0}", "Нет доступа к {0}"),
@@ -162,6 +164,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
 ];
 
 pub(super) const PLURALS: &[(&str, [&str; 3])] = &[
+    ("{n} tag", ["{n} тег", "{n} тега", "{n} тегов"]),
     (
         "{n} file with conflicts",
         [

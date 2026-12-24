@@ -41,9 +41,20 @@ impl PushRepo {
 
     /// Something can go: a branch, a remote, a target, and commits or a new branch.
     pub(in crate::ui::push) fn pushable(&self, cx: &App) -> bool {
+        self.aimed(cx) && (!self.commits.is_empty() || !self.exists)
+    }
+
+    /// The push takes this repository: it is chosen, or has only tags to send.
+    pub(in crate::ui::push) fn goes(&self, tags: bool, cx: &App) -> bool {
+        match self.pushable(cx) {
+            true => self.checked,
+            false => tags && !self.loading && self.aimed(cx),
+        }
+    }
+
+    fn aimed(&self, cx: &App) -> bool {
         self.branch.is_some()
             && self.remote.is_some()
             && !self.target.read(cx).text().trim().is_empty()
-            && (!self.commits.is_empty() || !self.exists)
     }
 }

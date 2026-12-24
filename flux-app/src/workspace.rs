@@ -77,6 +77,7 @@ mod structs {
 }
 
 use std::collections::HashMap;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -746,12 +747,21 @@ fn read_document(path: PathBuf) -> Result<Document, OpenError> {
     // working trees are canonical) recognizes it.
     let path = canonical(&path);
     if path.is_dir() {
-        let reason = "is a directory".into();
-        return Err(OpenError { path, reason });
+        let reason = "This is a folder.".into();
+        return Err(OpenError {
+            path,
+            reason,
+            binary: false,
+        });
     }
     Document::open(&path).map_err(|err| OpenError {
         path,
-        reason: err.to_string(),
+        reason: match err.kind() {
+            io::ErrorKind::InvalidData => "The file isn’t text.".into(),
+            io::ErrorKind::PermissionDenied => "You have no rights to read the file.".into(),
+            _ => err.to_string(),
+        },
+        binary: err.kind() == io::ErrorKind::InvalidData,
     })
 }
 

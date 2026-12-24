@@ -44,7 +44,7 @@ pub(crate) fn confirm_rollback(
     let files = changes
         .iter()
         .map(|change| rows::dialog_file(&change.relative, change.status, ui));
-    let mut message = tr("The files return to their last committed state.").to_string();
+    let mut message = tr("The last committed state comes back.").to_string();
     if added {
         message.push(' ');
         message.push_str(tr(

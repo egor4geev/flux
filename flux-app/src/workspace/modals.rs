@@ -3,8 +3,8 @@ use std::path::PathBuf;
 
 use flux_agent::EntryId;
 use gpui::{
-    AnyElement, App, Context, Corner, DismissEvent, Entity, Focusable, ManagedView, MouseDownEvent,
-    Pixels, Point, Subscription, Window, anchored, deferred, div, prelude::*, px,
+    AnyElement, App, Context, Corner, DismissEvent, Div, Entity, Focusable, ManagedView,
+    MouseDownEvent, Pixels, Point, Subscription, Window, anchored, deferred, div, prelude::*, px,
 };
 
 use super::Workspace;
@@ -445,6 +445,20 @@ impl Workspace {
         layers
     }
 
+    /// The shade under a dialog, over the whole window as under a question. It takes the clicks below
+    /// the title bar; the title bar itself stays in reach: the window is moved by it.
+    fn dialog_shade(ui: UiColors) -> Div {
+        div().absolute().inset_0().bg(ui.backdrop).child(
+            div()
+                .occlude()
+                .absolute()
+                .top(px(TITLE_BAR_HEIGHT))
+                .bottom_0()
+                .left_0()
+                .right_0(),
+        )
+    }
+
     /// The backdrop under dialogs and the veil under a viewer, each its own layer, fading in and
     /// out with the overlay windows over them.
     fn render_modal_backdrops(&self, ui: UiColors) -> Vec<AnyElement> {
@@ -461,13 +475,8 @@ impl Workspace {
             .is_some_and(|leaving| leaving.value.kind == ModalKind::Dialog);
         if dialog || dialog_leaving {
             let target = if dialog { 1. } else { 0. };
-            let backdrop = ui::modal_backdrop(ui)
+            let backdrop = Self::dialog_shade(ui)
                 .id("dialog-backdrop")
-                .absolute()
-                .top(px(TITLE_BAR_HEIGHT))
-                .bottom_0()
-                .left_0()
-                .right_0()
                 .with_transition_from(
                     "dialog-backdrop-fade",
                     0.,
@@ -536,23 +545,21 @@ impl Workspace {
             .or(self.leaving_over.as_ref().map(|leaving| &leaving.value))
             .is_some_and(|over| over.kind == ModalKind::Viewer);
         let backdrop = match viewer {
-            true => crate::media::image_popup::veil(ui),
-            false => ui::modal_backdrop(ui),
+            true => crate::media::image_popup::veil(ui)
+                .absolute()
+                .top(px(TITLE_BAR_HEIGHT))
+                .bottom_0()
+                .left_0()
+                .right_0(),
+            false => Self::dialog_shade(ui),
         };
-        let backdrop = backdrop
-            .id("over-backdrop")
-            .absolute()
-            .top(px(TITLE_BAR_HEIGHT))
-            .bottom_0()
-            .left_0()
-            .right_0()
-            .with_transition_from(
-                "over-backdrop-fade",
-                0.,
-                if open { 1. } else { 0. },
-                crate::base::motion::FADE,
-                |backdrop, opacity| backdrop.opacity(opacity),
-            );
+        let backdrop = backdrop.id("over-backdrop").with_transition_from(
+            "over-backdrop-fade",
+            0.,
+            if open { 1. } else { 0. },
+            crate::base::motion::FADE,
+            |backdrop, opacity| backdrop.opacity(opacity),
+        );
         layers.push(if open {
             backdrop.into_any_element()
         } else {

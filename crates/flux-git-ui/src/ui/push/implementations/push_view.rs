@@ -237,7 +237,6 @@ fn nothing(item: &PushRepo, alone: bool, ui: UiColors) -> AnyElement {
 impl Render for PushDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::ui(cx);
-        let can_push = self.can_push(cx);
         self.show_changes(window, cx);
         let room = ui::dialog_height(f32::MAX, window) - AROUND;
         let repos: Vec<_> = (0..self.repos.len())
@@ -291,14 +290,14 @@ impl Render for PushDialog {
                     tr("Force Push…"),
                     cx.listener(|this, _: &ClickEvent, window, cx| this.push(true, window, cx)),
                 )
-                .enabled(can_push),
+                .enabled(self.can_push(false, cx)),
             )
             .button(
                 SheetButton::main(
                     tr("Push"),
                     cx.listener(|this, _: &ClickEvent, window, cx| this.push(false, window, cx)),
                 )
-                .enabled(can_push),
+                .enabled(self.can_push(self.tags, cx)),
             )
             .draw(window, cx)
             .on_action(cx.listener(|this, _: &Confirm, window, cx| this.push(false, window, cx)))

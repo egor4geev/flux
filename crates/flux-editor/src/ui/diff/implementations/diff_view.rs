@@ -35,6 +35,7 @@ impl DiffView {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut view = Self::build(path, git, working, owns_working, None, window, cx);
+        view.binary |= view.has_no_text();
         view.reload_base(window, cx);
         view
     }
@@ -65,8 +66,14 @@ impl DiffView {
         };
         let working = working.filter(|_| on_working_copy);
         let mut view = Self::build(path, git, working, false, Some(compare), window, cx);
+        view.binary |= on_working_copy && view.has_no_text();
         view.load_comparison(window, cx);
         view
+    }
+
+    /// The working copy is there and has no editor: what is in it isn't text.
+    fn has_no_text(&self) -> bool {
+        self.working.is_none() && self.path.exists()
     }
 
     pub(in crate::ui::diff) fn build(
@@ -262,9 +269,13 @@ impl DiffView {
                 .is_some_and(|compare| compare.right_state == RightState::Unreadable)
         };
         if self.binary {
+            let title = match self.new_file {
+                true => tr("Binary file"),
+                false => tr("Binary files differ"),
+            };
             return Some((
                 IconName::Image,
-                tr("Binary files differ"),
+                title,
                 tr("The contents can’t be compared line by line."),
             ));
         }
@@ -312,6 +323,10 @@ impl DiffView {
 
 impl Focusable for DiffView {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
+        // A note stands instead of the texts: the keyboard has nowhere else to be.
+        if self.note().is_some() {
+            return self.focus_handle.clone();
+        }
         if self.unified
             && let Some(editor) = &self.unified_editor
         {
@@ -330,7 +345,9 @@ impl Render for DiffView {
         // The fades that have ended are dropped: no frames once nothing moves.
         self.reverted
             .take_if(|reverted| !motion::running(reverted.since, motion::FADE));
-        let body = match self.note() {
+        let note = self.note();
+        self.keep_keyboard(note.is_some(), window, cx);
+        let body = match note {
             Some((glyph, title, detail)) => ui::empty_state(glyph, title, detail, ui)
                 .flex_1()
                 .into_any_element(),

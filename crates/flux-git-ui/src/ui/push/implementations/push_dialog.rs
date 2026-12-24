@@ -278,7 +278,7 @@ impl PushDialog {
         let requests: Vec<(usize, PushRequest)> = self
             .repos
             .iter()
-            .filter(|item| item.checked && item.pushable(cx))
+            .filter(|item| item.goes(self.tags && !force, cx))
             .filter_map(|item| {
                 let branch = item.branch.clone()?;
                 let remote = item.remote_name()?.to_string();
@@ -354,10 +354,9 @@ impl PushDialog {
         cx.emit(DismissEvent);
     }
 
-    pub(in crate::ui::push) fn can_push(&self, cx: &App) -> bool {
-        self.repos
-            .iter()
-            .any(|item| item.checked && item.pushable(cx))
+    /// There is something for the push; `tags` — tags alone will do.
+    pub(in crate::ui::push) fn can_push(&self, tags: bool, cx: &App) -> bool {
+        self.repos.iter().any(|item| item.goes(tags, cx))
     }
 }
 

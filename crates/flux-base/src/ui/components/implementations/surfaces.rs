@@ -41,14 +41,8 @@ pub fn popover(ui: UiColors) -> Div {
         .child(sheen(ui, RADIUS_XL))
 }
 
-/// The backdrop of a modal dialog: a light shade over the window that takes its clicks (the dialog
-/// is modal, as in JetBrains IDEs). No blur and no animation: the dialog simply appears.
-pub fn modal_backdrop(ui: UiColors) -> Div {
-    div().occlude().bg(ui.backdrop)
-}
-
 /// A big window over the workspace (settings, a review of changes): a column on the popups' color.
-/// The owner sizes it and lays it over [`window_backdrop`]. Rounding doesn't clip children: a
+/// The owner sizes it and lays it over a shade. Rounding doesn't clip children: a
 /// background inside keeps away from the corners or has the radius ([`RADIUS_XL`]) itself.
 pub fn window(ui: UiColors) -> Div {
     div()
@@ -64,11 +58,6 @@ pub fn window(ui: UiColors) -> Div {
         .font_family(theme::ui_font())
         .text_size(px(theme::TEXT_MD))
         .text_color(ui.foreground)
-}
-
-/// The shade under a [`window`]: the whole workspace, taking its clicks.
-pub fn window_backdrop(ui: UiColors) -> Div {
-    modal_backdrop(ui).absolute().inset_0()
 }
 
 /// Glass highlight: a light line along the top edge that fades out toward the corners. `inset` is

@@ -125,14 +125,18 @@ impl CommitPanel {
                     self.forget_claude_files(session, &[path], cx);
                 }
                 self.set_message("", cx);
-                self.amend = false;
+                let amended = std::mem::take(&mut self.amend);
                 self.amend_message = None;
                 self.merge_message = None;
                 // The next commit of the task gets the template again.
                 self.template_offered = None;
                 self.follow_template(cx);
-                let files = trn(count, "{n} file", "{n} files");
-                let title = trf("Committed {0}", &[&files]);
+                let title = match count {
+                    // Only the message is new, or the merge changed nothing here.
+                    0 if amended => tr("Commit amended").to_string(),
+                    0 => tr("Commit created").to_string(),
+                    _ => trf("Committed {0}", &[&trn(count, "{n} file", "{n} files")]),
+                };
                 let notification = Notification::success(title).body(summary);
                 self.git.update(cx, |git, cx| git.notify(notification, cx));
                 if push {

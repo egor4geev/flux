@@ -6,7 +6,9 @@ use gpui::{
     KeyDownEvent, Render, SharedString, Window, div, px,
 };
 
-use crate::model::code_actions::{Group, Row, RowAction, is_divided, matches, sort_rows};
+use crate::model::code_actions::{
+    Group, Row, RowAction, is_divided, is_repeated, matches, sort_rows,
+};
 use crate::ui::code_actions::{Confirm, ContextActions, Dismiss, SelectNext, SelectPrevious};
 use crate::ui::popup::{self, ROW_HEIGHT};
 use flux_base::components::{self as ui, RADIUS_SM};
@@ -44,8 +46,12 @@ impl ContextActions {
             .flatten();
         self.pending = self.pending.saturating_sub(1);
         let arrived = motion::enabled().then(Instant::now);
-        self.rows
-            .extend(rows.into_iter().map(|row| Row { arrived, ..row }));
+        // Asked at two places, a server may say the same twice.
+        for row in rows {
+            if !self.rows.iter().any(|known| is_repeated(known, &row)) {
+                self.rows.push(Row { arrived, ..row });
+            }
+        }
         let order = sort_rows(&mut self.rows);
         let visible = self.visible();
         let chosen = chosen

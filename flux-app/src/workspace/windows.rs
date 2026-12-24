@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use flux_platform::paths::tilde;
 use gpui::{
@@ -617,8 +617,25 @@ pub(super) fn save_windows(cx: &mut App) {
 }
 
 impl Workspace {
+    /// The keyboard went to something that isn't on screen, or what had it is gone. If that is still
+    /// so after a moment (a tab may be opening), the window itself takes it: its shortcuts always work.
+    pub(super) fn keep_keyboard(&self, window: &Window, cx: &mut Context<Self>) {
+        const MOMENT: Duration = Duration::from_millis(150);
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(MOMENT).await;
+            this.update_in(cx, |this, window, _| {
+                // Everything drawn is inside the window's own key context.
+                if window.context_stack().is_empty() {
+                    window.focus(&this.focus_handle);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     /// The window's own events: macOS's appearance, activation (files changed meanwhile; the state
-    /// saved on leaving), the frame (saved with the state).
+    /// saved on leaving), the frame (saved with the state), the keyboard left without a place.
     pub(super) fn window_subscriptions(
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -643,6 +660,7 @@ impl Workspace {
                     this.save_state(cx);
                 }
             }),
+            cx.on_focus_lost(window, |this, window, cx| this.keep_keyboard(window, cx)),
             cx.observe_window_bounds(window, |this, window, cx| {
                 this.window_bounds = Some(window.window_bounds());
                 this.schedule_state_save(cx);

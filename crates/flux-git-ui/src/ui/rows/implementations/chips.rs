@@ -9,13 +9,19 @@ use flux_base::theme::UiColors;
 /// A long name is cut here.
 const WIDEST: f32 = 170.;
 
+/// A name of so many letters is whole however little room there is: "v1.0" gives up nothing for the
+/// long branch beside it.
+const SHORT: usize = 8;
+
 /// The chip of a branch or a tag.
 pub(crate) fn chip(name: impl Into<SharedString>, kind: ChipKind, ui: UiColors) -> Div {
     let (glyph, fill, color) = kind.look(ui);
-    div()
-        .flex_shrink()
-        .min_w(px(40.))
-        .max_w(px(WIDEST))
+    let name = name.into();
+    let chip = match name.chars().count() <= SHORT {
+        true => div().flex_none(),
+        false => div().flex_shrink().min_w(px(40.)),
+    };
+    chip.max_w(px(WIDEST))
         .h(px(18.))
         .pl(px(5.))
         .pr(px(6.))
@@ -32,5 +38,5 @@ pub(crate) fn chip(name: impl Into<SharedString>, kind: ChipKind, ui: UiColors) 
             chip.font_weight(FontWeight::SEMIBOLD)
         })
         .child(icon(glyph, color).size(px(11.)).flex_none())
-        .child(div().min_w_0().truncate().child(name.into()))
+        .child(div().min_w_0().truncate().child(name))
 }

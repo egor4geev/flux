@@ -25,6 +25,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Содержимое сторон совпадает.",
     ),
     ("Binary files differ", "Двоичные файлы различаются"),
+    ("Binary file", "Двоичный файл"),
     (
         "The contents can’t be compared line by line.",
         "Содержимое не сравнить построчно.",

@@ -10,6 +10,6 @@ pub struct PushRequest {
     /// `--force-with-lease`: overwrite the remote branch, unless someone pushed to it since the last
     /// fetch.
     pub force_with_lease: bool,
-    /// Push tags too (`--follow-tags`: annotated tags of the pushed commits).
+    /// Push tags too: the branch's tags that the remote doesn't have.
     pub tags: bool,
 }

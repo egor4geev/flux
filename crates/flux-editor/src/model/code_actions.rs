@@ -26,7 +26,7 @@ pub use enums::group::Group;
 pub use enums::row_action::RowAction;
 pub use implementations::best_fix::best_fix;
 pub use implementations::rows::matches;
-pub use implementations::rows::{is_divided, rows_of, sort_rows};
+pub use implementations::rows::{is_divided, is_repeated, rows_of, sort_rows};
 pub use implementations::server_questions::resolves_code_actions;
 pub use implementations::server_questions::{offers_code_actions, overlapping, same_problem};
 pub use structs::row::Row;

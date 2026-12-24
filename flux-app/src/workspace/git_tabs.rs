@@ -99,6 +99,7 @@ impl Workspace {
                         let editor = this.new_editor(document, window, cx);
                         this.add_diff_tab(path, Some(editor), true, window, cx)
                     }
+                    Err(error) if error.binary => this.add_diff_tab(path, None, false, window, cx),
                     Err(error) => this.report_dialog(vec![error], cx),
                 }
             })
@@ -243,6 +244,9 @@ impl Workspace {
                             window,
                             cx,
                         )
+                    }
+                    Err(error) if error.binary => {
+                        this.add_compare_tab(path, repo, left, right, None, false, window, cx)
                     }
                     Err(error) => this.report_dialog(vec![error], cx),
                 }

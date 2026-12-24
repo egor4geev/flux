@@ -40,8 +40,8 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Roll back changes {0}?", "Откатить изменения {0}?"),
     ("and {0} more", "и ещё {0}"),
     (
-        "The files return to their last committed state.",
-        "Файлы вернутся к состоянию последнего коммита.",
+        "The last committed state comes back.",
+        "Вернётся состояние последнего коммита.",
     ),
     (
         "Added files stay on disk as unversioned, unless you delete them too.",

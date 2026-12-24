@@ -37,6 +37,11 @@ impl PushDialog {
         let Some(files) = self.files.get(&commit.oid) else {
             return reading(ui);
         };
+        if files.is_empty() {
+            return ui::empty_state(IconName::Commit, tr("No changed files"), "", ui)
+                .size_full()
+                .into_any_element();
+        }
         let counts = self.counts.get(&commit.oid);
         let rows = files.iter().enumerate().map(|(at, (status, path))| {
             let (dir, name) = match path.rsplit_once('/') {

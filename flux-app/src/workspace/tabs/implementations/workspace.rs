@@ -181,6 +181,7 @@ impl Workspace {
             Some(item) => window.focus(&item.focus_handle(cx)),
             None => window.focus(&self.focus_handle),
         }
+        self.keep_keyboard(window, cx);
     }
 
     /// No tab has the keyboard: there are none, or it is in the center left empty beside open areas.

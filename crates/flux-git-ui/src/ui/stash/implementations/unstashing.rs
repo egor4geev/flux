@@ -5,7 +5,7 @@ use gpui::{App, AsyncWindowContext, Context, Entity, SharedString, Window};
 
 use crate::model::stash::{in_the_way, stash_label, stash_name, stash_title};
 use crate::services::stash::conflicted_names;
-use crate::{self as git, GitStore};
+use crate::{self as git, GitEvent, GitStore};
 use flux_base::dialog::Dialog;
 use flux_base::i18n::{tr, trf, trn};
 use flux_base::icons::IconName;
@@ -47,9 +47,9 @@ async fn report_unstash(
     match result {
         Ok(Outcome::Conflicts) => {
             let count = conflicted_count(git, repo, cx).await;
-            cx.update(|window, cx| {
-                // As in JetBrains IDEs: the Conflicts dialog right away.
-                window.dispatch_action(Box::new(git::ResolveConflicts), cx);
+            // As in JetBrains IDEs: the Conflicts dialog right away.
+            git.update(cx, |git, cx| {
+                git.report(GitEvent::ShowConflicts, cx);
                 let mut notification = Notification::warning(match count {
                     Some(count) => trf(
                         "Unstash: {0}; the stash is kept",
@@ -70,7 +70,7 @@ async fn report_unstash(
                         oid: stash.oid.clone(),
                     },
                 );
-                git.update(cx, |git, cx| git.notify(notification, cx));
+                git.notify(notification, cx);
             })
             .ok();
         }
