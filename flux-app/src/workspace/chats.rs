@@ -794,19 +794,22 @@ impl Workspace {
             .session_id()
             .and_then(|id| self.areas.take_chat(id));
         let area = place.as_ref().map(|place| place.area).unwrap_or_default();
+        let pinned = place.as_ref().is_some_and(|place| place.pinned);
         if place.is_some_and(|place| place.shown) && area != self.areas.focused() {
             self.areas.show(area, item.entity_id());
         }
         self.tabs.push(Tab {
             item,
             area,
+            pinned,
             _subscriptions: subscriptions,
         });
+        let index = self.pins_first(Some(self.tabs.len() - 1));
         if first {
             self.notice = None;
         }
-        if first || active {
-            self.activate_unless_covered(self.tabs.len() - 1, window, cx);
+        if let Some(index) = index.filter(|_| first || active) {
+            self.activate_unless_covered(index, window, cx);
         }
         self.update_claude_context(cx);
         cx.notify();

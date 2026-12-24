@@ -10,6 +10,8 @@
 //! - The popup is a window popup at the caret (`Workspace::toggle_modal` + `anchor_modal`): ↑↓,
 //!   ↵, Esc, the mouse; typing filters the list (speed search, as in JetBrains); actions a server
 //!   offers but can't apply here are dimmed with its reason.
+//! - A bulb by the number of the caret's line, red or amber, says that there is a problem on it; a
+//!   click opens the popup.
 //! - Motion: Claude's rows are there at once, the servers' come later — they fade in where they
 //!   go, the popup's height glides to them, and an action the user has moved to stays highlighted
 //!   as rows come in above it.
@@ -20,11 +22,13 @@ mod structs {
 }
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
+    pub(super) mod bulb;
     pub(super) mod code_action_keys;
     pub(super) mod context_actions;
     pub(super) mod server_questions;
 }
 
+pub use implementations::bulb::bulb;
 pub use implementations::code_action_keys::Confirm;
 pub use implementations::code_action_keys::Dismiss;
 pub use implementations::code_action_keys::SelectNext;
@@ -32,6 +36,6 @@ pub use implementations::code_action_keys::SelectPrevious;
 pub use implementations::code_action_keys::ShowContextActions;
 pub use implementations::code_action_keys::actions;
 pub use implementations::code_action_keys::init;
-pub use implementations::code_action_keys::render;
 pub use implementations::server_questions::build_popup;
+pub(in crate::ui) use implementations::server_questions::request_fix;
 pub use structs::context_actions::ContextActions;

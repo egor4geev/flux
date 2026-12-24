@@ -33,7 +33,11 @@ fn groups(facts: &Facts) -> Vec<Group> {
     groups
 }
 
-pub(in crate::frame::model::editor_menu) fn facts(editor: &Editor, cx: &App) -> Facts {
+pub(in crate::frame::model::editor_menu) fn facts(
+    editor: &Editor,
+    ways: (bool, bool),
+    cx: &App,
+) -> Facts {
     let text = editor.document().text();
     let head = editor
         .document()
@@ -63,6 +67,7 @@ pub(in crate::frame::model::editor_menu) fn facts(editor: &Editor, cx: &App) -> 
         message: editor.is_message(),
         file,
         claude: file,
+        ways,
         default_agent,
         other_agents,
         problems: !actions::problems_here(editor).is_empty(),
@@ -77,16 +82,18 @@ pub(in crate::frame::model::editor_menu) fn facts(editor: &Editor, cx: &App) -> 
 pub(crate) fn build(mut menu: ContextMenu, facts: &Facts, ui: UiColors) -> ContextMenu {
     for group in groups(facts) {
         menu = match group {
-            Group::ContextActions => menu.entry(
-                tr("Show Context Actions"),
-                crate::editor::code_actions::ShowContextActions,
-            ),
+            Group::ContextActions => menu
+                .entry(
+                    tr("Show Context Actions"),
+                    crate::editor::code_actions::ShowContextActions,
+                )
+                .icon(IconName::Bulb),
             Group::Clipboard => {
                 if facts.selection && !facts.read_only {
                     menu = menu.entry(tr("Cut"), editor::Cut);
                 }
                 if facts.selection {
-                    menu = menu.entry(tr("Copy"), editor::Copy);
+                    menu = menu.entry(tr("Copy"), editor::Copy).icon(IconName::Copy);
                 }
                 if !facts.read_only {
                     menu = menu.entry(tr("Paste"), editor::Paste);
@@ -101,10 +108,14 @@ pub(crate) fn build(mut menu: ContextMenu, facts: &Facts, ui: UiColors) -> Conte
                     .entry(tr("Reference"), CopyReference)
             }),
             Group::Code => {
-                menu = menu.entry(tr("Find Usages"), editor::navigation::FindUsages);
+                menu = menu
+                    .entry(tr("Find Usages"), editor::navigation::FindUsages)
+                    .icon(IconName::Search);
                 if !facts.read_only {
                     menu = menu.submenu(tr("Refactor"), |refactor| {
-                        refactor.entry(tr("Rename…"), editor::navigation::RenameSymbol)
+                        refactor
+                            .entry(tr("Rename…"), editor::navigation::RenameSymbol)
+                            .icon(IconName::Pencil)
                     });
                 }
                 menu.submenu(tr("Go To"), |go| {
@@ -114,61 +125,17 @@ pub(crate) fn build(mut menu: ContextMenu, facts: &Facts, ui: UiColors) -> Conte
                     )
                     .entry(tr("Line…"), crate::editor::go_to_line::Toggle)
                     .separator()
-                    .entry(tr("Back"), editor::navigation::NavigateBack)
-                    .entry(tr("Forward"), editor::navigation::NavigateForward)
+                    .entry_if(facts.ways.0, tr("Back"), editor::navigation::NavigateBack)
+                    .entry_if(
+                        facts.ways.1,
+                        tr("Forward"),
+                        editor::navigation::NavigateForward,
+                    )
                 })
             }
             Group::Reformat => menu.entry(tr("Reformat Code"), editor::navigation::ReformatCode),
-            Group::Claude => match &facts.default_agent {
-                Some(default) => {
-                    let glyph = icons::agent_icon_name(&default.icon);
-                    let brand = icons::agent_brand_color(default, ui);
-                    let others = facts.other_agents.clone();
-                    menu.submenu_with_icon(default.name.clone(), glyph, brand, move |mut sub| {
-                        for ask in [
-                            Ask::Explain,
-                            Ask::Fix,
-                            Ask::FindProblems,
-                            Ask::WriteTests,
-                            Ask::Document,
-                        ] {
-                            let enabled = ask != Ask::Fix || facts.problems;
-                            sub = sub.boxed_entry_if(
-                                enabled,
-                                actions::short_label_of(ask),
-                                actions::action_of(ask),
-                            );
-                        }
-                        let send = if facts.selection {
-                            tr("Send Selection")
-                        } else {
-                            tr("Send File")
-                        };
-                        sub = sub
-                            .separator()
-                            .entry(send, crate::agents::AddSelectionToClaude);
-                        if !others.is_empty() {
-                            sub = sub.separator();
-                            for other in others {
-                                sub = sub.entry_with_icon(
-                                    trf("Run in {0}…", &[&other.name]),
-                                    icons::agent_icon_name(&other.icon),
-                                    icons::agent_brand_color(&other, ui),
-                                    actions::SendSelectionToAgent(other.id.to_string()),
-                                );
-                            }
-                        }
-                        sub
-                    })
-                }
-                None => menu.entry_with_icon(
-                    tr("Connect an agent…"),
-                    IconName::Agents,
-                    ui.text_muted,
-                    crate::agents::OpenSettings,
-                ),
-            },
-            Group::Git => menu.submenu("Git", |git| {
+            Group::Claude => agent_entry(menu, facts, ui),
+            Group::Git => menu.icon_submenu("Git", IconName::Branch, |git| {
                 git.entry(tr("Annotate with Git Blame"), crate::git::Annotate)
                     .entry(tr("Show Diff"), crate::git::ShowDiff)
                     .separator()
@@ -187,7 +154,9 @@ pub(crate) fn build(mut menu: ContextMenu, facts: &Facts, ui: UiColors) -> Conte
             }),
             Group::OpenIn => menu.submenu(tr("Open In"), |open| {
                 open.entry(tr("Finder"), RevealInFinder)
+                    .icon(IconName::FolderOpen)
                     .entry(tr("Terminal"), OpenInTerminal)
+                    .icon(IconName::Terminal)
             }),
         };
         // Groups as JetBrains separates them: the clipboard with Copy Path, the code actions with
@@ -208,6 +177,62 @@ pub(crate) fn build(mut menu: ContextMenu, facts: &Facts, ui: UiColors) -> Conte
                 .check_entry(tr("Soft-Wrap"), on, crate::editor::wrap::ToggleSoftWrap);
     }
     menu
+}
+
+/// The default agent with what it can be asked here, or the way to connect one.
+fn agent_entry(menu: ContextMenu, facts: &Facts, ui: UiColors) -> ContextMenu {
+    match &facts.default_agent {
+        Some(default) => {
+            let glyph = icons::agent_icon_name(&default.icon);
+            let brand = icons::agent_brand_color(default, ui);
+            let others = facts.other_agents.clone();
+            menu.submenu_with_icon(default.name.clone(), glyph, brand, move |mut sub| {
+                for ask in [
+                    Ask::Explain,
+                    Ask::Fix,
+                    Ask::FindProblems,
+                    Ask::WriteTests,
+                    Ask::Document,
+                ] {
+                    let enabled = ask != Ask::Fix || facts.problems;
+                    sub = sub.boxed_entry_if(
+                        enabled,
+                        actions::short_label_of(ask),
+                        actions::action_of(ask),
+                    );
+                }
+                let send = if facts.selection {
+                    tr("Send Selection")
+                } else {
+                    tr("Send File")
+                };
+                sub = sub
+                    .separator()
+                    .entry(send, crate::agents::AddSelectionToClaude)
+                    .icon(IconName::Send);
+                if !others.is_empty() {
+                    sub = sub.separator();
+                    for other in others {
+                        sub = sub.entry_with_icon(
+                            trf("Run in {0}…", &[&other.name]),
+                            icons::agent_icon_name(&other.icon),
+                            icons::agent_brand_color(&other, ui),
+                            actions::SendSelectionToAgent(other.id.to_string()),
+                        );
+                    }
+                }
+                sub.separator()
+                    .entry(tr("Other Actions…"), crate::search::command_palette::Toggle)
+                    .icon(IconName::Command)
+            })
+        }
+        None => menu.entry_with_icon(
+            tr("Connect an agent…"),
+            IconName::Agents,
+            ui.text_muted,
+            crate::agents::OpenSettings,
+        ),
+    }
 }
 
 #[cfg(test)]

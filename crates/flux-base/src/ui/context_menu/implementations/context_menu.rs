@@ -4,8 +4,8 @@ use std::time::Duration;
 use gpui::prelude::*;
 use gpui::{
     Action, AnyElement, App, ClickEvent, Context, DismissEvent, ElementId, Entity, EventEmitter,
-    FocusHandle, Focusable, MouseDownEvent, Pixels, Point, Render, SharedString, Window, anchored,
-    canvas, div, point, px,
+    FocusHandle, Focusable, MouseDownEvent, Pixels, Point, Render, ScrollHandle, SharedString,
+    Window, anchored, canvas, div, point, px,
 };
 
 use crate::components::{self as ui, RADIUS_POPUP};
@@ -54,6 +54,8 @@ impl ContextMenu {
             hovered: None,
             hover_task: None,
             geometry: Rc::default(),
+            scroll: ScrollHandle::new(),
+            child_scroll: ScrollHandle::new(),
             focus_handle: cx.focus_handle(),
             previous_focus: window.focused(cx),
         }
@@ -251,12 +253,18 @@ impl ContextMenu {
             && let Some(selected) = self.open.as_ref().and_then(|open| open.selected)
         {
             let next = step(items, Some(selected), forward);
+            if let Some(next) = next {
+                self.child_scroll.scroll_to_item(next);
+            }
             if let Some(open) = &mut self.open {
                 open.selected = next;
             }
         } else {
             self.open = None;
             self.selected = step(&self.items, self.selected, forward);
+            if let Some(selected) = self.selected {
+                self.scroll.scroll_to_item(selected);
+            }
         }
         cx.notify();
     }
@@ -319,6 +327,7 @@ impl ContextMenu {
         self.hover_task = None;
         self.selected = Some(index);
         self.open = Some(Open { index, selected });
+        self.child_scroll = ScrollHandle::new();
         cx.notify();
     }
 
@@ -510,9 +519,11 @@ impl ContextMenu {
                     })
                     .into_any_element(),
                 // One level: a submenu inside a submenu is not offered.
-                Item::Separator | Item::Submenu { .. } => {
-                    ui::divider(ui).mx_1p5().my_1().into_any_element()
-                }
+                Item::Separator | Item::Submenu { .. } => ui::divider(ui)
+                    .flex_none()
+                    .mx_1p5()
+                    .my_1()
+                    .into_any_element(),
             })
             .collect()
     }
@@ -534,9 +545,11 @@ impl ContextMenu {
             })
             .min_w(px(MENU_MIN_WIDTH))
             .p(px(MENU_PADDING))
-            .flex()
-            .flex_col()
-            .children(self.child_rows(index, selected, live, window, cx))
+            .child(
+                scrolled_rows("context-submenu-rows", window)
+                    .when(live, |rows| rows.track_scroll(&self.child_scroll))
+                    .children(self.child_rows(index, selected, live, window, cx)),
+            )
     }
 
     /// The open submenu, next to its item: to the right of the menu, or to its left when the
@@ -655,6 +668,7 @@ fn item_row(
     div()
         .id(id)
         .relative()
+        .flex_none()
         .h(px(ITEM_HEIGHT))
         .px_2p5()
         .flex()
@@ -676,6 +690,18 @@ fn item_row(
             item.hover(|style| style.bg(ui.pressed).text_color(lit))
         })
         .when(enabled, |item| item.cursor_pointer())
+}
+
+/// The column of a menu's rows: a menu taller than the window (a low window, a large scale) scrolls in it.
+fn scrolled_rows(id: &'static str, window: &Window) -> gpui::Stateful<gpui::Div> {
+    let around = 2. * (popup::WINDOW_MARGIN + MENU_PADDING + 1.);
+    let room = (window.viewport_size().height - px(around)).max(px(2. * ITEM_HEIGHT));
+    div()
+        .id(id)
+        .max_h(room)
+        .overflow_y_scroll()
+        .flex()
+        .flex_col()
 }
 
 /// An item's label after its `mark` (an icon, a switch's check); `room` — the menu has marks, and the labels line up.
@@ -703,19 +729,23 @@ impl Focusable for ContextMenu {
     }
 }
 
-impl Render for ContextMenu {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl ContextMenu {
+    /// The rows; a separator with nothing after it is left out.
+    fn render_items(&self, window: &Window, cx: &Context<Self>) -> Vec<AnyElement> {
         let ui = Theme::ui(cx);
         let last = self.items.len().saturating_sub(1);
         let open = self.open.as_ref().map(|open| open.index);
         let room = has_marks(&self.items);
-        let items: Vec<AnyElement> = self
-            .items
+        self.items
             .iter()
             .enumerate()
             .filter(|(index, item)| !(matches!(item, Item::Separator) && *index == last))
             .map(|(index, item)| match item {
-                Item::Separator => ui::divider(ui).mx_1p5().my_1().into_any_element(),
+                Item::Separator => ui::divider(ui)
+                    .flex_none()
+                    .mx_1p5()
+                    .my_1()
+                    .into_any_element(),
                 Item::Entry {
                     enabled, danger, ..
                 } => self
@@ -770,7 +800,14 @@ impl Render for ContextMenu {
                         .into_any_element()
                 }
             })
-            .collect();
+            .collect()
+    }
+}
+
+impl Render for ContextMenu {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let ui = Theme::ui(cx);
+        let items = self.render_items(window, cx);
         let recorded = self.geometry.clone();
         let leaving_child = self.render_leaving_child(window, cx);
         let child = self.render_child(window, cx);
@@ -819,7 +856,11 @@ impl Render for ContextMenu {
                             .pb_1p5()
                             .child(ui::section_label(title, ui))
                     }))
-                    .children(items),
+                    .child(
+                        scrolled_rows("context-menu-rows", window)
+                            .track_scroll(&self.scroll)
+                            .children(items),
+                    ),
             )
             .children(leaving_child)
             .children(child)

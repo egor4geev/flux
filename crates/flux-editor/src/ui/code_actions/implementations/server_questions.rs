@@ -12,10 +12,11 @@ use flux_lsp::{LanguageServer, position};
 use gpui::{App, Context, Entity, SharedString, WeakEntity, Window};
 
 use crate::Editor;
-use crate::diagnostics::Severity;
+use crate::diagnostics::{Diagnostic, Severity};
 use crate::lsp::LspStore;
 use crate::model::code_actions::{
-    Group, Row, RowAction, offers_code_actions, overlapping, rows_of, same_problem,
+    Group, Row, RowAction, ServerFix, best_fix, offers_code_actions, overlapping, rows_of,
+    same_problem,
 };
 use crate::ui::code_actions::ContextActions;
 use crate::ui::code_actions::structs::context_actions::{CodeActionMessageFn, RunCodeActionFn};
@@ -74,6 +75,50 @@ fn context_diagnostics(
         .collect()
 }
 
+fn params(
+    uri: lsp_types::Uri,
+    range: lsp_types::Range,
+    diagnostics: Vec<lsp_types::Diagnostic>,
+    trigger: CodeActionTriggerKind,
+) -> CodeActionParams {
+    CodeActionParams {
+        text_document: TextDocumentIdentifier { uri },
+        range,
+        context: CodeActionContext {
+            diagnostics,
+            only: None,
+            trigger_kind: Some(trigger),
+        },
+        work_done_progress_params: Default::default(),
+        partial_result_params: Default::default(),
+    }
+}
+
+/// Asks the server that told of `problem` for its best fix ([`best_fix`]); `None` if it is gone or
+/// offers no actions.
+pub(in crate::ui) fn request_fix(
+    editor: &Editor,
+    problem: &Diagnostic,
+) -> Option<impl Future<Output = Option<ServerFix>> + use<>> {
+    let (owner, server, uri) = code_action_servers(editor)
+        .into_iter()
+        .find(|(owner, _, _)| *owner == problem.owner)?;
+    let range = problem.range.clone();
+    let lsp_range = position::range_to_lsp(editor.document.text(), range.clone());
+    let diagnostics = context_diagnostics(editor, owner, &[], range);
+    let params = params(
+        uri,
+        lsp_range,
+        diagnostics,
+        CodeActionTriggerKind::AUTOMATIC,
+    );
+    let response = server.request::<CodeActionRequest>(params);
+    Some(async move {
+        let items = response.await.ok()??;
+        best_fix(items).map(|item| ServerFix { server, item })
+    })
+}
+
 fn agent_rows(has_problems: bool, cx: &App) -> Vec<Row> {
     let mut rows = Vec::new();
     match flux_base::agent_registry::default_enabled_factory(cx) {
@@ -118,7 +163,7 @@ pub fn build_popup(
     window: &mut Window,
     cx: &mut Context<ContextActions>,
 ) -> ContextActions {
-    let (requests, has_problems, path) = {
+    let (requests, severity, path) = {
         let state = editor.read(cx);
         let selection = state.document.selection().primary();
         let range = selection.from()..selection.to();
@@ -133,24 +178,15 @@ pub fn build_popup(
                     .as_deref()
                     .map_or_else(Vec::new, |path| lsp_state.reported(owner, path));
                 let diagnostics = context_diagnostics(state, owner, &reported, range.clone());
-                let params = CodeActionParams {
-                    text_document: TextDocumentIdentifier { uri },
-                    range: lsp_range,
-                    context: CodeActionContext {
-                        diagnostics,
-                        only: None,
-                        trigger_kind: Some(CodeActionTriggerKind::INVOKED),
-                    },
-                    work_done_progress_params: Default::default(),
-                    partial_result_params: Default::default(),
-                };
+                let params = params(uri, lsp_range, diagnostics, CodeActionTriggerKind::INVOKED);
                 let response = server.request::<CodeActionRequest>(params);
                 (server, response)
             })
             .collect();
-        let has_problems = overlapping(state.diagnostics.iter(), range)
-            .any(|diagnostic| diagnostic.severity <= Severity::Warning);
-        (requests, has_problems, path)
+        let severity = overlapping(state.diagnostics.iter(), range)
+            .map(|diagnostic| diagnostic.severity)
+            .min();
+        (requests, severity, path)
     };
     let waiting = if requests.is_empty() && path.is_some() {
         lsp.read(cx).waiting(editor.entity_id())
@@ -163,7 +199,11 @@ pub fn build_popup(
         previous_focus: window.focused(cx),
         on_run,
         on_message,
-        rows: agent_rows(has_problems, cx),
+        rows: agent_rows(
+            severity.is_some_and(|severity| severity <= Severity::Warning),
+            cx,
+        ),
+        severity,
         pending,
         waiting: waiting.map(SharedString::from),
         query: String::new(),

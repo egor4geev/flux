@@ -29,6 +29,7 @@ mod media;
 mod modals;
 mod new_project;
 mod open;
+mod path_bar;
 mod plugin_agent_sessions;
 mod plugin_calls;
 mod plugin_dialog;
@@ -110,7 +111,7 @@ use crate::terminal::{TerminalGroup, TerminalPanel};
 
 pub use crate::editor::api::Location;
 pub use actions::{ActivateTab, OpenProject};
-use areas::{AreaViews, TabArea, TabAreas, TabDrop, area_entries};
+use areas::{AreaViews, TabArea, TabAreas, TabDrop};
 #[cfg(doc)]
 pub(crate) use enums::modal_kind::ModalKind;
 use enums::processes::Processes;
@@ -129,8 +130,8 @@ use structs::open_reply::OpenReply;
 use structs::tree_panel::TreePanel;
 pub use structs::workspace::Workspace;
 use tab_face::{
-    close_button, insertion_index, label, moved_index, plugin_tab_icon, status_text, tab_details,
-    tab_face, tab_shell, terminal_details,
+    insertion_index, label, moved_index, plugin_tab_icon, status_text, tab_details, tab_face,
+    tab_name, tab_shell, terminal_details,
 };
 use tabs::{Tab, TabItem, TabMenu};
 use windows::{

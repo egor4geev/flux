@@ -1,23 +1,15 @@
 use gpui::prelude::*;
 use gpui::{
     App, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable, Render, SharedString,
-    Window, div, px,
+    Window,
 };
 
 use crate::Editor;
 use crate::ui::go_to_line::{Confirm, Dismiss, GoToLine, parse_target};
-use flux_base::components as ui;
-use flux_base::i18n::{tr, trf};
-use flux_base::icons::{IconName, icon};
+use crate::ui::popup::form;
+use flux_base::i18n::{tr, trf, trn};
 use flux_base::input::{InputEvent, TextInput};
-use flux_base::theme::{self, Theme};
-
-const WIDTH: f32 = 460.;
-
-/// Header with the input field and footer with the hint, as in the pickers.
-const HEADER_HEIGHT: f32 = 50.;
-
-const FOOTER_HEIGHT: f32 = 36.;
+use flux_base::theme::Theme;
 
 impl EventEmitter<DismissEvent> for GoToLine {}
 
@@ -29,11 +21,7 @@ impl GoToLine {
             let head = document.selection().primary().head;
             (text.len_lines(), text.char_to_line(head) + 1)
         };
-        let input = cx.new(|cx| {
-            TextInput::new(tr("Line number or line:column"), cx)
-                .borderless()
-                .large()
-        });
+        let input = cx.new(|cx| TextInput::new(tr("Line number or line:column"), cx).borderless());
         let subscription = cx.subscribe_in(&input, window, |this, input, event, _, cx| {
             match event {
                 InputEvent::Changed => {
@@ -63,7 +51,12 @@ impl GoToLine {
             return Err(tr("Type a line number, or line:column").into());
         };
         if target.line > self.line_count {
-            return Err(trf("Line must be between 1 and {0}", &[&self.line_count]).into());
+            return Err(trn(
+                self.line_count,
+                "The file has {n} line",
+                "The file has {n} lines",
+            )
+            .into());
         }
         Ok((
             target.line - 1,
@@ -100,52 +93,17 @@ impl Focusable for GoToLine {
 
 impl Render for GoToLine {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let ui = Theme::ui(cx);
-        let hint = match &self.error {
-            Some(error) => div()
-                .flex()
-                .items_center()
-                .gap_1p5()
-                .text_color(ui.error)
-                .child(icon(IconName::Warning, ui.error).size(px(13.)))
-                .child(error.clone()),
-            None => div().child(trf(
+        let note = match &self.error {
+            Some(error) => Err(error.clone()),
+            None => Ok(trf(
                 "Current line {0} of {1}",
                 &[&self.current_line, &self.line_count],
-            )),
+            )
+            .into()),
         };
-        ui::popover(ui)
+        form(&self.input, note, Theme::ui(cx))
             .key_context("GoToLine")
-            .w(px(WIDTH))
-            .flex()
-            .flex_col()
             .on_action(cx.listener(Self::confirm))
             .on_action(cx.listener(|_, _: &Dismiss, _, cx| cx.emit(DismissEvent)))
-            .child(
-                div()
-                    .flex_none()
-                    .h(px(HEADER_HEIGHT))
-                    .px_4()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .child(icon(IconName::Hash, ui.text_muted))
-                    .child(div().flex_1().min_w_0().child(self.input.clone())),
-            )
-            .child(ui::divider(ui))
-            .child(
-                div()
-                    .flex_none()
-                    .h(px(FOOTER_HEIGHT))
-                    .px_4()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_4()
-                    .text_size(px(theme::TEXT_SM))
-                    .text_color(ui.dim)
-                    .child(div().min_w_0().truncate().child(hint))
-                    .child(ui::hint_bar(&[("↵", tr("go")), ("esc", tr("close"))], ui)),
-            )
     }
 }

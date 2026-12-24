@@ -65,6 +65,7 @@ mod ui {
     pub mod rename;
     pub mod scrollbar;
     pub mod settings_page;
+    pub mod usages;
     pub mod view;
 }
 /// The disk (navigation paths, a merged file's path, the files the language servers watch, code actions' edits of
@@ -102,7 +103,7 @@ pub mod code_actions {
     pub use super::model::code_actions::resolves_code_actions;
     pub use super::services::code_actions::apply_on_disk;
     pub use super::ui::code_actions::{
-        ContextActions, ShowContextActions, actions, build_popup, init, render,
+        ContextActions, ShowContextActions, actions, build_popup, bulb, init,
     };
 }
 
@@ -183,6 +184,6 @@ pub use ui::dragged_tab::DraggedEditorTab;
 pub use ui::view::*;
 pub use ui::{diff as diff_view, element, git_gutter, go_to_line, settings_page as settings};
 
-pub use ui::{editor_menu, find_bar, popup};
+pub use ui::{editor_menu, find_bar, popup, usages};
 
 pub use model::repository;

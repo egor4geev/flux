@@ -17,4 +17,6 @@ pub struct SavedPluginTab {
     pub area: TabArea,
     /// It is the tab in sight in its area.
     pub shown: bool,
+    /// It is pinned: first in its strip.
+    pub pinned: bool,
 }

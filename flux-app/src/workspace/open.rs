@@ -287,9 +287,11 @@ impl Workspace {
             Tab {
                 item,
                 area,
+                pinned: false,
                 _subscriptions: subscriptions,
             },
         );
+        self.pins_first(None);
         cx.notify();
     }
 

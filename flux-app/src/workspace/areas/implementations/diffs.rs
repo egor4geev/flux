@@ -42,6 +42,7 @@ impl Workspace {
                 index: index - 1,
                 active,
                 area: tab.area,
+                pinned: tab.pinned,
                 shown: !active && self.areas.is_shown(tab.area, tab.item.entity_id()),
             });
         }
@@ -97,6 +98,7 @@ impl Workspace {
                 Tab {
                     item: TabItem::Diff(view),
                     area: saved.area,
+                    pinned: saved.pinned,
                     _subscriptions: subscriptions,
                 },
             );
@@ -107,6 +109,7 @@ impl Workspace {
         let index = forward
             .and_then(|id| self.index_of_item(id))
             .or_else(|| self.come_into_sight(was_empty));
+        let index = self.pins_first(index);
         if let Some(index) = index {
             self.notice = None;
             self.activate_unless_covered(index, window, cx);

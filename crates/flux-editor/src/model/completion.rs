@@ -36,7 +36,7 @@ pub use enums::mode::Mode;
 pub use implementations::accepting::{
     accept_with_session, additional_transaction, detect_indent_unit,
 };
-pub use implementations::documentation::documentation_blocks;
+pub use implementations::documentation::{documentation_blocks, signature_of};
 #[cfg(test)]
 use implementations::filtering::starts_with_ignoring_case;
 pub use implementations::filtering::{query_groups, rank};

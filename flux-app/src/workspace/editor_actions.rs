@@ -6,6 +6,7 @@ use gpui::prelude::*;
 use gpui::{App, Context, Div, Entity, Window};
 
 use super::Workspace;
+use crate::editor::popup::{FIELD_TEXT_INSET, FORM_HEIGHT};
 use crate::editor::{Editor, blame, go_to_line, highlighter};
 use crate::i18n::tr;
 
@@ -29,7 +30,7 @@ fn all_editors(cx: &App) -> Vec<Entity<Editor>> {
     editors
 }
 
-/// Opens (or closes) the Go to Line popover for the active editor.
+/// Opens (or closes) the Go to Line form for the active editor.
 pub(super) fn toggle_go_to_line(
     workspace: &mut Workspace,
     window: &mut Window,
@@ -38,9 +39,11 @@ pub(super) fn toggle_go_to_line(
     let Some(editor) = workspace.active_editor() else {
         return;
     };
+    let anchor = Workspace::caret_anchor(workspace, window, cx);
     workspace.toggle_modal(window, cx, move |window, cx| {
         go_to_line::GoToLine::new(editor, window, cx)
     });
+    workspace.anchor_modal_at_text(anchor, FIELD_TEXT_INSET, FORM_HEIGHT, window);
 }
 
 /// Window-level blame and history actions: `Annotate`, `ShowFileHistory`, `ShowSelectionHistory`.

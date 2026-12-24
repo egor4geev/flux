@@ -126,7 +126,7 @@ impl Workspace {
             .filter_map(|index| scroll.bounds_for_item(index))
             .map(|tab| tab.center().x)
             .collect();
-        let place = insertion_index(&centers, x);
+        let place = self.drop_place(area, from, insertion_index(&centers, x));
         let zone = DropZone::Strip(area);
         let (area, within) = match self.areas.folded() {
             true => self.areas.folded_landing(&places, from, place),

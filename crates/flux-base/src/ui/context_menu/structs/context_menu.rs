@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use gpui::{FocusHandle, SharedString, Task};
+use gpui::{FocusHandle, ScrollHandle, SharedString, Task};
 
 use crate::motion::Leaving;
 use crate::ui::context_menu::{Geometry, Item, Open, ShownChild};
@@ -20,6 +20,9 @@ pub struct ContextMenu {
     pub(in crate::ui::context_menu) hovered: Option<usize>,
     pub(in crate::ui::context_menu) hover_task: Option<Task<()>>,
     pub(in crate::ui::context_menu) geometry: Rc<Geometry>,
+    /// The rows of the menu, and those of the open submenu, where the window is too low for them.
+    pub(in crate::ui::context_menu) scroll: ScrollHandle,
+    pub(in crate::ui::context_menu) child_scroll: ScrollHandle,
     pub(in crate::ui::context_menu) focus_handle: FocusHandle,
     /// Whoever was focused before the menu: the action is dispatched to it, and shortcuts are
     /// looked up from it.

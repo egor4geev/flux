@@ -126,10 +126,11 @@ fn parse_project(value: &Value) -> Option<ProjectState> {
         .flatten()
         .filter_map(|tab| {
             let path = PathBuf::from(tab["path"].as_str()?);
-            let (area, shown) = parse_place(tab);
+            let (area, shown, pinned) = parse_place(tab);
             path.is_absolute().then(|| SavedTab {
                 area,
                 shown,
+                pinned,
                 path,
                 line: tab["line"].as_u64().unwrap_or(0) as usize,
                 column: tab["column"].as_u64().unwrap_or(0) as usize,
@@ -156,10 +157,11 @@ fn parse_project(value: &Value) -> Option<ProjectState> {
         .filter_map(|tab| {
             let window = parse_window(tab)?;
             window.window.split_once('/')?;
-            let (area, shown) = parse_place(tab);
+            let (area, shown, pinned) = parse_place(tab);
             Some(SavedPluginTab {
                 area,
                 shown,
+                pinned,
                 window,
                 title: tab["title"].as_str().unwrap_or_default().to_string(),
                 index: tab["index"].as_u64().unwrap_or(u64::MAX) as usize,
@@ -207,13 +209,14 @@ fn parse_diffs(value: &Value) -> Vec<SavedDiff> {
         .flatten()
         .filter_map(|diff| {
             let path = PathBuf::from(diff["path"].as_str()?);
-            let (area, shown) = parse_place(diff);
+            let (area, shown, pinned) = parse_place(diff);
             path.is_absolute().then(|| SavedDiff {
                 path,
                 index: diff["index"].as_u64().unwrap_or(u64::MAX) as usize,
                 active: diff["active"].as_bool().unwrap_or(false),
                 area,
                 shown,
+                pinned,
             })
         })
         .collect()
@@ -229,7 +232,7 @@ fn diffs_json(state: &ProjectState) -> Vec<Value> {
                 "index": diff.index,
                 "active": diff.active,
             });
-            put_place(&mut value, diff.area, diff.shown);
+            put_place(&mut value, diff.area, diff.shown, diff.pinned);
             value
         })
         .collect()
@@ -241,11 +244,12 @@ fn parse_chats(value: &Value) -> Vec<SavedChatPlace> {
         .into_iter()
         .flatten()
         .filter_map(|chat| {
-            let (area, shown) = parse_place(chat);
+            let (area, shown, pinned) = parse_place(chat);
             Some(SavedChatPlace {
                 session: chat["session"].as_str()?.to_string(),
                 area,
                 shown,
+                pinned,
             })
         })
         .collect()
@@ -264,7 +268,7 @@ fn areas_json(state: &ProjectState) -> Value {
         .iter()
         .map(|chat| {
             let mut value = json!({ "session": chat.session });
-            put_place(&mut value, chat.area, chat.shown);
+            put_place(&mut value, chat.area, chat.shown, chat.pinned);
             value
         })
         .collect();
@@ -321,7 +325,7 @@ fn project_json(state: &ProjectState, saved_at: u64) -> Value {
                 "column": tab.column,
                 "scroll": tab.scroll,
             });
-            put_place(&mut value, tab.area, tab.shown);
+            put_place(&mut value, tab.area, tab.shown, tab.pinned);
             value
         })
         .collect();
@@ -349,7 +353,7 @@ fn project_json(state: &ProjectState, saved_at: u64) -> Value {
                 "index": tab.index,
                 "active": tab.active,
             });
-            put_place(&mut value, tab.area, tab.shown);
+            put_place(&mut value, tab.area, tab.shown, tab.pinned);
             value
         })
         .collect();
@@ -509,6 +513,7 @@ pub(super) mod tests {
                 active: false,
                 area: TabArea::Center,
                 shown: false,
+                pinned: false,
             }],
             terminal: true,
             problems: true,
@@ -577,6 +582,8 @@ pub(super) mod tests {
         state.tabs[0].shown = true;
         state.plugin_tabs[0].area = TabArea::Right;
         state.plugin_tabs[0].shown = true;
+        state.tabs[0].pinned = true;
+        state.plugin_tabs[0].pinned = true;
         state.focused_area = TabArea::Left;
         state.area_widths = AreaWidths {
             left: Some(0.25),
@@ -586,6 +593,7 @@ pub(super) mod tests {
             session: "5f0c".into(),
             area: TabArea::Center,
             shown: true,
+            pinned: true,
         }];
         state.diffs = vec![SavedDiff {
             path: PathBuf::from(abs("/p/src/main.rs")),
@@ -593,6 +601,7 @@ pub(super) mod tests {
             active: false,
             area: TabArea::Right,
             shown: true,
+            pinned: true,
         }];
         let json = project_json(&state, 1);
         assert_eq!(parse_project(&json), Some(state));

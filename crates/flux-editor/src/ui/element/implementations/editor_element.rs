@@ -8,6 +8,7 @@ use gpui::{
 };
 
 use crate::ui::blame;
+use crate::ui::element::gutter;
 use crate::ui::element::implementations::line_numbers::line_numbers;
 use crate::ui::element::implementations::sharing::share_layout;
 use crate::ui::element::{EditorElement, LayoutCache, LineRows, PrepaintState, RowLayout};
@@ -74,15 +75,12 @@ impl Element for EditorElement {
         let font_size = px(theme::font_size());
         let line_height = px(theme::line_height());
         let text_system = window.text_system().clone();
-        let em = text_system
-            .em_advance(text_system.resolve_font(&font), font_size)
-            .unwrap_or(px(8.));
+        let em = gutter::em(window);
 
         // The text area: past the gutter (a commit message field has none), before the
         // scrollbar's lane.
         let (gutter_width, blame_width, text_bounds) = {
             let editor = self.editor.read(cx);
-            let digits = editor.document.text().len_lines().to_string().len().max(3);
             let blame_width = match editor.is_hosted() {
                 true => px(0.),
                 false => blame::column_width(&editor.blame, em, window),
@@ -90,7 +88,7 @@ impl Element for EditorElement {
             let gutter_width = if editor.message.is_some() {
                 px(0.)
             } else {
-                em * (digits + 2) as f32 + blame_width
+                gutter::width(editor, em) + blame_width
             };
             let text_bounds = Bounds::from_corners(
                 point(bounds.left() + gutter_width, bounds.top()),

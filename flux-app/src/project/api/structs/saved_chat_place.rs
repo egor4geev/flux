@@ -11,4 +11,6 @@ pub struct SavedChatPlace {
     pub area: TabArea,
     /// It was the tab in sight in its area.
     pub shown: bool,
+    /// It is pinned: first in its strip.
+    pub pinned: bool,
 }

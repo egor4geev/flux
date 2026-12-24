@@ -6,15 +6,12 @@ use gpui::{
     App, Context, DismissEvent, Entity, Focusable, Pixels, Point, Subscription, Window, px,
 };
 
-use crate::agents;
-use crate::base::icons::IconName;
 use crate::base::notification_center::NotificationGroup;
 use crate::base::notifications::Notification;
-use crate::base::theme::Theme;
 use crate::editor::{Editor, EditorEvent};
-use crate::i18n::{tr, trf};
+use crate::i18n::trf;
 use crate::terminal::TerminalGroup;
-use crate::workspace::areas::{ShowInProjectTree, TabArea, area_entries, closing_entries};
+use crate::workspace::areas::TabArea;
 use crate::workspace::tabs::{Tab, TabItem, TabMenu};
 use crate::workspace::{Workspace, owned_editor};
 
@@ -136,14 +133,7 @@ impl Workspace {
                 .update(cx, |console, cx| console.select_live_session(session, cx));
         }
         self.sync_areas_in_sight(cx);
-        // Into view, gliding (`TabStrip::reveal`).
-        let strip = match self.areas.folded() {
-            true => TabArea::Center,
-            false => self.areas.focused(),
-        };
-        if let Some(place) = self.focused_strip().iter().position(|tab| *tab == index) {
-            self.tab_strip.of(strip).motion.reveal(place);
-        }
+        self.reveal_in_strip(index);
         self.status_message = None;
         if let TabItem::Terminal(group) = &item {
             group.update(cx, |group, cx| group.clear_bell(cx));
@@ -162,6 +152,17 @@ impl Workspace {
         self.reveal_active(cx);
         self.update_claude_context(cx);
         cx.notify();
+    }
+
+    /// Glides the focused strip to the tab at `index` (`TabStrip::reveal`).
+    pub(in crate::workspace) fn reveal_in_strip(&self, index: usize) {
+        let strip = match self.areas.folded() {
+            true => TabArea::Center,
+            false => self.areas.focused(),
+        };
+        if let Some(place) = self.focused_strip().iter().position(|tab| *tab == index) {
+            self.tab_strip.of(strip).motion.reveal(place);
+        }
     }
 
     /// Focuses the active tab, or the window itself when there are no tabs.
@@ -381,9 +382,11 @@ impl Workspace {
             Tab {
                 item,
                 area,
+                pinned: false,
                 _subscriptions: subscriptions,
             },
         );
+        self.pins_first(None);
         cx.notify();
     }
 
@@ -419,9 +422,11 @@ impl Workspace {
             Tab {
                 item,
                 area,
+                pinned: false,
                 _subscriptions: subscriptions,
             },
         );
+        let index = self.pins_first(Some(index)).unwrap_or(index);
         self.notice = None;
         self.activate(index, window, cx);
     }
@@ -485,82 +490,6 @@ impl Workspace {
         } else {
             self.bring_forward(index, window, cx);
         }
-    }
-
-    /// The right button on an editor tab: the tab becomes active and its menu opens at the click —
-    /// Close, the file's path, the Finder, Send to Claude.
-    pub(in crate::workspace) fn open_tab_menu(
-        &mut self,
-        editor: &Entity<Editor>,
-        position: Point<Pixels>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.activate_editor(editor, window, cx);
-        let path = editor.read(cx).document().path().map(Path::to_path_buf);
-        let area = self.areas.focused();
-        let (at, count) = self.place_in_strip();
-        let in_tree = self.tree_panel().is_some();
-        let claude = crate::agents::actions::offered(cx);
-        let plugins = self.plugins.clone();
-        let menu = cx.new(|cx| {
-            let menu = crate::base::context_menu::ContextMenu::new(window, cx);
-            let menu = closing_entries(menu, at, count);
-            // The plugins' items for the tab's file (part 8.2).
-            let target = crate::plugins::menus::MenuTarget {
-                location: flux_plugin::manifest::MenuLocation::Tab,
-                selection: false,
-                paths: path.iter().cloned().collect(),
-            };
-            let menu = area_entries(menu, area);
-            let Some(path) = path else {
-                return crate::plugins::menus::append(menu, &plugins, &target, cx);
-            };
-            let menu = menu
-                .separator()
-                .submenu(tr("Copy Path/Reference"), |copy| {
-                    copy.entry(
-                        tr("Absolute Path"),
-                        crate::frame::editor_menu::CopyAbsolutePath,
-                    )
-                    .entry(
-                        tr("Path From Project Root"),
-                        crate::frame::editor_menu::CopyPathFromRoot,
-                    )
-                    .entry(tr("File Name"), crate::frame::editor_menu::CopyFileName)
-                })
-                .entry_if(in_tree, tr("Show in Project Tree"), ShowInProjectTree)
-                .entry(
-                    tr("Reveal in Finder"),
-                    crate::frame::editor_menu::RevealInFinder,
-                );
-            let menu = if claude {
-                let default_agent = crate::base::agent_registry::default_enabled_factory(cx);
-                match default_agent {
-                    Some(factory) => {
-                        let ui = Theme::ui(cx);
-                        let desc = factory.descriptor();
-                        menu.separator().entry_with_icon(
-                            trf("Send to {0}", &[&desc.name]),
-                            crate::base::icons::agent_icon_name(&desc.icon),
-                            crate::base::icons::agent_brand_color(desc, ui),
-                            crate::agents::actions::SendPathsToClaude(vec![path]),
-                        )
-                    }
-                    None => menu,
-                }
-            } else {
-                let ui = Theme::ui(cx);
-                menu.separator().entry_with_icon(
-                    tr("Connect an agent…"),
-                    IconName::Agents,
-                    ui.text_muted,
-                    agents::OpenSettings,
-                )
-            };
-            crate::plugins::menus::append(menu, &plugins, &target, cx)
-        });
-        self.show_menu(menu, position, window, cx);
     }
 
     /// Shows a context menu at a window point (a tab's, a status bar item's) until it is dismissed;

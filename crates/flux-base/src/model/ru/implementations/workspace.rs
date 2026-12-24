@@ -14,7 +14,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Project: {0}", "Проект: {0}"),
     ("Folder not found: {0}", "Папка не найдена: {0}"),
     ("Ln {0}, Col {1}", "Стр {0}, кол {1}"),
-    ("Save changes to {0}?", "Сохранить изменения в «{0}»?"),
+    ("Save changes to “{0}”?", "Сохранить изменения в «{0}»?"),
     (
         "Your changes will be lost if you don’t save them.",
         "Если не сохранить изменения, они будут потеряны.",

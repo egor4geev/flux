@@ -6,7 +6,6 @@ use gpui::{
 
 use super::areas::DropZone;
 use super::{IslandLook, TabArea, TabItem, Workspace};
-use crate::frame::start_screen::{self, StartScreen};
 use crate::{base::components as ui, editor, git::window as git_window, terminal::actions};
 
 impl Workspace {
@@ -119,7 +118,7 @@ impl Workspace {
         }
     }
 
-    /// The tab in sight in an area: the tab strip, a plugin's banner, the word of a stopped language
+    /// The tab in sight in an area: the tab strip, the path to its file, a plugin's banner, the word of a stopped language
     /// server, the SVG bar, the find bar and the item; after the start screen, the area fades in.
     fn render_tab_area(
         &mut self,
@@ -139,6 +138,8 @@ impl Workspace {
         let stopped = item
             .editor()
             .and_then(|editor| editor::lsp::stopped_strip(self.lsp.read(cx), editor, cx));
+        // The switch of a Markdown file's view goes to its right end.
+        let path_bar = self.path_bar(area, &item, None, window, cx);
         let svg_bar = item.editor().and_then(|editor| self.svg_bar(editor, cx));
         // The find bar is the active tab's; it slides away after it closed, taking no input.
         let active = self.areas.folded() || area == self.areas.focused();
@@ -155,6 +156,7 @@ impl Workspace {
             .flex_col()
             .when_some(fade, |area, fade| area.opacity(fade))
             .child(self.render_tab_bar(area, window, cx))
+            .children(path_bar)
             .children(suggestion)
             .children(stopped)
             .children(svg_bar)
@@ -185,16 +187,6 @@ impl Workspace {
                     .child(shown)
                     .into_any_element(),
             ))
-    }
-
-    /// The center left without tabs beside open areas: the start screen in it — without its hold on
-    /// the strips, which the other areas still have.
-    fn render_empty_center(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let screen = StartScreen {
-            notice: self.notice.as_ref(),
-            loading: self.loading > 0,
-        };
-        start_screen::render_empty_editor(screen, window, cx)
     }
 
     /// What a tab shows; `fading` — the area fades in.

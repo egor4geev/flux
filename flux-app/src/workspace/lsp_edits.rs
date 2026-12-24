@@ -18,20 +18,25 @@ use super::Workspace;
 use crate::base::notification_center::NotificationGroup;
 use crate::base::notifications::Notification;
 use crate::editor::Editor;
+use crate::editor::actions::RunServerFix;
 use crate::editor::code_actions::{
     ContextActions, ShowContextActions, apply_on_disk, build_popup, resolves_code_actions,
 };
 use crate::editor::navigation::{Request, canonical};
+use crate::editor::popup::{FIELD_TEXT_INSET, FORM_HEIGHT};
 use crate::editor::rename::{
     RenameField, apply_to_file, document_edits, group_by_file, prepare_target, summary,
 };
 use crate::i18n::{tr, trf};
 
-/// The window's handlers: ⌥↵ from a focused editor.
+/// The window's handlers: ⌥↵ from a focused editor, a fix picked in the hover.
 pub(super) fn code_action_handlers(root: Div, cx: &mut Context<Workspace>) -> Div {
     root.on_action(
         cx.listener(|workspace, _: &ShowContextActions, window, cx| show(workspace, window, cx)),
     )
+    .on_action(cx.listener(|workspace, RunServerFix(fix), _, cx| {
+        run_action(workspace, fix.server.clone(), fix.item.clone(), cx)
+    }))
 }
 
 /// ⌥↵: asks the servers of the focused document and shows the popup at the caret.
@@ -93,9 +98,7 @@ pub(super) fn open_rename(
     workspace.toggle_modal(window, cx, move |window, cx| {
         RenameField::new(request, name, on_apply, window, cx)
     });
-    if let Some(anchor) = anchor {
-        workspace.anchor_modal(anchor);
-    }
+    workspace.anchor_modal_at_text(anchor, FIELD_TEXT_INSET, FORM_HEIGHT, window);
 }
 
 /// Applies a rename workspace edit: open documents through their editors (one undo step each),

@@ -1,7 +1,7 @@
 //! Asking the server what is under the mouse or the caret, and the problem there.
 
 use std::ops::Range;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use flux_core::movement;
 use flux_core::text::{CharClass, char_class};
@@ -9,14 +9,20 @@ use flux_lsp::lsp_types::HoverProviderCapability;
 use flux_syntax::language_for_path;
 use gpui::{Context, Pixels, Point, Task};
 
-use crate::diagnostics::Diagnostic;
+use crate::diagnostics::{Diagnostic, Severity};
 use crate::model::hover::prepare;
 use crate::services::hover::request_hovers;
+use crate::ui::code_actions::request_fix;
 use crate::ui::hover::{Popup, Trigger, plugin_link_at, request_link_tooltip};
 use crate::{Editor, lsp};
 use flux_base::i18n::tr;
 use flux_base::markdown::{self, Block};
 use flux_base::motion;
+
+/// The fixes of this many problems at one place are asked for.
+const MAX_FIXED_PROBLEMS: usize = 3;
+
+const LOADING_DELAY: Duration = Duration::from_millis(300);
 
 /// F1: the popup for the symbol at the cursor (at the end of a word — for that word); F1 again
 /// hides it.
@@ -73,19 +79,10 @@ pub fn show_problem(editor: &mut Editor, position: usize, cx: &mut Context<Edito
     editor.hover.pending = None;
     editor.hover.hide_task = None;
     editor.hover.over_popup = false;
-    editor.hover.popup = Some(Popup {
-        id,
-        trigger: Trigger::Keyboard,
-        range,
-        selection: editor.document.selection().clone(),
-        diagnostics,
-        blocks: Vec::new(),
-        request: None,
-        link_blocks: Vec::new(),
-        link_waiting: false,
-        blocks_since: None,
-        link_since: None,
-    });
+    let selection = editor.document.selection().clone();
+    let mut popup = Popup::new(id, Trigger::Keyboard, range, selection, diagnostics);
+    popup.tasks = request_fixes(editor, id, &popup.diagnostics, cx);
+    editor.hover.popup = Some(popup);
     cx.notify();
 }
 
@@ -115,23 +112,63 @@ pub(in crate::ui::hover) fn show(
         }
         return;
     }
+    let selection = editor.document.selection().clone();
+    let mut popup = Popup::new(id, trigger, range, selection, diagnostics);
+    popup.tasks = request_fixes(editor, id, &popup.diagnostics, cx);
+    if trigger == Trigger::Keyboard && request.is_some() {
+        popup.tasks.push(say_loading(id, cx));
+    }
+    popup.request = request;
+    popup.link_waiting = link_waiting;
     let hover = &mut editor.hover;
-    hover.popup = Some(Popup {
-        id,
-        trigger,
-        range,
-        selection: editor.document.selection().clone(),
-        diagnostics,
-        blocks: Vec::new(),
-        request,
-        link_blocks: Vec::new(),
-        link_waiting,
-        blocks_since: None,
-        link_since: None,
-    });
+    hover.popup = Some(popup);
     hover.hide_task = None;
     hover.over_popup = false;
     cx.notify();
+}
+
+/// Asks for the best fix of each of the first problems: its link joins the problem's.
+fn request_fixes(
+    editor: &Editor,
+    id: usize,
+    diagnostics: &[Diagnostic],
+    cx: &mut Context<Editor>,
+) -> Vec<Task<()>> {
+    let problems = diagnostics.iter().enumerate().take(MAX_FIXED_PROBLEMS);
+    problems
+        .filter(|(_, problem)| problem.severity != Severity::Hint)
+        .filter_map(|(index, problem)| {
+            let fix = request_fix(editor, problem)?;
+            Some(cx.spawn(async move |this, cx| {
+                let Some(fix) = fix.await else {
+                    return;
+                };
+                this.update(cx, |editor, cx| {
+                    let popup = editor.hover.popup.as_mut().filter(|popup| popup.id == id);
+                    if let Some(popup) = popup {
+                        popup.fixes[index] = Some(fix);
+                        cx.notify();
+                    }
+                })
+                .ok();
+            }))
+        })
+        .collect()
+}
+
+/// F1 is answered in a moment as a rule; when it isn't, the popup shows that it waits.
+fn say_loading(id: usize, cx: &mut Context<Editor>) -> Task<()> {
+    cx.spawn(async move |this, cx| {
+        cx.background_executor().timer(LOADING_DELAY).await;
+        this.update(cx, |editor, cx| {
+            let popup = editor.hover.popup.as_mut().filter(|popup| popup.id == id);
+            if let Some(popup) = popup.filter(|popup| popup.request.is_some()) {
+                popup.loading = true;
+                cx.notify();
+            }
+        })
+        .ok();
+    })
 }
 
 /// `textDocument/hover` at `position` of the document's servers that provide it — the main one and
@@ -211,6 +248,7 @@ fn received(
     if last {
         popup.request = None;
     }
+    popup.loading &= !last && blocks.is_empty();
     if !blocks.is_empty() && popup.has_content() && motion::enabled() {
         popup.blocks_since = Some(Instant::now());
     }

@@ -25,8 +25,8 @@ mod structs {
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
     pub(super) mod find_bar;
-
     pub(super) mod match_stepping;
+    pub(super) mod rendering;
 }
 
 pub use structs::find_bar::FindBar;
@@ -40,3 +40,4 @@ use flux_base::find_bar::{
     counter_label, escape_regex, replaced_label,
 };
 use implementations::match_stepping::{exact_match, match_around, next_match, step_index};
+use implementations::rendering::find_field;

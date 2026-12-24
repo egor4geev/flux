@@ -13,6 +13,8 @@ pub(in crate::frame::model::editor_menu) struct Facts {
     pub(in crate::frame::model::editor_menu) other_agents: Vec<flux_agent::AgentDescriptor>,
     /// Problems in the selection or on the caret's line: Fix with agent.
     pub(in crate::frame::model::editor_menu) problems: bool,
+    /// Back and Forward lead somewhere.
+    pub(in crate::frame::model::editor_menu) ways: (bool, bool),
     /// The file is in a repository, with a version in HEAD.
     pub(in crate::frame::model::editor_menu) tracked: bool,
     /// A change against HEAD on the caret's line: Rollback Lines.

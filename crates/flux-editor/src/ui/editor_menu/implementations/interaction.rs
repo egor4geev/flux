@@ -24,6 +24,9 @@ pub fn secondary_click(
     let Some(layout) = editor.layout.as_ref() else {
         return;
     };
+    // The click would give the focus back to the text after the menu took it: Esc and the arrows
+    // would never reach the menu.
+    window.prevent_default();
     if event.position.x < layout.text_bounds.left() {
         return crate::blame::secondary_click(editor, event, window, cx);
     }

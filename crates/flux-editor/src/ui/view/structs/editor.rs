@@ -55,7 +55,7 @@ pub struct Editor {
     pub(crate) search: SearchHighlights,
     /// Read-only (project search preview): no focus, no edits, and no mouse handling except the
     /// scroll wheel; clicks go to the parent.
-    pub(in crate::ui::view) preview: bool,
+    pub(in crate::ui) preview: bool,
     /// The document on its language servers, the main one first; empty without a server.
     pub(crate) lsp: Vec<crate::lsp::LspDocument>,
     /// The window's language servers, once Workspace registered the editor: a document that gets a

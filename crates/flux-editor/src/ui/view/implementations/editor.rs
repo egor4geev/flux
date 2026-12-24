@@ -1297,6 +1297,7 @@ impl Render for Editor {
                     })
                     .on_scroll_wheel(cx.listener(Self::on_scroll))
                     .child(EditorElement::new(cx.entity()))
+                    .children(crate::code_actions::bulb(self, window, cx))
                     .children(crate::scrollbar::render(self, window, cx));
                 match markdown {
                     Some(layout) => crate::markdown_preview::render_with_text(
@@ -1315,7 +1316,6 @@ impl Render for Editor {
                     .children(crate::hover::render(self, window, cx))
                     .children(crate::git_gutter::render(self, window, cx))
                     .children(crate::blame::render(self, window, cx))
-                    .children(crate::code_actions::render(self, window, cx))
                     .children(editor_menu::render(self))
             })
             .into_any_element()

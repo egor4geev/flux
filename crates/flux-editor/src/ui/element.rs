@@ -16,6 +16,7 @@ mod structs {
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
     pub(super) mod editor_element;
+    pub(in crate::ui) mod gutter;
     pub(super) mod layout_cache;
     pub(super) mod line_numbers;
     pub(super) mod row_layout;
@@ -30,4 +31,5 @@ pub use structs::row_layout::RowLayout;
 pub use structs::segment::Segment;
 pub use structs::shown::Shown;
 
+pub(in crate::ui) use implementations::gutter;
 use structs::line_rows::LineRows;

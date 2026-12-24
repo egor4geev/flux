@@ -3,8 +3,9 @@ use gpui::{
     SharedString, Window, div, prelude::*,
 };
 
+use super::areas::placing_entries;
 use super::islands::BottomTool;
-use super::{CloseTab, TabItem, Workspace, area_entries, close_button, label, tab_shell};
+use super::{CloseTab, TabItem, Workspace, tab_name, tab_shell};
 use crate::agents::chat::{AgentChat, DraggedAgentChat};
 use crate::agents::console::{SessionRef, folder_submenu};
 use crate::agents::{self, AgentStore};
@@ -272,13 +273,13 @@ impl Workspace {
         });
     }
 
-    /// "Close Other Chats": every chat's tab but the current one's.
+    /// "Close Other Chats": every chat's tab but the current one's and the pinned ones.
     pub(super) fn close_other_chats(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(current) = self.current_claude_chat(window, cx) else {
             return;
         };
         for chat in self.claude_chats(cx) {
-            if chat != current {
+            if chat != current && !self.is_pinned(chat.entity_id()) {
                 self.close_claude_chat(chat, window, cx);
             }
         }
@@ -312,42 +313,40 @@ impl Workspace {
         };
         self.activate(index, window, cx);
         let area = self.areas.focused();
-        let others = self.claude_chats(cx).len() > 1;
+        let pinned = self.tabs[index].pinned;
+        let id = chat.entity_id();
+        let mut chats = self.claude_chats(cx).into_iter();
+        let others = chats.any(|chat| chat.entity_id() != id && !self.is_pinned(chat.entity_id()));
         let session = chat.read(cx).session().clone();
         // A subagent stands under its parent, wherever that one is.
         let alone = self.claude.read(cx).parent_of_live(&session, cx).is_none();
         let session = SessionRef::Live(session);
         let muted = Theme::ui(cx).text_muted;
         let menu = cx.new(|cx| {
-            let mut menu = ContextMenu::new(window, cx).entry_with_icon(
-                tr("Rename…"),
-                IconName::Pencil,
-                muted,
-                agents::RenameSession,
-            );
+            let mut menu = ContextMenu::new(window, cx)
+                .entry(tr("Rename…"), agents::RenameSession)
+                .icon(IconName::Pencil);
             if alone {
                 let store = self.claude.read(cx);
                 let to = agents::actions::MoveChatToFolder;
                 menu = folder_submenu(menu, store, &session, muted, cx, to);
             }
-            menu =
-                menu.separator()
-                    .entry_with_icon(tr("Close Tab"), IconName::Close, muted, CloseTab);
-            if others {
-                menu = menu.entry_with_icon(
+            let menu = menu
+                .separator()
+                .entry(tr("Close Tab"), CloseTab)
+                .icon(IconName::Close)
+                .entry_if(
+                    others,
                     tr("Close Other Chats"),
-                    IconName::Chat,
-                    muted,
                     agents::actions::CloseOtherChats,
                 );
-            }
-            menu = menu.separator().entry_with_icon(
-                tr("Show in the Agents Console"),
-                IconName::Agents,
-                muted,
-                agents::actions::ShowInConsole,
-            );
-            area_entries(menu, area)
+            placing_entries(menu, pinned, area)
+                .separator()
+                .entry(
+                    tr("Show in the Agents Console"),
+                    agents::actions::ShowInConsole,
+                )
+                .icon(IconName::Agents)
         });
         self.show_menu(menu, position, window, cx);
     }
@@ -378,7 +377,7 @@ impl Workspace {
         let finished = self.claude.read(cx).finished_at(session_entity.entity_id());
         let status_tooltip = crate::agents::status::tooltip(session_entity.clone(), finished, true);
         let tab_tooltip = crate::agents::status::tooltip(session_entity.clone(), finished, false);
-        let close = close_button(TabItem::Agent(chat.clone()), look, None, cx);
+        let close = self.close_button(TabItem::Agent(chat.clone()), look, None, cx);
         let dragged = DraggedAgentChat {
             chat: chat.clone(),
             title: title.clone(),
@@ -457,7 +456,7 @@ impl Workspace {
                     .child(crate::base::icons::agent_brand_icon(&desc, 14., ui))
                     .into_any_element()
             })
-            .child(label(&title))
+            .child(tab_name(&title))
             .children(status)
             .child(close)
     }

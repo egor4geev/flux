@@ -20,6 +20,9 @@
 //! [`crate::lsp::MERGE_DEADLINE`] shows; a later answer joins the list when it comes. A trigger
 //! character asks the servers that have it.
 //!
+//! The menu is one card: the items, and under a line the selected one's signature and
+//! documentation, which come later without moving the rows (above the word they are over them).
+//!
 //! Motion: the menu pops out of its word once a session (typing narrows it in place, on the side
 //! it took when it appeared); a menu that closes without an accepted item fades out where it was,
 //! taking no input. An accepted item's text takes the menu's place at once.
@@ -38,6 +41,7 @@ mod implementations {
     pub(super) mod completion_keys;
     pub(super) mod drawing;
     pub(super) mod editor_hooks;
+    pub(super) mod rows;
     pub(super) mod sessions;
     pub(super) mod words;
 }
@@ -59,6 +63,7 @@ pub use implementations::editor_hooks::typed;
 pub use structs::completion_menu::CompletionMenu;
 
 use implementations::drawing::MAX_VISIBLE_ROWS;
+use implementations::rows::{KIND_GAP, KIND_SIZE, row};
 use implementations::sessions::{
     close, confirm, is_showing, move_selection, session, session_mut, sources, start,
 };
