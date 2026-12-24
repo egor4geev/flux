@@ -125,7 +125,7 @@ pub fn set_memory_in_status_bar(on: bool, cx: &mut App) {
 mod tests {
     use super::*;
     use crate::model::settings::{
-        AgentConfig, AgentsSettings, ClaudeSettings, Density, FirstPanel, LandscapeScene,
+        Accent, AgentConfig, AgentsSettings, ClaudeSettings, Density, FirstPanel, LandscapeScene,
         LandscapeSettings, LandscapeTime, LanguageChoice, OpenProjectIn, PanelsSettings,
         SubagentWorktree, ToolLayout, TypingSpeed, UpdatePreference, UpdateSettings, to_json,
     };
@@ -170,12 +170,15 @@ mod tests {
             sync_with_os: true,
             light_theme: Some("Solarized Light".to_string()),
             dark_theme: Some("Flux Night".to_string()),
+            accent: Accent::Color(0x38_7b_d5),
+            syntax: Some("Solarized Dark".to_string()),
             icon_theme: Some("Flux Icons".to_string()),
             language: LanguageChoice::Russian,
             ui_style: UiStyle::Flat,
             ui_scale: 1.25,
             density: Density::Compact,
             icon_size: 20.,
+            ui_font: Some("Avenir Next".to_string()),
             code_font: Some("Menlo".to_string()),
             code_size: Some(12.5),
             animations: false,
@@ -186,6 +189,10 @@ mod tests {
         PanelsSettings {
             first: FirstPanel::Files,
             console: false,
+            title_button: false,
+            strips: false,
+            status_bar: false,
+            breadcrumbs: false,
             tools: ToolLayout {
                 left_top: vec!["project".to_string()],
                 right_bottom: vec!["plugin:flux.todo/todo".to_string()],
@@ -274,5 +281,49 @@ mod tests {
         };
         assert_eq!(parse(&to_json(&off)), off);
         assert_eq!(parse(&to_json(&Settings::default())), Settings::default());
+    }
+
+    #[test]
+    fn a_profile_of_an_older_beta_gets_the_new_keys_at_their_defaults() {
+        // As 0.10.0-beta.2.1 wrote it, with a key of a newer Flux among them.
+        let beta = json!({
+            "profile": 10,
+            "appearance": {
+                "theme": "Native Dark",
+                "sync_with_os": false,
+                "density": "compact",
+                "code_font": "Menlo",
+                "glow": 3,
+            },
+            "panels": {
+                "first": "files",
+                "console": false,
+                "tools": { "left_top": ["project"], "hidden": ["agents"] },
+                "status": { "branch": true },
+            },
+        });
+        let settings = parse(&beta.to_string());
+        assert_eq!(settings.appearance.accent, Accent::Theme);
+        assert_eq!(settings.appearance.syntax, None);
+        assert_eq!(settings.appearance.ui_font, None);
+        let panels = &settings.panels;
+        assert!(panels.title_button && panels.strips && panels.status_bar && panels.breadcrumbs);
+        // What the user had stays, the unknown key too.
+        assert_eq!(settings.appearance.density, Density::Compact);
+        assert_eq!(settings.appearance.code_font.as_deref(), Some("Menlo"));
+        assert_eq!(panels.first, FirstPanel::Files);
+        assert_eq!(panels.tools.left_top, ["project"]);
+        assert!(panels.status_shown("branch"));
+        let written: serde_json::Value = serde_json::from_str(&to_json(&settings)).unwrap();
+        assert_eq!(written["appearance"]["glow"], 3);
+        // A value of the wrong kind is the default, not the end of the file.
+        let broken = json!({
+            "profile": 10,
+            "appearance": { "accent": "bright", "syntax": 4, "ui_font": " " },
+            "panels": { "strips": "no", "breadcrumbs": false },
+        });
+        let settings = parse(&broken.to_string());
+        assert_eq!(settings.appearance, AppearanceSettings::default());
+        assert!(settings.panels.strips && !settings.panels.breadcrumbs);
     }
 }

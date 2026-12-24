@@ -38,15 +38,6 @@ impl AppearancePage {
         }
     }
 
-    /// Shows another page of Appearance.
-    pub fn show(&mut self, page: Page, cx: &mut Context<Self>) {
-        if self.page != page {
-            self.page = page;
-            self.fonts = None;
-            cx.notify();
-        }
-    }
-
     // --- Theme ---
 
     fn render_theme(&self, window: &Window, cx: &mut Context<Self>) -> Div {

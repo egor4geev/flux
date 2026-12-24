@@ -7,6 +7,10 @@ impl Default for PanelsSettings {
         Self {
             first: FirstPanel::default(),
             console: true,
+            title_button: true,
+            strips: true,
+            status_bar: true,
+            breadcrumbs: true,
             tools: ToolLayout::default(),
             status: BTreeMap::new(),
         }

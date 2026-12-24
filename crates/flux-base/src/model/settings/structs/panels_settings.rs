@@ -10,6 +10,14 @@ pub struct PanelsSettings {
     /// The console of agents (the chats and their folders) opens on the left beside the chat, when
     /// a project starts with agents.
     pub console: bool,
+    /// The button in the title bar that hides the side panel and brings it back.
+    pub title_button: bool,
+    /// The strips with the tools' buttons at the window's sides.
+    pub strips: bool,
+    /// The bar at the window's bottom.
+    pub status_bar: bool,
+    /// The folders of the open file, above its text.
+    pub breadcrumbs: bool,
     /// Where the buttons of the tools stand.
     pub tools: ToolLayout,
     /// The status bar's items the user turned on or off, by their stable ids; the rest are as

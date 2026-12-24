@@ -320,14 +320,13 @@ fn	162	flux-app/src/frame/ui/notifications_panel/implementations/notifications_p
 fn	224	flux-app/src/frame/ui/notifications_panel/implementations/notifications_panel.rs	NotificationsPanel::render_entry
 fn	110	flux-app/src/frame/ui/settings_view/implementations/about.rs	SettingsView::render_about
 fn	103	flux-app/src/frame/ui/settings_view/implementations/agent_country.rs	SettingsView::render_countries_for
-fn	832	flux-app/src/frame/ui/settings_view/implementations/agent_detail.rs	SettingsView::render_agent_detail
-fn	361	flux-app/src/frame/ui/settings_view/implementations/agents.rs	SettingsView::render_claude
+fn	831	flux-app/src/frame/ui/settings_view/implementations/agent_detail.rs	SettingsView::render_agent_detail
+fn	358	flux-app/src/frame/ui/settings_view/implementations/agents.rs	SettingsView::render_claude
 fn	133	flux-app/src/frame/ui/settings_view/implementations/language_servers.rs	SettingsView::render_language_servers
 fn	165	flux-app/src/frame/ui/settings_view/implementations/language_servers.rs	SettingsView::render_server
 fn	149	flux-app/src/frame/ui/settings_view/implementations/notifications.rs	SettingsView::render_notifications
-fn	124	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	<SettingsView as Render>::render
-fn	128	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::new
-fn	151	flux-app/src/frame/ui/settings_view/implementations/sidebar.rs	SettingsView::render_sidebar
+fn	106	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	<SettingsView as Render>::render
+fn	122	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::new
 fn	124	flux-app/src/frame/ui/settings_view/implementations/system.rs	SettingsView::render_system
 fn	211	flux-app/src/main.rs	main
 file	1826	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs

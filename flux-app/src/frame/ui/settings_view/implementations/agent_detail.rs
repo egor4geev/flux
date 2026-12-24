@@ -10,6 +10,7 @@ use crate::base::icons::{self, IconName, icon};
 use crate::base::region_guard;
 use crate::base::settings;
 use crate::base::theme::{self, Theme, UiColors};
+use crate::frame::model::settings_view::Section;
 use crate::frame::ui::settings_view::SettingsView;
 use crate::i18n::{tr, trf};
 
@@ -70,10 +71,9 @@ impl SettingsView {
                     .gap_0p5()
                     .child(icon(IconName::ArrowLeft, ui.accent_text).size(px(12.)))
                     .child(tr("Agents"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.selected_agent = None;
-                        cx.notify();
-                    })),
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.select(Section::Agents, window, cx)),
+                    ),
             )
             .child(icon(IconName::ChevronRight, ui.dim).size(px(12.)))
             .child(

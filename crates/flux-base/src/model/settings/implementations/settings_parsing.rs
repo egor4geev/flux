@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use serde_json::Value;
 
 use crate::model::settings::{
-    AgentConfig, AgentsSettings, AppearanceSettings, CODE_SIZES, ClaudeSettings, Density,
+    Accent, AgentConfig, AgentsSettings, AppearanceSettings, CODE_SIZES, ClaudeSettings, Density,
     EditorSettings, FileError, FirstPanel, ICON_SIZES, LandscapeScene, LandscapeSettings,
     LandscapeTime, LanguageChoice, MarkdownLayout, NOT_AN_OBJECT, OpenProjectIn, PROFILE,
     PanelsSettings, ProjectSettings, Settings, SubagentWorktree, ToolLayout, ToolZone, TypingSpeed,
@@ -285,12 +285,17 @@ fn parse_landscape(value: &Value) -> LandscapeSettings {
 
 fn parse_panels(value: &Value) -> PanelsSettings {
     let defaults = PanelsSettings::default();
+    let flag = |key: &str, default: bool| value[key].as_bool().unwrap_or(default);
     PanelsSettings {
         first: value["first"]
             .as_str()
             .and_then(FirstPanel::from_key)
             .unwrap_or(defaults.first),
-        console: value["console"].as_bool().unwrap_or(defaults.console),
+        console: flag("console", defaults.console),
+        title_button: flag("title_button", defaults.title_button),
+        strips: flag("strips", defaults.strips),
+        status_bar: flag("status_bar", defaults.status_bar),
+        breadcrumbs: flag("breadcrumbs", defaults.breadcrumbs),
         tools: parse_tools(&value["tools"]),
         status: value["status"]
             .as_object()
@@ -336,6 +341,11 @@ fn parse_appearance(value: &Value) -> AppearanceSettings {
             .unwrap_or_else(|| text("theme").is_none()),
         light_theme: text("light_theme"),
         dark_theme: text("dark_theme"),
+        accent: value["accent"]
+            .as_str()
+            .and_then(Accent::from_key)
+            .unwrap_or_default(),
+        syntax: text("syntax"),
         icon_theme: text("icon_theme"),
         language: value["language"]
             .as_str()
@@ -355,6 +365,7 @@ fn parse_appearance(value: &Value) -> AppearanceSettings {
             .and_then(Density::from_key)
             .unwrap_or_default(),
         icon_size: parse_size(&value["icon_size"], ICON_SIZES).unwrap_or(defaults.icon_size),
+        ui_font: text("ui_font"),
         code_font: text("code_font"),
         code_size: parse_size(&value["code_size"], CODE_SIZES),
         animations: value["animations"].as_bool().unwrap_or(true),

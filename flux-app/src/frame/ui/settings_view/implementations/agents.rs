@@ -1,7 +1,7 @@
 //! Settings → Agents: the overview, the choices the agents share.
 
 use gpui::prelude::*;
-use gpui::{Context, Div, FontWeight, SharedString, div, px};
+use gpui::{App, Context, Div, FontWeight, SharedString, div, px};
 
 use crate::agents::{self, CliState, region_status};
 use crate::base::components as ui;
@@ -9,8 +9,39 @@ use crate::base::icons::{self, IconName, icon};
 use crate::base::region_guard;
 use crate::base::settings;
 use crate::base::theme::{self, Theme};
-use crate::frame::ui::settings_view::{SettingsView, section_header};
+use crate::frame::model::settings_view::{Group, Section};
+use crate::frame::ui::settings_view::{Body, Page, PageIcon, SettingsView, section_header};
 use crate::i18n::{tr, trf};
+
+pub(super) fn page() -> Page {
+    let body = Body::Drawn(|view, _, _, cx| view.render_claude(cx).into_any_element());
+    let icon = PageIcon::Named(IconName::Agents);
+    Page::new(Section::Agents, Group::Agents, tr("All Agents"), icon, body)
+        // The fields belong to no agent now: what is typed in them is saved nowhere.
+        .opened(|view, _, _, _| view.selected_agent = None)
+}
+
+/// A page per agent Flux knows.
+pub(super) fn agent_pages(cx: &App) -> Vec<Page> {
+    let body = Body::Drawn(|view, section, _, cx| match section {
+        Section::Agent(id) => view.render_agent_detail(id, cx).into_any_element(),
+        _ => div().into_any_element(),
+    });
+    crate::base::agent_registry::all_factories(cx)
+        .iter()
+        .map(|factory| {
+            let agent = factory.descriptor().clone();
+            let section = Section::Agent(agent.id.as_str().to_string().into());
+            let name = agent.name.clone();
+            let icon = PageIcon::Agent(Box::new(agent));
+            Page::new(section, Group::Agents, name, icon, body).opened(|view, section, _, cx| {
+                if let Section::Agent(id) = section {
+                    view.open_agent_detail(id, cx);
+                }
+            })
+        })
+        .collect()
+}
 
 impl SettingsView {
     /// Claude Code: on or off, the CLI, the defaults of new sessions, the chat's switches, more
@@ -60,9 +91,6 @@ impl SettingsView {
     /// Settings → Agents: overview of connected agents + shared settings (`03`), or drill-down
     /// page for a single agent with breadcrumbs (`03b`).
     pub(super) fn render_claude(&self, cx: &mut Context<Self>) -> Div {
-        if let Some(agent_id) = self.selected_agent.clone() {
-            return self.render_agent_detail(&agent_id, cx);
-        }
         let ui = Theme::ui(cx);
         let agents_cfg = settings::agents(cx);
         let factories = crate::base::agent_registry::all_factories(cx);
@@ -284,8 +312,8 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .gap_3()
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.open_agent_detail(&id_for_open, cx);
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.select(Section::Agent(id_for_open.clone().into()), window, cx);
                     }))
                     .child(icons::agent_avatar_tile(&desc, 34., 16., 8., ui))
                     .child(

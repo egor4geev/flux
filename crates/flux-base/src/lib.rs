@@ -26,6 +26,7 @@ mod model {
     pub mod markdown;
     pub mod motion;
     pub mod notification_center;
+    pub mod params;
     pub mod prompt_input;
     pub mod region_guard;
     mod ru;
@@ -73,7 +74,7 @@ mod services {
 
 pub use model::{
     agent_registry, badge, contributions, display, i18n, icon_themes, icons, keymap,
-    notification_center, settings, theme, ui_scale,
+    notification_center, params, settings, theme, ui_scale,
 };
 
 #[cfg(feature = "scenario")]

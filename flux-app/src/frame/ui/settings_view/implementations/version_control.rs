@@ -1,13 +1,53 @@
 //! Settings → Version Control: Update Project's method.
 
 use gpui::prelude::*;
-use gpui::{Context, Div, div, px};
+use gpui::{App, Context, Div, div, px};
 
 use crate::base::components as ui;
+use crate::base::icons::IconName;
+use crate::base::params::{Choice, Control, Param};
 use crate::base::settings::{self, UpdatePreference};
 use crate::base::theme::{self, Theme};
-use crate::frame::ui::settings_view::{SettingsView, section_header};
+use crate::frame::model::settings_view::{Group, Section};
+use crate::frame::ui::settings_view::{Body, Page, PageIcon, SettingsView, section_header};
 use crate::i18n::{tr, trf};
+
+pub(super) fn page() -> Page {
+    let body = Body::Drawn(|view, _, _, cx| view.render_version_control(cx).into_any_element());
+    let icon = PageIcon::Named(IconName::Branch);
+    Page::new(
+        Section::VersionControl,
+        Group::Coding,
+        tr("Version Control"),
+        icon,
+        body,
+    )
+    .params(|_, _, cx| params(cx))
+}
+
+fn params(cx: &App) -> Vec<Param> {
+    let methods = vec![
+        Choice::new(UpdatePreference::Merge.key(), tr("Merge"))
+            .detail(tr("Incoming commits are merged into the current branch")),
+        Choice::new(UpdatePreference::Rebase.key(), tr("Rebase")).detail(tr(
+            "Your local commits are replayed on top of the incoming ones",
+        )),
+        Choice::new(UpdatePreference::Ask.key(), tr("Ask every time"))
+            .detail(tr("Update Project asks before it starts")),
+    ];
+    vec![Param::new(
+        "git.update_method",
+        tr("Update Project"),
+        Control::Radio(methods),
+        settings::update_method(cx).key(),
+        UpdatePreference::default().key(),
+        |value, _, cx| {
+            if let Some(method) = value.as_str().and_then(UpdatePreference::from_key) {
+                settings::set_update_method(method, cx);
+            }
+        },
+    )]
+}
 
 impl SettingsView {
     /// Version Control: Update Project's method, as JetBrains IDEs' Settings → Git → Update.

@@ -7,11 +7,11 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Make Flux Yours", "Каким будет Flux"),
     (
         "Everything changes at once — this window already shows your choice. Later: Settings → Appearance, or {0} Quick Switch.",
-        "Всё меняется сразу — это окно уже показывает выбор. Потом: Настройки → Внешний вид или {0} Быстрое переключение.",
+        "Всё меняется сразу — это окно уже показывает выбор. Потом: Настройки → Оформление или {0} Быстрое переключение.",
     ),
     (
         "Everything changes at once — this window already shows your choice. Later: Settings → Appearance.",
-        "Всё меняется сразу — это окно уже показывает выбор. Потом: Настройки → Внешний вид.",
+        "Всё меняется сразу — это окно уже показывает выбор. Потом: Настройки → Оформление.",
     ),
     ("Catalog", "Каталог"),
     (

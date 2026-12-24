@@ -9,9 +9,9 @@ use crate::workspace::Workspace;
 /// Opens Settings, or closes them if open (the gear, ⌘,).
 pub fn toggle(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
     #[cfg(feature = "scenario")]
-    let section = scenario_section().unwrap_or(Section::Theme);
+    let section = scenario_section().unwrap_or(Section::Appearance);
     #[cfg(not(feature = "scenario"))]
-    let section = Section::Theme;
+    let section = Section::Appearance;
     show(workspace, section, None, window, cx, false);
 }
 
@@ -33,14 +33,25 @@ pub fn open_plugin(
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) {
-    show(workspace, Section::Plugins, Some(id), window, cx, true);
+    open_at(workspace, Section::Plugins, id, window, cx);
+}
+
+/// Opens Settings on a page at the place `target`: a parameter by its id, on Plugins a plugin.
+pub fn open_at(
+    workspace: &mut Workspace,
+    section: Section,
+    target: SharedString,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) {
+    show(workspace, section, Some(target), window, cx, true);
 }
 
 /// Opens Settings (replacing open ones when `replace`, toggling them otherwise).
 fn show(
     workspace: &mut Workspace,
     section: Section,
-    plugin: Option<SharedString>,
+    target: Option<SharedString>,
     window: &mut Window,
     cx: &mut Context<Workspace>,
     replace: bool,
@@ -55,7 +66,7 @@ fn show(
         claude: workspace.claude.clone(),
     };
     workspace.toggle_dialog(window, cx, move |window, cx| {
-        SettingsView::new(handles, section, plugin, window, cx)
+        SettingsView::new(handles, section, target, window, cx)
     });
 }
 

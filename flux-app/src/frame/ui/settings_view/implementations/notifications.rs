@@ -4,11 +4,25 @@ use gpui::prelude::*;
 use gpui::{Context, Div, SharedString, div, px};
 
 use crate::base::components as ui;
+use crate::base::icons::IconName;
 use crate::base::notification_center::{self, Display};
 use crate::base::settings;
 use crate::base::theme::{self, Theme};
-use crate::frame::ui::settings_view::{SettingsView, section_header};
+use crate::frame::model::settings_view::{Group, Section};
+use crate::frame::ui::settings_view::{Body, Page, PageIcon, SettingsView, section_header};
 use crate::i18n::tr;
+
+pub(super) fn page() -> Page {
+    let body = Body::Drawn(|view, _, _, cx| view.render_notifications(cx).into_any_element());
+    let icon = PageIcon::Named(IconName::Bell);
+    Page::new(
+        Section::Notifications,
+        Group::Basics,
+        tr("Notifications"),
+        icon,
+        body,
+    )
+}
 
 impl SettingsView {
     /// Notifications: Do Not Disturb, then a row per group with its display.

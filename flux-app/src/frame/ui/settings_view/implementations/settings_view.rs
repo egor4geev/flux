@@ -8,8 +8,7 @@ use gpui::{
     ScrollHandle, SharedString, Window, div, px,
 };
 
-use crate::app::memory_settings::{MemorySettingsPage, ShowMemoryReport};
-use crate::app::update_settings::UpdatesSettingsPage;
+use crate::app::memory_settings::ShowMemoryReport;
 use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::input::{InputEvent, TextInput};
@@ -17,12 +16,9 @@ use crate::base::motion;
 use crate::base::region_guard;
 use crate::base::settings;
 use crate::base::theme::{self, Theme};
-use crate::editor::settings::EditorSettingsPage;
-use crate::frame::appearance_settings::{AppearancePage, Page};
 use crate::frame::model::settings_view::Section;
-use crate::frame::ui::settings_view::{About, Dismiss, Handles, SettingsView, server_rows};
+use crate::frame::ui::settings_view::{About, Body, Dismiss, Handles, SettingsView, server_rows};
 use crate::i18n::tr;
-use crate::plugins::settings::PluginSettingsPage;
 
 /// The window's size; a small Flux window gets a smaller one, with a margin around it. The height
 /// fits the sidebar's 20 rows; more scroll.
@@ -55,7 +51,7 @@ impl SettingsView {
     pub(in crate::frame::ui::settings_view) fn new(
         handles: Handles,
         section: Section,
-        plugin: Option<SharedString>,
+        target: Option<SharedString>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -74,9 +70,7 @@ impl SettingsView {
         // A plugin turned off takes its page with it.
         let mut subscriptions = vec![
             cx.observe(&handles.plugins, |this, _, cx| {
-                if let Section::Plugin(id) = &this.section
-                    && !this.plugin_pages_listed(cx).contains(id)
-                {
+                if this.page(&this.section, cx).is_none() {
                     this.section = Section::Plugins;
                 }
                 cx.notify()
@@ -86,11 +80,12 @@ impl SettingsView {
             cx.observe_global::<crate::base::contributions::Contributions>(|this, cx| {
                 this.servers_changed(cx)
             }),
-            // A server turned off or given its own command (`settings.json`, the switches).
+            // A parameter changed, here or in the file; a server turned off or given its own command.
             cx.observe_global::<settings::Settings>(|this, cx| {
                 if settings::lsp(cx) != this.user_servers {
                     this.servers_changed(cx)
                 }
+                cx.notify();
             }),
             cx.subscribe(&claude_args, |this, input, _: &InputEvent, cx| {
                 let Some(agent_id) = this.selected_agent.clone() else {
@@ -134,7 +129,7 @@ impl SettingsView {
             loop {
                 cx.background_executor().timer(CLOCK_TICK).await;
                 let alive = this.update(cx, |this, cx| {
-                    if this.section == Section::Agents
+                    if matches!(this.section, Section::Agents | Section::Agent(_))
                         && region_guard::verdict(cx).checked_at().is_some()
                     {
                         cx.notify();
@@ -147,19 +142,14 @@ impl SettingsView {
         });
         let mut view = Self {
             focus_handle: cx.focus_handle(),
-            section: Section::Theme,
+            section: section.clone(),
             sidebar_scroll: ScrollHandle::new(),
             reveal: None,
             store: handles.lsp,
             plugins: handles.plugins,
             workspace: handles.workspace,
-            manager: None,
-            initial_plugin: plugin,
-            plugin_pages: HashMap::new(),
-            appearance: None,
-            editor: None,
-            updates: None,
-            memory: None,
+            target,
+            views: HashMap::new(),
             servers,
             jobs: HashMap::new(),
             user_servers: settings::lsp(cx),
@@ -181,117 +171,34 @@ impl SettingsView {
         view
     }
 
-    /// Shows a section; the Plugins page and the plugins' pages are made when first shown. The
-    /// Plugins page puts the focus into its search field, as JetBrains IDEs do.
+    /// Shows a page; one with a view of its own gets it when first shown. A plugin's page that is gone
+    /// leaves the plugin manager.
     pub(super) fn select(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
-        // The plugin's page left: its blocks are out of sight (API 0.5).
-        if let Section::Plugin(id) = &self.section
-            && section != self.section
-            && let Some(page) = self.plugin_pages.get(id)
-        {
-            page.update(cx, |page, cx| page.set_in_sight(false, cx));
+        let Some(page) = self
+            .page(&section, cx)
+            .or_else(|| self.page(&Section::Plugins, cx))
+        else {
+            return;
+        };
+        if page.section != self.section {
+            self.set_in_sight(false, cx);
         }
-        if section == Section::Agents {
-            self.selected_agent = None;
+        self.section = page.section.clone();
+        self.page_view(&page, window, cx);
+        self.set_in_sight(true, cx);
+        // The focus leaves a field of the page that goes away (Esc must still close).
+        if !self.focus_handle.is_focused(window) {
+            window.focus(&self.focus_handle);
         }
-        // The memory report refreshes only while it shows.
-        if section != Section::Memory
-            && let Some(page) = &self.memory
-        {
-            page.update(cx, |page, cx| page.set_shown(false, cx));
-        }
-        match &section {
-            Section::Plugins => {
-                let manager = self.manager(window, cx);
-                if let Some(id) = self.initial_plugin.take() {
-                    manager.update(cx, |manager, cx| manager.reveal(id, cx));
-                }
-                // The window's modal layer focuses Settings once they are made: the search takes
-                // the focus after that.
-                let manager = manager.downgrade();
-                window.defer(cx, move |window, cx| {
-                    manager
-                        .update(cx, |manager, cx| manager.focus_search(window, cx))
-                        .ok();
-                });
-            }
-            Section::Plugin(id) => {
-                if !self.plugin_pages.contains_key(id) {
-                    let plugins = self.plugins.clone();
-                    let id = id.clone();
-                    let page =
-                        cx.new(|cx| PluginSettingsPage::new(id.clone(), plugins, window, cx));
-                    self.plugin_pages.insert(id, page);
-                }
-                if let Some(page) = self.plugin_pages.get(id) {
-                    page.update(cx, |page, cx| page.set_in_sight(true, cx));
-                }
-                window.focus(&self.focus_handle);
-            }
-            Section::Theme | Section::Interface | Section::FileIcons | Section::Language => {
-                let page = section.appearance_page().unwrap_or(Page::Theme);
-                match &self.appearance {
-                    Some(appearance) => {
-                        appearance.update(cx, |appearance, cx| appearance.show(page, cx))
-                    }
-                    None => {
-                        let appearance = cx.new(|cx| AppearancePage::new(page, window, cx));
-                        self.appearance = Some(appearance);
-                    }
-                }
-                if !self.focus_handle.is_focused(window) {
-                    window.focus(&self.focus_handle);
-                }
-            }
-            Section::Editor => {
-                if self.editor.is_none() {
-                    self.editor = Some(cx.new(|cx| EditorSettingsPage::new(window, cx)));
-                }
-                if !self.focus_handle.is_focused(window) {
-                    window.focus(&self.focus_handle);
-                }
-            }
-            Section::Updates => {
-                if self.updates.is_none() {
-                    self.updates = Some(cx.new(|cx| UpdatesSettingsPage::new(window, cx)));
-                }
-                if !self.focus_handle.is_focused(window) {
-                    window.focus(&self.focus_handle);
-                }
-            }
-            Section::Memory => {
-                let page = self
-                    .memory
-                    .get_or_insert_with(|| cx.new(|cx| MemorySettingsPage::new(window, cx)))
-                    .clone();
-                page.update(cx, |page, cx| page.set_shown(true, cx));
-                if !self.focus_handle.is_focused(window) {
-                    window.focus(&self.focus_handle);
-                }
-            }
-            _ => {
-                // The focus leaves a field of the page that goes away (Esc must still close).
-                if !self.focus_handle.is_focused(window) {
-                    window.focus(&self.focus_handle);
-                }
-            }
-        }
-        self.section = section;
+        (page.opened)(self, &page.section, window, cx);
         // The row comes into view (About from the menu, a plugin's page from the Plugins page).
         self.reveal = self.sidebar_row(cx);
         cx.notify();
     }
 
-    /// Settings closed: the plugin's page shown, its blocks are out of sight (API 0.5).
+    /// Settings closed: what the page does only in sight stops.
     pub(crate) fn closed(&mut self, cx: &mut Context<Self>) {
-        if let Section::Plugin(id) = &self.section
-            && let Some(page) = self.plugin_pages.get(id)
-        {
-            page.update(cx, |page, cx| page.set_in_sight(false, cx));
-        }
-        if let Some(page) = &self.memory {
-            page.update(cx, |page, cx| page.set_shown(false, cx));
-        }
+        self.set_in_sight(false, cx);
     }
 }
 
@@ -308,38 +215,19 @@ impl Render for SettingsView {
                 window.request_animation_frame();
             }
         }
-        // The Plugins page scrolls its list and its details apart: it takes the whole height.
-        let content = match self.section.clone() {
-            Section::Theme | Section::Interface | Section::FileIcons | Section::Language => {
-                Some(match &self.appearance {
-                    Some(page) => page.clone().into_any_element(),
+        let page = self
+            .page(&self.section, cx)
+            .or_else(|| self.page(&Section::Plugins, cx));
+        let content = page.map(|page| {
+            let content = match page.body {
+                Body::Drawn(draw) => draw(self, &page.section, window, cx),
+                Body::View { .. } => match self.page_view(&page, window, cx) {
+                    Some(view) => view.into_any_element(),
                     None => div().into_any_element(),
-                })
-            }
-            Section::System => Some(self.render_system(cx).into_any_element()),
-            Section::Editor => Some(match &self.editor {
-                Some(page) => page.clone().into_any_element(),
-                None => div().into_any_element(),
-            }),
-            Section::Updates => Some(match &self.updates {
-                Some(page) => page.clone().into_any_element(),
-                None => div().into_any_element(),
-            }),
-            Section::LanguageServers => Some(self.render_language_servers(cx).into_any_element()),
-            Section::VersionControl => Some(self.render_version_control(cx).into_any_element()),
-            Section::Notifications => Some(self.render_notifications(cx).into_any_element()),
-            Section::Agents => Some(self.render_claude(cx).into_any_element()),
-            Section::Plugins => None,
-            Section::Plugin(id) => Some(match self.plugin_pages.get(&id) {
-                Some(page) => page.clone().into_any_element(),
-                None => div().into_any_element(),
-            }),
-            Section::About => Some(self.render_about(cx).into_any_element()),
-            Section::Memory => Some(match &self.memory {
-                Some(page) => page.clone().into_any_element(),
-                None => div().into_any_element(),
-            }),
-        };
+                },
+            };
+            (page.whole, content)
+        });
         // A page coming in fades in rising a little, once: keyed by the section, so the page shown
         // doesn't play it again when it redraws.
         let appear = motion::Appear::slide(0., PAGE_RISE).curve(motion::POP);
@@ -347,7 +235,7 @@ impl Render for SettingsView {
         let content = match content {
             // Each section scrolls on its own: a page comes in at its top, not where the last
             // one was scrolled to.
-            Some(content) => div()
+            Some((false, content)) => div()
                 .id(SharedString::from(format!(
                     "settings-content-{}",
                     self.section.key()
@@ -358,7 +246,8 @@ impl Render for SettingsView {
                 .p_4()
                 .child(appear.apply(page, div().child(content)))
                 .into_any_element(),
-            None => appear.apply(
+            // One that takes the whole window scrolls its parts apart (the plugin manager).
+            whole => appear.apply(
                 page,
                 div()
                     .flex_1()
@@ -366,7 +255,7 @@ impl Render for SettingsView {
                     .min_h_0()
                     .flex()
                     .flex_col()
-                    .children(self.manager.clone()),
+                    .children(whole.map(|(_, content)| content)),
             ),
         };
         let viewport = window.viewport_size();

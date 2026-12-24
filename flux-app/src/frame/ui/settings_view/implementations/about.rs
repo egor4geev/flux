@@ -5,8 +5,10 @@ use gpui::{ClipboardItem, Context, Div, FontWeight, div, px};
 
 use crate::app::feedback;
 use crate::base::components as ui;
+use crate::base::icons::IconName;
 use crate::base::theme::{self, Theme};
-use crate::frame::ui::settings_view::{SettingsView, logo_tile, plain};
+use crate::frame::model::settings_view::{Group, Section};
+use crate::frame::ui::settings_view::{Body, Page, PageIcon, SettingsView, logo_tile, plain};
 use crate::i18n::tr;
 
 /// About: the logo tile and the column of row labels.
@@ -18,6 +20,12 @@ const ABOUT_LABEL_WIDTH: f32 = 120.;
 const DEVELOPER: &str = "Egor Ageev";
 
 const REPOSITORY: &str = "github.com/egor4geev/flux";
+
+pub(super) fn page() -> Page {
+    let body = Body::Drawn(|view, _, _, cx| view.render_about(cx).into_any_element());
+    let icon = PageIcon::Named(IconName::Info);
+    Page::new(Section::About, Group::Flux, tr("About"), icon, body)
+}
 
 impl SettingsView {
     /// About: the logo with the name, version, and description; then the facts in rows — the build,

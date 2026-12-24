@@ -9,7 +9,7 @@ action = "quick_switch::SelectTheme"
 title = "A new look"
 text = "Native: calm panels, one accent and a new mark. Four palettes — Native, Graphite, Carbon and Warm Gray — each light and dark. Pick one here or in Settings → Appearance."
 ru.title = "Новый облик"
-ru.text = "Native — спокойные панели, один акцент и новый знак. Четыре палитры: Native, Graphite, Carbon и Warm Gray, каждая светлая и тёмная. Выберите здесь или в «Настройки → Внешний вид»."
+ru.text = "Native — спокойные панели, один акцент и новый знак. Четыре палитры: Native, Graphite, Carbon и Warm Gray, каждая светлая и тёмная. Выберите здесь или в «Настройки → Оформление»."
 
 [[items]]
 icon = "sparkle"

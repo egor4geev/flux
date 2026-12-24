@@ -13,10 +13,24 @@ use crate::base::icons::{IconName, file_icon, icon};
 use crate::base::settings;
 use crate::base::theme::{self, Theme};
 use crate::editor::lsp;
-use crate::frame::model::settings_view::{Operation, Section, languages};
+use crate::frame::model::settings_view::{Group, Operation, Section, languages};
 use crate::frame::services::settings_view::{check_servers, dirs_label, run_server_job};
-use crate::frame::ui::settings_view::{Job, SettingsView, section_header, server_rows};
+use crate::frame::ui::settings_view::{
+    Body, Job, Page, PageIcon, SettingsView, section_header, server_rows,
+};
 use crate::i18n::{tr, trf};
+
+pub(super) fn page() -> Page {
+    let body = Body::Drawn(|view, _, _, cx| view.render_language_servers(cx).into_any_element());
+    let icon = PageIcon::Named(IconName::Command);
+    Page::new(
+        Section::LanguageServers,
+        Group::Coding,
+        tr("Language Servers"),
+        icon,
+        body,
+    )
+}
 
 impl SettingsView {
     /// Where each server comes from: file checks (and `rustup which`) in the background.

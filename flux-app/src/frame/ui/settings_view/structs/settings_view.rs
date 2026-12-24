@@ -2,21 +2,17 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use gpui::{Entity, FocusHandle, ScrollHandle, SharedString, Subscription, Task, WeakEntity};
+use gpui::{
+    AnyView, Entity, FocusHandle, ScrollHandle, SharedString, Subscription, Task, WeakEntity,
+};
 
 use crate::agents::AgentStore;
-use crate::app::memory_settings::MemorySettingsPage;
-use crate::app::update_settings::UpdatesSettingsPage;
 use crate::base::components as ui;
 use crate::base::input::TextInput;
 use crate::editor::lsp::LspStore;
-use crate::editor::settings::EditorSettingsPage;
-use crate::frame::appearance_settings::AppearancePage;
 use crate::frame::model::settings_view::Section;
 use crate::frame::ui::settings_view::{Job, ServerRow};
 use crate::plugins::PluginStore;
-use crate::plugins::manager::PluginManager;
-use crate::plugins::settings::PluginSettingsPage;
 use crate::workspace::Workspace;
 
 pub struct SettingsView {
@@ -33,21 +29,11 @@ pub struct SettingsView {
     /// The window's plugins: the manager and the plugins' pages follow them.
     pub(in crate::frame::ui::settings_view) plugins: Entity<PluginStore>,
     pub(in crate::frame::ui::settings_view) workspace: WeakEntity<Workspace>,
-    /// The Plugins page, made when first shown.
-    pub(in crate::frame::ui::settings_view) manager: Option<Entity<PluginManager>>,
-    /// The plugin selected on the Plugins page when it is first shown.
-    pub(in crate::frame::ui::settings_view) initial_plugin: Option<SharedString>,
-    /// The pages of the plugins' settings, made when first shown, by plugin id.
-    pub(in crate::frame::ui::settings_view) plugin_pages:
-        HashMap<SharedString, Entity<PluginSettingsPage>>,
-    /// The pages of Appearance, made when first shown.
-    pub(in crate::frame::ui::settings_view) appearance: Option<Entity<AppearancePage>>,
-    /// Settings → Editor (part 10.5), made when first shown.
-    pub(in crate::frame::ui::settings_view) editor: Option<Entity<EditorSettingsPage>>,
-    /// Settings → Updates (part 10.8), made when first shown.
-    pub(in crate::frame::ui::settings_view) updates: Option<Entity<UpdatesSettingsPage>>,
-    /// Settings → Memory (release 0.9.0), made when first shown; it refreshes only while shown.
-    pub(in crate::frame::ui::settings_view) memory: Option<Entity<MemorySettingsPage>>,
+    /// The place on the page a link asked for: a parameter's id, on Plugins a plugin's. The page takes
+    /// it once it is there.
+    pub(in crate::frame::ui::settings_view) target: Option<SharedString>,
+    /// The pages with views of their own, made when first shown and kept while Settings are open.
+    pub(in crate::frame::ui::settings_view) views: HashMap<Section, AnyView>,
     pub(in crate::frame::ui::settings_view) servers: Vec<ServerRow>,
     /// Operations in progress or failed, by server name.
     pub(in crate::frame::ui::settings_view) jobs: HashMap<String, Job>,

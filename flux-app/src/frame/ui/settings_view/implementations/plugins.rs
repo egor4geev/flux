@@ -1,31 +1,110 @@
-//! Settings → Plugins: the plugin manager.
+//! Settings → Plugins: the plugin manager; under it, a page of every plugin that is on and has settings.
 
 use gpui::prelude::*;
-use gpui::{Context, Entity, Window};
+use gpui::{App, Context, SharedString, Window};
 
-use crate::frame::model::settings_view::Section;
-use crate::frame::ui::settings_view::SettingsView;
+use crate::base::icons::{self, IconName};
+use crate::frame::model::settings_view::{Group, Section};
+use crate::frame::ui::settings_view::implementations::pages::view_as;
+use crate::frame::ui::settings_view::{Body, Page, PageIcon, SettingsView};
+use crate::i18n::tr;
+use crate::plugins::PluginStatus;
 use crate::plugins::manager::{PluginManager, PluginManagerEvent};
+use crate::plugins::settings::PluginSettingsPage;
+
+/// The manager: made once, then kept with its search and selection.
+pub(super) fn page() -> Page {
+    let body = Body::View {
+        make: |view, _, window, cx| {
+            let plugins = view.plugins.clone();
+            let manager = cx.new(|cx| PluginManager::new(plugins, window, cx));
+            cx.subscribe_in(&manager, window, |this, _, event, window, cx| match event {
+                PluginManagerEvent::OpenSettings(id) => {
+                    this.select(Section::Plugin(id.clone()), window, cx)
+                }
+            })
+            .detach();
+            manager.into()
+        },
+        shown: |_, _, _| {},
+    };
+    let icon = PageIcon::Named(IconName::Puzzle);
+    Page::new(
+        Section::Plugins,
+        Group::Extensions,
+        tr("Plugins"),
+        icon,
+        body,
+    )
+    .whole()
+    .opened(|view, _, window, cx| view.manager_opened(window, cx))
+}
+
+/// The pages of the plugins that are on and have settings in the manifest.
+pub(super) fn plugin_pages(view: &SettingsView, cx: &App) -> Vec<Page> {
+    let body = Body::View {
+        make: |view, section, window, cx| {
+            let id = match section {
+                Section::Plugin(id) => id.clone(),
+                _ => SharedString::default(),
+            };
+            let plugins = view.plugins.clone();
+            cx.new(|cx| PluginSettingsPage::new(id, plugins, window, cx))
+                .into()
+        },
+        // Its blocks are out of sight with it (API 0.5).
+        shown: |view, shown, cx| {
+            if let Some(page) = view_as::<PluginSettingsPage>(view) {
+                page.update(cx, |page, cx| page.set_in_sight(shown, cx));
+            }
+        },
+    };
+    view.plugins
+        .read(cx)
+        .plugins()
+        .iter()
+        .filter(|plugin| plugin.entry.manifest.has_settings_page())
+        .filter(|plugin| {
+            !matches!(
+                plugin.status,
+                PluginStatus::Disabled | PluginStatus::Unavailable(_)
+            )
+        })
+        .map(|plugin| {
+            let id = SharedString::from(plugin.id().to_string());
+            let manifest = &plugin.entry.manifest;
+            let icon = match manifest.icon.as_deref() {
+                Some(file) => PageIcon::File(icons::plugin_asset(&id, file)),
+                None => PageIcon::Named(IconName::Puzzle),
+            };
+            let name = plugin.tr(&manifest.name).to_string();
+            Page::new(Section::Plugin(id), Group::Extensions, name, icon, body)
+                .parent(Section::Plugins)
+        })
+        .collect()
+}
 
 impl SettingsView {
-    /// The Plugins page: made once, then kept with its search and selection.
-    pub(super) fn manager(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Entity<PluginManager> {
-        if let Some(manager) = &self.manager {
-            return manager.clone();
+    /// The manager is opened: at the plugin asked for, with the focus in its search field, as
+    /// JetBrains IDEs do.
+    fn manager_opened(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let manager = self
+            .views
+            .get(&Section::Plugins)
+            .and_then(view_as::<PluginManager>);
+        let Some(manager) = manager else {
+            return;
+        };
+        if let Some(id) = self.target.take() {
+            manager.update(cx, |manager, cx| manager.reveal(id, cx));
         }
-        let plugins = self.plugins.clone();
-        let manager = cx.new(|cx| PluginManager::new(plugins, window, cx));
-        cx.subscribe_in(&manager, window, |this, _, event, window, cx| match event {
-            PluginManagerEvent::OpenSettings(id) => {
-                this.select(Section::Plugin(id.clone()), window, cx)
-            }
-        })
-        .detach();
-        self.manager = Some(manager.clone());
-        manager
+        // The window's modal layer focuses Settings once they are made: the search takes the focus
+        // after that.
+        let manager = manager.downgrade();
+        window.defer(cx, move |window, cx| {
+            manager
+                .update(cx, |manager, cx| manager.focus_search(window, cx))
+                .ok();
+        });
     }
 }
