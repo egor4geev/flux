@@ -48,12 +48,12 @@ fn text_width(text: &str, window: &Window) -> f32 {
     f32::from(line.width)
 }
 
-/// The path the tab in sight has a line for: a document's, a picture's, a file's with its changes.
+/// The path the tab in sight has a line for: a document's, a picture's. A diff says in its own bar
+/// what file it is of.
 fn path_of(item: &TabItem, cx: &App) -> Option<PathBuf> {
     match item {
         TabItem::Editor(editor) => editor.read(cx).document().path().map(Path::to_path_buf),
         TabItem::Image(view) => view.read(cx).path().map(Path::to_path_buf),
-        TabItem::Diff(view) => Some(view.read(cx).path().to_path_buf()),
         _ => None,
     }
 }

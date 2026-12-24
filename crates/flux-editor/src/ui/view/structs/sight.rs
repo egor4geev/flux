@@ -25,4 +25,5 @@ pub struct Sight {
     pub(in crate::ui::view) scrollbar: ScrollbarState,
     pub(in crate::ui::view) blame_column: Option<Bounds<Pixels>>,
     pub(in crate::ui::view) decorations: Option<Rc<crate::diff_view::Decorations>>,
+    pub(in crate::ui::view) reach: f32,
 }

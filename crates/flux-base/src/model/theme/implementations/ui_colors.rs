@@ -127,8 +127,8 @@ ui_colors! {
     vcs_conflict,
 
     // --- Diffs: markers in the editor's gutter (solid), blocks in the diff viewer (background),
-    // changed words inside a modified block (a stronger background). Added is green, modified blue,
-    // deleted gray, as in JetBrains IDEs. ---
+    // changed words inside a block (a stronger background). What the new text has is green, what the
+    // old one had is red, a modified block's marker in the gutter is blue. ---
     diff_added,
     diff_modified,
     diff_deleted,

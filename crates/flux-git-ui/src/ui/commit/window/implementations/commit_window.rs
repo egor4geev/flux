@@ -13,6 +13,7 @@ use crate::api::CommitWindowEvent;
 use crate::commit_panel::CommitPanel;
 use crate::ui::commit::panel::{CommitAndPush, CommitChanges};
 use crate::ui::commit::window::{Close, CommitWindow, Preview, PreviewKey};
+use crate::vcs_menu::rollback_file;
 use flux_base::components as ui;
 use flux_base::i18n::{tr, trf};
 use flux_base::icons::{IconName, icon};
@@ -147,12 +148,19 @@ impl CommitWindow {
             }
             None => DiffView::new(change.path, git, working, owned, window, cx),
         });
-        self.diff_events = Some(cx.subscribe(&view, |_, _, event, cx| match event {
+        let follow = cx.subscribe_in(&view, window, |this, view, event, window, cx| match event {
             DiffViewEvent::OpenFile(location) => {
                 cx.emit(CommitWindowEvent::OpenFile(location.clone()))
             }
+            DiffViewEvent::RollBack => {
+                let path = view.read(cx).path().to_path_buf();
+                rollback_file(this.git.clone(), &path, window, cx)
+            }
             DiffViewEvent::Close => cx.emit(DismissEvent),
-        }));
+        });
+        self.diff_events = Some(follow);
+        // The file's own tab may be in sight behind this window.
+        view.update(cx, |view, cx| view.come_forward(cx));
         self.preview = Preview::Diff(view);
         cx.notify();
     }

@@ -10,18 +10,29 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Jump to Source", "Перейти к исходнику"),
     ("HEAD · {0}", "HEAD · {0}"),
     ("Deleted", "Удалён"),
-    ("The file is new", "Новый файл"),
-    ("Revert", "Откатить"),
+    ("New file", "Новый файл"),
+    ("Rollback File…", "Откатить файл…"),
+    ("Show Lines", "Показать строки"),
     // The command palette: the namespace chip and the titles of the viewer's actions.
     ("Diff", "Дифф"),
     ("Jump To Source", "Перейти к исходнику"),
     ("Revert Change", "Откатить изменение"),
     ("Toggle Unified", "Рядом / единый вид"),
     ("Include in Commit", "Включить в коммит"),
+    // What is said instead of the texts.
+    (
+        "The sides have the same contents.",
+        "Содержимое сторон совпадает.",
+    ),
     ("Binary files differ", "Двоичные файлы различаются"),
     (
-        "Contents can't be compared: a binary or too large file",
-        "Содержимое не сравнить: двоичный или слишком большой файл",
+        "The contents can’t be compared line by line.",
+        "Содержимое не сравнить построчно.",
+    ),
+    ("The contents can’t be compared", "Содержимое не сравнить"),
+    (
+        "The file is binary or too large.",
+        "Файл двоичный или слишком большой.",
     ),
     // Comparisons of revisions.
     ("The file doesn't exist in {0}", "В {0} этого файла нет"),
@@ -31,3 +42,12 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ),
     ("stash", "stash"),
 ];
+
+pub(super) const PLURALS: &[(&str, [&str; 3])] = &[(
+    "{n} unchanged line",
+    [
+        "{n} строка без изменений",
+        "{n} строки без изменений",
+        "{n} строк без изменений",
+    ],
+)];

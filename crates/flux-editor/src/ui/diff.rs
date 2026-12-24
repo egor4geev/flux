@@ -1,31 +1,36 @@
-//! The diff viewer: a tab with a file's HEAD version and its working copy, as the diff of JetBrains
-//! IDEs.
+//! The diff viewer: a tab with a file's HEAD version and its working copy.
 //!
 //! - **Side by side**: HEAD on the left (read-only: selectable, copyable), the working copy on the
 //!   right — the file's own editor, the one of its tab if it has one, so edits made here are edits
-//!   of the file. The two scroll together, line by line through the changed blocks. Between them, a
-//!   strip joins each block on the left to its block on the right; on each block, an arrow reverts it
-//!   (the HEAD lines go back into the working copy, one undo step) and a checkbox includes it into
-//!   the commit (a partial commit, as the checkboxes of JetBrains' diff).
+//!   of the file. The sides stand level: where one has no lines of a block, it has empty rows with a
+//!   hatch (`level`, as the gaps of the editor's rows), so both scroll as one. In the strip between
+//!   them, at a block's first row, a button takes the block back (the HEAD lines go into the working
+//!   copy, one undo step) and a checkbox includes it into the commit (a partial commit).
 //! - **Unified**: one read-only text — unchanged lines once, the HEAD lines of a block, then its new
-//!   lines — with the line numbers of both versions in its own gutter.
+//!   lines — with the line numbers of both versions in its own gutter; the buttons are over the
+//!   text. The choice between the two is for every diff, until Flux is closed.
 //!
-//! Blocks are colored by kind (added green, modified blue, deleted gray), the changed words of a
-//! modified block stronger; where a side has no lines of a block, a thin line marks the place. F7 /
-//! ⇧F7 go to the next / previous difference, F4 opens the file at the cursor.
+//! What the old text had is red, what the new one has is green, the changed words are stronger.
+//! Unchanged lines far from the blocks are folded into a bar, "7 unchanged lines": a click shows
+//! them, and so does the caret that goes there. F7 / ⇧F7 go to the next / previous difference,
+//! around; ⌘↓ opens the file at the cursor; ⌥⌘Z takes the whole file back.
 //!
 //! The viewer diffs the texts itself, in the background, whenever the working copy changes or HEAD
 //! moves (the git hub reports it): with the same algorithm and the same line endings as the gutter
-//! and the commit, so a block here is the block the commit checkboxes know.
+//! and the commit, so a block here is the block the commit checkboxes know. Until the new diff is
+//! there, the blocks move with the text (`moved`), and the left text changes together with them.
+//!
+//! **A frame**: `lay_rows` gives the editors the gaps and the folds of their rows and says which
+//! side leads; `decorate_sides` hands them their colors ([`Decorations`]); the leading side is laid
+//! out, `render_link` puts the other one at the same place, and `render_overlay` — the bars, the
+//! buttons — comes last, where the texts are in this very frame. The file's editor may be in sight
+//! in its own tab too: its scroll, rows and colors are of each view apart (`element::Shown`).
 //!
 //! **Comparisons** ([`DiffView::compare`]) show a file at two revisions (Compare with Current, the
 //! files of a stash), or at a revision and the working copy (Show Diff with Working Tree): the
 //! revisions are read once, when the tab opens; a working copy side is the file's editor, as in the
 //! HEAD diff, and its blocks can be reverted to the revision's; commit checkboxes are only in the
-//! HEAD diff. The editors draw the
-//! colors: before each frame the viewer hands each of them its [`Decorations`]
-//! (`Editor::frame_decorations`), which the element takes; the same editor shown in its own tab gets
-//! none.
+//! HEAD diff.
 //!
 //! **Before Claude** ([`DiffSide::Text`], part 9.2): a file of a Claude changelist in the commit
 //! window against its text before Claude's first change in the session — a text the session kept,
@@ -33,7 +38,7 @@
 //!
 //! **Claude's proposals** ([`DiffView::proposal`], stage 9): an edit Claude asks permission for — the
 //! file as it is on the left, the proposed text on the right in an editor of its own (editable,
-//! never saved: the answer carries it). A block's arrow puts the file's lines back on the right,
+//! never saved: the answer carries it). A block's button puts the file's lines back on the right,
 //! which rejects that change; a banner accepts (⌘↵) or rejects the proposal, and the tab closes once
 //! the question is answered here, in the chat, or withdrawn.
 //!
@@ -47,20 +52,31 @@ mod enums {
 }
 /// The structs, one per file.
 mod structs {
-    pub(super) mod band_geometry;
     pub(super) mod decorations;
     pub(super) mod decorations_paint;
     pub(super) mod diff_view;
     pub(super) mod proposal;
+    pub(super) mod unified_by_choice;
+    pub(super) mod unified_gutter;
 }
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
-    pub(super) mod band_geometry;
-    pub(super) mod band_painting;
+    pub(super) mod blocks;
+    pub(super) mod colors;
+    pub(super) mod contents;
     pub(super) mod decoration_painting;
     pub(super) mod decorations_paint;
     pub(super) mod diff_keys;
     pub(super) mod diff_view;
+    pub(super) mod leveling;
+    pub(super) mod navigation;
+    pub(super) mod overlay;
+    pub(super) mod proposals;
+    pub(super) mod sides;
+    pub(super) mod toolbar;
+    pub(super) mod unified_by_choice;
+    pub(super) mod unified_gutter;
+    pub(super) mod unified_view;
     pub(super) mod view_helpers;
 }
 
@@ -71,6 +87,7 @@ pub use implementations::diff_keys::NextDifference;
 pub use implementations::diff_keys::PreviousDifference;
 pub use implementations::diff_keys::RejectProposal;
 pub use implementations::diff_keys::RevertChange;
+pub use implementations::diff_keys::RollbackFile;
 pub use implementations::diff_keys::ToggleUnified;
 pub use implementations::diff_keys::init;
 pub use structs::decorations::Decorations;
@@ -78,20 +95,13 @@ pub use structs::decorations_paint::DecorationsPaint;
 pub use structs::diff_view::DiffView;
 
 use enums::proposal_owner::ProposalOwner;
-use implementations::band_painting::{paint_band, unified_gutter};
-use implementations::diff_view::DIVIDER_BUTTON;
-use implementations::view_helpers::{
-    block_colors, cursor_line, faded, max_scroll, move_cursor, note, replace_text, set_scroll,
-};
-use structs::band_geometry::BandGeometry;
+use implementations::leveling::hatch;
+use implementations::overlay::MIDDLE;
+use implementations::view_helpers::{cursor_line, replace_text};
 use structs::proposal::Proposal;
+use structs::unified_by_choice::UnifiedByChoice;
+use structs::unified_gutter::UnifiedGutter;
 
-use crate::model::diff::{
-    Base, Compare, DiffModel, Reverted, RevisionText, RightState, Side, UnifiedLine, block,
-    build_unified, char_of_line, compute_model, follow, is_stash_pair, line_ranges, map_line,
-    missing_note, normalize, read_revision, short_label, word_ranges,
-};
 use crate::repository::GitStore;
-use crate::services::diff::{canonical, read_working};
 
 pub use crate::api::{DiffSide, DiffViewEvent, PluginProposal, PluginProposalAnswer};

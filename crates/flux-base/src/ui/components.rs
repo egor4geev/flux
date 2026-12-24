@@ -65,6 +65,7 @@ pub use implementations::buttons::toggle_button;
 pub use implementations::buttons::toggle_button_at;
 pub use implementations::check_marks::checkbox;
 pub use implementations::check_marks::radio;
+pub use implementations::check_marks::small_checkbox;
 pub use implementations::copied::COPIED_FOR;
 pub use implementations::focus_rings::focus_field;
 pub use implementations::focus_rings::focus_halo;

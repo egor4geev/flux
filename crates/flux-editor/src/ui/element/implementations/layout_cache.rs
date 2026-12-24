@@ -54,6 +54,12 @@ impl LayoutCache {
         }
     }
 
+    /// The width of the widest row on screen.
+    pub fn widest(&self) -> f32 {
+        let widths = self.rows.iter().map(|row| f32::from(row.right()));
+        widths.fold(0., f32::max)
+    }
+
     /// The rows that fit on screen.
     pub fn visible_lines(&self) -> usize {
         (self.text_bounds.size.height / self.line_height)

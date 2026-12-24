@@ -39,10 +39,15 @@ pub struct Editor {
     pub(crate) behind: bool,
     /// No scrollbar: the other side of a diff has it for both.
     pub(crate) no_scrollbar: bool,
+    /// How wide the text beside it is, which a host scrolls together with this one: sideways, the view
+    /// goes as far.
+    pub(crate) reach: f32,
     pub(in crate::ui::view) sights: Vec<(Option<EntityId>, Sight)>,
     /// Who drew the editor in the last frame, and whether that frame's list is complete.
     pub(in crate::ui::view) seen: Vec<Option<EntityId>>,
     pub(in crate::ui::view) seen_over: bool,
+    /// The views of the frame before: until every one of this frame is known.
+    pub(in crate::ui::view) seen_before: Vec<Option<EntityId>>,
     /// The document's syntax highlighting and its background parsing.
     pub(crate) highlighter: Highlighter,
     /// Blink phase: the cursor is currently drawn.

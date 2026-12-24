@@ -329,7 +329,7 @@ impl WrapMap {
 
     /// The line that keeps `row` in its place when the rows change: of a fold, the first line it
     /// hides — opened, it starts there.
-    pub(in crate::model::wrap) fn line_at_top(&self, row: usize) -> usize {
+    pub fn line_at_top(&self, row: usize) -> usize {
         match self.gaps.over(row) {
             Some((gap, _)) if gap.hides > 0 => gap.line,
             _ => self.row_to_line(row),

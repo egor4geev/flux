@@ -91,7 +91,8 @@ mod tests {
         assert!(!map.hides(1) && map.hides(2) && map.hides(6) && !map.hides(7));
         assert_eq!((map.line_rows(3), map.line_rows(8)), (0, 1));
         assert_eq!(map.shown_runs(0..10), [0..2, 7..10]);
-        assert_eq!(map.shown_runs(3..8), [7..8]);
+        assert_eq!(map.shown_runs(3..8).first(), Some(&(7..8)));
+        assert_eq!(map.shown_runs(3..8).len(), 1);
         let places: Vec<usize> = map.gaps().in_rows(0..11).map(|(_, row)| row).collect();
         assert_eq!(places, [2, 4, 9]);
         // A gap with a row on screen is there, however far above it starts.

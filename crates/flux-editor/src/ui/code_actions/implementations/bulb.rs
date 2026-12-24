@@ -36,7 +36,7 @@ fn problems(editor: &Editor) -> impl Iterator<Item = &Diagnostic> {
 /// its own — a long number makes it smaller — and leaves the changes' stripe at the gutter's
 /// other edge alone.
 pub fn bulb(editor: &Editor, window: &Window, cx: &mut Context<Editor>) -> Option<AnyElement> {
-    if editor.preview || editor.is_read_only() {
+    if editor.preview || editor.is_read_only() || editor.behind {
         return None;
     }
     let severity = problems(editor).map(|problem| problem.severity).min()?;

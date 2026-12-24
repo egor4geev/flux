@@ -6,7 +6,7 @@ use std::path::Path;
 use flux_core::Document;
 use gpui::{App, AppContext, Context, Window};
 
-use crate::editor::diff_view::{DiffView, DiffViewEvent};
+use crate::editor::diff_view::DiffView;
 use crate::project::state::SavedDiff;
 use crate::workspace::{OpenError, Tab, TabItem, Workspace, canonical, read_document};
 
@@ -76,15 +76,7 @@ impl Workspace {
             let path = saved.path.clone();
             let git = self.git.clone();
             let view = cx.new(|cx| DiffView::new(path, git, working, owns, window, cx));
-            let subscriptions = vec![
-                cx.observe(&view, |_, _, cx| cx.notify()),
-                cx.subscribe_in(&view, window, |this, view, event, window, cx| match event {
-                    DiffViewEvent::OpenFile(location) => {
-                        this.open_location(location.clone(), true, window, cx)
-                    }
-                    DiffViewEvent::Close => this.close_diff_tab(view.clone(), window, cx),
-                }),
-            ];
+            let subscriptions = self.diff_tab_subscriptions(&view, window, cx);
             let id = view.entity_id();
             if saved.shown {
                 self.areas.show(saved.area, id);

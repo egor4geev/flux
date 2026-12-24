@@ -25,7 +25,7 @@ pub(in crate::ui::merge) fn block_colors(
     Some(if pending {
         (ui.diff_conflict_bg, ui.diff_conflict)
     } else {
-        (ui.diff_resolved_bg, ui.diff_deleted)
+        (ui.diff_resolved_bg, ui.text_muted)
     })
 }
 

@@ -11,6 +11,7 @@ use crate::frame::launchpad::Tool;
 use crate::git::api::CommitWindowEvent;
 use crate::git::commit_panel::{CommitPanel, CommitPanelEvent};
 use crate::git::commit_window::CommitWindow;
+use crate::git::vcs_menu::rollback_file;
 use crate::i18n::tr;
 
 impl Workspace {
@@ -117,15 +118,7 @@ impl Workspace {
     ) {
         let git = self.git.clone();
         let view = cx.new(|cx| DiffView::new(path, git, working, owns_working, window, cx));
-        let subscriptions = vec![
-            cx.observe(&view, |_, _, cx| cx.notify()),
-            cx.subscribe_in(&view, window, |this, view, event, window, cx| match event {
-                DiffViewEvent::OpenFile(location) => {
-                    this.open_location(location.clone(), true, window, cx)
-                }
-                DiffViewEvent::Close => this.close_diff_tab(view.clone(), window, cx),
-            }),
-        ];
+        let subscriptions = self.diff_tab_subscriptions(&view, window, cx);
         self.insert_tab(TabItem::Diff(view), subscriptions, None, window, cx);
     }
 
@@ -149,8 +142,8 @@ impl Workspace {
         }
     }
 
-    /// A diff tab follows its view: redraws, Jump to Source, closing itself.
-    fn diff_tab_subscriptions(
+    /// A diff tab follows its view: redraws, Jump to Source, the file's rollback, closing itself.
+    pub(super) fn diff_tab_subscriptions(
         &mut self,
         view: &Entity<DiffView>,
         window: &mut Window,
@@ -161,6 +154,10 @@ impl Workspace {
             cx.subscribe_in(view, window, |this, view, event, window, cx| match event {
                 DiffViewEvent::OpenFile(location) => {
                     this.open_location(location.clone(), true, window, cx)
+                }
+                DiffViewEvent::RollBack => {
+                    let path = view.read(cx).path().to_path_buf();
+                    rollback_file(this.git.clone(), &path, window, cx)
                 }
                 DiffViewEvent::Close => this.close_diff_tab(view.clone(), window, cx),
             }),
@@ -274,15 +271,7 @@ impl Workspace {
             view.set_owns_working(owns_working);
             view
         });
-        let subscriptions = vec![
-            cx.observe(&view, |_, _, cx| cx.notify()),
-            cx.subscribe_in(&view, window, |this, view, event, window, cx| match event {
-                DiffViewEvent::OpenFile(location) => {
-                    this.open_location(location.clone(), true, window, cx)
-                }
-                DiffViewEvent::Close => this.close_diff_tab(view.clone(), window, cx),
-            }),
-        ];
+        let subscriptions = self.diff_tab_subscriptions(&view, window, cx);
         self.insert_tab(TabItem::Diff(view), subscriptions, None, window, cx);
     }
 

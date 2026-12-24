@@ -26,6 +26,25 @@ fn mark_curve(on: bool) -> motion::Curve {
 /// partly checked the accent stays and the marks swap: the new one pops in as the old one shrinks
 /// away.
 pub fn checkbox(id: impl Into<gpui::ElementId>, state: CheckState, ui: UiColors) -> Stateful<Div> {
+    checkbox_of(id, state, [CHECKBOX_SIZE, CHECKBOX_RADIUS, 12.], ui)
+}
+
+/// A [`checkbox`] beside a line of code (a diff's block).
+pub fn small_checkbox(
+    id: impl Into<gpui::ElementId>,
+    state: CheckState,
+    ui: UiColors,
+) -> Stateful<Div> {
+    checkbox_of(id, state, [13., 4., 9.], ui)
+}
+
+/// A checkbox of a size, with the radius of its corners and the size of its mark.
+fn checkbox_of(
+    id: impl Into<gpui::ElementId>,
+    state: CheckState,
+    [size, radius, mark_size]: [f32; 3],
+    ui: UiColors,
+) -> Stateful<Div> {
     let on = state != CheckState::Unchecked;
     // How much of the fill, the check and the dash shows.
     let target = match state {
@@ -45,7 +64,7 @@ pub fn checkbox(id: impl Into<gpui::ElementId>, state: CheckState, ui: UiColors)
                 .opacity(t.min(1.))
                 .child(
                     icon(name, ui.accent_label())
-                        .size(px(12.))
+                        .size(px(mark_size))
                         .transform_scale(motion::lerp(MARK_SCALE, 1., t)),
                 )
         })
@@ -54,8 +73,8 @@ pub fn checkbox(id: impl Into<gpui::ElementId>, state: CheckState, ui: UiColors)
         .id(id)
         .flex_none()
         .relative()
-        .size(px(CHECKBOX_SIZE))
-        .rounded(px(CHECKBOX_RADIUS))
+        .size(px(size))
+        .rounded(px(radius))
         .border_1()
         .cursor_pointer()
         .when(on, |check| check.border_color(ui.accent))
@@ -70,11 +89,11 @@ pub fn checkbox(id: impl Into<gpui::ElementId>, state: CheckState, ui: UiColors)
                 .absolute()
                 .top(px(-1.))
                 .left(px(-1.))
-                .size(px(CHECKBOX_SIZE))
+                .size(px(size))
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(CHECKBOX_RADIUS))
+                .rounded(px(radius))
                 .with_transition(
                     "mark",
                     target,

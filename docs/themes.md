@@ -142,8 +142,9 @@ The tokens of the design system, by name.
 |-------|--------|
 | `vcs_modified`, `vcs_added`, `vcs_deleted`, `vcs_renamed`, `vcs_untracked`, `vcs_conflict` | the names of changed files: the tree, the tabs, the commit window |
 | `diff_added`, `diff_modified`, `diff_deleted` | the change markers in the editor's gutter |
-| `diff_added_bg`, `diff_modified_bg`, `diff_deleted_bg` | changed blocks in a diff |
-| `diff_added_word`, `diff_modified_word`, `diff_deleted_word` | the changed words inside a block |
+| `diff_added_bg`, `diff_deleted_bg` | the lines of a changed block in a diff: what the new text has, what the old one had |
+| `diff_added_word`, `diff_deleted_word` | the changed words inside a block |
+| `diff_modified_bg`, `diff_modified_word` | the old text of a changed block, shown at its marker in the editor's gutter |
 | `diff_conflict`, `diff_conflict_bg`, `diff_conflict_word` | the merge tool: a conflict |
 | `diff_resolved_bg` | the merge tool: a change already taken into the result |
 | `graph_lanes` | the lanes of the log's commit graph: a list of 8 colors, used in turn |

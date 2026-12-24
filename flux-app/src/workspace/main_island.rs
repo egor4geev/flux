@@ -6,6 +6,7 @@ use gpui::{
 
 use super::areas::DropZone;
 use super::{IslandLook, TabArea, TabItem, Workspace};
+use crate::editor::element::Shown;
 use crate::{base::components as ui, editor, git::window as git_window, terminal::actions};
 
 impl Workspace {
@@ -192,15 +193,21 @@ impl Workspace {
     /// What a tab shows; `fading` — the area fades in.
     fn tab_content(item: &TabItem, fading: bool) -> AnyElement {
         match item {
-            // Fading in, drawn anew each frame: a cached view keeps the opacity it was
-            // painted with.
-            TabItem::Editor(editor) if fading => editor.clone().into_any_element(),
-            // A cached view: drawn again only when notified, so that a frame for something
-            // else (a working session's pulse, streamed text) doesn't lay the editor out
-            // again (2026-10-16: ~18 % of such a frame).
-            TabItem::Editor(editor) => AnyView::from(editor.clone())
-                .cached(StyleRefinement::default().size_full())
-                .into_any_element(),
+            TabItem::Editor(editor) => {
+                let view = match fading {
+                    // Fading in, drawn anew each frame: a cached view keeps the opacity it was
+                    // painted with.
+                    true => editor.clone().into_any_element(),
+                    // A cached view: drawn again only when notified, so that a frame for something
+                    // else (a working session's pulse, streamed text) doesn't lay the editor out
+                    // again (2026-10-16: ~18 % of such a frame).
+                    false => AnyView::from(editor.clone())
+                        .cached(StyleRefinement::default().size_full())
+                        .into_any_element(),
+                };
+                // The file's own view: its diff beside it has another one.
+                Shown::new(editor.clone(), None, view).into_any_element()
+            }
             TabItem::Terminal(group) => group.clone().into_any_element(),
             TabItem::Diff(view) => view.clone().into_any_element(),
             TabItem::Merge(view) => view.clone().into_any_element(),

@@ -42,7 +42,6 @@ fn	155	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer
 fn	175	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::user
 fn	108	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::user_text
 fn	165	crates/flux-base/src/model/markdown/implementations/inline_parsing.rs	inline
-fn	120	crates/flux-base/src/ui/context_menu/implementations/context_menu.rs	<ContextMenu as Render>::render
 fn	110	crates/flux-base/src/ui/input/implementations/input_element.rs	<InputElement as Element>::prepaint
 fn	133	crates/flux-base/src/ui/input/implementations/text_input.rs	<TextInput as Render>::render
 fn	136	crates/flux-base/src/ui/notifications/implementations/notifications.rs	Notifications::render_card
@@ -79,19 +78,16 @@ fn	148	crates/flux-editor/src/model/lsp/store/implementations/status_bar_item.rs
 fn	110	crates/flux-editor/src/model/markdown_preview/implementations/parser.rs	Parser<'a>::html
 fn	182	crates/flux-editor/src/model/markdown_preview/implementations/parser.rs	Parser<'a>::line
 fn	129	crates/flux-editor/src/ui/blame/implementations/blame_popups.rs	panel
-fn	154	crates/flux-editor/src/ui/code_actions/implementations/context_actions.rs	<ContextActions as Render>::render
-file	1809	crates/flux-editor/src/ui/diff/implementations/diff_view.rs
-fn	136	crates/flux-editor/src/ui/diff/implementations/diff_view.rs	DiffView::render_divider
-fn	515	crates/flux-editor/src/ui/element/implementations/editor_element.rs	<EditorElement as Element>::prepaint
-fn	234	crates/flux-editor/src/ui/find_bar/implementations/find_bar.rs	<FindBar as Render>::render
+fn	143	crates/flux-editor/src/ui/code_actions/implementations/context_actions.rs	<ContextActions as Render>::render
+fn	504	crates/flux-editor/src/ui/element/implementations/editor_element.rs	<EditorElement as Element>::prepaint
 fn	130	crates/flux-editor/src/ui/git_gutter/implementations/popup_display.rs	panel
 fn	102	crates/flux-editor/src/ui/lsp/status/implementations/servers_popup.rs	<ServersPopup as Render>::render
 fn	200	crates/flux-editor/src/ui/lsp/status/implementations/servers_popup.rs	ServersPopup::render_row
 file	1263	crates/flux-editor/src/ui/merge/implementations/merge_view.rs
 fn	173	crates/flux-editor/src/ui/scrollbar/implementations/problems_widget.rs	widget
 fn	214	crates/flux-editor/src/ui/scrollbar/implementations/scrollbar_element.rs	<ScrollbarElement as Element>::prepaint
-file	1298	crates/flux-editor/src/ui/view/implementations/editor.rs
-fn	184	crates/flux-editor/src/ui/view/implementations/editor.rs	<Editor as Render>::render
+file	1222	crates/flux-editor/src/ui/view/implementations/editor.rs
+fn	182	crates/flux-editor/src/ui/view/implementations/editor.rs	<Editor as Render>::render
 file	4435	crates/flux-flow/src/model/engine/implementations/flow_engine.rs
 fn	259	crates/flux-flow/src/model/engine/implementations/flow_engine.rs	FlowEngine::check_still_paused
 fn	137	crates/flux-flow/src/model/engine/implementations/flow_engine.rs	FlowEngine::dry_run_with_options
@@ -276,7 +272,6 @@ fn	468	flux-app/src/app/services/scenario/implementations/flows_steps.rs	flows_s
 fn	176	flux-app/src/app/services/scenario/implementations/hub_steps.rs	hub_step
 fn	176	flux-app/src/app/services/scenario/implementations/steps.rs	run_step
 fn	103	flux-app/src/app/ui/update_notes/implementations/release_notes.rs	ReleaseNotes::render_footer
-fn	135	flux-app/src/frame/model/editor_menu/implementations/menu_items.rs	build
 fn	196	flux-app/src/frame/ui/appearance_settings/implementations/previews.rs	style_preview
 fn	162	flux-app/src/frame/ui/notifications_panel/implementations/notifications_panel.rs	<NotificationsPanel as Render>::render
 fn	224	flux-app/src/frame/ui/notifications_panel/implementations/notifications_panel.rs	NotificationsPanel::render_entry

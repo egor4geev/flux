@@ -122,6 +122,14 @@ impl Workspace {
         }
         self.active = index;
         self.areas.focus(tab.area, item.entity_id());
+        // A file and its diff share an editor: what scrolls and has the keyboard is this tab's.
+        match &item {
+            TabItem::Editor(editor) => {
+                editor.update(cx, |editor, cx| editor.come_forward(None, cx))
+            }
+            TabItem::Diff(view) => view.update(cx, |view, cx| view.come_forward(cx)),
+            _ => {}
+        }
         // ⌘Esc from the console comes back here.
         if let TabItem::Agent(chat) = &item {
             self.claude_last_chat = Some(chat.downgrade());

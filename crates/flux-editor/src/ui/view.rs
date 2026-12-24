@@ -8,6 +8,7 @@ mod structs {
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
     mod accessors;
+    mod caret_rows;
     pub(super) mod editor;
     pub(super) mod editor_keys;
     mod sights;

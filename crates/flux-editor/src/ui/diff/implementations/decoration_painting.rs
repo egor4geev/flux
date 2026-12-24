@@ -8,10 +8,13 @@ use gpui::{Bounds, PaintQuad, Pixels, fill, point, px};
 use crate::element::LayoutCache;
 use crate::ui::diff::{Decorations, DecorationsPaint};
 use crate::wrap::WrapMap;
-use flux_base::theme::UiColors;
+use flux_base::theme::{self, UiColors};
 
 /// The corners of a changed word's background.
 const WORD_RADIUS: f32 = 3.;
+
+/// Its height, in font sizes: words changed in lines one under another don't grow together.
+const WORD_HEIGHT: f32 = 1.3;
 
 /// Quads for the decorations and the empty rows that touch the visible lines.
 pub fn prepaint_decorations(
@@ -62,11 +65,13 @@ pub fn prepaint_decorations(
             *color,
         ));
     }
+    let height = px(theme::font_size() * WORD_HEIGHT).min(layout.line_height);
+    let inset = (layout.line_height - height) / 2.;
     for (range, color) in &decorations.words {
         for segment in layout.segments(text, range.start, range.end, px(0.)) {
             let word = Bounds::from_corners(
-                point(segment.left, segment.top),
-                point(segment.right, segment.top + layout.line_height),
+                point(segment.left, segment.top + inset),
+                point(segment.right, segment.top + inset + height),
             );
             let quad = fill(word, *color).corner_radii(px(WORD_RADIUS));
             paint.words.push(quad);

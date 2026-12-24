@@ -295,7 +295,7 @@ impl Element for EditorElement {
             let gliding_x = editor.glide_x.filter(|glide| glide.shown == scroll.x);
             let destination_x = gliding_x.map_or(scroll.x, |glide| glide.to);
             scroll.x = destination_x;
-            let mut widest = f32::from(max_width);
+            let mut widest = f32::from(max_width).max(editor.reach);
             if autoscroll.is_some() {
                 // The caret's line may not be on screen yet: a gliding jump starts a screen away.
                 let head = lines.binary_search_by_key(&head_line, |entry| entry.line);
