@@ -17,7 +17,9 @@ pub(super) fn page() -> Page {
             let (settings, plugins) = (cx.weak_entity(), view.plugins.clone());
             let more_icons = move |window: &mut Window, cx: &mut App| {
                 settings
-                    .update(cx, |view, cx| view.go(Section::Plugins, None, window, cx))
+                    .update(cx, |view, cx| {
+                        view.go(Section::Plugins, Some("catalog:icons".into()), window, cx)
+                    })
                     .ok();
             };
             cx.new(|cx| InterfaceView::new(more_icons, plugins, cx))

@@ -6,9 +6,7 @@ use gpui::App;
 
 use crate::base::icons::IconName;
 use crate::base::params::{Choice, Control, Param};
-use crate::base::settings::{
-    self, ClaudeSettings, FirstPanel, PanelsSettings, StatusItem, ToolZone,
-};
+use crate::base::settings::{self, FirstPanel, PanelsSettings, StatusItem, ToolZone};
 use crate::frame::ui::launchpad::{PlacedTool, indicator_name, placed_tools, send_tool, zone_name};
 use crate::frame::ui::settings_look::implementations::tool_steps::{
     known, reordered, restore_order, zone_of,
@@ -23,20 +21,19 @@ pub(in crate::frame::ui::settings_look) const STATUS: &str = "panels.status.";
 
 const ORDER: &str = "panels.tools.order";
 
-/// The indicator whose parameter is on the page Memory.
-pub(in crate::frame::ui::settings_look) const MEMORY: &str = "memory";
+/// The indicators whose parameters are on other pages: Memory's and Claude Code's.
+const ELSEWHERE: [&str; 2] = ["memory", "limits"];
 
 /// What a project opens with, the strips and the bar, the place of every tool, the indicators.
 pub(in crate::frame::ui) fn panels_params(plugins: &PluginStore, cx: &App) -> Vec<Param> {
     params(
         &settings::panels(cx),
         &placed_tools(plugins, cx),
-        settings::claude(cx).show_limits,
         crate::agents::enabled(cx),
     )
 }
 
-fn params(panels: &PanelsSettings, tools: &[PlacedTool], limits: bool, agents: bool) -> Vec<Param> {
+fn params(panels: &PanelsSettings, tools: &[PlacedTool], agents: bool) -> Vec<Param> {
     let mut params = Vec::new();
     params.push(first(panels, agents));
     if panels.first == FirstPanel::Agents && agents {
@@ -45,11 +42,8 @@ fn params(panels: &PanelsSettings, tools: &[PlacedTool], limits: bool, agents: b
     params.extend(workspace(panels));
     params.extend(places(panels, tools));
     let indicators = indicators()
-        .filter(|item| item.id != MEMORY)
-        .map(|item| match item.id {
-            "limits" => indicator(item, limits, ClaudeSettings::default().show_limits),
-            id => indicator(item, panels.status_shown(id), item.shown),
-        });
+        .filter(|item| !ELSEWHERE.contains(&item.id))
+        .map(|item| indicator(item, panels.status_shown(item.id), item.shown));
     params.extend(indicators);
     params
 }
@@ -206,17 +200,21 @@ fn indicator(item: StatusItem, shown: bool, default: bool) -> Param {
     .words(tr("indicator"))
 }
 
-/// The switch of the memory among the others: the same setting as on the page Memory, which owns the
-/// parameter.
-pub(in crate::frame::ui::settings_look) fn memory_row(cx: &App) -> Param {
-    indicator(
-        StatusItem {
-            id: MEMORY,
-            shown: true,
-        },
-        settings::status_shown(MEMORY, cx),
-        true,
-    )
+/// The switches of all the indicators, in the status bar's order. `own` are the page's parameters; the
+/// others set what a parameter of another page sets.
+pub(in crate::frame::ui::settings_look) fn status_rows(
+    mut own: Vec<Param>,
+    cx: &App,
+) -> Vec<Param> {
+    indicators()
+        .map(|item| {
+            let id = format!("{STATUS}{}", item.id);
+            match own.iter().position(|param| param.id == id) {
+                Some(at) => own.swap_remove(at),
+                None => indicator(item, settings::status_shown(item.id, cx), item.shown),
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -248,7 +246,7 @@ mod tests {
     }
 
     fn made(panels: &PanelsSettings) -> Vec<Param> {
-        params(panels, &tools(), true, true)
+        params(panels, &tools(), true)
     }
 
     #[test]
@@ -270,10 +268,12 @@ mod tests {
         ] {
             assert!(ids.contains(&id), "{id}");
         }
-        // The memory's switch is a parameter of another page; the path of a file waits for its beta.
+        // The switches of the memory and the limits are parameters of other pages; the path of a file waits
+        // for its beta.
         for id in [
             "memory.status_bar",
             "panels.status.memory",
+            "panels.status.limits",
             "panels.breadcrumbs",
             ORDER,
         ] {
@@ -311,7 +311,7 @@ mod tests {
             |params: &[Param]| params.iter().any(|param| param.id == "panels.console");
         assert!(has_console(&made(&PanelsSettings::default())));
         assert!(!has_console(&made(&files)));
-        let off = params(&PanelsSettings::default(), &tools(), true, false);
+        let off = params(&PanelsSettings::default(), &tools(), false);
         assert!(!has_console(&off) && !off[0].enabled);
     }
 

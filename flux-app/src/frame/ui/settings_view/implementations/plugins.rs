@@ -6,11 +6,12 @@ use gpui::{App, Context, SharedString, Window};
 use crate::base::icons::{self, IconName};
 use crate::frame::model::settings_view::{Group, Section};
 use crate::frame::ui::settings_view::implementations::pages::view_as;
-use crate::frame::ui::settings_view::{Body, Page, PageIcon, SettingsView};
+use crate::frame::ui::settings_view::{Badge, Body, Page, PageIcon, SettingsView};
 use crate::i18n::tr;
 use crate::plugins::PluginStatus;
-use crate::plugins::manager::{PluginManager, PluginManagerEvent};
-use crate::plugins::settings::PluginSettingsPage;
+use crate::plugins::catalog;
+use crate::plugins::manager::{PluginManager, PluginManagerEvent, manager_extras, manager_params};
+use crate::plugins::settings::{PluginSettingsPage, plugin_params};
 
 /// The manager: made once, then kept with its search and selection.
 pub(super) fn page() -> Page {
@@ -37,19 +38,27 @@ pub(super) fn page() -> Page {
         body,
     )
     .whole()
+    .params(|_, _, cx| manager_params(cx))
+    .extras(|view, _, cx| manager_extras(&view.plugins, cx))
+    .badge(|cx| match catalog::update_count(cx) {
+        0 => None,
+        count => Some(Badge::Count(count)),
+    })
     .opened(|view, _, window, cx| view.manager_opened(window, cx))
 }
 
 /// The pages of the plugins that are on and have settings in the manifest.
 pub(super) fn plugin_pages(view: &SettingsView, cx: &App) -> Vec<Page> {
+    // For the number of updates beside «Plugins» in the sidebar.
+    catalog::count_in(&view.plugins);
     let body = Body::View {
-        make: |view, section, window, cx| {
+        make: |view, section, _, cx| {
             let id = match section {
                 Section::Plugin(id) => id.clone(),
                 _ => SharedString::default(),
             };
-            let plugins = view.plugins.clone();
-            cx.new(|cx| PluginSettingsPage::new(id, plugins, window, cx))
+            let (plugins, scroll) = (view.plugins.clone(), view.page_scroll(section));
+            cx.new(|cx| PluginSettingsPage::new(id, plugins, scroll, cx))
                 .into()
         },
         // Its blocks are out of sight with it (API 0.5).
@@ -78,8 +87,16 @@ pub(super) fn plugin_pages(view: &SettingsView, cx: &App) -> Vec<Page> {
                 None => PageIcon::Named(IconName::Puzzle),
             };
             let name = plugin.tr(&manifest.name).to_string();
+            // The manifest's description says what the plugin is (a client of a service says whose
+            // API it works through — FluxGram must, by Telegram's terms).
+            let lead = plugin.tr(manifest.description.trim()).to_string();
             Page::new(Section::Plugin(id), Group::Extensions, name, icon, body)
                 .parent(Section::Plugins)
+                .lead(lead)
+                .params(|view, section, cx| match section {
+                    Section::Plugin(id) => plugin_params(id, &view.plugins, cx),
+                    _ => Vec::new(),
+                })
         })
         .collect()
 }

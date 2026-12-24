@@ -14,9 +14,7 @@ use crate::base::settings::{self, PanelsSettings, ToolZone};
 use crate::base::theme::{self, Theme};
 use crate::frame::ui::launchpad::{move_tool, placed_tools, restore_layout, send_tool, zone_name};
 use crate::frame::ui::settings_look::implementations::desk::show_indicator;
-use crate::frame::ui::settings_look::implementations::panels_params::{
-    MEMORY, STATUS, TOOL, indicators, memory_row,
-};
+use crate::frame::ui::settings_look::implementations::panels_params::{STATUS, TOOL, status_rows};
 use crate::frame::ui::settings_look::implementations::tool_steps::{
     dropped_before, known, stepped, zone_of,
 };
@@ -225,10 +223,7 @@ impl Render for PanelsView {
                 rest.push(param);
             }
         }
-        let memory = indicators()
-            .position(|item| item.id == MEMORY)
-            .unwrap_or(status.len());
-        status.insert(memory.min(status.len()), memory_row(cx));
+        let status = status_rows(status, cx);
         let rows = |heading: &'static str, params: Vec<Param>| {
             Section::new(heading).child(grid(params.into_iter().map(ParamRow::new), columns, ui))
         };

@@ -401,7 +401,14 @@ impl SettingsView {
             )
             .child(div().pt_2().child(
                 ui::text_button("open-plugins", tr("Open Plugins"), false, ui).on_click(
-                    cx.listener(|this, _, window, cx| this.go(Section::Plugins, None, window, cx)),
+                    cx.listener(|this, _, window, cx| {
+                        this.go(
+                            Section::Plugins,
+                            Some("catalog:languages".into()),
+                            window,
+                            cx,
+                        )
+                    }),
                 ),
             ))
             .into_any_element()

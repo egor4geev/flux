@@ -62,19 +62,9 @@ pub struct SettingsView {
         serde_json::Map<String, serde_json::Value>,
     /// The window's agents store.
     pub(in crate::frame::ui::settings_view) claude: Entity<AgentStore>,
-    /// Currently drilled-in agent ID inside Settings → Agents (`None` = Agents overview).
-    pub(in crate::frame::ui::settings_view) selected_agent: Option<String>,
-    /// Selected agent's additional CLI arguments, as the user types them.
-    pub(in crate::frame::ui::settings_view) claude_args: Entity<TextInput>,
-    /// Selected agent's blocked countries, as the user types them.
-    pub(in crate::frame::ui::settings_view) countries: Entity<TextInput>,
-    /// Selected agent's custom proxy URL, as the user types it.
-    pub(in crate::frame::ui::settings_view) agent_proxy: Entity<TextInput>,
-    /// The agent whose page shows the proxy field while no address is saved yet (the custom pill
+    /// The agent whose page shows the proxy field while no address is saved yet (its own proxy is
     /// chosen, the field empty or not an address).
     pub(in crate::frame::ui::settings_view) custom_proxy_for: Option<String>,
-    /// Saves the typed proxy address after a pause (`PROXY_COMMIT_DELAY`).
-    pub(in crate::frame::ui::settings_view) proxy_commit: Option<Task<()>>,
     /// When About → Copy was last clicked: it says «Copied» for a moment.
     pub(in crate::frame::ui::settings_view) about_copied: ui::Copied,
     /// What Diagnostics asked by itself.

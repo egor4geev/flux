@@ -1,58 +1,53 @@
 use gpui::prelude::*;
-use gpui::{AnyElement, Div, Hsla, SharedString, div, px, svg};
+use gpui::{AnyElement, App, Div, Hsla, SharedString, div, px, svg};
 
 use crate::PluginStatus;
-use crate::base::components as ui;
 use crate::base::icons::{self, IconName, icon};
-use crate::base::theme::{self, UiColors};
+use crate::base::theme::{self, Theme, UiColors};
 use crate::i18n::{tr, trf};
 use crate::model::manager::{Shown, unavailable_reason};
+use crate::ui::manager::parts::{face, state};
+use crate::ui::manager::theme_face;
 
-/// What a plugin is doing, as its row says it, and the color.
-pub(in crate::ui::manager) fn status_line(plugin: &Shown, ui: UiColors) -> (SharedString, Hsla) {
+/// What a plugin is doing, as its row says it.
+pub(in crate::ui::manager) fn status_line(plugin: &Shown, ui: UiColors) -> Div {
     match &plugin.status {
-        PluginStatus::Running => (tr("Running").into(), ui.dim),
-        PluginStatus::Starting => (tr("Starting…").into(), ui.accent_text),
-        PluginStatus::Stopped { error, .. } => (trf("Stopped: {0}", &[error]).into(), ui.error),
-        PluginStatus::Unavailable(reason) => {
-            (unavailable_reason(&plugin.entry, reason).into(), ui.warning)
+        PluginStatus::Running => state(tr("Running"), Some(ui.success), ui.success),
+        PluginStatus::Starting => state(tr("Starting…"), Some(ui.accent), ui.accent_text),
+        PluginStatus::Stopped { error, .. } => {
+            state(trf("Stopped: {0}", &[error]), Some(ui.error), ui.error)
         }
-        PluginStatus::Disabled => (tr("Disabled").into(), ui.dim),
+        PluginStatus::Unavailable(reason) => state(
+            unavailable_reason(&plugin.entry, reason),
+            Some(ui.warning),
+            ui.warning,
+        ),
+        PluginStatus::Disabled => state(tr("Disabled"), None, ui.text_muted),
     }
 }
 
-/// The plugin's icon from its manifest (a monochrome SVG of its folder), or a puzzle piece.
-pub(in crate::ui::manager) fn plugin_icon(plugin: &Shown, size: f32, color: Hsla) -> AnyElement {
-    match &plugin.manifest().icon {
+/// The plugin's tile: its themes' colors, or its icon from the manifest (a monochrome SVG of its
+/// folder), or a puzzle piece.
+pub(in crate::ui::manager) fn plugin_face(plugin: &Shown, size: f32, cx: &App) -> Div {
+    if let Some(tile) = theme_face(&plugin.id, size, cx) {
+        return tile;
+    }
+    let ui = Theme::ui(cx);
+    let color = if plugin.on() { ui.accent_text } else { ui.dim };
+    let glyph = px(size * 0.53);
+    let glyph = match &plugin.manifest().icon {
         Some(file) => svg()
             .path(icons::plugin_asset(&plugin.id, file))
             .flex_none()
-            .size(px(size))
+            .size(glyph)
             .text_color(color)
             .into_any_element(),
         None => icon(IconName::Puzzle, color)
             .flex_none()
-            .size(px(size))
+            .size(glyph)
             .into_any_element(),
-    }
-}
-
-/// Elements with a dot between them: "Egor Ageev · github.com/…".
-pub(crate) fn dot_separated(items: Vec<AnyElement>, ui: UiColors) -> Vec<AnyElement> {
-    let mut joined = Vec::new();
-    for (index, item) in items.into_iter().enumerate() {
-        if index > 0 {
-            joined.push(
-                div()
-                    .flex_none()
-                    .text_color(ui.dim)
-                    .child("·")
-                    .into_any_element(),
-            );
-        }
-        joined.push(item);
-    }
-    joined
+    };
+    face(glyph, size, ui)
 }
 
 pub(crate) fn code_text(text: impl Into<SharedString>, ui: UiColors) -> AnyElement {
@@ -71,16 +66,12 @@ pub(in crate::ui::manager) fn permission_row(
     color: Hsla,
     text: SharedString,
     text_color: Hsla,
-    ui: UiColors,
 ) -> AnyElement {
     div()
         .flex()
         .items_start()
-        .gap_2p5()
-        .px_2()
-        .py_1p5()
-        .rounded(px(ui::RADIUS_SM))
-        .bg(ui.input_background)
+        .gap(px(10.))
+        .py(px(7.))
         .child(
             div()
                 .flex_none()
@@ -97,7 +88,8 @@ pub(crate) fn facts_view(facts: Vec<(&'static str, AnyElement)>, ui: UiColors) -
     div()
         .flex()
         .flex_col()
-        .gap_2()
+        .gap(px(10.))
+        .text_size(px(12.5))
         .children(facts.into_iter().map(|(label, value)| {
             div()
                 .flex()
@@ -106,8 +98,8 @@ pub(crate) fn facts_view(facts: Vec<(&'static str, AnyElement)>, ui: UiColors) -
                 .child(
                     div()
                         .flex_none()
-                        .w(px(110.))
-                        .text_color(ui.dim)
+                        .w(px(130.))
+                        .text_color(ui.text_muted)
                         .child(label),
                 )
                 .child(div().flex_1().min_w_0().child(value))

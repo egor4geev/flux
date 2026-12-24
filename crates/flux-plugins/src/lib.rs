@@ -87,6 +87,7 @@ pub mod catalog {
         Catalog, cancel, ensure_fresh, error, fetch, index, is_fresh, is_loading, peek, progress,
         updates,
     };
+    pub use super::model::catalog::{count_in, update_count};
     pub(crate) use super::ui::catalog::PluginCatalog;
     pub use super::ui::catalog::entry_icon;
     pub use super::ui::catalog::{install, install_quietly};
@@ -112,15 +113,19 @@ pub mod view {
 /// The plugin manager page and the details shared with the catalog.
 pub mod manager {
     pub(crate) use super::model::manager::ContributionNames;
+    pub use super::model::manager::manager_params;
     pub(crate) use super::ui::manager::{
-        INSTALL, code_text, contribution_sections, contributions_list, dot_separated, facts_view,
-        install_question, permissions_view,
+        INSTALL, code_text, contribution_sections, contributions_list, facts_view,
+        install_question, permissions_view, theme_samples,
     };
-    pub use super::ui::manager::{PluginManager, PluginManagerEvent, init, install_from_disk};
+    pub use super::ui::manager::{
+        PluginManager, PluginManagerEvent, init, install_from_disk, manager_extras,
+    };
 }
 
 /// A plugin's settings page and the updates sent by the plugin.
 pub mod settings {
+    pub use super::model::settings::plugin_params;
     pub(crate) use super::model::settings::set_from_plugin;
     pub use super::ui::settings::{PluginSettingsPage, init};
 }

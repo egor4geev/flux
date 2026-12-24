@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    App, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable, ScrollHandle,
-    SharedString, Subscription, Task, Window,
+    App, Context, DismissEvent, EventEmitter, FocusHandle, Focusable, ScrollHandle, SharedString,
+    Subscription, Task, Window,
 };
 
 use crate::app::updates;
@@ -20,10 +20,6 @@ use crate::i18n::tr;
 
 /// Agents → Country Check: "checked 5 s ago" counts on this often while the page shows.
 const CLOCK_TICK: Duration = Duration::from_secs(1);
-
-/// An agent's proxy address is saved this long after the typing stops: each saved address is a
-/// route with its own country check, and a half-typed one fails it (and stops the agent).
-const PROXY_COMMIT_DELAY: Duration = Duration::from_millis(1500);
 
 impl EventEmitter<DismissEvent> for SettingsView {}
 
@@ -42,18 +38,7 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Self {
         let servers = server_rows(&handles.plugins, cx);
-        let claude_args = cx.new(|cx| {
-            let mut input = TextInput::new("--add-dir ../shared", cx).code();
-            input.set_text(&settings::claude(cx).extra_args.join(" "), cx);
-            input
-        });
-        let countries = cx.new(|cx| {
-            let mut input = TextInput::new("RU, BY", cx);
-            input.set_text(&settings::claude(cx).blocked_countries.join(", "), cx);
-            input
-        });
         let search = cx.new(|cx| TextInput::new(tr("Search settings"), cx).borderless());
-        let agent_proxy = cx.new(|cx| TextInput::new("http://127.0.0.1:7890", cx).code());
         // A plugin turned off takes its page with it.
         let mut subscriptions = vec![
             cx.subscribe(&search, |this, _, _: &InputEvent, cx| this.searched(cx)),
@@ -76,12 +61,6 @@ impl SettingsView {
                 cx.notify();
             }),
         ];
-        subscriptions.extend(Self::agent_fields(
-            &claude_args,
-            &countries,
-            &agent_proxy,
-            cx,
-        ));
         subscriptions.extend(Self::redraws(cx));
         let mut view = Self {
             focus_handle: cx.focus_handle(),
@@ -107,12 +86,7 @@ impl SettingsView {
             jobs: HashMap::new(),
             user_servers: settings::lsp(cx),
             claude: handles.claude,
-            selected_agent: None,
-            claude_args,
-            countries,
-            agent_proxy,
             custom_proxy_for: None,
-            proxy_commit: None,
             about_copied: ui::Copied::default(),
             checks: Default::default(),
             crashes: None,
@@ -140,50 +114,6 @@ impl SettingsView {
         let guard =
             region_guard::global(cx).map(|guard| cx.observe(&guard, |_, _, cx| cx.notify()));
         updates.into_iter().chain(guard)
-    }
-
-    /// What is typed on an agent's page goes to its settings.
-    fn agent_fields(
-        claude_args: &Entity<TextInput>,
-        countries: &Entity<TextInput>,
-        agent_proxy: &Entity<TextInput>,
-        cx: &mut Context<Self>,
-    ) -> [Subscription; 3] {
-        [
-            cx.subscribe(claude_args, |this, input, _: &InputEvent, cx| {
-                let Some(agent_id) = this.selected_agent.clone() else {
-                    return;
-                };
-                let args = input.read(cx).text();
-                let args: Vec<String> = args.split_whitespace().map(str::to_string).collect();
-                settings::update_agent_config(&agent_id, cx, |cfg| cfg.extra_args = args);
-                this.claude.update(cx, |_, cx| cx.notify());
-            }),
-            // A typo doesn't change the list: it stays as it was until every word is a code (a
-            // half-typed code would unblock a country for a moment).
-            cx.subscribe(countries, |this, input, _: &InputEvent, cx| {
-                let Some(agent_id) = this.selected_agent.clone() else {
-                    return;
-                };
-                let text = input.read(cx).text();
-                if flux_agent::region::invalid_codes(&text).is_empty() {
-                    let codes = flux_agent::region::parse_codes(&text);
-                    if codes != settings::agent_config(&agent_id, cx).blocked_countries {
-                        settings::update_agent_config(&agent_id, cx, |cfg| {
-                            cfg.blocked_countries = codes
-                        });
-                    }
-                }
-                cx.notify();
-            }),
-            cx.subscribe(agent_proxy, |this, _, _: &InputEvent, cx| {
-                this.proxy_commit = Some(cx.spawn(async move |this, cx| {
-                    cx.background_executor().timer(PROXY_COMMIT_DELAY).await;
-                    this.update(cx, |this, cx| this.commit_agent_proxy(cx)).ok();
-                }));
-                cx.notify();
-            }),
-        ]
     }
 
     /// An answer that only refreshes the time doesn't notify: the clock redraws the page.

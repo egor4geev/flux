@@ -14,6 +14,7 @@ mod structs {
 /// Methods, trait implementations and free functions.
 mod implementations {
     mod catalog_state;
+    pub(super) mod counting;
     pub(super) mod icons;
     mod install_progress;
     pub(super) mod installation;
@@ -23,6 +24,7 @@ mod implementations {
 }
 
 pub(crate) use enums::{offer::Offer, step::Step, tab::Tab};
+pub use implementations::counting::{count_in, update_count};
 pub(crate) use implementations::icons::index_icon;
 pub use implementations::installation::cancel;
 pub(crate) use implementations::installation::download_and_inspect;

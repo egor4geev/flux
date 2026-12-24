@@ -38,6 +38,7 @@
 
 /// The enums, one per file.
 mod enums {
+    pub(super) mod agent_state;
     pub(super) mod badge;
     pub(super) mod body;
     pub(super) mod job;
@@ -45,6 +46,7 @@ mod enums {
 }
 /// The structs, one per file.
 mod structs {
+    pub(super) mod agent_facts;
     pub(super) mod handles;
     pub(super) mod page;
     pub(super) mod remembered;
@@ -56,6 +58,13 @@ mod implementations {
     mod about;
     mod agent_country;
     mod agent_detail;
+    mod agent_facts;
+    mod agent_hero;
+    mod agent_params;
+    mod agent_parts;
+    mod agent_rows;
+    mod agent_source;
+    mod agent_state;
     mod agents;
     mod appearance;
     pub(super) mod components;
@@ -81,22 +90,25 @@ mod implementations {
     mod section;
     pub(super) mod servers;
     mod settings_view;
+    mod shared_params;
     mod sidebar;
     mod system;
     mod updates;
     mod version_control;
 }
 
+use enums::agent_state::AgentState;
 use enums::badge::Badge;
 use enums::body::Body;
 use enums::job::Job;
 use enums::page_icon::PageIcon;
-use implementations::components::{logo_tile, section_header};
+use implementations::components::logo_tile;
 pub(crate) use implementations::key_bindings::{About, Dismiss, Toggle, init};
 use implementations::key_bindings::{Find, FoldGroup, NextRow, OpenRow, PreviousRow, UnfoldGroup};
 use implementations::overlay::open_in_active_window;
 pub(crate) use implementations::overlay::{is_open, open, open_plugin, toggle};
 use implementations::servers::server_rows;
+use structs::agent_facts::AgentFacts;
 use structs::handles::Handles;
 use structs::page::Page;
 use structs::remembered::Remembered;

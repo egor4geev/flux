@@ -19,7 +19,9 @@ pub(super) fn page() -> Page {
             let (settings, plugins) = (cx.weak_entity(), view.plugins.clone());
             let more_themes = move |window: &mut Window, cx: &mut App| {
                 settings
-                    .update(cx, |view, cx| view.go(Section::Plugins, None, window, cx))
+                    .update(cx, |view, cx| {
+                        view.go(Section::Plugins, Some("catalog:themes".into()), window, cx)
+                    })
                     .ok();
             };
             let settings = cx.weak_entity();

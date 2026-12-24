@@ -176,8 +176,9 @@ pub(in crate::ui::params) fn list(state: &Entity<ListField>, cx: &App) -> Div {
     let items = state.read(cx).items.iter().map(|item| {
         let number = item.number;
         let remove = state.clone();
-        div()
-            .w_full()
+        let item = div()
+            .flex_1()
+            .min_w_0()
             .max_w(px(WIDTH))
             .flex()
             .items_center()
@@ -195,7 +196,9 @@ pub(in crate::ui::params) fn list(state: &Entity<ListField>, cx: &App) -> Div {
                     .on_click(move |_, window, cx| {
                         remove.update(cx, |list, cx| list.remove(number, window, cx));
                     }),
-            )
+            );
+        // The limit is a share of a line: on a full-width item the field kept the width before it.
+        div().w_full().flex().child(item)
     });
     let empty = state.read(cx).items.is_empty();
     let (add, enter) = (on_state(ListField::add), on_state(ListField::add));

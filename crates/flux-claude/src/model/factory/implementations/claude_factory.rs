@@ -125,7 +125,7 @@ impl ClaudeFactory {
                     key: "answer_commands".into(),
                     label: "Answer ! shell commands automatically".into(),
                     description: None,
-                    kind: SettingKind::Bool { default: false },
+                    kind: SettingKind::Bool { default: true },
                 },
             ],
         }

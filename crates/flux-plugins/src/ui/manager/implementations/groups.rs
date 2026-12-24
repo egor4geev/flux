@@ -1,10 +1,12 @@
 use flux_plugin::registry::ScanError;
 use gpui::prelude::*;
-use gpui::{SharedString, div, px};
+use gpui::{SharedString, px};
 
 use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
-use crate::base::theme::{self, UiColors};
+use crate::base::theme::UiColors;
+use crate::ui::manager::parts::{FACE, face, row, state};
+
 /// A folder that looks like a plugin but can't be read: its name, why, the full path on hover.
 pub(in crate::ui::manager) fn broken_row(
     index: usize,
@@ -17,27 +19,21 @@ pub(in crate::ui::manager) fn broken_row(
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| error.path.to_string_lossy().into_owned());
     let path: SharedString = error.path.to_string_lossy().into_owned().into();
-    div()
-        .id(("broken-plugin", index))
-        .px_2()
-        .py_1p5()
-        .flex()
-        .gap_2()
-        .rounded(px(ui::RADIUS_SM))
-        .tooltip(ui::tooltip(path, None))
-        .child(icon(IconName::Error, ui.error).size(px(14.)).mt_0p5())
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .child(div().truncate().text_color(ui.foreground).child(name))
-                .child(
-                    div()
-                        .text_size(px(theme::TEXT_XS))
-                        .text_color(ui.error)
-                        .child(error.message),
-                ),
-        )
+    let glyph = icon(IconName::Warning, ui.warning)
+        .size(px(17.))
+        .into_any_element();
+    row(
+        format!("broken-plugin-{index}"),
+        false,
+        face(glyph, FACE, ui),
+        name,
+        state(error.message.clone(), None, ui.error),
+        None,
+        ui,
+    )
+    .cursor_default()
+    .tooltip(ui::tooltip(
+        SharedString::from(format!("{path}\n{}", error.message)),
+        None,
+    ))
 }

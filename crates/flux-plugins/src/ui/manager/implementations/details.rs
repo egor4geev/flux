@@ -18,7 +18,6 @@ pub(crate) fn permissions_view(manifest: &Manifest, ui: UiColors) -> Div {
             ui.success,
             tr("Asks for no special permissions").into(),
             ui.foreground,
-            ui,
         )]
     } else {
         lines
@@ -29,7 +28,7 @@ pub(crate) fn permissions_view(manifest: &Manifest, ui: UiColors) -> Div {
                 } else {
                     (ui.accent_text, ui.foreground)
                 };
-                permission_row(line.icon, glyph, line.text.into(), text, ui)
+                permission_row(line.icon, glyph, line.text.into(), text)
             })
             .collect()
     };

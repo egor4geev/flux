@@ -286,16 +286,14 @@ pub(in crate::ui::params) fn field(
             let state = state.clone();
             move |event, window, cx| state.update(cx, |field, cx| field.key(event, window, cx))
         });
-    // The field's own border turns accent; a wrong value's one is drawn over it.
-    let frame = frame.when(wrong, |frame| {
-        frame.child(
-            div()
-                .absolute()
-                .inset_0()
-                .rounded(px(ui::RADIUS_SM))
-                .border_1()
-                .border_color(ui.error),
-        )
+    // The field's own border turns accent; a wrong value's one is drawn over it, hence after it.
+    let wrong = wrong.then(|| {
+        div()
+            .absolute()
+            .inset_0()
+            .rounded(px(ui::RADIUS_SM))
+            .border_1()
+            .border_color(ui.error)
     });
     let unit = |unit: SharedString| {
         div()
@@ -309,11 +307,19 @@ pub(in crate::ui::params) fn field(
             .flex()
             .items_center()
             .gap_2()
-            .child(frame.w(px(NUMBER_WIDTH)).child(line.clone()))
+            .child(
+                frame
+                    .w(px(NUMBER_WIDTH))
+                    .child(line.clone())
+                    .children(wrong),
+            )
             .when(!name.is_empty(), |row| row.child(unit(name.clone()))),
-        (FieldInput::Line(line), _) if wide => frame.w_full().child(line.clone()),
-        (FieldInput::Line(line), _) => frame.w(px(TEXT_WIDTH)).child(line.clone()),
-        (FieldInput::Area(area), _) => frame.w_full().child(area_frame(area, window, cx)),
+        (FieldInput::Line(line), _) if wide => frame.w_full().child(line.clone()).children(wrong),
+        (FieldInput::Line(line), _) => frame.w(px(TEXT_WIDTH)).child(line.clone()).children(wrong),
+        (FieldInput::Area(area), _) => frame
+            .w_full()
+            .child(area_frame(area, window, cx))
+            .children(wrong),
     }
 }
 
