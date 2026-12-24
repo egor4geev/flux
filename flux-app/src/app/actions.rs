@@ -150,6 +150,7 @@ pub fn menus(os: KeyOs) -> Vec<Menu> {
         },
         MenuItem::separator(),
         MenuItem::action(tr("Start Page"), workspace::ShowHome),
+        MenuItem::action(tr("New Project…"), workspace::NewProject),
         MenuItem::separator(),
         MenuItem::action(tr("Next Window"), NextWindow),
         MenuItem::action(tr("Previous Window"), PreviousWindow),

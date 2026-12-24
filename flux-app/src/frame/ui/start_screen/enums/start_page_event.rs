@@ -18,6 +18,8 @@ pub(crate) enum StartPageEvent {
     OpenInNewWindow(PathBuf),
     /// Choose a folder with the system's dialog, and open it.
     PickProject,
+    /// The form of a new project.
+    NewProject,
     /// The project is out of the recent ones.
     Forgotten(PathBuf),
     /// Back to what is under the page.

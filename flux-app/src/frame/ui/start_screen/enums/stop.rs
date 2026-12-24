@@ -8,6 +8,7 @@ pub(in crate::frame::ui::start_screen) enum Stop {
     /// «Continue» and «Projects»: ← and → choose.
     Shelf,
     OpenProject,
+    NewProject,
     /// The list: ↑ and ↓ choose a row.
     List,
 }

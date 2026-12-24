@@ -62,8 +62,14 @@ mod implementations {
     pub(super) mod native_composer;
     pub(super) mod native_console;
     pub(super) mod native_frame;
+    pub(super) mod native_new_project;
+    pub(super) mod native_palettes;
     pub(super) mod native_profile;
     pub(super) mod native_search;
+    pub(super) mod native_settings;
+    pub(super) mod native_settings_agents;
+    pub(super) mod native_settings_flux;
+    pub(super) mod native_settings_look;
     pub(super) mod native_start;
     pub(super) mod native_subagents;
     pub(super) mod native_theme;

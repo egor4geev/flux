@@ -118,6 +118,12 @@ pub(in crate::model) const STRINGS: &[&[(&str, &str)]] = &[
     native_subagents::STRINGS,
     native_search::STRINGS,
     native_branches::STRINGS,
+    native_new_project::STRINGS,
+    native_palettes::STRINGS,
+    native_settings::STRINGS,
+    native_settings_agents::STRINGS,
+    native_settings_flux::STRINGS,
+    native_settings_look::STRINGS,
 ];
 
 /// Plural forms (`trn`): the English singular → "1 файл", "2 файла", "5 файлов"; one table per
@@ -217,4 +223,10 @@ pub(in crate::model) const PLURALS: &[&[(&str, [&str; 3])]] = &[
     native_subagents::PLURALS,
     native_search::PLURALS,
     native_branches::PLURALS,
+    native_new_project::PLURALS,
+    native_palettes::PLURALS,
+    native_settings::PLURALS,
+    native_settings_agents::PLURALS,
+    native_settings_flux::PLURALS,
+    native_settings_look::PLURALS,
 ];

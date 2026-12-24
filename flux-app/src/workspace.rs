@@ -27,6 +27,7 @@ mod lsp_navigation;
 mod main_island;
 mod media;
 mod modals;
+mod new_project;
 mod open;
 mod plugin_agent_sessions;
 mod plugin_calls;
@@ -167,6 +168,8 @@ actions!(
         ShowMainMenu,
         /// The start page over the window, or back to what it covers.
         ShowHome,
+        /// "Start a New Project": the form with the project's name, folder and preset.
+        NewProject,
         /// The light theme of the pair for the dark one, or back.
         ToggleAppearance,
     ]
