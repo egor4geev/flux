@@ -10,6 +10,11 @@ use crate::ui::composer::Composer;
 use flux_base::i18n::{tr, trf};
 use flux_base::settings;
 
+/// A character of the field's text, on average.
+const PLACEHOLDER_CHAR: f32 = 7.2;
+/// The card's border and padding, the field's own.
+const PLACEHOLDER_INSETS: f32 = 34.;
+
 impl EventEmitter<ComposerEvent> for Composer {}
 
 impl Composer {
@@ -25,7 +30,7 @@ impl Composer {
         if command.is_empty() {
             return;
         }
-        let answer = settings::claude(cx).answer_commands != now;
+        let answer = self.answers_commands(cx) != now;
         let command = command.to_string();
         self.session
             .update(cx, |session, cx| session.run_shell(command, answer, cx));
@@ -42,6 +47,13 @@ impl Composer {
             self.reply = reply;
             cx.notify();
         }
+    }
+
+    /// Esc in the empty field declines the permission the agent waits for; with a text it stops the
+    /// turn, as ever.
+    pub(in crate::ui::composer) fn escape_declines(&self, cx: &App) -> bool {
+        let permission = |reply: &Reply| reply.kind == ReplyKind::Permission;
+        self.reply.as_ref().is_some_and(permission) && self.is_empty(cx)
     }
 
     /// While the agent waits, a message is the answer, and ⌘↵ in the empty field takes the
@@ -66,6 +78,11 @@ impl Composer {
             }
             return now;
         }
+        // The request went away by itself: the text is a message as any other.
+        if self.session.read(cx).model().pending(&reply.id).is_none() {
+            self.reply = None;
+            return false;
+        }
         cx.emit(ComposerEvent::Reply {
             id: reply.id.clone(),
             text: body.to_string(),
@@ -77,13 +94,37 @@ impl Composer {
         true
     }
 
-    /// What the empty field says: why it waits, what a message will do.
+    /// What the empty field says; in a narrow column — the short of it, it is one line.
     pub(in crate::ui::composer) fn placeholder(
         &self,
         agent: &str,
         blocked: bool,
         cx: &App,
     ) -> SharedString {
+        let full = self.full_placeholder(agent, blocked, cx);
+        let room = self.card_bounds.map_or(f32::MAX, |card| {
+            f32::from(card.size.width) - PLACEHOLDER_INSETS
+        });
+        if full.chars().count() as f32 * PLACEHOLDER_CHAR <= room
+            || blocked
+            || self.agent.is_some()
+            || self.shell_mode
+        {
+            return full;
+        }
+        match self.reply.as_ref().map(|reply| reply.kind) {
+            Some(ReplyKind::Permission) => tr("Or say what to do instead").into(),
+            Some(ReplyKind::Plan) => tr("Or say what to change").into(),
+            Some(ReplyKind::Question) => tr("Or write your own answer").into(),
+            None if self.session.read(cx).model().is_working() => {
+                tr("Your message will wait").into()
+            }
+            None => trf("Write to {0}…", &[&agent]).into(),
+        }
+    }
+
+    /// Why the field waits, what a message will do.
+    fn full_placeholder(&self, agent: &str, blocked: bool, cx: &App) -> SharedString {
         let model = self.session.read(cx).model();
         if blocked && !self.shell_mode {
             return trf("The text stays here until {0} is unblocked", &[&agent]).into();

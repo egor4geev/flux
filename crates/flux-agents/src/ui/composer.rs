@@ -9,10 +9,16 @@
 //!   or Explorer paste as dropped ones do: pictures attached, the rest mentioned (0.4.1).
 //! - `@` lists the project's files (fuzzy, as ⌘P), `/` at the start the session's slash commands;
 //!   the list opens above the field, ↑ ↓ ↵ ⇥ Esc drive it.
-//! - The card's bottom row: the model, effort and permission mode pickers (⇧⇥ cycles Ask before
-//!   edits → Accept edits → Plan mode → Auto mode where the model has it, as in the CLI; Bypass
-//!   permissions only from the menu), the context ring, attach, Send / Stop (part 10.2, the chat's
-//!   new look).
+//! - The card's bottom row (0.10.0): what to attach, the agent before the chat starts, the model with
+//!   its effort, the permission mode (⇧⇥ cycles Ask before edits → Accept edits → Plan mode → Auto
+//!   mode where the model has it, as in the CLI; Bypass permissions only from the menu, confirmed
+//!   there), the context ring, Send / Stop. In a narrow column the words go first
+//!   ([`FooterFit`](crate::model::composer::FooterFit)).
+//! - Messages waiting for the turn to end are rows above the card: to change, to take back, to send
+//!   at once (⌘↵ in the empty field sends the first). One taken back returns only when the agent
+//!   lets it go.
+//! - While the agent waits for an answer, a message is the answer; Esc in the empty field declines a
+//!   permission, ⌘↵ takes the recommended answer.
 //! - `!` typed first in the empty field: shell mode (part 10.2) — a green `!` badge, ↵ runs the
 //!   command in the project's root ([`AgentSession::run_shell`](crate::session::AgentSession::run_shell)), its output goes to Claude; ⌫ in
 //!   the empty field or Esc leaves the mode.
@@ -29,30 +35,47 @@
 
 /// Enums, one per file.
 mod enums {
+    pub(super) mod menu_pick;
+    pub(super) mod menu_row;
     pub(super) mod picker;
 }
 /// Structs, one per file.
 mod structs {
     pub(super) mod chips;
+    pub(super) mod choice_look;
+    pub(super) mod menu_entry;
     pub(super) mod message_composer;
     pub(super) mod open_menu;
+    pub(super) mod picker_menu;
+    pub(super) mod taken;
 }
 /// Methods, trait implementations and free functions.
 mod implementations {
+    mod banners;
     pub(super) mod bindings;
     mod chips;
+    mod chips_row;
     pub(super) mod controls;
+    mod footer;
     pub(super) mod images;
-    pub(super) mod labels;
     pub(super) mod layout;
+    mod menu_entry;
     mod message_composer;
     mod open_menu;
+    mod own_commands;
+    mod picker_menu;
+    pub(super) mod pickers;
+    mod queue;
     mod replies;
+    mod send_button;
+    mod suggestions;
 }
 
-pub(crate) use crate::actions::{ChooseAgent, ChooseEffort, ChooseMode, ChooseModel};
+pub(crate) use crate::actions::ChooseAgent;
 #[cfg(doc)]
 use crate::model::composer::AgentTarget;
+use enums::menu_pick::MenuPick;
+use enums::menu_row::MenuRow;
 use enums::picker::Picker;
 use implementations::bindings::CONTEXT;
 pub(crate) use implementations::bindings::CycleMode;
@@ -63,9 +86,13 @@ pub use implementations::bindings::init;
 use implementations::controls::context_ring;
 use implementations::controls::pulse_dot;
 use implementations::images::preview_images;
-use implementations::labels::mode_color;
 use implementations::layout::card_ring;
 use implementations::layout::place_menu;
+use implementations::pickers::mode_icon;
 use structs::chips::Chips;
+use structs::choice_look::ChoiceLook;
+use structs::menu_entry::MenuEntry;
 pub use structs::message_composer::Composer;
 use structs::open_menu::OpenMenu;
+use structs::picker_menu::PickerMenu;
+use structs::taken::Taken;

@@ -5,8 +5,8 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    App, ClickEvent, Context, CursorStyle, Div, DragMoveEvent, Render, Window, canvas, div, px,
-    relative,
+    App, ClickEvent, Context, CursorStyle, Div, DragMoveEvent, MouseButton, Render, Window, canvas,
+    div, px, relative,
 };
 
 use crate::base::components::{self as ui, GAP, RADIUS_LG};
@@ -179,6 +179,8 @@ impl Workspace {
             .flex()
             .justify_center()
             .cursor(CursorStyle::ResizeLeftRight)
+            // The keyboard stays where it was: in the message, in the text.
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .on_drag(DraggedAreaEdge(edge), |dragged, _, _, cx| {
                 cx.new(|_| *dragged)
             })

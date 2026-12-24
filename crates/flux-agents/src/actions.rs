@@ -71,25 +71,6 @@ pub struct CloseOtherChats;
 #[action(namespace = claude, no_json)]
 pub struct ShowInConsole;
 
-/// The model picker's choice; `None` — the account's default.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = claude_composer, no_json)]
-pub struct ChooseModel {
-    pub value: Option<SharedString>,
-}
-
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = claude_composer, no_json)]
-pub struct ChooseEffort {
-    pub effort: SharedString,
-}
-
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = claude_composer, no_json)]
-pub struct ChooseMode {
-    pub mode: SharedString,
-}
-
 /// Switches a pre-start draft session to another registered agent (`"claude"`, `"gemini"`, …).
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = claude_composer, no_json)]

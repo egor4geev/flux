@@ -35,15 +35,8 @@ fn	199	crates/flux-agents/src/ui/cards/implementations/selection.rs	render_plugi
 fn	107	crates/flux-agents/src/ui/cards/implementations/tasks.rs	render_background
 fn	133	crates/flux-agents/src/ui/cards/implementations/tasks.rs	render_tasks
 fn	115	crates/flux-agents/src/ui/chat/implementations/agent_chat.rs	<AgentChat as Render>::render
-file	2206	crates/flux-agents/src/ui/composer/implementations/message_composer.rs
-fn	301	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	<Composer as Render>::render
-fn	120	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::new
-fn	127	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::open_menu
-fn	171	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::render_chips
-fn	209	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::render_footer
-fn	106	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::render_list
-fn	135	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::render_send
-fn	146	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::send
+fn	133	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::send
+fn	102	crates/flux-agents/src/ui/composer/implementations/suggestions.rs	Composer::render_list
 fn	245	crates/flux-agents/src/ui/region_status/implementations/region_popover.rs	<RegionPopover as Render>::render
 fn	123	crates/flux-agents/src/ui/search/implementations/search_bar.rs	render_bar
 fn	118	crates/flux-agents/src/ui/status/implementations/status_tooltip.rs	<StatusTooltip as Render>::render

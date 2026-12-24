@@ -29,7 +29,8 @@ pub(in crate::ui::composer) fn card_ring(
                 focus_ring: motion::mix(ui.focus_ring, UiColors::tint(ui.success, 0.2), green),
                 ..ui
             };
-            let card = card.border_color(motion::mix(ui.input_border, ui.focus_border, t));
+            let card =
+                card.border_color(motion::mix(ui.foreground.opacity(0.18), ui.focus_border, t));
             if t <= 0. {
                 card
             } else {
