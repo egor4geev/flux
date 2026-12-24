@@ -1,4 +1,4 @@
-use crate::welcome::ui::guide::Rect;
+use crate::app::appkit::Rect;
 
 unsafe impl objc::Encode for Rect {
     fn encode() -> objc::Encoding {

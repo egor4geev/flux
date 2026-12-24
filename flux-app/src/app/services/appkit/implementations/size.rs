@@ -1,4 +1,4 @@
-use crate::welcome::ui::guide::Size;
+use crate::app::appkit::Size;
 
 unsafe impl objc::Encode for Size {
     fn encode() -> objc::Encoding {

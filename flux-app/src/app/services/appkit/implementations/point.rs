@@ -1,4 +1,4 @@
-use crate::welcome::ui::guide::Point;
+use crate::app::appkit::Point;
 
 unsafe impl objc::Encode for Point {
     fn encode() -> objc::Encoding {

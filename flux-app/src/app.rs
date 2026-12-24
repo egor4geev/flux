@@ -25,6 +25,8 @@ mod ui {
 /// launch, the scenarios.
 mod services {
     #[cfg(target_os = "macos")]
+    pub(crate) mod appkit;
+    #[cfg(target_os = "macos")]
     pub(crate) mod dock_icon;
     pub(crate) mod leftovers;
     pub(crate) mod log;
@@ -40,6 +42,8 @@ mod services {
 
 pub(crate) use actions as menu;
 pub(crate) use model::{feedback, system_shortcuts};
+#[cfg(target_os = "macos")]
+pub(crate) use services::appkit;
 #[cfg(feature = "scenario")]
 pub(crate) use services::scenario;
 #[cfg(windows)]
