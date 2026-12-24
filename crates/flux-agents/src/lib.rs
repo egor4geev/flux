@@ -159,7 +159,7 @@ pub mod transcript {
     pub use super::ui::transcript::{
         COLUMN_INSET, COLUMN_MAX_WIDTH, TranscriptState, column, init, render, sync,
     };
-    pub(crate) use super::ui::transcript::{REVEALED_FADE, REVEALED_HOLD};
+    pub(crate) use super::ui::transcript::{REVEALED_FADE, REVEALED_HOLD, typing_actions};
 }
 
 #[cfg(feature = "scenario")]

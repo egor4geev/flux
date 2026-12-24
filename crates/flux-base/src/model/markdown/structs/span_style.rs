@@ -9,4 +9,7 @@ pub struct SpanStyle {
     pub kbd: bool,
     /// `~~struck out~~` (documents only).
     pub strike: bool,
+    /// Takes its room but isn't drawn: the rest of a word being typed out, so that the word never
+    /// jumps to the next line halfway.
+    pub hidden: bool,
 }

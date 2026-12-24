@@ -393,7 +393,7 @@ impl Render for AgentChat {
             .on_action(cx.listener(|_, action: &ChooseAgent, _, cx| {
                 cx.emit(AgentChatEvent::SwitchAgent(action.agent_id.to_string()));
             }));
-        let root = crate::ui::selection::actions(root, cx);
+        let root = transcript::typing_actions(crate::ui::selection::actions(root, cx), cx);
         search::actions(root, cx)
             .children(agent_header)
             .children(search_bar)

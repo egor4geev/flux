@@ -35,6 +35,8 @@ mod structs {
     pub(super) mod renderer;
     pub(super) mod text_job;
     pub(super) mod transcript_state;
+    pub(super) mod typed_entry;
+    pub(super) mod typing;
 }
 /// Methods, trait implementations and free functions.
 mod implementations {
@@ -64,6 +66,10 @@ mod implementations {
     pub(super) mod transcript_state;
     pub(super) mod turn_labels;
     mod turn_summary;
+    mod typed_entry;
+    pub(super) mod typing;
+    mod typing_controls;
+    pub(super) mod typing_keys;
 }
 
 use enums::decoded_thumb::DecodedThumb;
@@ -113,6 +119,11 @@ use implementations::thumbnails::start_pictures;
 pub(crate) use implementations::transcript_state::REVEALED_FADE;
 pub(crate) use implementations::transcript_state::REVEALED_HOLD;
 use implementations::turn_labels::turn_mark;
+use implementations::typing::typing_on;
+pub(crate) use implementations::typing_keys::typing_actions;
+use implementations::typing_keys::{
+    ChangeTypingSpeed, PauseTyping, ShowWholeAnswer, TypeAnswerAgain,
+};
 use structs::fold::Fold;
 use structs::glide::Glide;
 use structs::live_block::LiveBlock;
@@ -124,3 +135,5 @@ use structs::picture_job::PictureJob;
 use structs::renderer::Renderer;
 use structs::text_job::TextJob;
 pub use structs::transcript_state::TranscriptState;
+use structs::typed_entry::TypedEntry;
+use structs::typing::Typing;

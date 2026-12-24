@@ -253,7 +253,7 @@ impl Renderer<'_> {
     pub(in crate::ui::transcript) fn entry(&self, entry: &Entry, depth: usize) -> AnyElement {
         match &entry.kind {
             EntryKind::User(user) => self.user(entry.id, user),
-            EntryKind::Text { text, streaming } => self.text(entry.id, text, *streaming),
+            EntryKind::Text { text, streaming } => self.answer(entry.id, text, *streaming),
             _ if is_step(&entry.kind) => self.steps(entry),
             EntryKind::Thinking { .. } => div().into_any_element(),
             EntryKind::Tool(tool) => self.tool_entry(entry.id, tool, depth),
@@ -820,7 +820,7 @@ impl Renderer<'_> {
 
     // --- Claude's text and thinking ---
 
-    fn text(&self, id: EntryId, text: &str, streaming: bool) -> AnyElement {
+    pub(super) fn text(&self, id: EntryId, text: &str, streaming: bool) -> AnyElement {
         let ui = self.ui;
         let Some(parsed) = self.state.texts.get(&id) else {
             return div().child(text.to_string()).into_any_element();
@@ -841,7 +841,7 @@ impl Renderer<'_> {
                 selection::mouse_down(self.chat.clone(), id),
             )
             .child(markdown::render_selectable(
-                &parsed.blocks,
+                self.state.text_blocks(id, parsed),
                 ui.foreground,
                 self.theme,
                 format!("claude-code-{id}"),

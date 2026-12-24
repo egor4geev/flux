@@ -9,7 +9,9 @@ use gpui::{ListOffset, ListState, Pixels};
 use crate::model::cards::Decision;
 use crate::model::transcript::{FoldKey, Item};
 use crate::search::SearchMarks;
-use crate::ui::transcript::{DecodedThumb, Fold, Glide, MatchLine, MatchSeek, Parsed, PictureJob};
+use crate::ui::transcript::{
+    DecodedThumb, Fold, Glide, MatchLine, MatchSeek, Parsed, PictureJob, Typing,
+};
 use flux_base::components as ui;
 use flux_base::selection;
 
@@ -35,6 +37,8 @@ pub struct TranscriptState {
     pub(in crate::ui::transcript) unclipped: HashSet<EntryId>,
     /// Claude's texts and thinking, parsed (and highlighted once complete), by entry.
     pub(in crate::ui::transcript) texts: HashMap<EntryId, Parsed>,
+    /// The answers being typed out.
+    pub(in crate::ui::transcript) typing: Typing,
     /// Decoded BGRA thumbnails for user attachments and tool result images, by entry and index.
     /// Released from gpui's GPU sprite atlas via [`TranscriptState::release_images`].
     pub(in crate::ui::transcript) images: HashMap<(EntryId, usize), DecodedThumb>,

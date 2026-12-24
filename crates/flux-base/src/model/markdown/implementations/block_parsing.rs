@@ -390,6 +390,7 @@ mod tests {
         link: false,
         kbd: false,
         strike: false,
+        hidden: false,
     };
 
     const CODE: SpanStyle = SpanStyle {

@@ -44,6 +44,7 @@ impl TranscriptState {
             decisions: HashMap::new(),
             unclipped: HashSet::new(),
             texts: HashMap::new(),
+            typing: Default::default(),
             images: HashMap::new(),
             wanted: RefCell::default(),
             thumb_drawn: RefCell::default(),
@@ -93,6 +94,7 @@ impl TranscriptState {
 
     /// The session changed: the next frame compares the entries again.
     pub fn invalidate(&mut self) {
+        self.typing.changed.get_or_insert_with(Instant::now);
         self.dirty = true;
     }
 

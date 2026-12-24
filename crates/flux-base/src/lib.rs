@@ -146,7 +146,7 @@ pub mod selection {
     pub use super::model::selection::{
         Drawn, Point, Selection, match_line, prune, selected_text, text_at, word_at,
     };
-    pub use super::ui::selection::{Collect, in_text_rows, point_at};
+    pub use super::ui::selection::{Collect, in_text_rows, place_from_end, point_at};
 }
 
 /// Link patterns, clickable text and tooltips at the original path.

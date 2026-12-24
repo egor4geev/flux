@@ -98,6 +98,7 @@ impl AgentChat {
             let entries = transcript::scope_entries(model, scope);
             find(entries, &model.info.cwd, &model.tasks, &needle, &mut texts)
         };
+        let found = self.shown_transcript().matches_in_sight(found, &needle);
         let total: usize = found.iter().map(|(_, count)| count).sum();
         let current = if total == 0 {
             None

@@ -70,6 +70,11 @@ fn agents_json(agents: &AgentsSettings) -> Value {
         "system_notifications".into(),
         Value::from(agents.system_notifications),
     );
+    map.insert("typing".into(), Value::from(agents.typing));
+    map.insert(
+        "typing_speed".into(),
+        Value::from(f64::from(agents.typing_speed.factor())),
+    );
     for (id, cfg) in &agents.overrides {
         map.insert(
             id.clone(),

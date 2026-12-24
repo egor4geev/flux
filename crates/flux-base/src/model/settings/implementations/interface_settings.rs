@@ -127,7 +127,7 @@ mod tests {
     use crate::model::settings::{
         AgentConfig, AgentsSettings, ClaudeSettings, Density, FirstPanel, LandscapeScene,
         LandscapeSettings, LandscapeTime, LanguageChoice, OpenProjectIn, PanelsSettings,
-        SubagentWorktree, ToolLayout, UpdatePreference, UpdateSettings, to_json,
+        SubagentWorktree, ToolLayout, TypingSpeed, UpdatePreference, UpdateSettings, to_json,
     };
     use crate::notification_center::Display;
     use serde_json::json;
@@ -144,6 +144,8 @@ mod tests {
             restore_sessions: false,
             shell_commands: false,
             system_notifications: false,
+            typing: false,
+            typing_speed: TypingSpeed::Double,
             overrides: BTreeMap::from([(
                 "gemini".to_string(),
                 AgentConfig {

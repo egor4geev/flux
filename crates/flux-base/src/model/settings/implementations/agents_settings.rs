@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::model::settings::{AgentsSettings, SubagentWorktree};
+use crate::model::settings::{AgentsSettings, SubagentWorktree, TypingSpeed};
 
 impl Default for AgentsSettings {
     fn default() -> Self {
@@ -13,6 +13,8 @@ impl Default for AgentsSettings {
             restore_sessions: true,
             shell_commands: true,
             system_notifications: true,
+            typing: true,
+            typing_speed: TypingSpeed::default(),
             overrides: BTreeMap::new(),
         }
     }

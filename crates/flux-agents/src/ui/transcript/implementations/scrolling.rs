@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Instant;
@@ -12,7 +13,8 @@ use crate::model::transcript::{
 };
 use crate::session::AgentSession;
 use crate::ui::transcript::{
-    GlideTo, Parsed, Redraw, TranscriptState, collect_texts, item_fingerprint, start_pictures,
+    GlideTo, Parsed, Redraw, TextJob, TranscriptState, collect_texts, item_fingerprint,
+    start_pictures, typing_on,
 };
 use flux_base::markdown::{self, Block};
 use flux_base::motion;
@@ -70,9 +72,11 @@ pub fn sync(
     state.settle_match();
     start_pictures(state, cx);
     if !state.dirty {
+        state.sync_typing(cx);
         return;
     }
     state.dirty = false;
+    let typing = typing_on(cx);
     let mut texts = Vec::new();
     let finds = state.reveal.is_some() && state.reveal == state.search_current();
     let loading = session.read(cx).is_loading();
@@ -98,7 +102,9 @@ pub fn sync(
             None => model.status.is_working(),
             Some(tool) => find_tool(&model.entries, tool).is_some_and(agent_running),
         };
-        note_arrivals(state, entries, loading);
+        let fresh = fresh_entries(state, entries, loading);
+        state.note_typing(entries, &fresh, typing);
+        note_arrivals(state, entries, loading, fresh);
         note_live_group(state, entries, &items, working, &|run| {
             is_long_run(&step_rows(run, cards, &owner))
         });
@@ -138,13 +144,22 @@ pub fn sync(
         reveal_item(state, index, at_once);
     }
 
+    parse_texts(state, texts, cx);
+    state.sync_typing(cx);
+}
+
+/// Parses the texts that changed; the code in complete ones gets its colors in the background.
+fn parse_texts(state: &mut TranscriptState, texts: Vec<TextJob>, cx: &mut Context<AgentChat>) {
     let scopes = if texts.iter().any(|text| !text.streaming) {
         markdown::scopes(cx)
     } else {
         Vec::new()
     };
     for text in texts {
-        let blocks = markdown::parse(&text.text);
+        let source = state.typing_source(&text);
+        // Of a text cut short the whole is parsed once it is complete.
+        let cut = matches!(source, Cow::Owned(_));
+        let blocks = markdown::parse(&source);
         let has_code = blocks.iter().any(|block| matches!(block, Block::Code(_)));
         let highlight = !text.streaming && has_code;
         state.texts.insert(
@@ -152,7 +167,7 @@ pub fn sync(
             Parsed {
                 len: text.text.len(),
                 blocks: Rc::new(blocks.clone()),
-                highlighted: !has_code,
+                highlighted: !has_code && !cut,
                 highlighting: highlight,
             },
         );
@@ -192,31 +207,41 @@ pub fn sync(
     }
 }
 
-/// Notes the entries that arrived since the last sync, so they appear. Not arrivals: what the
+/// The entries that arrived since the last sync. Not arrivals: what the
 /// first sync finds, a saved conversation being read or joining this one (it comes first, under
 /// new ids — before what was known), a batch (a conversation loading).
-fn note_arrivals(state: &mut TranscriptState, entries: &[Entry], loading: bool) {
+fn fresh_entries(state: &TranscriptState, entries: &[Entry], loading: bool) -> Vec<EntryId> {
+    if !state.synced || state.loading || loading {
+        return Vec::new();
+    }
     let newest = state.newest;
     let is_new = |entry: &Entry| newest.is_none_or(|newest| entry.id > newest);
+    let known = entries.iter().position(|entry| !is_new(entry));
+    entries
+        .iter()
+        .enumerate()
+        .filter(|(index, entry)| is_new(entry) && known.is_none_or(|known| *index > known))
+        .map(|(_, entry)| entry.id)
+        .collect()
+}
+
+/// Notes the `fresh` entries, so they appear.
+fn note_arrivals(
+    state: &mut TranscriptState,
+    entries: &[Entry],
+    loading: bool,
+    fresh: Vec<EntryId>,
+) {
     state
         .arrived
         .retain(|_, since| motion::running(*since, motion::BOUNCE));
-    if state.synced && !state.loading && !loading && motion::enabled() {
-        let known = entries.iter().position(|entry| !is_new(entry));
-        let fresh: Vec<EntryId> = entries
-            .iter()
-            .enumerate()
-            .filter(|(index, entry)| is_new(entry) && known.is_none_or(|known| *index > known))
-            .map(|(_, entry)| entry.id)
-            .collect();
-        if fresh.len() <= MAX_ARRIVALS {
-            let now = Instant::now();
-            state.arrived.extend(fresh.into_iter().map(|id| (id, now)));
-        }
+    if motion::enabled() && fresh.len() <= MAX_ARRIVALS {
+        let now = Instant::now();
+        state.arrived.extend(fresh.into_iter().map(|id| (id, now)));
     }
     state.synced = true;
     state.loading = loading;
-    state.newest = entries.iter().map(|entry| entry.id).max().max(newest);
+    state.newest = entries.iter().map(|entry| entry.id).max().max(state.newest);
 }
 
 /// Brings the item `index` into view: gliding, or `at_once`.

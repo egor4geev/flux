@@ -15,8 +15,11 @@ mod structs {
     pub(super) mod attachment_block;
     pub(super) mod mention;
     pub(super) mod open;
+    pub(super) mod open_markup;
     pub(super) mod patch_line;
     pub(super) mod tool_summary;
+    pub(super) mod typed_point;
+    pub(super) mod typed_text;
 }
 /// Traits, one per file.
 mod traits {
@@ -44,6 +47,9 @@ mod implementations {
     mod tool_entry;
     pub(super) mod tool_labels;
     pub(super) mod turn_labels;
+    pub(super) mod typable;
+    pub(super) mod typed_blocks;
+    mod typed_text;
 }
 
 pub(crate) use enums::background_run::BackgroundRun;
@@ -113,9 +119,16 @@ pub(crate) use implementations::tool_labels::tool_summary;
 pub(crate) use implementations::turn_labels::stopped;
 pub(crate) use implementations::turn_labels::turn_cost;
 pub(crate) use implementations::turn_labels::turn_label;
+pub(crate) use implementations::typable::typable;
+pub(crate) use implementations::typed_blocks::{block_text, type_on, typed_end, typed_place};
+#[cfg(test)]
+pub(crate) use implementations::typed_blocks::{shown_text, typed_blocks};
 pub(crate) use structs::attachment_block::AttachmentBlock;
 pub(crate) use structs::mention::Mention;
 use structs::open::Open;
+use structs::open_markup::OpenMarkup;
 pub(crate) use structs::patch_line::PatchLine;
 pub(crate) use structs::tool_summary::ToolSummary;
+pub(crate) use structs::typed_point::TypedPoint;
+pub(crate) use structs::typed_text::TypedText;
 pub(crate) use traits::call_path::CallPath;

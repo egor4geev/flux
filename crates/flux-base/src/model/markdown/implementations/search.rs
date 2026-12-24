@@ -5,11 +5,12 @@ use std::ops::Range;
 use crate::model::markdown::{Block, Needle, Span};
 
 /// The texts the blocks draw, in the order they are drawn (tables row by row, code blocks as their
-/// lines): what a search counts its matches in, so `Marks` mark the same ones.
+/// lines, without what is hidden): what a search counts its matches in, so `Marks` mark the same ones.
 pub fn block_texts(blocks: &[Block]) -> Vec<String> {
     let spans_text = |spans: &[Span]| {
         spans
             .iter()
+            .filter(|span| !span.style.hidden)
             .map(|span| span.text.as_str())
             .collect::<String>()
     };
