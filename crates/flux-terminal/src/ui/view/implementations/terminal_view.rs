@@ -1,30 +1,29 @@
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use flux_term::mouse::{self, MouseAction};
-use flux_term::{ScrollDelta, Terminal, TerminalEvent, TerminalOptions, keys};
+use flux_term::{ScrollDelta, Terminal, TerminalEvent, TerminalEvents, keys, login_shell};
 use futures::StreamExt;
 use gpui::prelude::*;
 use gpui::{
-    App, Bounds, ClipboardItem, Context, CursorStyle, DismissEvent, Entity, EntityInputHandler,
-    EventEmitter, FocusHandle, Focusable, KeyDownEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, ScrollWheelEvent, SharedString, Task,
-    UTF16Selection, Window, div, px,
+    App, Bounds, ClipboardItem, Context, CursorStyle, Entity, EntityInputHandler, EventEmitter,
+    FocusHandle, Focusable, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, Point, Render, ScrollWheelEvent, SharedString, Task, UTF16Selection,
+    Window, div, px,
 };
 
 use crate::actions::{
-    Clear, Copy, Paste, ScrollPageDown, ScrollPageUp, ScrollToBottom, ScrollToTop, SelectAll,
+    Clear, Copy, Interrupt, Paste, Restart, ScrollPageDown, ScrollPageUp, ScrollToBottom,
+    ScrollToTop, SelectAll,
 };
 use crate::api::{SpawnSpec, TerminalViewEvent};
 use crate::model::input::{copies_selection, key_modifiers, term_button};
 use crate::model::palette::palette;
 use crate::ui::element::TerminalElement;
-use crate::ui::view::{Menu, ScrollGlide, TerminalView};
-use flux_base::components as ui;
+use crate::ui::view::{ScrollGlide, TerminalView};
 use flux_base::context_menu::ContextMenu;
-use flux_base::i18n::{tr, trf};
-use flux_base::icons::{IconName, icon};
+use flux_base::i18n::tr;
 use flux_base::keymap::KeyOs;
 use flux_base::theme::{self, Theme};
 
@@ -41,6 +40,11 @@ const EARLY_EXIT: Duration = Duration::from_secs(1);
 const AUTOSCROLL_INTERVAL: Duration = Duration::from_millis(50);
 
 const AUTOSCROLL_MAX_LINES: i32 = 8;
+
+/// From the edges of the pane to the text.
+const PADDING_X: f32 = 16.;
+
+const PADDING_Y: f32 = 7.;
 
 /// One wheel event sends at most this many wheel reports to a program.
 const MAX_WHEEL_REPORTS: u32 = 10;
@@ -71,32 +75,16 @@ impl TerminalView {
         window: &mut Window,
         cx: &mut App,
     ) -> std::io::Result<Entity<Self>> {
+        let (terminal, events) = Self::start(&spec, cx)?;
         let SpawnSpec {
-            command,
             cwd,
-            env,
             title,
             keep_on_exit,
             plugin,
-        } = spec;
-        let options = TerminalOptions {
-            command,
-            cwd: cwd.clone(),
-            env,
-            palette: palette(Theme::get(cx)),
-            ..TerminalOptions::default()
-        };
-        let (terminal, events) = Terminal::spawn(options)?;
+            ..
+        } = spec.clone();
         Ok(cx.new(|cx: &mut Context<Self>| {
-            let events_task = cx.spawn(async move |this, cx| {
-                let mut events = events;
-                while let Some(event) = events.next().await {
-                    let handled = this.update(cx, |this, cx| this.handle_event(event, cx));
-                    if handled.is_err() {
-                        break;
-                    }
-                }
-            });
+            let events_task = Self::listen(events, cx);
             let focus_handle = cx.focus_handle();
             let subscriptions = vec![
                 cx.on_focus(&focus_handle, window, |this, window, cx| {
@@ -124,6 +112,10 @@ impl TerminalView {
                 exited: None,
                 plugin,
                 keep_on_exit,
+                spec,
+                restart_error: None,
+                in_split: false,
+                running: false,
                 fixed_title: title,
                 layout: None,
                 marked_text: None,
@@ -147,6 +139,21 @@ impl TerminalView {
         }))
     }
 
+    /// The events of a terminal's program come to the view while it is on screen.
+    pub(in crate::ui::view) fn listen(
+        mut events: TerminalEvents,
+        cx: &mut Context<Self>,
+    ) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            while let Some(event) = events.next().await {
+                let handled = this.update(cx, |this, cx| this.handle_event(event, cx));
+                if handled.is_err() {
+                    break;
+                }
+            }
+        })
+    }
+
     /// The tab label: the title it was opened with, else the foreground process, else the
     /// program's title, else "Terminal".
     pub fn label(&self) -> SharedString {
@@ -156,16 +163,34 @@ impl TerminalView {
         self.process_name
             .clone()
             .or_else(|| self.title.clone())
+            .or_else(|| self.program_name())
             .unwrap_or_else(|| tr("Terminal").to_string())
             .into()
     }
 
-    /// The command running in the shell (closing the terminal would kill it), by name.
+    /// The file name of what was started: the name of a shell that ended before it was read.
+    fn program_name(&self) -> Option<String> {
+        let command = self.spec.command.clone().unwrap_or_else(login_shell);
+        let name = Path::new(&command.0).file_name()?;
+        Some(name.to_string_lossy().into_owned())
+    }
+
+    /// The command running in the shell (closing the terminal would kill it), with its arguments.
     pub fn running_process(&self) -> Option<String> {
         if self.exited.is_some() {
             return None;
         }
-        self.terminal.running_process().map(|process| process.name)
+        self.terminal.running_command()
+    }
+
+    /// Whether a command runs in the shell, as last read: drawing a tab never asks the system.
+    pub(crate) fn is_running(&self) -> bool {
+        self.running && self.exited.is_none()
+    }
+
+    /// The pane shares its tab with others: its menu closes the pane, not the tab.
+    pub(crate) fn set_in_split(&mut self, in_split: bool) {
+        self.in_split = in_split;
     }
 
     /// The shell's current directory: a split opens there.
@@ -210,9 +235,11 @@ impl TerminalView {
             }
             TerminalEvent::Exit(code) => {
                 self.exited = Some(code);
+                self.running = false;
                 self.blink_task = None;
                 self.autoscroll = None;
                 cx.emit(TerminalViewEvent::ProcessEnded(code));
+                cx.emit(TerminalViewEvent::TitleChanged);
                 let failed = code != Some(0);
                 // A pane kept for its output, or a failure right after the start, stays with a
                 // note; otherwise the pane closes.
@@ -244,14 +271,16 @@ impl TerminalView {
         if self.exited.is_some() {
             return;
         }
-        let name = self
-            .terminal
-            .foreground_process()
-            .map(|process| process.name);
+        let process = self.terminal.foreground_process();
+        let running = process
+            .as_ref()
+            .is_some_and(|process| process.pid != self.terminal.shell_pid());
+        let name = process.map(|process| process.name);
         let cwd = self.terminal.cwd().or_else(|| self.cwd.clone());
-        if name != self.process_name || cwd != self.cwd {
+        if name != self.process_name || cwd != self.cwd || running != self.running {
             self.process_name = name;
             self.cwd = cwd;
+            self.running = running;
             cx.emit(TerminalViewEvent::TitleChanged);
         }
     }
@@ -293,9 +322,28 @@ impl TerminalView {
     }
 
     /// After input: the cursor is shown at once and the selection is gone.
-    fn typed(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::ui::view) fn typed(&mut self, cx: &mut Context<Self>) {
         self.selecting = false;
         self.pause_blink(cx);
+        cx.notify();
+    }
+
+    /// ⌃C to the program, as the key sends it. In the search field the key is the field's.
+    fn interrupt(&mut self, _: &Interrupt, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.focus_handle.is_focused(window) || self.exited.is_some() {
+            return cx.propagate();
+        }
+        let modifiers = key_modifiers(&gpui::Modifiers::control());
+        if let Some(bytes) = keys::encode("c", modifiers, self.terminal.mode()) {
+            self.terminal.input(bytes);
+            self.typed(cx);
+        }
+    }
+
+    /// Erases the scrollback, and the screen while the shell waits.
+    pub(crate) fn clear(&mut self, cx: &mut Context<Self>) {
+        self.scroll_glide = None;
+        self.terminal.clear();
         cx.notify();
     }
 
@@ -447,7 +495,11 @@ impl TerminalView {
         }
         match event.button {
             MouseButton::Left => self.start_selection(event, cx),
-            MouseButton::Right => self.open_menu(event.position, window, cx),
+            MouseButton::Right => {
+                // The press would give the focus back to the terminal, and ⎋ to its program.
+                window.prevent_default();
+                self.open_menu(event.position, window, cx)
+            }
             _ => {}
         }
     }
@@ -612,69 +664,15 @@ impl TerminalView {
         self.scroll(ScrollDelta::Lines(lines), cx);
     }
 
-    // --- Context menu ---
-
-    fn open_menu(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let has_selection = self.terminal.selection_text().is_some();
-        let can_paste = cx
-            .read_from_clipboard()
-            .and_then(|item| item.text())
-            .is_some_and(|text| !text.is_empty());
-        let menu = cx.new(|cx| {
-            ContextMenu::new(window, cx)
-                .entry_if(has_selection, tr("Copy"), Copy)
-                .entry_if(can_paste, tr("Paste"), Paste)
-                .entry(tr("Select All"), SelectAll)
-                .entry(tr("Clear"), Clear)
-                .separator()
-                .entry(tr("Split Right"), crate::actions::SplitRight)
-                .entry(tr("Split Down"), crate::actions::SplitDown)
-                .separator()
-                .entry(tr("Close"), crate::actions::ClosePane)
-        });
-        let focus = menu.focus_handle(cx);
-        let subscriptions = [
-            cx.subscribe_in(&menu, window, |this, menu, _: &DismissEvent, window, cx| {
-                this.close_menu(menu, window, cx)
-            }),
-            cx.on_focus_out(&focus, window, {
-                let menu = menu.clone();
-                move |this, _, window, cx| this.close_menu(&menu, window, cx)
-            }),
-        ];
-        window.focus(&focus);
-        self.menu = Some(Menu {
-            menu,
-            position,
-            _subscriptions: subscriptions,
-        });
-        cx.notify();
-    }
-
-    /// Closes the menu (if it is still the same one); focus returns to the terminal if the menu had
-    /// it.
-    fn close_menu(
-        &mut self,
-        menu: &Entity<ContextMenu>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.menu.as_ref().is_none_or(|open| open.menu != *menu) {
-            return;
-        }
-        let had_focus = menu.focus_handle(cx).contains_focused(window, cx);
-        self.menu = None;
-        if had_focus {
-            window.focus(&self.focus_handle);
-        }
-        cx.notify();
-    }
-
     // --- Cursor blinking ---
 
     /// Called when focus or window activity changes: the cursor is shown at once, and the blink
     /// timer runs only while the terminal is focused and the window is active.
-    fn restart_blink(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::ui::view) fn restart_blink(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let blinking = self.focus_handle.is_focused(window)
             && window.is_window_active()
             && self.exited.is_none();
@@ -708,63 +706,6 @@ impl TerminalView {
                 }
             }
         })
-    }
-
-    // --- Display ---
-
-    /// Under the output of a shell that failed right after starting: why the pane stayed, and how
-    /// to close it. A pane kept for a command's output says how the command ended, as JetBrains'
-    /// Run window does ("Process finished with exit code 0").
-    fn render_exit_note(&self, window: &Window, cx: &Context<Self>) -> Option<impl IntoElement> {
-        let code = self.exited?;
-        let ui = Theme::ui(cx);
-        let (message, tone, glyph) = match (self.keep_on_exit, code) {
-            (true, Some(0)) => (
-                trf("Process finished with exit code {0}", &[&0]),
-                ui.success,
-                IconName::CheckCircle,
-            ),
-            (true, Some(code)) => (
-                trf("Process finished with exit code {0}", &[&code]),
-                ui.warning,
-                IconName::Warning,
-            ),
-            (true, None) => (
-                tr("Process terminated").to_string(),
-                ui.warning,
-                IconName::Warning,
-            ),
-            (false, Some(code)) => (
-                trf("The shell exited with code {0}", &[&code]),
-                ui.warning,
-                IconName::Warning,
-            ),
-            (false, None) => (
-                tr("The shell was terminated").to_string(),
-                ui.warning,
-                IconName::Warning,
-            ),
-        };
-        let keys = ui::shortcut_in(&crate::actions::ClosePane, &self.focus_handle, window, cx);
-        Some(
-            div()
-                .flex_none()
-                .mx_2()
-                .mb_1p5()
-                .px_2()
-                .h(px(28.))
-                .flex()
-                .items_center()
-                .gap_2()
-                .rounded(px(ui::RADIUS_SM))
-                .bg(gpui::Hsla { a: 0.12, ..tone })
-                .font_family(theme::ui_font())
-                .text_size(px(theme::TEXT_SM))
-                .text_color(ui.foreground)
-                .child(icon(glyph, tone).size(px(13.)))
-                .child(div().flex_1().min_w_0().truncate().child(message))
-                .children(keys.map(|keys| ui::hint_bar(&[(keys.as_ref(), tr("Close"))], ui))),
-        )
     }
 }
 
@@ -891,10 +832,10 @@ impl Render for TerminalView {
                 this.terminal.select_all();
                 cx.notify();
             }))
-            .on_action(cx.listener(|this, _: &Clear, _, cx| {
-                this.terminal.clear();
-                cx.notify();
-            }))
+            .on_action(cx.listener(|this, _: &Clear, _, cx| this.clear(cx)))
+            .on_action(cx.listener(Self::interrupt))
+            .on_action(cx.listener(|this, _: &Restart, window, cx| this.restart(window, cx)))
+            .on_action(cx.listener(Self::show_menu))
             // Jumps through the scrollback glide there (`ScrollGlide`).
             .on_action(cx.listener(|this, _: &ScrollPageUp, _, cx| {
                 this.glide_scroll(|terminal| terminal.scroll(ScrollDelta::PageUp), cx)
@@ -914,8 +855,8 @@ impl Render for TerminalView {
                 div()
                     .flex_1()
                     .min_h_0()
-                    .px_2()
-                    .py_1()
+                    .px(px(PADDING_X))
+                    .py(px(PADDING_Y))
                     .overflow_hidden()
                     .cursor(pointer)
                     .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))

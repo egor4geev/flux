@@ -33,6 +33,7 @@
 //!     `right-click:x,y` — the same with the right button: a context menu (FluxGram part 5) —
 //!     gpui's events to the scenario's window (AppKit's synthesized events carry no button);
 //!     `shift-click:x,y` — a left click with ⇧ held, the same way (selecting a run of messages);
+//!     `double-click:x,y` — two left clicks in a row, the same way (renaming a terminal's tab);
 //!     `shift-drag:x1,y1,x2,y2` — a left-button drag with ⇧ held, the same way (the marquee of
 //!     the Automations canvas);
 //!     `press:x,y` and `release:x,y` — the left button only goes down, or only up, there: a click
@@ -144,7 +145,7 @@ use implementations::headless::{HEADLESS_FRAME, capture_later, frame_log};
 use implementations::hub_steps::hub_step;
 use implementations::memory_report_step::memory_report_step;
 use implementations::pointer_steps::{
-    drag_files, drop_files, pinch_at, right_click, scroll_at, shift_drag,
+    button_click, drag_files, drop_files, pinch_at, scroll_at, shift_drag,
 };
 use implementations::scenario_windows::TARGET;
 pub use implementations::scenario_windows::background;

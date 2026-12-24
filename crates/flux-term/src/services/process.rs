@@ -186,9 +186,130 @@ pub(crate) fn cwd(_pid: u32) -> Option<PathBuf> {
     None
 }
 
+/// The command line as it was typed, near enough: "cargo run", the program without its folder.
+#[cfg(target_os = "macos")]
+pub(crate) fn command_line(pid: u32) -> Option<String> {
+    let pid = libc::c_int::try_from(pid).ok()?;
+    let mut request = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
+    let mut size: libc::size_t = 0;
+    // SAFETY: without a buffer the call only tells the size it needs.
+    let status = unsafe {
+        libc::sysctl(
+            request.as_mut_ptr(),
+            request.len() as libc::c_uint,
+            std::ptr::null_mut(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if status != 0 || size == 0 {
+        return None;
+    }
+    let mut buffer = vec![0u8; size];
+    // SAFETY: the buffer outlives the call and `size` is its length; the call leaves in it how much it wrote.
+    let status = unsafe {
+        libc::sysctl(
+            request.as_mut_ptr(),
+            request.len() as libc::c_uint,
+            buffer.as_mut_ptr().cast(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if status != 0 {
+        return None;
+    }
+    buffer.truncate(size);
+    joined(&procargs(&buffer)?)
+}
+
+/// The arguments in what `KERN_PROCARGS2` answers: their number, the path of the executable, zeros up to a word's
+/// edge, the arguments one after another (then the environment).
+#[cfg(any(target_os = "macos", test))]
+fn procargs(buffer: &[u8]) -> Option<Vec<String>> {
+    let (count, rest) = buffer.split_first_chunk::<4>()?;
+    let count = usize::try_from(i32::from_ne_bytes(*count)).ok()?;
+    let path = rest.iter().position(|&byte| byte == 0)?;
+    let rest = &rest[path..];
+    let first = rest.iter().position(|&byte| byte != 0)?;
+    let args = rest[first..].split(|&byte| byte == 0).take(count);
+    Some(args.map(lossy).collect())
+}
+
+/// The command line as it was typed, near enough: "cargo run", the program without its folder.
+#[cfg(target_os = "linux")]
+pub(crate) fn command_line(pid: u32) -> Option<String> {
+    let line = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+    let line = line.strip_suffix(&[0]).unwrap_or(&line);
+    let args: Vec<String> = line.split(|&byte| byte == 0).map(lossy).collect();
+    joined(&args)
+}
+
+/// Elsewhere (Windows keeps it in the process's memory) the name has to do.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub(crate) fn command_line(_pid: u32) -> Option<String> {
+    None
+}
+
+#[cfg(any(unix, test))]
+fn lossy(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+/// The arguments on one line, the program without its folder (and without the dash of a login shell).
+#[cfg(any(unix, test))]
+fn joined(args: &[String]) -> Option<String> {
+    let (program, rest) = args.split_first()?;
+    let program = program.rsplit('/').next().unwrap_or(program);
+    let program = program.trim_start_matches('-');
+    if program.is_empty() {
+        return None;
+    }
+    let words = std::iter::once(program).chain(rest.iter().map(String::as_str));
+    let line = words.flat_map(str::split_whitespace).collect::<Vec<_>>();
+    Some(line.join(" "))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_line_reads_as_it_was_typed() {
+        let args = |args: &[&str]| args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>();
+        let line = |list: &[&str]| joined(&args(list));
+        assert_eq!(
+            line(&["/opt/bin/cargo", "run"]).as_deref(),
+            Some("cargo run")
+        );
+        assert_eq!(line(&["-zsh"]).as_deref(), Some("zsh"));
+        // One line, whatever the arguments hold.
+        assert_eq!(line(&["sh", "-c", "a\n  b"]).as_deref(), Some("sh -c a b"));
+        assert_eq!(line(&[]), None);
+        assert_eq!(line(&["", "x"]), None);
+
+        let mut buffer = 2i32.to_ne_bytes().to_vec();
+        buffer.extend(b"/bin/sleep\0\0\0\0sleep\x00100\0HOME=/x\0");
+        assert_eq!(procargs(&buffer), Some(args(&["sleep", "100"])));
+        assert_eq!(procargs(&[1, 0]), None);
+        assert_eq!(procargs(&[1, 0, 0, 0, b'x']), None);
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_running_process_has_a_command_line() {
+        let mut child = std::process::Command::new("/bin/sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let line = command_line(child.id());
+        child.kill().ok();
+        child.wait().ok();
+        assert_eq!(line.as_deref(), Some("sleep 30"));
+        assert_eq!(command_line(u32::MAX / 2), None);
+    }
 
     /// The command a Windows shell runs: through wrapper shells to the program; the shell itself
     /// when only shells (a launcher, an idle nested shell) are there, or a reused id.

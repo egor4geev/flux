@@ -3,16 +3,15 @@
 
 use std::time::{Duration, Instant};
 
-use flux_term::{GridPoint, SearchOptions};
+use flux_term::{GridPoint, SearchError, SearchOptions};
 use gpui::prelude::*;
 use gpui::{App, AppContext, Context, Div, Entity, Focusable, Window};
 
-use crate::model::search::{match_at_or_above, step_index};
+use crate::model::search::{invalid_expression, match_at_or_above, step_index};
 use crate::ui::search::{Mode, SearchState, Status};
 use crate::ui::view::TerminalView;
 use flux_base::find_bar;
 use flux_base::i18n::tr;
-use flux_base::icons::IconName;
 use flux_base::input::{InputEvent, TextInput};
 
 /// A search after new output waits at least this long, and ten times as long as the last search
@@ -95,7 +94,11 @@ fn query_input(
     if let Some(query) = &view.search.query {
         return query.clone();
     }
-    let query = cx.new(|cx| TextInput::new(tr("Find"), cx).code().icon(IconName::Search));
+    let query = cx.new(|cx| {
+        TextInput::new(tr("Find in terminal"), cx)
+            .code()
+            .borderless()
+    });
     let subscription = cx.subscribe_in(&query, window, query_changed);
     view.search.query = Some(query.clone());
     view.search._query_subscription = Some(subscription);
@@ -161,10 +164,9 @@ fn search(view: &mut TerminalView, mode: Mode, cx: &mut Context<TerminalView>) {
     let results = view.terminal.search(&text, options);
     view.search.last_duration = started.elapsed();
     match results {
-        // The regex engine's message ("error building NFA") says little; as in Find in Files.
-        Err(_) => {
+        Err(SearchError::InvalidRegex(message)) => {
             view.search.clear_results();
-            view.search.status = Status::Error(tr("Invalid regular expression").into());
+            view.search.status = Status::Error(invalid_expression(&message).into());
         }
         Ok(results) => {
             view.search.status = Status::Found {

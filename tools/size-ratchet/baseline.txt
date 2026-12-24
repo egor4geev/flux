@@ -277,10 +277,6 @@ fn	198	crates/flux-syntax/src/model/injection/implementations/injector.rs	Inject
 fn	153	crates/flux-syntax/src/model/standard.rs	configs
 fn	125	crates/flux-syntax/tests/bench.rs	bench
 fn	155	crates/flux-terminal/src/ui/element/implementations/terminal_element.rs	<TerminalElement as Element>::prepaint
-fn	102	crates/flux-terminal/src/ui/group/implementations/terminal_group.rs	TerminalGroup::render_pane
-fn	168	crates/flux-terminal/src/ui/panel/implementations/terminal_panel.rs	TerminalPanel::render_header
-fn	116	crates/flux-terminal/src/ui/panel/implementations/terminal_panel.rs	TerminalPanel::render_tab
-fn	170	crates/flux-terminal/src/ui/search/implementations/search_bar.rs	render_bar
 fn	106	examples/api-playground/src/api03.rs	Playground::sections_03
 file	1362	examples/api-playground/src/lib.rs
 fn	153	examples/api-playground/src/lib.rs	<Playground as Plugin>::on_event
@@ -294,7 +290,7 @@ fn	113	examples/remote-playground/src/lib.rs	RemotePlayground::status
 fn	108	flux-app/src/app/services/memory_report/report/implementations/memory_report.rs	tests::the_text_has_every_section
 fn	468	flux-app/src/app/services/scenario/implementations/flows_steps.rs	flows_step
 fn	176	flux-app/src/app/services/scenario/implementations/hub_steps.rs	hub_step
-fn	192	flux-app/src/app/services/scenario/implementations/steps.rs	run_step
+fn	179	flux-app/src/app/services/scenario/implementations/steps.rs	run_step
 fn	103	flux-app/src/app/ui/update_notes/implementations/release_notes.rs	ReleaseNotes::render_footer
 fn	135	flux-app/src/frame/model/editor_menu/implementations/menu_items.rs	build
 fn	196	flux-app/src/frame/ui/appearance_settings/implementations/previews.rs	style_preview

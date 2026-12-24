@@ -112,6 +112,7 @@ pub use implementations::surfaces::window_backdrop;
 pub use implementations::window_style::apply_window_style;
 pub use implementations::window_style::bottom_island_resize_handle;
 pub use implementations::window_style::island_gap;
+pub use implementations::window_style::keep_focus;
 pub use implementations::window_style::left_island_resize_handle;
 pub use implementations::window_style::resize_handle_center;
 pub use implementations::window_style::set_style;

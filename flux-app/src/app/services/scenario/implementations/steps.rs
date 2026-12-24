@@ -3,10 +3,10 @@ use std::time::Duration;
 use gpui::{AnyWindowHandle, App, AsyncApp, Keystroke, Modifiers};
 
 use crate::app::services::scenario::{
-    ANSWERS, SHOT_PAUSE, TARGET, auto_prompt, background, capture_later, drag_files, drop_files,
-    flows_step, frame_log, headless, hub_step, let_the_mouse_through, memory_report_step, pinch_at,
-    post_click, post_mouse, pump_frames, request_terminate, right_click, scroll_at, shift_drag,
-    target,
+    ANSWERS, SHOT_PAUSE, TARGET, auto_prompt, background, button_click, capture_later, drag_files,
+    drop_files, flows_step, frame_log, headless, hub_step, let_the_mouse_through,
+    memory_report_step, pinch_at, post_click, post_mouse, pump_frames, request_terminate,
+    scroll_at, shift_drag, target,
 };
 use crate::base::region_guard;
 
@@ -113,21 +113,8 @@ fn run_step(step: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration 
         );
         return STEP_PAUSE;
     }
-    if let Some(point) = step.strip_prefix("right-click:") {
-        return right_click(
-            point,
-            gpui::MouseButton::Right,
-            Modifiers::default(),
-            window,
-            cx,
-        );
-    }
-    if let Some(point) = step.strip_prefix("shift-click:") {
-        let shift = Modifiers {
-            shift: true,
-            ..Modifiers::default()
-        };
-        return right_click(point, gpui::MouseButton::Left, shift, window, cx);
+    if let Some(pause) = button_click(step, window, cx) {
+        return pause;
     }
     if let Some(points) = step.strip_prefix("shift-drag:") {
         return shift_drag(points, window, cx);

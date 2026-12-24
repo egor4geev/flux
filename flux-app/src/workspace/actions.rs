@@ -116,6 +116,7 @@ impl Workspace {
                     use crate::base::api::SettingsSection;
                     use crate::frame::settings_view::Section;
                     let section = match &action.0 {
+                        SettingsSection::Editor => Section::Editor,
                         SettingsSection::LanguageServers => Section::LanguageServers,
                         SettingsSection::Agents => Section::Agents,
                         SettingsSection::Plugins => Section::Plugins,

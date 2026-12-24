@@ -382,6 +382,13 @@ impl Terminal {
             .filter(|process| process.pid != self.shell_pid)
     }
 
+    /// The command running in the shell with its arguments ("cargo run"), for a question about it; its name where the
+    /// system doesn't tell them.
+    pub fn running_command(&self) -> Option<String> {
+        let process = self.running_process()?;
+        Some(process::command_line(process.pid).unwrap_or(process.name))
+    }
+
     /// The shell's current directory (it follows `cd`).
     pub fn cwd(&self) -> Option<PathBuf> {
         process::cwd(self.shell_pid)

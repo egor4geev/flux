@@ -19,7 +19,7 @@
 //!
 //! A terminal runs the user's shell, or a command a plugin started ([`SpawnSpec`], part 8.2): then
 //! it may keep a title of its own and its pane when the command ends, with a line about how it
-//! ended, as the Run tool window of JetBrains IDEs.
+//! ended, as the Run tool window of JetBrains IDEs. What has ended can be started again in its pane.
 //!
 //! [`program_keys`]: crate::model::input::program_keys
 //! [`TerminalElement`]: crate::ui::element::TerminalElement
@@ -32,9 +32,13 @@ mod structs {
     pub(super) mod scroll_glide;
     pub(super) mod terminal_view;
 }
-/// The methods and trait impls of the types above: one file per type, named as the type's file.
+/// The code: the methods and trait impls of the types above (named as their files), the start of a program, the menu,
+/// and the line about a program's end.
 mod implementations {
+    mod exit_note;
+    mod menu_opening;
     mod scroll_glide;
+    mod starting;
     mod terminal_view;
 }
 

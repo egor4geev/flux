@@ -8,16 +8,24 @@
 pub mod actions;
 /// The events, links and specs the terminal hands the rest of the window.
 pub mod api;
-/// Decisions without a window: the pane tree, the current search match, input, the palette.
+/// Decisions without a window: the pane tree, the current search match, input, the palette, what the menu offers,
+/// what the tabs are called, what is asked and said when a program ends or doesn't start.
 mod model {
+    pub(crate) mod closing;
+    pub(crate) mod exit_text;
+    pub(crate) mod fit;
     pub(crate) mod input;
     pub(crate) mod palette;
+    pub(crate) mod pane_menu;
     pub(crate) mod panes;
     pub(crate) mod search;
+    pub(crate) mod start_failure;
+    pub(crate) mod tab_names;
 }
 /// Views and elements: a terminal and its drawing, links and search bar, a tab's panes, the panel.
 mod ui {
     pub(crate) mod element;
+    pub(crate) mod failure_card;
     pub(crate) mod group;
     pub(crate) mod links;
     pub(crate) mod panel;

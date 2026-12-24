@@ -5,12 +5,14 @@ use gpui::{App, Context, Entity, SharedString, Subscription, Window, prelude::*}
 use super::islands::BottomTool;
 use super::structs::git_window_handle::GitWindowHandle;
 use super::{Location, TabItem, Workspace, contains_focus};
+use crate::base::icons::IconName;
+use crate::base::input_dialog::InputDialog;
 use crate::base::notification_center::NotificationGroup;
 use crate::base::notifications::Notification;
 use crate::frame::launchpad::Tool;
 use crate::git::log::GitLogView;
 use crate::git::window::{GitWindow, GitWindowEvent};
-use crate::i18n::{tr, trf};
+use crate::i18n::tr;
 use crate::terminal::api::{TerminalGroupEvent, TerminalLink, TerminalPanelEvent};
 use crate::terminal::{TerminalGroup, TerminalPanel};
 
@@ -338,15 +340,47 @@ impl Workspace {
             TerminalPanelEvent::MoveToPanel { group, index } => {
                 self.move_terminal_to_panel(group.clone(), Some(*index), window, cx)
             }
+            TerminalPanelEvent::Rename(group) => self.rename_terminal(group.clone(), window, cx),
             TerminalPanelEvent::ShellFailed(reason) => self.shell_failed(reason, cx),
         }
     }
 
-    /// A terminal's shell didn't start (a broken `$SHELL`): an error notification.
+    /// Asks for a tab's name (a terminal's tab in the panel; in the editor area — its menu). An empty one brings the
+    /// program's back.
+    pub(super) fn rename_terminal(
+        &mut self,
+        group: Entity<TerminalGroup>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let name = group.read(cx).title(cx);
+        self.toggle_dialog(window, cx, move |window, cx| {
+            InputDialog::new(
+                IconName::Pencil,
+                tr("Rename Tab"),
+                tr("Tab name"),
+                window,
+                cx,
+            )
+            .note(tr("An empty name brings the program’s name back"), &[])
+            .text(&name, cx)
+            .confirm_label(tr("Rename"))
+            .on_confirm(move |new, _, _, cx| {
+                // The program's own name left as it was stays the program's.
+                if new != name.as_ref() {
+                    group.update(cx, |group, cx| group.rename(&new, cx));
+                }
+            })
+        });
+    }
+
+    /// A terminal's shell didn't start (a broken `$SHELL`). The terminal itself says why and what to
+    /// do, so the notification only goes to the history.
     fn shell_failed(&mut self, reason: &SharedString, cx: &mut Context<Self>) {
         let notification = Notification::error(tr("Couldn't start the shell"))
             .body(reason.clone())
-            .group(NotificationGroup::Terminal);
+            .group(NotificationGroup::Terminal)
+            .quiet();
         self.notify(notification, cx)
     }
 
@@ -551,16 +585,11 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let root = self.root.clone();
-        match crate::terminal::TerminalGroup::spawn(Some(dir), root, window, cx) {
-            Ok(group) => {
-                self.open_bottom(BottomTool::Terminal);
-                self.terminal_panel
-                    .update(cx, |panel, cx| panel.add_group(group, None, window, cx));
-                cx.notify();
-            }
-            Err(err) => self.show_message(trf("Couldn't start the shell: {0}", &[&err]).into(), cx),
-        }
+        self.open_bottom(BottomTool::Terminal);
+        self.terminal_panel.update(cx, |panel, cx| {
+            panel.new_terminal_in(Some(dir), window, cx);
+        });
+        cx.notify();
     }
 
     /// The terminal panel redraws the window and reports its events.

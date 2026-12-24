@@ -4,6 +4,7 @@ use gpui::{
 };
 
 use crate::base::components as ui;
+use crate::base::theme::Theme;
 use crate::frame::notifications_panel;
 use crate::git::window as git_window;
 use crate::terminal::actions;
@@ -231,8 +232,13 @@ impl Workspace {
                 let replaced = frame.replaced.and_then(|(old, progress)| {
                     Some((self.render_bottom_tool(old, None)?, progress))
                 });
+                // The theme's background of the terminal, which may differ from the code's.
+                let background = match frame.tool {
+                    BottomTool::Terminal => Theme::get(cx).terminal.background,
+                    BottomTool::Git | BottomTool::Problems => ui.editor,
+                };
                 let island = ui::island(ui, style)
-                    .bg(ui.editor)
+                    .bg(background)
                     .flex_none()
                     .when(flat, |island| island.border_t_1().border_color(line))
                     .on_action(

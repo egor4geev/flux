@@ -18,6 +18,12 @@ actions!(
         ScrollPageDown,
         ScrollToTop,
         ScrollToBottom,
+        /// ⌃C to the running program.
+        Interrupt,
+        /// Runs once more what has ended in the pane.
+        Restart,
+        /// The terminal's menu, at its cursor.
+        ShowMenu,
     ]
 );
 
@@ -44,7 +50,7 @@ actions!(
 );
 
 // Commands of the panel's tabs (their menu).
-actions!(terminal, [CloseTab, CloseOtherTabs]);
+actions!(terminal, [RenameTab, CloseTab, CloseOtherTabs]);
 
 /// Binds the terminal's keys: a terminal's, a tab's panes', the panel's.
 pub fn init(cx: &mut App) {
@@ -61,6 +67,7 @@ pub fn init(cx: &mut App) {
             KeyBinding::new("shift-pagedown", ScrollPageDown, context),
             KeyBinding::new("cmd-home", ScrollToTop, context),
             KeyBinding::new("cmd-end", ScrollToBottom, context),
+            KeyBinding::new("shift-f10", ShowMenu, context),
         ],
     );
     // These are the system's keys already.
@@ -70,8 +77,20 @@ pub fn init(cx: &mut App) {
             .iter()
             .map(|keys| KeyBinding::new(keys, NoAction, context)),
     );
-    if os == KeyOs::Windows {
-        cx.bind_keys([KeyBinding::new("ctrl-shift-f", find_bar::Deploy, context)]);
+    match os {
+        KeyOs::Windows => {
+            cx.bind_keys([KeyBinding::new("ctrl-shift-f", find_bar::Deploy, context)]);
+        }
+        // The program gets ⌃C all the same: bound, it is written in the menu. ⌘F comes before ⌃⇧F: the labels show
+        // the first.
+        KeyOs::Mac => {
+            let [interrupt, find, find_too] = ["ctrl-c", "cmd-f", "ctrl-shift-f"];
+            cx.bind_keys([
+                KeyBinding::new(interrupt, Interrupt, context),
+                KeyBinding::new(find, find_bar::Deploy, context),
+                KeyBinding::new(find_too, find_bar::Deploy, context),
+            ]);
+        }
     }
     // A tab's panes: splits and focus.
     flux_base::keymap::bind_keys(

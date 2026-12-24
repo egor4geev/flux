@@ -4,6 +4,7 @@ use std::time::Instant;
 use gpui::{Axis, Entity, EntityId, SharedString, Subscription};
 
 use crate::model::panes::Pane;
+use crate::model::start_failure::StartFailure;
 use crate::ui::view::TerminalView;
 
 /// One terminal tab.
@@ -18,8 +19,10 @@ pub struct TerminalGroup {
     pub(in crate::ui::group) bell: bool,
     /// A divider is being dragged: its line stays lit.
     pub(in crate::ui::group) resizing: bool,
-    /// Why the last split couldn't start its shell; cleared by the next split.
-    pub(in crate::ui::group) error: Option<SharedString>,
+    /// The name the user gave the tab; it lives as long as the tab does.
+    pub(in crate::ui::group) name: Option<SharedString>,
+    /// Why the last split couldn't start its shell, and the way it was split: a card stands where the pane would.
+    pub(in crate::ui::group) failure: Option<(StartFailure, Axis)>,
     /// The pane the last split added, the way it was split, and when: it slides in.
     pub(in crate::ui::group) appeared: Option<(EntityId, Axis, Instant)>,
     /// Subscriptions to the panes, dropped with their pane.

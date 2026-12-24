@@ -68,18 +68,28 @@ pub(in crate::app::services::scenario) fn drop_files(
 /// goes down and up there, as gpui's events to the scenario's window. Not through AppKit's queue
 /// as `click:`: an `NSEvent` made by `mouseEventWithType:` has no button number, which gpui reads
 /// the button from — a right mouse down came as the left button's (a click, the hover bar), never
-/// a menu. `shift-click:` comes the same way with the left button and ⇧.
-pub(in crate::app::services::scenario) fn right_click(
+/// a menu. `shift-click:` comes the same way with the left button and ⇧, `double-click:` with the
+/// left button twice. `None` — the step is another one.
+pub(in crate::app::services::scenario) fn button_click(
     step: &str,
-    button: gpui::MouseButton,
-    modifiers: Modifiers,
     window: AnyWindowHandle,
     cx: &mut AsyncApp,
-) -> Duration {
-    use gpui::{MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput};
-    let Some(point) = window_point(step) else {
-        println!("BAD STEP right-click:{step}: x,y");
-        return STEP_PAUSE;
+) -> Option<Duration> {
+    use gpui::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput};
+    let shift = Modifiers {
+        shift: true,
+        ..Modifiers::default()
+    };
+    let (kind, point) = step.split_once(':')?;
+    let (button, modifiers, clicks) = match kind {
+        "right-click" => (MouseButton::Right, Modifiers::default(), 1),
+        "double-click" => (MouseButton::Left, Modifiers::default(), 2),
+        "shift-click" => (MouseButton::Left, shift, 1),
+        _ => return None,
+    };
+    let Some(point) = window_point(point) else {
+        println!("BAD STEP {step}: x,y");
+        return Some(STEP_PAUSE);
     };
     let sent = window.update(cx, |_, window, cx| {
         let position = point * (1. / window.ui_scale());
@@ -91,31 +101,34 @@ pub(in crate::app::services::scenario) fn right_click(
             }),
             cx,
         );
-        window.dispatch_event(
-            PlatformInput::MouseDown(MouseDownEvent {
-                button,
-                position,
-                modifiers,
-                click_count: 1,
-                first_mouse: false,
-            }),
-            cx,
-        );
-        window.dispatch_event(
-            PlatformInput::MouseUp(MouseUpEvent {
-                button,
-                position,
-                modifiers,
-                click_count: 1,
-            }),
-            cx,
-        );
+        for click_count in 1..=clicks {
+            window.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    button,
+                    position,
+                    modifiers,
+                    click_count,
+                    first_mouse: false,
+                }),
+                cx,
+            );
+            window.dispatch_event(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    button,
+                    position,
+                    modifiers,
+                    click_count,
+                }),
+                cx,
+            );
+        }
     });
     println!(
-        "RIGHT-CLICK {step} -> {}",
+        "{} -> {}",
+        step.to_uppercase(),
         if sent.is_ok() { "sent" } else { "no window" }
     );
-    STEP_PAUSE
+    Some(STEP_PAUSE)
 }
 
 /// `shift-drag:x1,y1,x2,y2`: the left button goes down with ⇧ at the first point, moves to the

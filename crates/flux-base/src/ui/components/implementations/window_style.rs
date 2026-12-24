@@ -1,7 +1,10 @@
 //! The window's style (glass or flat), the gaps between islands, the resize handles.
 
 use gpui::prelude::*;
-use gpui::{App, CursorStyle, IntoElement, Window, WindowBackgroundAppearance, div, px};
+use gpui::{
+    App, CursorStyle, IntoElement, MouseButton, MouseDownEvent, Window, WindowBackgroundAppearance,
+    div, px,
+};
 
 use crate::settings::{self, UiStyle};
 use crate::theme::{self, UiColors};
@@ -67,6 +70,12 @@ pub fn resize_handle_center(style: UiStyle) -> f32 {
     }
 }
 
+/// A press on a resize handle leaves the keyboard where it was: without it the window's root, which
+/// takes the clicks nobody claimed, would take it from the panel being resized.
+pub fn keep_focus(_: &MouseDownEvent, window: &mut Window, _: &mut App) {
+    window.prevent_default();
+}
+
 /// The right edge of a left-island tool, with a resize cursor and an accent line while hovered
 /// or dragged.
 pub fn left_island_resize_handle(
@@ -87,6 +96,7 @@ pub fn left_island_resize_handle(
         .flex()
         .justify_center()
         .cursor(CursorStyle::ResizeLeftRight)
+        .on_mouse_down(MouseButton::Left, keep_focus)
         .on_drag(DraggedLeftIslandEdge, |_, _, _, cx| {
             cx.new(|_| DraggedLeftIslandEdge)
         })
@@ -123,6 +133,7 @@ pub fn bottom_island_resize_handle(
         .flex()
         .items_center()
         .cursor(CursorStyle::ResizeUpDown)
+        .on_mouse_down(MouseButton::Left, keep_focus)
         .on_drag(DraggedBottomIslandEdge, |_, _, _, cx| {
             cx.new(|_| DraggedBottomIslandEdge)
         })
