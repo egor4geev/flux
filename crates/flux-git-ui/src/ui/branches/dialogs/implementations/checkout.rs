@@ -1,6 +1,6 @@
 //! Checkout of a branch, a remote branch or a revision, smart checkout when changes are in the way.
 
-use flux_git::{GitError, Outcome, RefKind};
+use flux_git::{GitError, MergeHow, Outcome, RefKind};
 use gpui::{App, Entity, Window};
 
 use crate::model::branches::dialogs::{in_the_way, listed, short};
@@ -218,12 +218,9 @@ fn ask_smart_checkout(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let answer = Dialog::warning(trf(
-        "Checking out '{0}' would overwrite local changes",
-        &[&target.name()],
-    ))
+    let answer = Dialog::warning(trf("Check out “{0}”?", &[&target.name()]))
     .message(tr(
-        "They can be stashed and brought back after the checkout, or thrown away.",
+        "The checkout would overwrite local changes: Flux can put them aside and bring them back after it.",
     ))
     .details(listed(&files))
     .primary(tr("Smart Checkout"))
@@ -285,7 +282,9 @@ fn checked_out(
     let restored = matches!(unstash, Some((outcome, _)) if outcome != Outcome::Conflicts);
     match then {
         Then::Update(remote) if !conflicted => {
-            let task = git.update(cx, |git, cx| git.merge(repo, &remote, cx));
+            let task = git.update(cx, |git, cx| {
+                git.merge(repo, remote.clone(), MergeHow::Auto, cx)
+            });
             let kind = Integration::Update { name, from: remote };
             return integrate(git, task, repo, kind, window, cx);
         }

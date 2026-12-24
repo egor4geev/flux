@@ -11,8 +11,8 @@ use crate::GitStore;
 use crate::api::GitWindowEvent;
 use crate::log::{GitLogView, LogScope, relative_in_repo};
 use crate::ui::window::{
-    CloseTab, DraggedEdge, DraggedLogTab, GitWindow, HideWindow, Menu, MoveToEditor, TAB_HEIGHT,
-    WindowTab, resize_handle, tab_face,
+    CloseTab, DraggedLogTab, GitWindow, HideWindow, Menu, MoveToEditor, TAB_HEIGHT, WindowTab,
+    tab_face,
 };
 use flux_base::components::{self as ui, GAP, RADIUS_MD};
 use flux_base::context_menu::ContextMenu;
@@ -548,15 +548,15 @@ impl Render for GitWindow {
                     this.close_tab(&view, window, cx)
                 }
             }))
-            .on_drag_move(
-                cx.listener(move |this, event: &DragMoveEvent<DraggedEdge>, _, cx| {
+            .on_drag_move(cx.listener(
+                move |this, event: &DragMoveEvent<ui::DraggedBottomIslandEdge>, _, cx| {
                     let height = f32::from(event.bounds.bottom() - event.event.position.y)
                         - ui::resize_handle_center(ui::style(cx));
                     height_cell.set_within(height, max_height);
                     this.resizing = true;
                     cx.notify();
-                }),
-            )
+                },
+            ))
             .child(self.render_header(window, cx))
             .child(ui::divider(ui).mx(px(GAP)))
             .child(
@@ -566,7 +566,8 @@ impl Render for GitWindow {
                     .pb_1p5()
                     .children(self.active_view()),
             )
-            .child(resize_handle(
+            .child(ui::bottom_island_resize_handle(
+                "git-window-resize",
                 self.resizing,
                 ui::resize_handle_center(ui::style(cx)),
                 ui,

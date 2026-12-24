@@ -3,8 +3,8 @@ use std::sync::Arc;
 use flux_git::PullMode;
 use gpui::prelude::*;
 use gpui::{
-    App, ClickEvent, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
-    FontWeight, Render, ScrollHandle, Window, div, px,
+    AnyElement, App, ClickEvent, Context, DismissEvent, Entity, EventEmitter, FocusHandle,
+    Focusable, Render, ScrollHandle, Window, div, px,
 };
 
 use crate::GitStore;
@@ -14,14 +14,13 @@ use flux_base::components::{self as ui, RADIUS_SM};
 use flux_base::i18n::{tr, trf};
 use flux_base::icons::{IconName, icon};
 use flux_base::input::{InputEvent, TextInput};
+use flux_base::sheet::{self, Sheet, SheetButton};
 use flux_base::theme::{self, Theme};
-
-const PULL_WIDTH: f32 = 520.;
 
 /// Rows of the Pull dialog's list of remote branches.
 const BRANCH_ROW_HEIGHT: f32 = 26.;
 
-const BRANCH_ROWS: usize = 7;
+const BRANCH_ROWS: usize = 5;
 
 const MIN_BRANCH_ROWS: usize = 3;
 
@@ -34,7 +33,7 @@ impl PullDialog {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let branch = cx.new(|cx| TextInput::new(tr("branch"), cx).code());
+        let branch = cx.new(|cx| TextInput::new(tr("branch"), cx).code().in_dialog());
         let mut subscriptions =
             vec![
                 cx.subscribe_in(&branch, window, |this, _, event, _, cx| match event {
@@ -266,39 +265,79 @@ impl PullDialog {
             .children(rows)
     }
 
-    fn render_mode(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// The ways to join the branch, one under another.
+    fn render_modes(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let ui = Theme::ui(cx);
-        let modes = [
+        [
             (PullMode::Merge, tr("Merge")),
             (PullMode::Rebase, tr("Rebase")),
             (PullMode::FastForwardOnly, tr("Fast-forward only")),
-        ];
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, (mode, label))| {
+            sheet::option(("pull-mode", index), label, None, self.mode == mode, ui)
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.mode = mode;
+                    cx.notify();
+                }))
+                .into_any_element()
+        })
+        .collect()
+    }
+
+    /// Where from: the repository when there are several, the remote, and the branch in the field. A click on a
+    /// name goes to the next one.
+    fn render_source(&self, cx: &mut Context<Self>) -> AnyElement {
+        let ui = Theme::ui(cx);
+        let git = self.git.read(cx);
+        let several = git.repos().len() > 1;
+        let repo_name = git.repo_name(self.repo);
+        let remote = self.remote_name().unwrap_or("—").to_string();
+        let several_remotes = self.refs.remotes.len() > 1;
+        let chip = |id: &'static str, text: String, cycles: bool, tooltip: &'static str| {
+            div()
+                .id(id)
+                .flex_none()
+                .max_w(px(170.))
+                .h(px(32.))
+                .px(px(10.))
+                .flex()
+                .items_center()
+                .gap_1p5()
+                .rounded(px(RADIUS_SM))
+                .border_1()
+                .border_color(ui.input_border)
+                .bg(ui.input_background)
+                .text_size(px(12.5))
+                .child(div().min_w_0().truncate().child(text))
+                .when(cycles, |chip| {
+                    chip.cursor_pointer()
+                        .hover(move |style| style.border_color(ui.text_muted))
+                        .tooltip(ui::tooltip(tooltip, None))
+                        .child(
+                            icon(IconName::ChevronDown, ui.text_muted)
+                                .size(px(12.))
+                                .flex_none(),
+                        )
+                })
+        };
         div()
             .flex()
             .items_center()
-            .gap_4()
-            .children(modes.into_iter().enumerate().map(|(index, (mode, label))| {
-                let selected = self.mode == mode;
-                div()
-                    .id(("pull-mode", index))
-                    .flex()
-                    .items_center()
-                    .gap_1p5()
-                    .cursor_pointer()
-                    .text_size(px(theme::TEXT_SM))
-                    .text_color(if selected {
-                        ui.foreground
-                    } else {
-                        ui.text_muted
-                    })
-                    .hover(move |style| style.text_color(ui.foreground))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        this.mode = mode;
-                        cx.notify();
-                    }))
-                    .child(ui::radio(("pull-mode-radio", index), selected, ui))
-                    .child(label)
-            }))
+            .gap_2()
+            .when(several, |row| {
+                row.child(
+                    chip("pull-repo", repo_name, true, tr("Another repository"))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.next_repo(cx))),
+                )
+            })
+            .child(
+                chip("pull-remote", remote, several_remotes, tr("Another remote"))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.next_remote(cx))),
+            )
+            .child(div().flex_1().min_w_0().child(self.branch.clone()))
+            .into_any_element()
     }
 }
 
@@ -309,107 +348,34 @@ impl Focusable for PullDialog {
 }
 
 impl Render for PullDialog {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::ui(cx);
-        let can_pull = self.can_pull(cx);
-        let git = self.git.read(cx);
-        let several = git.repos().len() > 1;
-        let repo_name = git.repo_name(self.repo);
-        let current = git
+        let current = self
+            .git
+            .read(cx)
             .current_branch(self.repo)
             .unwrap_or_else(|| tr("detached HEAD").to_string());
-        let remote = self.remote_name().unwrap_or("—").to_string();
-        let several_remotes = self.refs.remotes.len() > 1;
-        let keys = ui::shortcut_for(&Confirm, cx);
-        let chip = |id: &'static str, text: String, cycles: bool, tooltip: &'static str| {
-            div()
-                .id(id)
-                .flex_none()
-                .h(px(ui::ICON_BUTTON_SIZE))
-                .px_2()
-                .flex()
-                .items_center()
-                .gap_1()
-                .rounded(px(RADIUS_SM))
-                .border_1()
-                .border_color(ui.input_border)
-                .text_size(px(theme::TEXT_SM))
-                .when(cycles, |chip| {
-                    chip.cursor_pointer()
-                        .hover(move |style| style.bg(ui.hover))
-                        .tooltip(ui::tooltip(tooltip, None))
-                })
-                .child(text)
-                .when(cycles, |chip| {
-                    chip.child(icon(IconName::ChevronDown, ui.dim).size(px(11.)))
-                })
-        };
-        ui::popover(ui)
-            .key_context("PullDialog")
+        let source = self.render_source(cx);
+        Sheet::new(IconName::Pull, trf("Pull into “{0}”", &[&current]))
+            .keys("PullDialog", &self.branch.focus_handle(cx))
+            .child(sheet::field(tr("Branch on the server"), source, None, ui))
+            .child(self.render_branches(cx))
+            .children(self.render_modes(cx))
+            .cancel(
+                tr("Cancel"),
+                cx.listener(|_, _, _, cx| cx.emit(DismissEvent)),
+            )
+            .button(
+                SheetButton::main(
+                    tr("Pull"),
+                    cx.listener(|this, _: &ClickEvent, window, cx| this.confirm(window, cx)),
+                )
+                .enabled(self.can_pull(cx)),
+            )
+            .draw(window, cx)
             .on_action(cx.listener(|this, _: &Confirm, window, cx| this.confirm(window, cx)))
             .on_action(cx.listener(|_, _: &Dismiss, _, cx| cx.emit(DismissEvent)))
             .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.move_highlight(1, cx)))
             .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| this.move_highlight(-1, cx)))
-            .w(px(PULL_WIDTH))
-            .p_4()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(icon(IconName::Pull, ui.text_muted).size(px(15.)))
-                    .child(trf("Pull to {0}", &[&current]))
-                    .child(div().flex_1())
-                    .child(
-                        ui::icon_button("pull-close", IconName::Close, ui)
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(DismissEvent))),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .when(several, |row| {
-                        row.child(
-                            chip("pull-repo", repo_name, true, tr("Another repository")).on_click(
-                                cx.listener(|this, _: &ClickEvent, _, cx| this.next_repo(cx)),
-                            ),
-                        )
-                    })
-                    .child(
-                        chip("pull-remote", remote, several_remotes, tr("Another remote"))
-                            .on_click(
-                                cx.listener(|this, _: &ClickEvent, _, cx| this.next_remote(cx)),
-                            ),
-                    )
-                    .child(div().flex_1().min_w_0().child(self.branch.clone())),
-            )
-            .child(self.render_branches(cx))
-            .child(self.render_mode(cx))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .gap_2()
-                    .child(
-                        ui::text_button("pull-cancel", tr("Cancel"), false, ui)
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(DismissEvent))),
-                    )
-                    .child(
-                        ui::primary_button("pull-ok", tr("Pull"), can_pull, ui)
-                            .tooltip(ui::tooltip(tr("Pull"), keys))
-                            .when(can_pull, |button| {
-                                button.on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                                    this.confirm(window, cx)
-                                }))
-                            }),
-                    ),
-            )
     }
 }

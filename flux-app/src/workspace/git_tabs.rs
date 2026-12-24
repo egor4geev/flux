@@ -8,7 +8,9 @@ use crate::editor::Editor;
 use crate::editor::diff_view::{DiffSide, DiffView, DiffViewEvent};
 use crate::editor::merge_view::{MergeView, MergeViewEvent};
 use crate::frame::launchpad::Tool;
+use crate::git::api::CommitWindowEvent;
 use crate::git::commit_panel::{CommitPanel, CommitPanelEvent};
+use crate::git::commit_window::CommitWindow;
 use crate::i18n::tr;
 
 impl Workspace {
@@ -453,8 +455,24 @@ impl Workspace {
         let panel = cx.new(|cx| CommitPanel::new(git, Box::new(claude), width, window, cx));
         let subscription =
             cx.subscribe_in(&panel, window, |this, _, event, window, cx| match event {
+                CommitPanelEvent::OpenWindow => this.open_commit_window(window, cx),
+                CommitPanelEvent::Hide => this.hide_commit_window(window, cx),
+                // The "Changes" window shows the diff itself.
+                CommitPanelEvent::OpenDiff(_) | CommitPanelEvent::OpenClaudeDiff { .. }
+                    if this.modal_is::<CommitWindow>() =>
+                {
+                    if let Some(view) = this.modal_view::<CommitWindow>() {
+                        view.update(cx, |view, cx| view.focus_diff(window, cx));
+                    }
+                }
                 CommitPanelEvent::OpenDiff(path) => this.open_diff(path.clone(), window, cx),
-                CommitPanelEvent::OpenFile(path) => this.open_file(path.clone(), true, window, cx),
+                CommitPanelEvent::OpenFile(path) => {
+                    this.dismiss_commit_window(window, cx);
+                    this.open_file(path.clone(), true, window, cx)
+                }
+                CommitPanelEvent::FocusEditor if this.modal_is::<CommitWindow>() => {
+                    this.dismiss_commit_window(window, cx)
+                }
                 CommitPanelEvent::FocusEditor => this.focus_active(window, cx),
                 CommitPanelEvent::Push => this.open_push(window, cx),
                 CommitPanelEvent::Removed(paths) => this.documents_removed(paths, window, cx),
@@ -480,5 +498,74 @@ impl Workspace {
             _subscription: subscription,
         });
         panel
+    }
+    /// "Changes": the commit window's panel with the diff of the chosen file beside it, over the workspace.
+    fn open_commit_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.modal_is::<CommitWindow>() {
+            return;
+        }
+        let panel = self.commit_panel(window, cx);
+        let git = self.git.clone();
+        self.toggle_dialog(window, cx, move |window, cx| {
+            CommitWindow::new(git, panel, window, cx)
+        });
+        let Some(view) = self.modal_view::<CommitWindow>() else {
+            return;
+        };
+        cx.subscribe_in(&view, window, |this, view, event, window, cx| match event {
+            CommitWindowEvent::Working(path) => {
+                this.give_working_copy(view.clone(), path.clone(), window, cx)
+            }
+            CommitWindowEvent::OpenFile(location) => {
+                this.dismiss_commit_window(window, cx);
+                this.open_location(location.clone(), true, window, cx)
+            }
+        })
+        .detach();
+    }
+
+    fn dismiss_commit_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.modal_is::<CommitWindow>() {
+            self.dismiss_modal(window, cx);
+        }
+    }
+
+    /// The editor of `path` for the "Changes" window: the one of its tab, otherwise a new one the window holds.
+    fn give_working_copy(
+        &mut self,
+        view: Entity<CommitWindow>,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let target = canonical(&path);
+        let open = self.tabs.iter().find_map(|tab| {
+            let editor = tab.item.editor()?;
+            let path = editor.read(cx).document().path().map(canonical)?;
+            (path == target).then(|| editor.clone())
+        });
+        if open.is_some() {
+            return view.update(cx, |view, cx| {
+                view.show_working(&path, open, false, window, cx)
+            });
+        }
+        let read = cx.background_executor().spawn({
+            let path = path.clone();
+            async move { read_document(path) }
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = read.await;
+            this.update_in(cx, |this, window, cx| {
+                let editor = result
+                    .ok()
+                    .map(|document| this.new_editor(document, window, cx));
+                let owned = editor.is_some();
+                view.update(cx, |view, cx| {
+                    view.show_working(&path, editor, owned, window, cx)
+                });
+            })
+            .ok();
+        })
+        .detach();
     }
 }

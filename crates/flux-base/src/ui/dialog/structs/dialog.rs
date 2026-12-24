@@ -12,8 +12,10 @@ pub struct Dialog {
     pub title: SharedString,
     /// Text under the title (wraps).
     pub message: Option<SharedString>,
-    /// Long text in the code font with a scroll (git's output, a hook's output).
+    /// Long text in the code font with a scroll (git's output, a list of files).
     pub details: Option<SharedString>,
+    /// The details wait behind a "Details" line instead of showing at once.
+    pub folded: bool,
     /// Lines with an icon under the message (a plugin's permissions).
     pub points: Vec<DialogPoint>,
     /// The answer is an index into this list. They are shown as in macOS and JetBrains IDEs: the

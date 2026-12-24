@@ -1,8 +1,38 @@
-use gpui::App;
+use gpui::{App, Entity};
 
-use crate::ui::push::PushRepo;
+use crate::ui::push::{PushRepo, Pushed};
+use flux_base::input::TextInput;
 
 impl PushRepo {
+    /// A repository whose remotes and commits aren't read yet.
+    pub(in crate::ui::push) fn new(pushed: Pushed, target: Entity<TextInput>) -> Self {
+        let Pushed {
+            index,
+            repo,
+            branch,
+            upstream,
+            local_rev,
+        } = pushed;
+        let folder = repo.work_dir.file_name().unwrap_or_default();
+        Self {
+            index,
+            name: folder.to_string_lossy().into_owned(),
+            repo,
+            branch,
+            local_rev,
+            upstream,
+            remotes: Vec::new(),
+            remote: None,
+            target,
+            exists: true,
+            commits: Vec::new(),
+            checked: false,
+            loading: true,
+            error: None,
+            reload: None,
+        }
+    }
+
     pub(in crate::ui::push) fn remote_name(&self) -> Option<&str> {
         self.remote
             .and_then(|index| self.remotes.get(index))

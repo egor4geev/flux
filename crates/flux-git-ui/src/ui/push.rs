@@ -21,6 +21,7 @@ mod implementations {
     pub(super) mod push_elements;
     pub(super) mod push_keys;
     pub(super) mod push_repo;
+    pub(super) mod push_view;
     pub(super) mod pushing;
 }
 

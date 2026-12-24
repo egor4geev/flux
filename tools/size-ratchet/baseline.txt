@@ -190,31 +190,17 @@ fn	189	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView
 fn	202	crates/flux-flows/src/ui/targets/implementations/flows_view.rs	FlowsView::render_target_picker
 file	1482	crates/flux-git-store/src/model/store/implementations/git_store.rs
 fn	153	crates/flux-git-ui/src/ui/commit/details/implementations/commit_details_view.rs	CommitDetailsView::render_info
-file	2792	crates/flux-git-ui/src/ui/commit/panel/implementations/commit_panel.rs
-fn	117	crates/flux-git-ui/src/ui/commit/panel/implementations/commit_panel.rs	CommitPanel::commit
-fn	143	crates/flux-git-ui/src/ui/commit/panel/implementations/commit_panel.rs	CommitPanel::generate_message
-fn	142	crates/flux-git-ui/src/ui/commit/panel/implementations/commit_panel.rs	CommitPanel::render_banners
-fn	129	crates/flux-git-ui/src/ui/commit/panel/implementations/commit_panel.rs	CommitPanel::render_commit_tab
-fn	167	crates/flux-git-ui/src/ui/commit/panel/implementations/commit_panel.rs	CommitPanel::render_row
-fn	104	crates/flux-git-ui/src/ui/commit/panel/implementations/commit_panel.rs	CommitPanel::rollback_claude
 fn	162	crates/flux-git-ui/src/ui/conflicts/implementations/conflicts_dialog.rs	<ConflictsDialog as Render>::render
 fn	149	crates/flux-git-ui/src/ui/log/commit_actions/implementations/commit_menu.rs	commit_menu
-fn	108	crates/flux-git-ui/src/ui/log/commit_actions/implementations/reset_dialog.rs	<ResetDialog as Render>::render
 file	1589	crates/flux-git-ui/src/ui/log/view/implementations/git_log_view.rs
 fn	105	crates/flux-git-ui/src/ui/log/view/implementations/git_log_view.rs	<GitLogView as Render>::render
 fn	135	crates/flux-git-ui/src/ui/log/view/implementations/git_log_view.rs	GitLogView::render_branches
 fn	178	crates/flux-git-ui/src/ui/log/view/implementations/git_log_view.rs	GitLogView::render_filter_bar
 fn	126	crates/flux-git-ui/src/ui/log/view/implementations/git_log_view.rs	GitLogView::render_row
-fn	123	crates/flux-git-ui/src/ui/push/implementations/push_dialog.rs	<PushDialog as Render>::render
-fn	170	crates/flux-git-ui/src/ui/push/implementations/push_dialog.rs	PushDialog::render_repo
-fn	142	crates/flux-git-ui/src/ui/rebase/implementations/rebase_dialog.rs	<RebaseDialog as Render>::render
-fn	121	crates/flux-git-ui/src/ui/rebase/implementations/rebase_dialog.rs	RebaseDialog::render_row
 fn	133	crates/flux-git-ui/src/ui/stash/implementations/stash_dialog.rs	<StashDialog as Render>::render
 file	1068	crates/flux-git-ui/src/ui/stash/implementations/stash_panel.rs
 fn	111	crates/flux-git-ui/src/ui/stash/implementations/stash_panel.rs	<StashPanel as Render>::render
 fn	130	crates/flux-git-ui/src/ui/stash/implementations/stash_panel.rs	StashPanel::render_row
-fn	103	crates/flux-git-ui/src/ui/sync/implementations/pull_dialog.rs	<PullDialog as Render>::render
-fn	106	crates/flux-git-ui/src/ui/sync/implementations/update_dialog.rs	<UpdateDialog as Render>::render
 fn	102	crates/flux-git-ui/src/ui/window/implementations/git_window.rs	GitWindow::render_tab
 fn	114	crates/flux-git/src/services/log/implementations/query.rs	tests::the_log_shows_every_branch_and_filters
 fn	126	crates/flux-lsp/src/services/client/implementations/initialization.rs	client_capabilities

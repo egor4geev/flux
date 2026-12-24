@@ -5,10 +5,6 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     // Update Project.
     ("Update", "Обновить"),
     (
-        "How should the incoming commits join your branch?",
-        "Как присоединить входящие коммиты к вашей ветке?",
-    ),
-    (
         "Merge incoming changes into the current branch",
         "Слить входящие изменения в текущую ветку",
     ),
@@ -18,7 +14,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ),
     (
         "Rebase the current branch on top of incoming changes",
-        "Перебазировать текущую ветку поверх входящих изменений",
+        "Перебазировать текущую ветку поверх входящих",
     ),
     (
         "Your local commits are replayed on top: the history stays a line",
@@ -27,7 +23,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Don't show again", "Больше не показывать"),
     (
         "You can change this later in Settings → Version Control",
-        "Это можно изменить в Настройках → Контроль версий",
+        "Изменить можно в Настройках → Контроль версий",
     ),
     ("Project updated", "Проект обновлён"),
     ("All files are up to date", "Все файлы актуальны"),
@@ -46,13 +42,12 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Nothing to update from", "Не из чего обновлять"),
     (
         "{0} — push the branch first, or set its upstream (git branch --set-upstream-to).",
-        "{0} — сначала запушьте ветку или задайте ей upstream (git branch --set-upstream-to).",
+        "{0} — сначала отправьте ветку или задайте ей upstream (git branch --set-upstream-to).",
     ),
     ("and {0} more", "и ещё {0}"),
     ("Resolve…", "Разрешить…"),
     ("Abort", "Прервать"),
     // Pull.
-    ("Pull to {0}", "Pull в {0}"),
     ("Another repository", "Другой репозиторий"),
     ("Merge", "Слияние"),
     ("Rebase", "Rebase"),
@@ -104,17 +99,12 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "В ней есть свои коммиты: перейдите на неё и обновите (слиянием или rebase)",
     ),
     // Push of a chosen branch, a rejected push.
-    ("Push failed", "Пуш не удался"),
-    ("Push of {0} was rejected", "Пуш {0} отклонён"),
-    (
-        "{0}/{1} has commits that {2} doesn't have (someone pushed first). Update {2} — rebase your commits on top of them or merge them in — and Flux pushes again.",
-        "В {0}/{1} есть коммиты, которых нет в {2} (кто-то запушил раньше). Обновите {2} — перенесите свои коммиты поверх них (rebase) или слейте их — и Flux запушит снова.",
-    ),
-    ("Merge and Push", "Слияние и пуш"),
-    ("Rebase and Push", "Rebase и пуш"),
+    ("Push failed", "Push не удался"),
+    ("Merge and Push", "Слияние и Push"),
+    ("Rebase and Push", "Rebase и Push"),
     (
         "Resolve them, then push again",
-        "Разрешите их и запушьте снова",
+        "Разрешите их и отправьте ветку снова",
     ),
     // Comparing branches.
     ("Compare {0} with {1}", "Сравнение {0} с {1}"),

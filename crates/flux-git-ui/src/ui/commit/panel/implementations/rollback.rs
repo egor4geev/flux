@@ -6,11 +6,13 @@ use flux_git::FileStatus;
 use gpui::{App, AsyncApp, Entity, Window};
 
 use crate::model::commit::panel::file_name;
-use crate::ui::commit::panel::LISTED_FILES;
 use crate::{Change, GitStore};
 use flux_base::dialog::Dialog;
 use flux_base::i18n::{tr, trf, trn};
 use flux_base::notifications::Notification;
+
+/// How many file names a rollback question lists before "and N more".
+pub(in crate::ui::commit::panel) const LISTED_FILES: usize = 8;
 
 /// Asks about rolling back `changes` (untracked files are not rolled back) and does it: git puts
 /// the files back, the open documents follow them (one undoable edit each, then saved), and

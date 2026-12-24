@@ -14,6 +14,7 @@ impl Dialog {
             title: title.into(),
             message: None,
             details: None,
+            folded: false,
             points: Vec::new(),
             buttons: Vec::new(),
             dont_ask_again: false,
@@ -47,6 +48,14 @@ impl Dialog {
     pub fn details(mut self, details: impl Into<SharedString>) -> Self {
         self.details = Some(details.into());
         self
+    }
+
+    /// [`Self::details`] behind a "Details" line: what a program said, for those who want to read it.
+    pub fn folded_details(self, details: impl Into<SharedString>) -> Self {
+        Self {
+            folded: true,
+            ..self.details(details)
+        }
     }
 
     /// A line with an icon under the message; `warning` — in the warning tone.

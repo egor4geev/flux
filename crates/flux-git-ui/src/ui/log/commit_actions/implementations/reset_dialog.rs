@@ -2,8 +2,8 @@ use super::cherry_pick_and_revert::reset_to;
 use flux_git::ResetMode;
 use gpui::prelude::*;
 use gpui::{
-    App, ClickEvent, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
-    FontWeight, Render, Window, div, px,
+    App, ClickEvent, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable, Render,
+    Window,
 };
 
 use crate::GitStore;
@@ -11,12 +11,14 @@ use crate::model::log::commit_actions::{RESET_MODES, mode_label, mode_note, shor
 use crate::ui::log::commit_actions::{
     Confirm, Dismiss, ResetDialog, SelectNext, SelectPrevious, notify, notify_error,
 };
-use flux_base::components as ui;
-use flux_base::i18n::{tr, trf};
+use flux_base::i18n::{tr, trf, trn};
+use flux_base::icons::IconName;
 use flux_base::notifications::Notification;
-use flux_base::theme::{self, Theme};
+use flux_base::sheet::{self, Sheet, SheetButton};
+use flux_base::theme::Theme;
 
-const RESET_WIDTH: f32 = 480.;
+/// The commits that leave are counted up to here.
+const COUNTED: usize = 999;
 
 impl EventEmitter<DismissEvent> for ResetDialog {}
 
@@ -34,12 +36,31 @@ impl ResetDialog {
         branch: String,
         cx: &mut Context<Self>,
     ) -> Self {
+        let read = git.update(cx, |git, cx| {
+            let oid = oid.clone();
+            git.read(repo, cx, move |repo| {
+                let subject = flux_git::log::commit_details(repo, &oid)?.commit.summary;
+                let (leaving, _) = flux_git::compare_commits(repo, "HEAD", &oid, COUNTED)?;
+                Ok((subject, leaving.len()))
+            })
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(leaving) = read.await {
+                this.update(cx, |this, cx| {
+                    this.leaving = Some(leaving);
+                    cx.notify();
+                })
+                .ok();
+            }
+        })
+        .detach();
         Self {
             git,
             repo,
             oid,
             branch,
             mode: ResetMode::Mixed,
+            leaving: None,
             focus_handle: cx.focus_handle(),
         }
     }
@@ -79,110 +100,60 @@ impl ResetDialog {
 impl Render for ResetDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::ui(cx);
-        if !self.focus_handle.contains_focused(window, cx) {
-            window.focus(&self.focus_handle);
-        }
-        let options = RESET_MODES.iter().enumerate().map(|(at, mode)| {
-            let mode = *mode;
-            let selected = self.mode == mode;
-            div()
-                .id(("reset-mode", at))
-                .flex()
-                .gap_2()
-                .p_2()
-                .rounded(px(ui::RADIUS_SM))
-                .cursor_pointer()
-                .hover(move |style| style.bg(ui.hover))
-                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                    this.mode = mode;
-                    cx.notify();
-                    if event.click_count() == 2 {
-                        this.confirm(window, cx);
-                    }
-                }))
-                .child(
-                    div()
-                        .pt(px(2.))
-                        .child(ui::radio(("reset-radio", at), selected, ui)),
+        let title = trf("Reset “{0}” to {1}", &[&self.branch, &short(&self.oid)]);
+        let note = match &self.leaving {
+            None => " ".to_string(),
+            Some((subject, 0)) => subject.clone(),
+            Some((subject, count)) => {
+                let leaving = trn(
+                    *count,
+                    "{n} commit leaves the branch.",
+                    "{n} commits leave the branch.",
+                );
+                format!("{}. {leaving}", subject.trim_end_matches('.'))
+            }
+        };
+        let modes: Vec<_> = RESET_MODES
+            .iter()
+            .enumerate()
+            .map(|(at, &mode)| {
+                sheet::option(
+                    ("reset-mode", at),
+                    mode_label(mode),
+                    Some(mode_note(mode).into()),
+                    self.mode == mode,
+                    ui,
                 )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap_0p5()
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_1()
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(mode_label(mode))
-                                .when(mode == ResetMode::Hard, |label| {
-                                    label.child(
-                                        flux_base::icons::icon(
-                                            flux_base::icons::IconName::Warning,
-                                            ui.warning,
-                                        )
-                                        .size(px(13.)),
-                                    )
-                                }),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(theme::TEXT_SM))
-                                .text_color(if mode == ResetMode::Hard {
-                                    ui.warning
-                                } else {
-                                    ui.dim
-                                })
-                                .child(mode_note(mode)),
-                        ),
+                .on_click(cx.listener(
+                    move |this, event: &ClickEvent, window, cx| {
+                        this.mode = mode;
+                        cx.notify();
+                        if event.click_count() == 2 {
+                            this.confirm(window, cx);
+                        }
+                    },
+                ))
+            })
+            .collect();
+        Sheet::new(IconName::Rollback, title)
+            .keys("ResetDialog", &self.focus_handle)
+            .child(sheet::note(note, &[], ui))
+            .children(modes)
+            .cancel(
+                tr("Cancel"),
+                cx.listener(|_, _, _, cx| cx.emit(DismissEvent)),
+            )
+            .button(
+                SheetButton::main(
+                    tr("Reset"),
+                    cx.listener(|this, _: &ClickEvent, window, cx| this.confirm(window, cx)),
                 )
-        });
-        ui::popover(ui)
-            .key_context("ResetDialog")
-            .track_focus(&self.focus_handle)
+                .danger(),
+            )
+            .draw(window, cx)
             .on_action(cx.listener(|this, _: &Confirm, window, cx| this.confirm(window, cx)))
             .on_action(cx.listener(|_, _: &Dismiss, _, cx| cx.emit(DismissEvent)))
             .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.step(1, cx)))
             .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| this.step(-1, cx)))
-            .w(px(RESET_WIDTH))
-            .p_4()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_size(px(theme::TEXT_LG))
-                            .child(tr("Git Reset")),
-                    )
-                    .child(div().text_color(ui.text_muted).child(trf(
-                        "Reset '{0}' to {1}",
-                        &[&self.branch, &short(&self.oid)],
-                    ))),
-            )
-            .child(div().flex().flex_col().children(options))
-            .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap_2()
-                    .child(
-                        ui::text_button("reset-cancel", tr("Cancel"), false, ui)
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(DismissEvent))),
-                    )
-                    .child(
-                        ui::primary_button("reset-confirm", tr("Reset"), true, ui)
-                            .on_click(cx.listener(|this, _, window, cx| this.confirm(window, cx))),
-                    ),
-            )
     }
 }

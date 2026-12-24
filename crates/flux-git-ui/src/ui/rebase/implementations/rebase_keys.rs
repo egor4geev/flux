@@ -43,6 +43,8 @@ pub fn init(cx: &mut App) {
             KeyBinding::new("d", Drop, list),
             KeyBinding::new("backspace", Drop, list),
             KeyBinding::new("delete", Drop, list),
+            KeyBinding::new("alt-up", MoveUp, list),
+            KeyBinding::new("alt-down", MoveDown, list),
             KeyBinding::new("alt-shift-up", MoveUp, list),
             KeyBinding::new("alt-shift-down", MoveDown, list),
             KeyBinding::new("tab", FocusMessage, list),

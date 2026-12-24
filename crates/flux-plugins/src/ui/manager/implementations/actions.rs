@@ -80,7 +80,7 @@ impl PluginManager {
             .message(error.clone())
             .primary(tr("OK"));
         if !details.is_empty() {
-            dialog = dialog.details(details.clone());
+            dialog = dialog.folded_details(details.clone());
         }
         // The answer doesn't matter: the dialog only tells.
         drop(dialog.show(window, cx));

@@ -3,22 +3,21 @@ use std::collections::HashSet;
 use gpui::prelude::*;
 use gpui::{
     App, ClickEvent, Context, DismissEvent, Div, Entity, EventEmitter, FocusHandle, Focusable,
-    FontWeight, InteractiveElement, Render, SharedString, Stateful, Window, div, px,
+    InteractiveElement, Render, Stateful, Window, div, px,
 };
 
 use crate::GitStore;
 use crate::model::branches::dialogs::{common_prefixes, new_branch_error};
 use crate::ui::branches::dialogs::{Confirm, Dismiss, Done, NewBranchDialog, create_branch};
-use flux_base::components::{self as ui, CheckState, RADIUS_XS};
+use flux_base::components::RADIUS_XS;
 use flux_base::i18n::{tr, trf};
+use flux_base::icons::IconName;
 use flux_base::input::{InputEvent, TextInput};
-use flux_base::motion;
+use flux_base::sheet::{self, Sheet, SheetButton};
 use flux_base::theme::{self, Theme, UiColors};
 
 /// How many prefixes the New Branch dialog offers.
 const PREFIXES: usize = 4;
-
-const DIALOG_WIDTH: f32 = 440.;
 
 impl EventEmitter<DismissEvent> for NewBranchDialog {}
 
@@ -32,7 +31,7 @@ impl NewBranchDialog {
         cx: &mut Context<Self>,
     ) -> Self {
         let input = cx.new(|cx| {
-            let mut input = TextInput::new(tr("Branch name"), cx).code();
+            let mut input = TextInput::new(tr("feature/…"), cx).code().in_dialog();
             input.set_text(initial, cx);
             input.select_all(cx);
             input
@@ -149,30 +148,6 @@ impl Focusable for NewBranchDialog {
 }
 
 impl NewBranchDialog {
-    /// What the dialog makes and where it starts from.
-    fn render_title(&self, ui: UiColors) -> Div {
-        let from = trf("from '{0}'", &[&self.start]);
-        let from = match &self.repo_name {
-            Some(repo) => format!("{from} · {repo}"),
-            None => from,
-        };
-        div()
-            .flex()
-            .flex_col()
-            .gap_0p5()
-            .child(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(tr("Create New Branch")),
-            )
-            .child(
-                div()
-                    .text_size(px(theme::TEXT_SM))
-                    .text_color(ui.dim)
-                    .child(from),
-            )
-    }
-
     fn render_prefix(
         &self,
         index: usize,
@@ -200,7 +175,7 @@ impl NewBranchDialog {
             .child(prefix.to_string())
     }
 
-    /// The field, the repository's prefixes, and what is wrong with the name.
+    /// The field with what is wrong with the name, and the repository's prefixes under it.
     fn render_name(&self, ui: UiColors, cx: &mut Context<Self>) -> Div {
         let error = self.error.clone().filter(|_| self.edited);
         let prefixes: Vec<_> = self
@@ -209,111 +184,67 @@ impl NewBranchDialog {
             .enumerate()
             .map(|(index, prefix)| self.render_prefix(index, prefix, ui, cx))
             .collect();
-        // The dialog grows to a message, which fades in (another one too), and shrinks back when
-        // it goes.
-        let error = motion::glide_height(
-            "new-branch-error",
-            div().children(error.map(|error| {
-                let key = SharedString::from(error.to_string());
-                let message = div()
-                    .pt_1p5()
-                    .text_size(px(theme::TEXT_SM))
-                    .text_color(ui.error)
-                    .child(error);
-                motion::Appear::fade().apply(key, message)
-            })),
-        );
-        let field = div()
+        let field = sheet::field(tr("Branch name"), self.input.clone(), error, ui);
+        div()
+            .w_full()
             .flex()
             .flex_col()
-            .gap_1p5()
-            .child(self.input.clone())
+            .gap(px(7.))
+            .child(field)
             .when(!prefixes.is_empty(), |field| {
                 field.child(div().flex().flex_wrap().gap_1p5().children(prefixes))
-            });
-        div().flex().flex_col().child(field).child(error)
+            })
     }
+}
 
-    fn render_options(&self, ui: UiColors, cx: &mut Context<Self>) -> Div {
-        let checkout = option(
+impl Render for NewBranchDialog {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let ui = Theme::ui(cx);
+        let from = trf("from {0}", &[&self.start]);
+        let from = match &self.repo_name {
+            Some(repo) => format!("{from} · {repo}"),
+            None => from,
+        };
+        let checkout = sheet::check(
             "new-branch-checkout",
             tr("Checkout branch"),
+            None,
             self.checkout,
             ui,
         );
-        let overwrite = option(
-            "new-branch-overwrite",
-            tr("Overwrite existing branch"),
-            self.overwrite,
-            ui,
-        );
-        div()
-            .flex()
-            .flex_col()
-            .gap_1p5()
+        let overwrite = self.exists(cx).then(|| {
+            let overwrite = tr("Overwrite existing branch");
+            sheet::check("new-branch-overwrite", overwrite, None, self.overwrite, ui).on_click(
+                cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.overwrite = !this.overwrite;
+                    this.validate(cx);
+                }),
+            )
+        });
+        Sheet::new(IconName::Branch, tr("Create New Branch"))
+            .keys("NewBranchDialog", &self.input.focus_handle(cx))
+            .child(sheet::note(from, &[&self.start], ui))
+            .child(self.render_name(ui, cx))
             .child(
                 checkout.on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.checkout = !this.checkout;
                     cx.notify();
                 })),
             )
-            .when(self.exists(cx), |options| {
-                options.child(
-                    overwrite.on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.overwrite = !this.overwrite;
-                        this.validate(cx);
-                    })),
-                )
-            })
-    }
-
-    fn render_buttons(&self, ui: UiColors, cx: &mut Context<Self>) -> Div {
-        let valid = self.error.is_none();
-        let cancel = ui::text_button("new-branch-cancel", tr("Cancel"), false, ui);
-        let create = ui::primary_button("new-branch-create", tr("Create"), valid, ui);
-        div()
-            .flex()
-            .justify_end()
-            .gap_2()
-            .child(cancel.on_click(cx.listener(|_, _, _, cx| cx.emit(DismissEvent))))
-            .child(create.when(valid, |button| {
-                button.on_click(
+            .children(overwrite)
+            .cancel(
+                tr("Cancel"),
+                cx.listener(|_, _, _, cx| cx.emit(DismissEvent)),
+            )
+            .button(
+                SheetButton::main(
+                    tr("Create"),
                     cx.listener(|this, _: &ClickEvent, window, cx| this.confirm(window, cx)),
                 )
-            }))
-    }
-}
-
-/// A checkbox with its label.
-fn option(id: &'static str, label: &'static str, on: bool, ui: UiColors) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .gap_1p5()
-        .cursor_pointer()
-        .text_size(px(theme::TEXT_SM))
-        .text_color(ui.text_muted)
-        .hover(move |style| style.text_color(ui.foreground))
-        .child(ui::checkbox((id, 0usize), CheckState::from_bool(on), ui))
-        .child(label)
-}
-
-impl Render for NewBranchDialog {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let ui = Theme::ui(cx);
-        ui::popover(ui)
-            .key_context("NewBranchDialog")
+                .enabled(self.error.is_none()),
+            )
+            .draw(window, cx)
             .on_action(cx.listener(|this, _: &Confirm, window, cx| this.confirm(window, cx)))
             .on_action(cx.listener(|_, _: &Dismiss, _, cx| cx.emit(DismissEvent)))
-            .w(px(DIALOG_WIDTH))
-            .p_4()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(self.render_title(ui))
-            .child(self.render_name(ui, cx))
-            .child(self.render_options(ui, cx))
-            .child(self.render_buttons(ui, cx))
     }
 }

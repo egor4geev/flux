@@ -1,11 +1,9 @@
 //! The commit window's logic without a window: the tree of changes (groups, directories, rows and
 //! their checkboxes), the agents' changelists, what a partly checked file commits and what a commit
-//! asks of each repository, a commit during a merge and the banner of an operation in progress,
-//! the request for an agent's commit message and its answer, the message history's items.
+//! asks of each repository, a commit during a merge, the request for an agent's commit message and its answer, the message history's items.
 
 /// The enums, one per file.
 mod enums {
-    pub(super) mod banner_action;
     pub(super) mod group_kind;
     pub(super) mod row_key;
     pub(super) mod row_kind;
@@ -35,7 +33,6 @@ mod implementations {
     pub(super) mod row;
 }
 
-pub(crate) use enums::banner_action::BannerAction;
 pub(crate) use enums::group_kind::GroupKind;
 pub(crate) use enums::row_key::RowKey;
 pub(crate) use enums::row_kind::RowKind;
@@ -49,7 +46,6 @@ pub(crate) use implementations::change_rows::places;
 pub(crate) use implementations::change_rows::row_id;
 pub(crate) use implementations::change_rows::rows_under;
 pub(crate) use implementations::committing::commit_requests;
-pub(crate) use implementations::merge_commits::banner_text;
 pub(crate) use implementations::merge_commits::merge_commit_problem;
 pub(crate) use implementations::message_generation::clean_message;
 pub(crate) use implementations::message_generation::file_name;

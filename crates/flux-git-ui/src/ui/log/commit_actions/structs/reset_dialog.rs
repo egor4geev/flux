@@ -10,5 +10,7 @@ pub struct ResetDialog {
     pub(in crate::ui::log::commit_actions) oid: String,
     pub(in crate::ui::log::commit_actions) branch: String,
     pub(in crate::ui::log::commit_actions) mode: ResetMode,
+    /// The commit's subject and how many commits leave the branch; `None` — not read yet.
+    pub(in crate::ui::log::commit_actions) leaving: Option<(String, usize)>,
     pub(in crate::ui::log::commit_actions) focus_handle: FocusHandle,
 }

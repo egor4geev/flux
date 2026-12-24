@@ -5,7 +5,6 @@
 
 /// The structs, one per file.
 mod structs {
-    pub(super) mod dragged_edge;
     pub(super) mod dragged_log_tab;
     pub(super) mod git_window;
     pub(super) mod menu;
@@ -13,7 +12,6 @@ mod structs {
 }
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
-    pub(super) mod dragged_edge;
     pub(super) mod dragged_log_tab;
     pub(super) mod git_window;
     pub(super) mod window_elements;
@@ -29,8 +27,7 @@ pub use structs::dragged_log_tab::DraggedLogTab;
 pub use structs::git_window::GitWindow;
 
 use implementations::dragged_log_tab::TAB_HEIGHT;
-use implementations::window_elements::{resize_handle, tab_face};
-use structs::dragged_edge::DraggedEdge;
+use implementations::window_elements::tab_face;
 use structs::menu::Menu;
 use structs::window_tab::WindowTab;
 

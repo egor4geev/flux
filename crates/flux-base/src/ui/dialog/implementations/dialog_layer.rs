@@ -8,7 +8,7 @@ use gpui::{
 };
 
 use crate::api::ButtonRole;
-use crate::components::{self as ui, RADIUS_MD};
+use crate::components as ui;
 use crate::i18n::tr;
 use crate::icons::{IconName, icon};
 use crate::motion;
@@ -22,6 +22,8 @@ use crate::ui::dialog::{
 /// The details scroll beyond this height.
 const DETAILS_HEIGHT: f32 = 220.;
 
+const DETAILS_LINE: f32 = 18.;
+
 /// The answer of a dialog closed by Esc without a Cancel button.
 const DISMISSED: usize = usize::MAX;
 
@@ -33,6 +35,7 @@ impl DialogLayer {
             restore_focus: None,
             selected: None,
             dont_ask_again: false,
+            unfolded: false,
             details_scroll: ScrollHandle::new(),
             copied: ui::Copied::default(),
             backdrop: Backdrop {
@@ -56,6 +59,7 @@ impl DialogLayer {
             self.restore_focus = focused.filter(|focus| *focus != self.focus_handle);
             self.selected = request.dialog.default_button();
             self.dont_ask_again = false;
+            self.unfolded = false;
             // A dialog during the last one's exit: the new ticket takes the slot.
             self.exit_ticket = None;
             if motion::enabled() {
@@ -92,6 +96,7 @@ impl DialogLayer {
                 dialog: shown.dialog.clone(),
                 selected: self.selected,
                 dont_ask_again: self.dont_ask_again,
+                unfolded: self.unfolded,
                 key: shown.ticket.entity_id().as_u64(),
             })
         });
@@ -100,6 +105,7 @@ impl DialogLayer {
             .ticket
             .update(cx, |_, cx| cx.emit(PromptResponse(button)));
         self.dont_ask_again = false;
+        self.unfolded = false;
         self.details_scroll = ScrollHandle::new();
         self.copied = ui::Copied::default();
         self.selected = self
@@ -245,18 +251,75 @@ impl DialogLayer {
         if left { drawn.left() } else { drawn }
     }
 
+    /// The details of a dialog; folded ones — a line that opens them.
     fn render_details(
         &self,
         details: &SharedString,
+        unfolded: Option<bool>,
         ui: UiColors,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
+    ) -> gpui::Div {
+        let copy = ui::copy_button("dialog-copy", &self.copied, ui)
+            .h(px(22.))
+            .px(px(8.))
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                this.copy_details(&CopyDetails, window, cx)
+            }));
+        let Some(unfolded) = unfolded else {
+            let copy = copy.bg(ui.elevated);
+            return self
+                .details_text(details, ui)
+                .child(div().absolute().top(px(6.)).right(px(6.)).child(copy));
+        };
+        let chevron = if unfolded {
+            IconName::ChevronDown
+        } else {
+            IconName::ChevronRight
+        };
+        let line = div()
+            .id("dialog-details-line")
+            .h_full()
+            .flex()
+            .items_center()
+            .gap_1()
+            .cursor_pointer()
+            .text_size(px(theme::TEXT_SM))
+            .text_color(ui.text_muted)
+            .hover(|line| line.text_color(ui.foreground))
+            .child(icon(chevron, ui.text_muted).size(px(12.)))
+            .child(tr("Details"))
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.unfolded = !this.unfolded;
+                cx.notify();
+            }));
+        let line = div()
+            .h(px(22.))
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(line)
+            .when(unfolded, |line| line.child(copy));
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .child(line)
+            .when(unfolded, |column| {
+                column.child(self.details_text(details, ui))
+            })
+    }
+
+    fn details_text(&self, details: &SharedString, ui: UiColors) -> gpui::Div {
+        let lines = details.lines().map(|line| {
+            div()
+                .min_h(px(DETAILS_LINE))
+                .line_height(px(DETAILS_LINE))
+                .child(line.to_string())
+        });
         div()
             .relative()
-            .rounded(px(RADIUS_MD))
-            .border_1()
-            .border_color(ui.input_border)
-            .bg(ui.input_background)
+            .rounded(px(ui::RADIUS_SM))
+            .bg(ui.hover)
             .child(
                 div()
                     .id("dialog-details")
@@ -264,27 +327,11 @@ impl DialogLayer {
                     .overflow_y_scroll()
                     .track_scroll(&self.details_scroll)
                     .px_3()
-                    .py_2()
-                    .pr(px(64.))
+                    .py(px(10.))
                     .font_family(theme::code_font())
                     .text_size(px(theme::TEXT_SM))
-                    .text_color(ui.foreground)
-                    .children(
-                        details
-                            .lines()
-                            .map(|line| div().min_h(px(16.)).child(line.to_string())),
-                    ),
-            )
-            .child(
-                div().absolute().top(px(6.)).right(px(6.)).child(
-                    ui::copy_button("dialog-copy", &self.copied, ui)
-                        .h(px(22.))
-                        .px(px(8.))
-                        .bg(ui.elevated)
-                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                            this.copy_details(&CopyDetails, window, cx)
-                        })),
-                ),
+                    .text_color(ui.text_soft)
+                    .children(lines),
             )
     }
 }
@@ -296,12 +343,14 @@ impl Focusable for DialogLayer {
 }
 
 impl DialogLayer {
-    /// The card of `dialog`, with `selected` focused and the checkbox as `dont_ask_again`.
+    /// The card of `dialog`, with `selected` focused, the checkbox as `dont_ask_again` and the folded details as
+    /// `unfolded`.
     fn render_card(
         &self,
         dialog: &Dialog,
         selected: Option<usize>,
         dont_ask_again: bool,
+        unfolded: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
@@ -311,7 +360,7 @@ impl DialogLayer {
             PromptLevel::Warning => (IconName::Warning, SheetTone::Question),
             PromptLevel::Critical => (IconName::Error, SheetTone::Error),
         };
-        let width = if dialog.details.is_some() {
+        let width = if dialog.details.is_some() && !dialog.folded {
             sheet::MIDDLE
         } else {
             sheet::WIDTH
@@ -321,10 +370,11 @@ impl DialogLayer {
                 .split("\n\n")
                 .map(|paragraph| sheet::text(paragraph.to_string(), ui))
         });
+        let unfolded = dialog.folded.then_some(unfolded);
         let details = dialog
             .details
             .as_ref()
-            .map(|details| self.render_details(details, ui, cx));
+            .map(|details| self.render_details(details, unfolded, ui, cx));
         let dont_ask = dialog.dont_ask_again.then(|| {
             sheet::check(
                 "dialog-dont-ask",
@@ -456,6 +506,7 @@ impl Render for DialogLayer {
                 &answered.dialog,
                 answered.selected,
                 answered.dont_ask_again,
+                answered.unfolded,
                 window,
                 cx,
             );
@@ -467,7 +518,14 @@ impl Render for DialogLayer {
             ))));
         }
         if let Some((dialog, key)) = shown {
-            let card = self.render_card(&dialog, self.selected, self.dont_ask_again, window, cx);
+            let card = self.render_card(
+                &dialog,
+                self.selected,
+                self.dont_ask_again,
+                self.unfolded,
+                window,
+                cx,
+            );
             root = root.child(Self::place(
                 motion::Appear::dialog().apply(("dialog", key), card),
             ));

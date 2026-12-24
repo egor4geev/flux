@@ -4,6 +4,7 @@ use flux_git::{GitError, Outcome, PushRequest, UpdateMethod};
 use gpui::{App, AsyncWindowContext, Entity, Window};
 
 use crate::model::push::is_rejected;
+use crate::ui::failures::ask_again;
 use crate::{self as git, GitStore};
 use flux_base::dialog::Dialog;
 use flux_base::i18n::{tr, trf};
@@ -37,10 +38,11 @@ pub(in crate::ui::push) fn push_and_report(
             let result = task.await;
             let rejected = matches!(&result, Err(err) if is_rejected(err));
             if !(rejected && updatable && !request.force_with_lease) {
-                return report_push(&git, &result, cx);
+                return report_push(git, repo, request, result, cx);
             }
+            // Cancelled: the question has already said that the push was rejected.
             let Some(method) = ask_update(&request, preference, cx).await else {
-                return report_push(&git, &result, cx);
+                return;
             };
             let update = git.update(cx, |git, cx| git.update(repo, method, cx));
             let Ok(update) = update else {
@@ -64,15 +66,17 @@ pub(in crate::ui::push) fn push_and_report(
                     .ok();
                 }
                 Ok(_) => {
-                    let again = git.update(cx, |git, cx| git.push(repo, request, cx));
-                    if let Ok(again) = again {
-                        let result = again.await;
-                        report_push(&git, &result, cx);
-                    }
+                    // Someone may push again in between: then it is asked again.
+                    cx.update(|window, cx| push_and_report(git, repo, request, window, cx))
+                        .ok();
                 }
                 Err(err) => {
-                    git.update(cx, |git, cx| {
-                        git.notify_error(tr("Update failed"), &err, cx)
+                    cx.update(|window, cx| {
+                        let remote = request.remote.clone();
+                        let title = tr("Update failed");
+                        ask_again(&err, Some(&remote), title, window, cx, move |window, cx| {
+                            push_and_report(git, repo, request, window, cx)
+                        })
                     })
                     .ok();
                 }
@@ -81,8 +85,8 @@ pub(in crate::ui::push) fn push_and_report(
         .detach();
 }
 
-/// JetBrains' "Push Rejected" question: Rebase, Merge, or Cancel (`None`). The preferred method
-/// of Update Project is the first (default) button.
+/// The server has commits the branch doesn't: merge them, rebase onto them, or leave it (`None`). The method of
+/// Update Project chosen in Settings is the main button.
 async fn ask_update(
     request: &PushRequest,
     preference: UpdatePreference,
@@ -98,10 +102,11 @@ async fn ask_update(
         UpdateMethod::Merge => tr("Merge and Push"),
         UpdateMethod::Rebase => tr("Rebase and Push"),
     };
-    let answer = Dialog::warning(trf("Push of {0} was rejected", &[&request.local_branch]))
+    let target = format!("{}/{}", request.remote, request.remote_branch);
+    let answer = Dialog::warning(tr("Push rejected"))
         .message(trf(
-            "{0}/{1} has commits that {2} doesn't have (someone pushed first). Update {2} — rebase your commits on top of them or merge them in — and Flux pushes again.",
-            &[&request.remote, &request.remote_branch, &request.local_branch],
+            "“{0}” has commits you don't have: update the branch, and Flux pushes it again.",
+            &[&target],
         ))
         .primary(label(first))
         .normal(label(second))
@@ -115,21 +120,28 @@ async fn ask_update(
     }
 }
 
-/// A push's result in a notification.
+/// A push's result: a notification, or the dialog that can repeat it.
 fn report_push(
-    git: &Entity<GitStore>,
-    result: &Result<flux_git::PushResult, GitError>,
+    git: Entity<GitStore>,
+    repo: usize,
+    request: PushRequest,
+    result: Result<flux_git::PushResult, GitError>,
     cx: &mut AsyncWindowContext,
 ) {
-    git.update(cx, |git, cx| match result {
-        Ok(result) if result.up_to_date => {
-            git.notify(Notification::info(tr("Everything is up to date")), cx)
+    let notification = match result {
+        Ok(result) if result.up_to_date => Notification::info(tr("Everything is up to date")),
+        Ok(result) => Notification::success(trf("Pushed: {0}", &[&result.summary])),
+        Err(err) => {
+            cx.update(|window, cx| {
+                let remote = request.remote.clone();
+                let title = tr("Push failed");
+                ask_again(&err, Some(&remote), title, window, cx, move |window, cx| {
+                    push_and_report(git, repo, request, window, cx)
+                })
+            })
+            .ok();
+            return;
         }
-        Ok(result) => git.notify(
-            Notification::success(trf("Pushed: {0}", &[&result.summary])),
-            cx,
-        ),
-        Err(err) => git.notify_error(tr("Push failed"), err, cx),
-    })
-    .ok();
+    };
+    git.update(cx, |git, cx| git.notify(notification, cx)).ok();
 }

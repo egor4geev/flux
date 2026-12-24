@@ -62,7 +62,7 @@ use services::testing;
 pub use blame::{Blame, BlameCommit, blame};
 pub use blob::{BlobReader, is_binary};
 pub use branch::{
-    DeletedBranch, Ref, RefKind, Refs, check_branch_name, compare_commits, diff_changes,
+    DeletedBranch, MergeHow, Ref, RefKind, Refs, check_branch_name, compare_commits, diff_changes,
     diff_files, is_not_fully_merged, unmerged_commits,
 };
 pub use cli::{Cancel, GitError};

@@ -43,10 +43,14 @@ impl Workspace {
                     .child(AnyView::from(view).cached(StyleRefinement::default().size_full()))
                     .into_any_element()
             }),
-            LeftTool::Commit => self
-                .commit_panel
-                .as_ref()
-                .map(|handle| handle.panel.clone().into_any_element()),
+            LeftTool::Commit => self.commit_panel.as_ref().map(|handle| {
+                // The "Changes" window has the panel: its place here stays empty.
+                if handle.panel.read(cx).in_window() {
+                    let width = px(self.left_width.get());
+                    return div().flex_none().w(width).h_full().into_any_element();
+                }
+                handle.panel.clone().into_any_element()
+            }),
             LeftTool::Tree => self.tree_panel().map(|panel| {
                 if !cached {
                     return panel.into_any_element();

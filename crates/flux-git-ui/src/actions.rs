@@ -248,6 +248,14 @@ pub struct InteractiveRebase {
     pub oid: String,
 }
 
+/// The interactive rebase of the current branch's own commits onto a branch ("Interactive…" of the Rebase window).
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = git, no_json)]
+pub struct InteractiveRebaseOnto {
+    pub repo: usize,
+    pub onto: String,
+}
+
 // The branch dialogs' action.
 
 /// "New Branch 'name'…" of the branches popup: the New Branch dialog with the name filled in.

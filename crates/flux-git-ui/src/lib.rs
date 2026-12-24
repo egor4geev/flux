@@ -11,7 +11,9 @@ pub mod actions;
 pub mod api;
 /// State and decisions: the repositories' store, the log's graph, the logic of the log and its commit operations, of
 /// the commit pane, of the commit window's tree of changes, of the stashes' rows, of the branch flows, of the branches
-/// popup's rows, of the push dialog, of the rebase plan, of the Conflicts dialog and of fetch, pull and Update Project.
+/// popup's rows, of the push dialog, of the rebase plan, of the Conflicts dialog and of fetch, pull and Update Project;
+/// why git failed with a server, the banner of an operation in progress, and what applies in the
+/// menu of version control operations.
 mod model {
     pub mod branches {
         pub mod dialogs;
@@ -22,19 +24,22 @@ mod model {
         pub mod panel;
     }
     pub mod conflicts;
+    pub mod failures;
     pub mod graph;
     pub mod log {
         pub mod commit_actions;
         pub mod view;
     }
+    pub mod operation;
     pub mod push;
     pub mod rebase;
     pub mod stash;
     pub mod store;
     pub mod sync;
+    pub mod vcs_menu;
 }
 /// Views and dialogs: commit, log, branches, stash, push, rebase, compare, conflicts, sync, the Git window, the
-/// status bar's item.
+/// status bar's item; the rows, chips and banners they share, and what they say of a failure.
 mod ui {
     pub mod branches {
         pub mod dialogs;
@@ -43,6 +48,7 @@ mod ui {
     pub mod commit {
         pub mod details;
         pub mod panel;
+        pub mod window;
     }
     pub mod log {
         pub mod commit_actions;
@@ -50,8 +56,10 @@ mod ui {
     }
     pub mod compare;
     pub mod conflicts;
+    pub mod failures;
     pub mod push;
     pub mod rebase;
+    pub mod rows;
     pub mod stash;
     pub mod status_item;
     pub mod sync;
@@ -83,6 +91,7 @@ pub use model::graph;
 pub use model::store::*;
 pub use ui::branches::{dialogs as branch_dialogs, popup as branches_popup};
 pub use ui::commit::details as commit_details;
+pub use ui::commit::window as commit_window;
 pub use ui::compare as compare_dialog;
 pub use ui::log::commit_actions as log_actions;
 pub use ui::rebase as rebase_dialog;
