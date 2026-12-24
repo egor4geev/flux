@@ -6,16 +6,13 @@ use crate::model::transcript::{
     activity_label, agent_progress, agent_running, clip_chars, format_elapsed, format_tokens,
     tool_display_name,
 };
-use crate::ui::transcript::{AVATAR, CARD_RADIUS, column, pulse};
+use crate::ui::transcript::{CARD_RADIUS, column, pulse};
 use flux_base::components as ui;
 use flux_base::i18n::{tr, trf};
-use flux_base::icons::{IconName, icon};
 use flux_base::theme::{self, UiColors};
 
-pub(in crate::ui::transcript) const AVATAR_GAP: f32 = 10.;
-
 /// The line under the conversation while Claude works: what it does, for how long, Esc to stop;
-/// while a question waits — that it waits for the user. It keeps to Claude's side of the column.
+/// a question that waits says so itself, above the message field.
 pub(in crate::ui::transcript) fn activity_line(
     model: &Session,
     descriptor: &flux_agent::AgentDescriptor,
@@ -23,7 +20,7 @@ pub(in crate::ui::transcript) fn activity_line(
 ) -> Option<AnyElement> {
     let row = || {
         div()
-            .flex_1()
+            .w_full()
             .min_w_0()
             .h(px(30.))
             .flex()
@@ -55,39 +52,20 @@ pub(in crate::ui::transcript) fn activity_line(
                         .text_color(ui.dim)
                         .child(details.join(" · ")),
                 )
-                .child(div().flex_1())
-                .child(ui::keycap("Esc", ui))
                 .child(
                     div()
                         .flex_none()
                         .text_size(px(theme::TEXT_XS))
                         .text_color(ui.dim)
-                        .child(tr("to stop")),
+                        .child(tr("esc — stop")),
                 )
         }
-        Status::WaitingForUser => row()
-            .child(icon(IconName::Question, ui.warning).size(px(14.)))
-            .child(
-                div()
-                    .text_color(ui.warning)
-                    .child(tr("Waiting for your answer")),
-            ),
         Status::Starting if !model.entries.is_empty() => row()
             .child(pulse("claude-starting", ui))
             .child(trf("Starting {0}…", &[&descriptor.name])),
         _ => return None,
     };
-    Some(
-        column(
-            div()
-                .flex()
-                .gap(px(AVATAR_GAP))
-                .child(div().flex_none().w(px(AVATAR)))
-                .child(line),
-        )
-        .flex_none()
-        .into_any_element(),
-    )
+    Some(column(line).flex_none().into_any_element())
 }
 
 /// Under a subagent's conversation while it works: the tool it runs (or that it thinks), its
@@ -119,24 +97,20 @@ pub(in crate::ui::transcript) fn agent_activity_line(
     Some(
         column(
             div()
+                .w_full()
+                .min_w_0()
+                .h(px(30.))
                 .flex()
-                .gap(px(AVATAR_GAP))
-                .child(div().flex_none().w(px(AVATAR)))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .h(px(30.))
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .text_size(px(theme::TEXT_SM))
-                        .text_color(ui.text_muted)
-                        .child(pulse("claude-agent-activity", ui))
-                        .child(div().flex_none().text_color(ui.foreground).child(label))
-                        .children(details.map(|details| {
-                            div().min_w_0().truncate().text_color(ui.dim).child(details)
-                        })),
+                .items_center()
+                .gap(px(8.))
+                .text_size(px(theme::TEXT_SM))
+                .text_color(ui.text_muted)
+                .child(pulse("claude-agent-activity", ui))
+                .child(div().flex_none().text_color(ui.foreground).child(label))
+                .children(
+                    details.map(|details| {
+                        div().min_w_0().truncate().text_color(ui.dim).child(details)
+                    }),
                 ),
         )
         .flex_none()
@@ -158,9 +132,8 @@ pub(in crate::ui::transcript) fn agent_task(tool: &ToolEntry, ui: UiColors) -> A
         .py(px(9.))
         .rounded(px(CARD_RADIUS))
         .border_1()
-        .border_dashed()
-        .border_color(UiColors::tint(ui.accent, 0.35))
-        .bg(UiColors::tint(ui.accent, 0.05))
+        .border_color(ui.divider)
+        .bg(ui.input_background)
         .child(ui::section_label(tr("Task from Claude"), ui))
         .child(
             div()

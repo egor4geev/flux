@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::SystemTime;
 
-use flux_agent::{PendingKind, SavedSession};
+use flux_agent::{PendingKind, SavedSession, Status};
 use gpui::{App, Entity};
 
 use crate::api::SessionRef;
@@ -10,7 +10,7 @@ use crate::model::console::{
 };
 use crate::model::store::{AgentStore, ConsoleItem};
 use crate::session::AgentSession;
-use crate::status::{self, GlanceState};
+use crate::status;
 
 /// The names of a row in its group: a saved session by its id, a live one by its entity and its
 /// id once it has one — a session resumed in place, or one that has just got its id, is the
@@ -106,7 +106,7 @@ fn live_session_node(
         is_working: glance.is_live(),
         waiting_permission,
         waiting_question,
-        unseen: store.is_unseen(entity_id) && glance.state == GlanceState::Idle,
+        unseen: store.is_unseen(entity_id) && matches!(model.status, Status::Draft | Status::Idle),
     }
 }
 

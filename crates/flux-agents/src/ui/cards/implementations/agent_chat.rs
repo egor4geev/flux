@@ -5,7 +5,7 @@ use crate::api::ComposerEvent;
 use crate::chat::AgentChat;
 use crate::composer::Composer;
 use crate::model::cards::{Reply, message_answer, reply_to, task_call};
-use crate::ui::cards::{confirm, dismiss, pending_of, reply_to_question, send_answer};
+use crate::ui::cards::{dismiss, pending_of, reply_to_question, send_answer, take_recommended};
 
 impl AgentChat {
     /// What a message answers now: the question of the card with the keys. A plugin's card is
@@ -52,7 +52,7 @@ impl AgentChat {
                     send_answer(self, id, answer, cx);
                 }
             }
-            ComposerEvent::TakeRecommended => confirm(self, window, cx),
+            ComposerEvent::TakeRecommended => take_recommended(self, false, window, cx),
             ComposerEvent::Decline => {
                 if let Some(id) = self.cards.keyboard.clone() {
                     dismiss(self, &id, cx);

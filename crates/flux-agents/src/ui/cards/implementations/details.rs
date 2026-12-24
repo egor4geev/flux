@@ -2,10 +2,11 @@ use std::path::Path;
 
 use flux_agent::session::{Pending, PendingKind};
 use gpui::prelude::*;
-use gpui::{AnyElement, ClickEvent, Context, FontWeight, SharedString, div, px};
+use gpui::{AnyElement, ClickEvent, Context, SharedString, div, px};
 
 use crate::chat::{AgentChat, AgentChatEvent};
-use crate::model::cards::{line_counts, request_title_for, short_path, tool_details, tool_title};
+use crate::model::cards::{line_counts, request_title_for, short_path, tool_details};
+use crate::ui::blocks::{ask_head, code_line};
 use crate::ui::cards::PREVIEW_MAX_HEIGHT;
 use flux_base::components as ui;
 use flux_base::i18n::{tr, trf};
@@ -14,118 +15,88 @@ use flux_base::theme::{self, UiColors};
 
 pub(in crate::ui::cards) const NOTE_MAX_HEIGHT: f32 = 84.;
 
-/// The card's title row: the tool's icon, what it asks, a "Subagent" chip; Open Diff on edits.
+/// Who asks and what about; an edit's counts and Open Diff.
+#[allow(clippy::too_many_arguments)]
 pub(in crate::ui::cards) fn render_header(
     pending: &Pending,
     agent_name: &str,
+    mode: &str,
+    step: usize,
     cwd: &Path,
     ui: UiColors,
     cx: &mut Context<AgentChat>,
 ) -> AnyElement {
-    let (icon_name, title, detail): (IconName, String, Option<String>) = match &pending.kind {
-        PendingKind::Edit(proposal) => {
-            let title = request_title_for(pending, agent_name);
-            let folder = proposal
-                .path
-                .parent()
-                .map(|dir| short_path(&dir.to_string_lossy(), cwd))
-                .filter(|dir| dir != ".");
-            let icon_name = if proposal.original.is_none() {
-                IconName::FilePlus
-            } else {
-                IconName::Pencil
-            };
-            (icon_name, title, folder)
-        }
-        PendingKind::Plan { .. } => (IconName::Plan, trf("{0}'s plan", &[&agent_name]), None),
-        PendingKind::Questions(questions) => (
-            IconName::Question,
-            trf("{0} asks", &[&agent_name]),
-            (questions.len() > 1).then(|| trf("{0} questions", &[&questions.len()])),
-        ),
-        PendingKind::Tool => {
-            let (icon_name, title) = tool_title(pending);
-            (icon_name, title, None)
-        }
+    let (glyph, color) = match &pending.kind {
+        PendingKind::Plan { .. } => (IconName::Plan, ui.accent),
+        PendingKind::Questions(_) => (IconName::Question, ui.accent),
+        PendingKind::Tool | PendingKind::Edit(_) => (IconName::Shield, ui.warning),
     };
-    let counts = match &pending.kind {
+    let title = request_title_for(pending, agent_name);
+    let meta = match &pending.kind {
+        PendingKind::Plan { .. } => Some(tr("waiting for approval").to_string()),
+        PendingKind::Questions(questions) => {
+            let header = questions
+                .get(step)
+                .map(|question| question.header.clone())
+                .filter(|header| !header.is_empty());
+            let count = (questions.len() > 1)
+                .then(|| trf("question {0} of {1}", &[&(step + 1), &questions.len()]));
+            let several = questions
+                .get(step)
+                .filter(|question| question.multi_select)
+                .map(|_| tr("several can be picked").to_string());
+            let parts: Vec<String> = count.into_iter().chain(header).chain(several).collect();
+            (!parts.is_empty()).then(|| parts.join(" · "))
+        }
         PendingKind::Edit(proposal) => proposal
-            .proposed
-            .as_ref()
-            .ok()
-            .map(|text| line_counts(proposal.original.as_deref().unwrap_or(""), text)),
+            .path
+            .parent()
+            .map(|dir| short_path(&dir.to_string_lossy(), cwd))
+            .filter(|dir| dir != "."),
+        PendingKind::Tool => Some(trf("{0} · the “{1}” mode", &[&agent_name, &mode])),
+    };
+    let proposed = match &pending.kind {
+        PendingKind::Edit(proposal) => proposal.proposed.as_ref().ok().map(|text| {
+            let (added, removed) = line_counts(proposal.original.as_deref().unwrap_or(""), text);
+            (added, removed)
+        }),
         _ => None,
     };
-    let open_diff = match &pending.kind {
-        PendingKind::Edit(proposal) if proposal.proposed.is_ok() => {
-            let id = pending.id.clone();
-            Some(
-                ui::icon_button(
-                    SharedString::from(format!("claude-open-diff-{id}")),
-                    IconName::Diff,
-                    ui,
-                )
-                .tooltip(ui::tooltip(tr("Open Diff"), None))
-                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                    cx.emit(AgentChatEvent::OpenProposal(id.clone()))
-                })),
-            )
-        }
-        _ => None,
+    let open_diff = proposed.is_some().then(|| {
+        let id = pending.id.clone();
+        ui::icon_button(
+            SharedString::from(format!("claude-open-diff-{id}")),
+            IconName::Diff,
+            ui,
+        )
+        .tooltip(ui::tooltip(tr("Open Diff"), None))
+        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+            cx.emit(AgentChatEvent::OpenProposal(id.clone()))
+        }))
+    });
+    let count = |sign: &str, count: usize, color| {
+        (count > 0).then(|| div().text_color(color).child(format!("{sign}{count}")))
     };
+    let counts = proposed.map(|(added, removed)| {
+        div()
+            .flex_none()
+            .flex()
+            .gap(px(5.))
+            .text_size(px(theme::TEXT_SM))
+            .children(count("+", added, ui.diff_added))
+            .children(count("−", removed, ui.diff_deleted))
+    });
     div()
+        .w_full()
+        .min_w_0()
         .flex()
         .items_center()
         .gap(px(8.))
-        .min_w_0()
-        .child(
-            div()
-                .flex_none()
-                .size(px(22.))
-                .rounded(px(6.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(UiColors::tint(ui.accent, 0.18))
-                .child(icon(icon_name, ui.accent_text).size(px(13.))),
-        )
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(title),
-        )
-        .children(counts.map(|(added, removed)| {
-            div()
-                .flex_none()
-                .flex()
-                .gap(px(4.))
-                .text_size(px(theme::TEXT_SM))
-                .font_family(theme::code_font())
-                .when(added > 0, |row| {
-                    row.child(div().text_color(ui.diff_added).child(format!("+{added}")))
-                })
-                .when(removed > 0, |row| {
-                    row.child(
-                        div()
-                            .text_color(ui.diff_deleted)
-                            .child(format!("−{removed}")),
-                    )
-                })
-        }))
-        .children(detail.map(|detail| {
-            div()
-                .min_w_0()
-                .truncate()
-                .text_size(px(theme::TEXT_SM))
-                .text_color(ui.dim)
-                .child(detail)
-        }))
+        .child(ask_head(glyph, color, title, meta.map(Into::into), ui))
+        .children(counts)
         .when(pending.from_agent, |row| {
             row.child(ui::badge(tr("Subagent"), ui.violet))
         })
-        .child(div().flex_1())
         .children(open_diff)
         .into_any_element()
 }
@@ -144,6 +115,8 @@ pub(in crate::ui::cards) fn render_tool_details(
         .as_ref()
         .map(|path| short_path(path, cwd))
         .filter(|path| code.as_deref() != Some(path.as_str()));
+    let folder = matches!(pending.tool.as_str(), "Bash" | "run_command")
+        .then(|| short_path(&cwd.to_string_lossy(), Path::new("")));
     if code.is_none() && note.is_none() && reason.is_none() && path.is_none() {
         return None;
     }
@@ -169,6 +142,14 @@ pub(in crate::ui::cards) fn render_tool_details(
                     .child(div().w_full().min_w_0().child(note))
             }))
             .children(code.map(|code| code_box(id, code, ui)))
+            .children(folder.map(|folder| {
+                div()
+                    .w_full()
+                    .truncate()
+                    .text_size(px(theme::TEXT_SM))
+                    .text_color(ui.text_muted)
+                    .child(trf("Folder: {0}", &[&folder]))
+            }))
             .children(reason.map(|reason| {
                 div()
                     .w_full()
@@ -206,24 +187,10 @@ pub(in crate::ui::cards) fn render_tool_details(
     )
 }
 
-/// A command or a URL in the code font, in a quiet box; long text scrolls.
+/// A command or a URL in the code font on a quiet strip; long text scrolls.
 fn code_box(id: &str, code: String, ui: UiColors) -> impl IntoElement {
-    div()
+    code_line(code, ui)
         .id(SharedString::from(format!("claude-card-code-{id}")))
-        .w_full()
-        .min_w_0()
         .max_h(px(PREVIEW_MAX_HEIGHT))
         .overflow_y_scroll()
-        .flex()
-        .flex_col()
-        .px(px(8.))
-        .py(px(6.))
-        .rounded(px(ui::RADIUS_SM))
-        .bg(ui.input_background)
-        .border_1()
-        .border_color(ui.input_border)
-        .font_family(theme::code_font())
-        .text_size(px(theme::TEXT_SM))
-        .text_color(ui.foreground)
-        .child(div().w_full().min_w_0().child(code))
 }

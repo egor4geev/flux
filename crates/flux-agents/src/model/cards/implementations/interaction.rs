@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use flux_agent::session::{Pending, PendingKind};
 use gpui::{ClickEvent, Keystroke};
 
-use crate::model::cards::{CardState, Choice, rows};
+use crate::model::cards::{CardState, first_highlight, recommended_options, rows};
 use flux_base::markdown;
 
 /// How long a card ignores picks (clicks on its rows and buttons, ↵, the number keys, space, Esc)
@@ -16,24 +16,22 @@ const SETTLE: Duration = Duration::from_millis(400);
 
 pub(crate) fn new_card(pending: &Pending) -> CardState {
     let rows = rows(pending, Path::new(""));
-    let highlighted = if pending.default_to_no {
-        rows.iter()
-            .position(|row| row.choice == Choice::Deny)
-            .unwrap_or(0)
-    } else {
-        0
-    };
-    let questions = match &pending.kind {
-        PendingKind::Questions(questions) => questions.len(),
-        _ => 0,
+    let chosen = match &pending.kind {
+        PendingKind::Questions(questions) => questions
+            .iter()
+            .map(|question| match question.multi_select {
+                true => recommended_options(question),
+                false => Vec::new(),
+            })
+            .collect(),
+        _ => Vec::new(),
     };
     CardState {
-        highlighted,
-        field: None,
-        step: 0,
-        chosen: vec![Vec::new(); questions],
-        other: vec![None; questions],
+        highlighted: first_highlight(pending, &rows, 0),
+        other: vec![String::new(); chosen.len()],
+        chosen,
         shown: Some(Instant::now()),
+        ..Default::default()
     }
 }
 

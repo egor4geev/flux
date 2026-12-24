@@ -105,10 +105,11 @@ impl AgentChat {
         }
     }
 
-    /// Esc: one level up — the subagent above, or the session's conversation.
+    /// Esc: one level up — the subagent above, the session's conversation, or the chat of the
+    /// session that started this one.
     pub(crate) fn agent_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(mut popped) = self.agents.pop() else {
-            return;
+            return self.open_parent(cx);
         };
         popped.transcript.release_images(cx);
         self.after_view_change(window, cx);

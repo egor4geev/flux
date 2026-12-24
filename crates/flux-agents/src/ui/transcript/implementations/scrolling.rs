@@ -7,7 +7,8 @@ use gpui::{App, Context, Entity, ListOffset, WeakEntity, px};
 
 use crate::chat::AgentChat;
 use crate::model::transcript::{
-    FoldKey, Item, agent_running, chat_items, find_tool, item_index, plugin_of, scope_entries,
+    FoldKey, Item, StepRow, agent_running, chat_items, find_tool, is_hidden, is_long_run, is_step,
+    item_index, plugin_of, scope_entries, step_rows,
 };
 use crate::session::AgentSession;
 use crate::ui::transcript::{
@@ -23,8 +24,6 @@ const REVEAL_MARGIN: f32 = 48.;
 /// they simply appear.
 const MAX_ARRIVALS: usize = 6;
 
-/// Brings the list up to date with the session: new and changed items are measured again,
-/// changed texts parsed, complete ones highlighted in the background, new pictures decoded.
 /// The place a view comes back to in a conversation read again of `items` items: the same item
 /// and offset, within the list; nowhere in an empty one.
 fn returned_place(place: ListOffset, items: usize) -> Option<ListOffset> {
@@ -34,53 +33,8 @@ fn returned_place(place: ListOffset, items: usize) -> Option<ListOffset> {
     })
 }
 
-pub fn sync(
-    state: &mut TranscriptState,
-    session: &Entity<AgentSession>,
-    cx: &mut Context<AgentChat>,
-) {
-    state.step_glide();
-    start_pictures(state, cx);
-    if !state.dirty {
-        return;
-    }
-    state.dirty = false;
-    let mut texts = Vec::new();
-    let loading = session.read(cx).is_loading();
-    let (fingerprints, user_sent, reveal) = {
-        let model = session.read(cx).model();
-        let tools = session.read(cx).plugin_tools();
-        let entries = scope_entries(model, state.scope);
-        let items = chat_items(entries, &|entry| plugin_of(entry, tools));
-        state.item_of = item_index(entries, &items);
-        // The entry to reveal opens the group that holds it before the items are measured.
-        let reveal = state.reveal.take().and_then(|id| {
-            let index = *state.item_of.get(&id)?;
-            if let Item::Group { start, .. } = items[index] {
-                state.opened.insert(entries[start].id, true);
-            }
-            Some(index)
-        });
-        let working = match state.scope {
-            None => model.status.is_working(),
-            Some(tool) => find_tool(&model.entries, tool).is_some_and(agent_running),
-        };
-        note_arrivals(state, entries, loading);
-        note_live_group(state, entries, &items, working);
-        let fingerprints: Vec<u64> = (0..items.len())
-            .map(|index| item_fingerprint(entries, &items, index, working, state))
-            .collect();
-        collect_texts(entries, &state.texts, &mut texts);
-        // The user's own new message (or `!` command) brings the view to the end.
-        let user_sent = entries[state.entry_count.min(entries.len())..]
-            .iter()
-            .any(|entry| matches!(entry.kind, EntryKind::User(_) | EntryKind::Shell(_)));
-        state.entry_count = entries.len();
-        state.items = items;
-        (fingerprints, user_sent, reveal)
-    };
-
-    // Measure changed items again; new ones are added at the end.
+/// Has the changed items measured again; new ones are added at the end.
+fn splice_changed(state: &mut TranscriptState, fingerprints: &[u64]) {
     let old = std::mem::take(&mut state.fingerprints);
     let common = old.len().min(fingerprints.len());
     let mut index = 0;
@@ -102,6 +56,63 @@ pub fn sync(
     } else if fingerprints.len() < old.len() {
         state.list.splice(fingerprints.len()..old.len(), 0);
     }
+}
+
+/// Brings the list up to date with the session: new and changed items are measured again,
+/// changed texts parsed, complete ones highlighted in the background, new pictures decoded.
+pub fn sync(
+    state: &mut TranscriptState,
+    session: &Entity<AgentSession>,
+    cx: &mut Context<AgentChat>,
+) {
+    state.step_glide();
+    start_pictures(state, cx);
+    if !state.dirty {
+        return;
+    }
+    state.dirty = false;
+    let mut texts = Vec::new();
+    let loading = session.read(cx).is_loading();
+    let (fingerprints, user_sent, reveal) = {
+        let model = session.read(cx).model();
+        let tools = session.read(cx).plugin_tools();
+        let entries = scope_entries(model, state.scope);
+        let owner = |entry: &Entry| plugin_of(entry, tools);
+        // A subagent's view has no cards for the calls it asks about.
+        let cards = state.scope.is_none();
+        let items = chat_items(entries, cards);
+        state.item_of = item_index(entries, &items);
+        // The entry to reveal opens the group that holds it before the items are measured.
+        let reveal = state.reveal.take().and_then(|id| {
+            let index = *state.item_of.get(&id)?;
+            if let Item::Group { start, end } = items[index] {
+                let run = &entries[start..end];
+                open_steps(state, run, &step_rows(run, cards, &owner), id);
+            }
+            Some(index)
+        });
+        let working = match state.scope {
+            None => model.status.is_working(),
+            Some(tool) => find_tool(&model.entries, tool).is_some_and(agent_running),
+        };
+        note_arrivals(state, entries, loading);
+        note_live_group(state, entries, &items, working, &|run| {
+            is_long_run(&step_rows(run, cards, &owner))
+        });
+        let fingerprints: Vec<u64> = (0..items.len())
+            .map(|index| item_fingerprint(entries, &items, index, working, state))
+            .collect();
+        collect_texts(entries, &state.texts, &mut texts);
+        // The user's own new message (or `!` command) brings the view to the end.
+        let user_sent = entries[state.entry_count.min(entries.len())..]
+            .iter()
+            .any(|entry| matches!(entry.kind, EntryKind::User(_) | EntryKind::Shell(_)));
+        state.entry_count = entries.len();
+        state.items = items;
+        (fingerprints, user_sent, reveal)
+    };
+
+    splice_changed(state, &fingerprints);
     state.fingerprints = fingerprints;
     // The conversation read again after being let go: back to where the view was (its messages
     // all look new to the fresh list, they don't bring the view down).
@@ -222,15 +233,42 @@ fn note_arrivals(state: &mut TranscriptState, entries: &[Entry], loading: bool) 
     state.newest = entries.iter().map(|entry| entry.id).max().max(newest);
 }
 
-/// The group open while its turn runs closes by itself once something follows it or the turn
-/// ends: it folds away — on the tick, as that happens while Claude streams.
-fn note_live_group(state: &mut TranscriptState, entries: &[Entry], items: &[Item], working: bool) {
+/// Opens what hides the step `id` of a run: the run, when it is long, and the line the step
+/// shares.
+fn open_steps(state: &mut TranscriptState, run: &[Entry], rows: &[StepRow], id: EntryId) {
+    let Some(first) = rows.first() else {
+        return;
+    };
+    if is_long_run(rows) {
+        state.opened.insert(FoldKey::Group(first.lead(run)), true);
+    }
+    let shared = rows.iter().find(|row| {
+        row.entries().len() > 1 && row.entries().iter().any(|index| run[*index].id == id)
+    });
+    if let Some(row) = shared {
+        state.opened.insert(FoldKey::Row(row.lead(run)), true);
+    }
+}
+
+/// The long run open while its turn runs closes by itself once something follows it or the turn
+/// ends: it folds away — on the tick, as that happens while the agent streams.
+fn note_live_group(
+    state: &mut TranscriptState,
+    entries: &[Entry],
+    items: &[Item],
+    working: bool,
+    is_long: &dyn Fn(&[Entry]) -> bool,
+) {
     let live = match items.last() {
-        Some(Item::Group { start, .. }) if working => Some(entries[*start].id),
+        Some(Item::Group { start, end }) if working && is_long(&entries[*start..*end]) => entries
+            [*start..*end]
+            .iter()
+            .find(|entry| is_step(&entry.kind) && !is_hidden(&entry.kind))
+            .map(|entry| entry.id),
         _ => None,
     };
     if let Some(previous) = state.live_group.filter(|previous| live != Some(*previous))
-        && !state.opened.contains_key(&previous)
+        && !state.opened.contains_key(&FoldKey::Group(previous))
     {
         state.fold(FoldKey::Group(previous), false, Redraw::Tick);
     }

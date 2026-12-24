@@ -1,4 +1,4 @@
-use crate::model::transcript::{Item, leads_turn, top_gap};
+use crate::model::transcript::{FoldKey, Item, leads_turn, top_gap};
 use crate::ui::transcript::{TranscriptState, hash_entry};
 use flux_agent::Entry;
 use std::collections::hash_map::DefaultHasher;
@@ -23,8 +23,12 @@ pub(in crate::ui::transcript) fn item_fingerprint(
         Item::Group { start, end } => {
             7u8.hash(&mut hasher);
             (working && index + 1 == items.len()).hash(&mut hasher);
-            state.opened.get(&entries[start].id).hash(&mut hasher);
             for entry in &entries[start..end] {
+                state
+                    .opened
+                    .get(&FoldKey::Group(entry.id))
+                    .hash(&mut hasher);
+                state.opened.get(&FoldKey::Row(entry.id)).hash(&mut hasher);
                 hash_entry(entry, state, &mut hasher);
             }
         }

@@ -2,8 +2,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, FontWeight, Hsla, SharedString, div, px};
 
 use crate::model::transcript::clip_lines;
-use crate::ui::transcript::{CLIP_LINES, ROW_HEIGHT, code_box};
-use flux_base::components::{self as ui, RADIUS_MD};
+use crate::ui::transcript::{CARD_RADIUS, CLIP_LINES, ROW_HEIGHT, code_box};
 use flux_base::icons::{IconName, icon};
 use flux_base::theme::{self, UiColors};
 
@@ -57,37 +56,8 @@ pub(in crate::ui::transcript) fn separator(label: String, ui: UiColors) -> AnyEl
         .into_any_element()
 }
 
-/// A button of a notice: its label and the action it dispatches.
-pub(in crate::ui::transcript) type NoticeAction = Option<(SharedString, Box<dyn gpui::Action>)>;
-
-/// A box for something that went wrong: a title, an explanation, details in the code font, an
-/// action button.
-pub(in crate::ui::transcript) fn callout(
-    name: IconName,
-    title: String,
-    body: Option<SharedString>,
-    details: Option<String>,
-    color: Hsla,
-    action: NoticeAction,
-    ui: UiColors,
-) -> AnyElement {
-    let action = action.map(|(label, action)| {
-        ui::primary_button("claude-notice-action", label, true, ui)
-            .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
-            .into_any_element()
-    });
-    callout_box(
-        icon(name, color).size(px(14.)).into_any_element(),
-        title,
-        body,
-        details,
-        color,
-        action,
-        ui,
-    )
-}
-
-/// [`callout`] with any mark before the title (a country's flag) and any button.
+/// A box for something that went wrong: a mark (a country's flag) and a title, an explanation,
+/// details in the code font, buttons.
 pub(in crate::ui::transcript) fn callout_box(
     lead: AnyElement,
     title: String,
@@ -101,8 +71,9 @@ pub(in crate::ui::transcript) fn callout_box(
         .flex()
         .flex_col()
         .gap_1p5()
-        .p(px(10.))
-        .rounded(px(RADIUS_MD))
+        .px(px(12.))
+        .py(px(10.))
+        .rounded(px(CARD_RADIUS))
         .bg(UiColors::tint(color, 0.08))
         .border_1()
         .border_color(UiColors::tint(color, 0.3))

@@ -1,5 +1,5 @@
 use gpui::prelude::*;
-use gpui::{Div, ElementId, FontWeight, Hsla, SharedString, Stateful, div, px};
+use gpui::{AnyElement, Div, ElementId, FontWeight, Hsla, SharedString, Stateful, div, px};
 
 use crate::ui::blocks::AnswerLook;
 use flux_base::components::RADIUS_MD;
@@ -27,7 +27,8 @@ pub(crate) fn ask_head(
         .child(icon(glyph, color).size(px(15.)))
         .child(
             div()
-                .min_w_0()
+                .flex_none()
+                .max_w_full()
                 .truncate()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(ui.foreground)
@@ -35,7 +36,8 @@ pub(crate) fn ask_head(
         )
         .children(meta.map(|meta| {
             div()
-                .flex_none()
+                .min_w_0()
+                .truncate()
                 .text_size(px(theme::TEXT_SM))
                 .text_color(ui.text_muted)
                 .child(meta)
@@ -56,6 +58,17 @@ pub(crate) fn answer_row() -> Div {
 /// One answer. The caller adds the click and the tooltip with its key.
 pub(crate) fn answer_button(
     id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    look: AnswerLook,
+    ui: UiColors,
+) -> Stateful<Div> {
+    answer_with(id, None, label, look, ui)
+}
+
+/// The same with a mark before its label: a star on the recommended one.
+pub(crate) fn answer_with(
+    id: impl Into<ElementId>,
+    mark: Option<AnyElement>,
     label: impl Into<SharedString>,
     look: AnswerLook,
     ui: UiColors,
@@ -92,7 +105,12 @@ pub(crate) fn answer_button(
         .cursor_pointer()
         .hover(move |style| style.bg(hovered))
         .active(motion::press)
-        .child(div().min_w_0().child(label.into()))
+        .children(mark)
+        // One line: gpui keeps the narrowest wrap it measured, and a wrapped label in a row that
+        // wraps itself stayed a letter wide. The caller's tooltip has the whole text.
+        .whitespace_nowrap()
+        .overflow_hidden()
+        .child(label.into())
 }
 
 /// The strip several answers are picked on: `(id, label, picked, recommended)` each. The caller
@@ -112,6 +130,7 @@ pub(crate) fn answer_strip(
         };
         let cell: Stateful<Div> = div()
             .id(id)
+            .max_w_full()
             .min_h(px(34.))
             .pl(px(11.))
             .pr(px(14.))
@@ -127,7 +146,9 @@ pub(crate) fn answer_strip(
             })
             .when(!picked, |cell| cell.hover(move |style| style.bg(ui.hover)))
             .child(icon(glyph, color).size(px(14.)))
-            .child(div().min_w_0().child(label))
+            .whitespace_nowrap()
+            .overflow_hidden()
+            .child(label)
             .when(recommended, |cell| {
                 cell.child(icon(IconName::Star, ui.accent).size(px(12.)))
             });

@@ -6,9 +6,6 @@ use serde_json::Value;
 use flux_base::i18n::{tr, trf};
 use flux_base::markdown;
 
-/// The longest answer to one question its row shows alone; a longer one also opens in the details.
-const ANSWER_IN_ROW: usize = 40;
-
 /// The row of a thought: "Thinking…" while it streams; then how long it took — or just
 /// "Thought" when that is unknown (it came whole: a saved conversation, a subagent) or under a
 /// second (no "0 s" or milliseconds).
@@ -100,11 +97,6 @@ pub(in crate::model::transcript) fn plain_text(markdown: &str) -> String {
         .into_iter()
         .map(|span| span.text)
         .collect()
-}
-
-/// Whether an answer to Claude's question reads whole in its row ([`ANSWER_IN_ROW`]).
-pub(crate) fn fits_in_row(answer: &str) -> bool {
-    answer.chars().count() <= ANSWER_IN_ROW && !answer.contains('\n')
 }
 
 /// The first `count` lines, joined (an answer in short).
@@ -204,13 +196,5 @@ mod tests {
         assert_eq!(clip_lines(text, 5), (text, 0));
         assert_eq!(clip_chars("abcdef", 3), "abc…");
         assert_eq!(host("https://docs.rs/gpui/latest"), "docs.rs");
-    }
-
-    #[test]
-    fn a_long_answer_opens_in_the_details() {
-        assert!(fits_in_row("Option B"));
-        assert!(fits_in_row(&"a".repeat(ANSWER_IN_ROW)));
-        assert!(!fits_in_row(&"a".repeat(ANSWER_IN_ROW + 1)));
-        assert!(!fits_in_row("two\nlines"));
     }
 }

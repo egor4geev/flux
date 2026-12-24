@@ -41,6 +41,7 @@ impl TranscriptState {
             item_of: HashMap::new(),
             toggled: HashSet::new(),
             opened: HashMap::new(),
+            decisions: HashMap::new(),
             unclipped: HashSet::new(),
             texts: HashMap::new(),
             images: HashMap::new(),
@@ -356,8 +357,8 @@ impl TranscriptState {
             .filter(|since| motion::running(*since, curve))
     }
 
-    /// A group of steps (by its first entry) is open: as the user left it, else by `default`.
-    pub(in crate::ui::transcript) fn group_open(&self, id: EntryId, default: bool) -> bool {
+    /// A run of steps or a line of several is open: as the user left it, else by `default`.
+    pub(in crate::ui::transcript) fn group_open(&self, id: FoldKey, default: bool) -> bool {
         expand_all() || self.opened.get(&id).copied().unwrap_or(default)
     }
 

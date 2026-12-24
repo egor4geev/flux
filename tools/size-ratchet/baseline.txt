@@ -27,30 +27,21 @@ file	1334	crates/flux-agents/src/model/store/implementations/agent_store.rs
 fn	110	crates/flux-agents/src/model/store/implementations/agent_store.rs	AgentStore::on_session_event
 fn	200	crates/flux-agents/src/model/transcript/implementations/tool_labels.rs	tool_summary
 fn	238	crates/flux-agents/src/services/hub_fake/implementations/simulation.rs	handle
-fn	114	crates/flux-agents/src/ui/cards/implementations/details.rs	render_header
-fn	139	crates/flux-agents/src/ui/cards/implementations/questions.rs	render_question_options
-fn	138	crates/flux-agents/src/ui/cards/implementations/selection.rs	render_card
-fn	199	crates/flux-agents/src/ui/cards/implementations/selection.rs	render_plugin_card
 fn	107	crates/flux-agents/src/ui/cards/implementations/tasks.rs	render_background
 fn	133	crates/flux-agents/src/ui/cards/implementations/tasks.rs	render_tasks
-fn	115	crates/flux-agents/src/ui/chat/implementations/agent_chat.rs	<AgentChat as Render>::render
+fn	113	crates/flux-agents/src/ui/chat/implementations/agent_chat.rs	<AgentChat as Render>::render
 fn	133	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::send
 fn	102	crates/flux-agents/src/ui/composer/implementations/suggestions.rs	Composer::render_list
 fn	245	crates/flux-agents/src/ui/region_status/implementations/region_popover.rs	<RegionPopover as Render>::render
 fn	118	crates/flux-agents/src/ui/status/implementations/status_tooltip.rs	<StatusTooltip as Render>::render
 fn	120	crates/flux-agents/src/ui/transcript/implementations/message_list.rs	render
-file	3196	crates/flux-agents/src/ui/transcript/implementations/renderer.rs
-fn	161	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::agent_card
-fn	224	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::details_body
-fn	142	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::done_card
-fn	149	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::edit_card
+file	1731	crates/flux-agents/src/ui/transcript/implementations/renderer.rs
 fn	183	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::image_generation_card
 fn	127	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::shell
-fn	146	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::tool
 fn	155	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::tool_images_strip
-fn	176	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::user
-fn	123	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::user_text
-fn	160	crates/flux-agents/src/ui/transcript/implementations/scrolling.rs	sync
+fn	175	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::user
+fn	108	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::user_text
+fn	145	crates/flux-agents/src/ui/transcript/implementations/scrolling.rs	sync
 fn	165	crates/flux-base/src/model/markdown/implementations/inline_parsing.rs	inline
 fn	155	crates/flux-base/src/ui/context_menu/implementations/context_menu.rs	<ContextMenu as Render>::render
 fn	142	crates/flux-base/src/ui/dialog/implementations/dialog_layer.rs	DialogLayer::render_card

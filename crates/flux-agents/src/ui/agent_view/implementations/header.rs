@@ -136,11 +136,6 @@ fn is_background(tool: &ToolEntry) -> bool {
     )
 }
 
-/// Nothing stands under a subagent's conversation: the card on top says how it goes.
-pub fn render_footer(_: &AgentChat, _: &mut Context<AgentChat>) -> Option<AnyElement> {
-    None
-}
-
 /// The subagent of the Agent call `tool` as a field's addressee: its id from the result (a
 /// finished or resumed call) or from its task (`task_started`, while it runs).
 pub(in crate::ui::agent_view) fn agent_target(

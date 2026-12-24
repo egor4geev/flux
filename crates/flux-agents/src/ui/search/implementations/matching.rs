@@ -2,6 +2,7 @@ use std::path::Path;
 
 use flux_agent::{Entry, EntryId, EntryKind, ShellEntry, TaskItem, ToolCall, ToolEntry};
 
+use crate::model::transcript::is_hidden;
 use crate::transcript;
 use crate::ui::search::{ChatSearch, SearchTexts};
 use flux_base::markdown::{self, Needle};
@@ -45,6 +46,10 @@ pub(crate) fn find(
 /// The texts of an entry the transcript marks, in the order it draws them. Keep in step with the
 /// transcript's marks (`Renderer::marks`).
 pub(crate) fn entry_texts(entry: &Entry, root: &Path, tasks: &[TaskItem]) -> Vec<String> {
+    // Not drawn: a message still in the queue.
+    if is_hidden(&entry.kind) {
+        return Vec::new();
+    }
     match &entry.kind {
         EntryKind::User(user) => {
             let text = transcript::bubble_text(&user.text);
@@ -63,10 +68,9 @@ pub(crate) fn entry_texts(entry: &Entry, root: &Path, tasks: &[TaskItem]) -> Vec
 
 fn tool_texts(tool: &ToolEntry, root: &Path, tasks: &[TaskItem]) -> Vec<String> {
     match &tool.call {
-        // The card makes its body before its header.
         ToolCall::Command { command, .. } => {
-            let mut texts = transcript::bash_body_texts(tool, command);
-            texts.push(transcript::first_line(command));
+            let mut texts = vec![transcript::first_line(command)];
+            texts.extend(transcript::bash_body_texts(tool, command));
             texts
         }
         ToolCall::Subagent { .. } => transcript::agent_card_answer(tool).into_iter().collect(),

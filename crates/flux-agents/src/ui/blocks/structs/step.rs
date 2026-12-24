@@ -1,10 +1,9 @@
 use gpui::{AnyElement, SharedString};
 
-use flux_base::icons::IconName;
-
 /// One line of what the agent did.
 pub(crate) struct Step {
-    pub(crate) icon: IconName,
+    /// 14 px: what kind of step it is, or that it runs.
+    pub(crate) icon: AnyElement,
     /// What it did: "Read 2 files", "Ran".
     pub(crate) title: SharedString,
     /// With what: a command, a query.

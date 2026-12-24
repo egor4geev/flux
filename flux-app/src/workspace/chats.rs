@@ -880,6 +880,9 @@ impl Workspace {
                 super::media::open_image_popup(self, pictures.clone(), *index, window, cx)
             }
             AgentChatEvent::OpenImage(source) => self.open_image(source.clone(), true, window, cx),
+            AgentChatEvent::ReviewTurn { turn, path } => {
+                self.open_turn_review(chat, *turn, path.clone(), window, cx)
+            }
             AgentChatEvent::OpenCompare { path, left, right } => {
                 let repo = self.git.read(cx).repo_index(path).unwrap_or(0);
                 self.open_compare(path.clone(), repo, left.clone(), right.clone(), window, cx)

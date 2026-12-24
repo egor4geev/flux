@@ -6,6 +6,7 @@ use std::time::Instant;
 use flux_agent::EntryId;
 use gpui::{ListOffset, ListState, Pixels};
 
+use crate::model::cards::Decision;
 use crate::model::transcript::{FoldKey, Item};
 use crate::search::SearchMarks;
 use crate::ui::transcript::{DecodedThumb, Fold, Glide, Parsed, PictureJob};
@@ -25,9 +26,11 @@ pub struct TranscriptState {
     pub(in crate::ui::transcript) item_of: HashMap<EntryId, usize>,
     /// Entries whose expansion the user flipped (tool details, thinking, a card's output).
     pub(crate) toggled: HashSet<EntryId>,
-    /// Groups of steps the user opened or closed, by their first entry (otherwise a group is open
-    /// while its turn runs and closed after).
-    pub(in crate::ui::transcript) opened: HashMap<EntryId, bool>,
+    /// Runs of steps and lines of several steps the user opened or closed (otherwise a long run is
+    /// open while its turn runs and closed after, a line of several steps is closed).
+    pub(in crate::ui::transcript) opened: HashMap<FoldKey, bool>,
+    /// How the user let the calls go, by the call's id: a quiet line in the conversation.
+    pub(in crate::ui) decisions: HashMap<String, Decision>,
     /// Long outputs and diffs the user asked to see whole.
     pub(in crate::ui::transcript) unclipped: HashSet<EntryId>,
     /// Claude's texts and thinking, parsed (and highlighted once complete), by entry.

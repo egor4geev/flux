@@ -1,5 +1,7 @@
+use std::ops::Range;
+
 use gpui::prelude::*;
-use gpui::{Div, Hsla, SharedString, div, px};
+use gpui::{Div, FontWeight, HighlightStyle, Hsla, SharedString, StyledText, div, px};
 
 use flux_base::components::RADIUS_XS;
 use flux_base::icons::{IconName, icon};
@@ -12,7 +14,9 @@ pub(crate) fn note(
     text: impl Into<SharedString>,
     ui: UiColors,
 ) -> Div {
+    // As wide as its place: text measured by its own width would wrap at every letter.
     div()
+        .w_full()
         .min_w_0()
         .flex()
         .items_center()
@@ -20,7 +24,7 @@ pub(crate) fn note(
         .text_size(px(theme::TEXT_SM))
         .text_color(ui.text_muted)
         .child(icon(glyph, color).size(px(14.)))
-        .child(div().min_w_0().child(text.into()))
+        .child(div().flex_1().min_w_0().child(text.into()))
 }
 
 /// The command a permission is about, in the code's font.
@@ -36,4 +40,25 @@ pub(crate) fn code_line(text: impl Into<SharedString>, ui: UiColors) -> Div {
         .text_size(px(theme::TEXT_SM))
         .text_color(ui.foreground)
         .child(text.into())
+}
+
+/// "Which profile? **Memory**": a question with its answer, as one text.
+pub(crate) fn question_answer(
+    question: &str,
+    answer: &str,
+    marks: Vec<(Range<usize>, HighlightStyle)>,
+    ui: UiColors,
+) -> StyledText {
+    let start = question.len() + 2;
+    let text = format!("{question}  {answer}");
+    let strong = HighlightStyle {
+        color: Some(ui.foreground),
+        font_weight: Some(FontWeight::MEDIUM),
+        ..Default::default()
+    };
+    let highlights: Vec<_> = marks
+        .into_iter()
+        .chain([(start..text.len(), strong)])
+        .collect();
+    StyledText::new(text).with_highlights(highlights)
 }

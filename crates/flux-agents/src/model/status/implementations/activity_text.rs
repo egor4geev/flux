@@ -223,9 +223,8 @@ pub(crate) fn lines(glance: &Glance, finished: Option<Instant>) -> Vec<Line> {
             None => tr("Ready").to_string(),
         })),
         GlanceState::Starting => lines.push(Line::State(tr("Starting…").to_string())),
-        GlanceState::Stopped | GlanceState::Failed => {
-            lines.push(Line::State(tr("Stopped").to_string()))
-        }
+        GlanceState::Stopped => lines.push(Line::State(tr("Stopped").to_string())),
+        GlanceState::Failed => lines.push(Line::State(tr("Stopped with an error").to_string())),
         _ => {}
     }
     lines

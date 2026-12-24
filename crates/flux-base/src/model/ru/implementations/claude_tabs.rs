@@ -10,7 +10,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("{0} ago", "{0} назад"),
     // macOS notifications
     ("Claude · {0}", "Claude · {0}"),
-    ("Stopped with an error", "Остановлен с ошибкой"),
+    ("Stopped with an error", "Остановился с ошибкой"),
 ];
 
 pub(super) const PLURALS: &[(&str, [&str; 3])] = &[

@@ -24,6 +24,8 @@ pub(crate) fn is_hidden(kind: &EntryKind) -> bool {
             text,
             streaming: false,
         } => text.trim().is_empty(),
+        // The row above the message field shows it while it waits.
+        EntryKind::User(user) => user.sender.is_none() && (user.queued || user.cancelled),
         _ => false,
     }
 }
@@ -36,6 +38,28 @@ fn blank_text_disappears_only_after_streaming() {
     };
     assert!(!is_hidden(&blank(true)));
     assert!(is_hidden(&blank(false)));
+}
+
+/// A message shows in one place: above the field while it waits, in the conversation once it is
+/// taken. Another agent's message has no row above the field.
+#[test]
+fn a_waiting_message_is_not_in_the_conversation() {
+    let message = |queued, cancelled, sender| {
+        EntryKind::User(flux_agent::session::UserEntry {
+            sender,
+            uuid: None,
+            text: "And the tests".into(),
+            images: Vec::new(),
+            queued,
+            cancelled,
+            at: None,
+        })
+    };
+    let agent = Some(flux_agent::session::AgentSender::Parent("Claude".into()));
+    assert!(is_hidden(&message(true, false, None)));
+    assert!(is_hidden(&message(false, true, None)));
+    assert!(!is_hidden(&message(false, false, None)));
+    assert!(!is_hidden(&message(true, false, agent)));
 }
 
 #[test]

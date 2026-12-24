@@ -10,6 +10,7 @@
 //! file checkpointing on from their start, which Flux's sessions until now didn't.
 
 mod edits;
+mod review;
 /// UI scenarios can't hover a message or click a card's buttons: the same actions on the last
 /// message, turn and edit of the conversation (`action:claude_turns::EditLastMessage`).
 #[cfg(feature = "scenario")]

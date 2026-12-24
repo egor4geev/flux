@@ -73,7 +73,7 @@ impl AgentChat {
     }
 
     /// A subagent's chat: to the chat of the session that started it.
-    pub(in crate::ui::chat) fn open_parent(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::ui) fn open_parent(&mut self, cx: &mut Context<Self>) {
         let store = self.store.as_ref().map(|store| store.read(cx));
         if let Some(parent) = store.and_then(|store| self.parent(store, cx)) {
             cx.emit(AgentChatEvent::OpenSession(parent));

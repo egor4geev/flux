@@ -1,6 +1,6 @@
 use std::time::{Instant, SystemTime};
 
-use flux_agent::{AgentDescriptor, SavedSession};
+use flux_agent::{AgentDescriptor, SavedSession, Status};
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, ClickEvent, Context, Div, Entity, EntityId, FontWeight, Hsla, MouseButton,
@@ -13,7 +13,7 @@ use crate::model::console::{
     AggregateStatus, ConsoleRowKind, ProjectedRow, RowKey, RowState, short_when,
 };
 use crate::session::AgentSession;
-use crate::status::{self, GlanceState, Tone};
+use crate::status::{self, Tone};
 use crate::ui::blocks::{AnswerLook, answer_button, answer_row};
 use crate::ui::console::implementations::agent_console::ROW_PADDING;
 use crate::ui::console::{
@@ -216,7 +216,8 @@ impl AgentConsole {
         let (waits, done, finished) = {
             let store = self.store.read(cx);
             let model = session.read(cx).model();
-            let idle = status::glance(model).state == GlanceState::Idle;
+            // A turn that failed has changes to look at too.
+            let idle = matches!(model.status, Status::Draft | Status::Idle);
             (
                 !model.pending.is_empty(),
                 idle && store.is_unseen(id) && !model.changed_files.is_empty(),

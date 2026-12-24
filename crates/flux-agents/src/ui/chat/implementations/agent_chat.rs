@@ -333,9 +333,8 @@ impl Render for AgentChat {
         };
         let scenery = scenery(is_draft && !in_agent, window, cx);
         let search_bar = search::render_bar(self, window, cx);
-        // A subagent in sight: its bar on top, its line at the bottom, no cards, its own field.
+        // A subagent in sight: its card on top, no cards of the session, its own field.
         let agent_header = self.render_header(cx);
-        let agent_footer = agent_view::render_footer(self, cx);
         let field = if self.view_only {
             None
         } else if in_agent {
@@ -353,7 +352,7 @@ impl Render for AgentChat {
         // in the message (the field takes the Finder's itself, pictures as pictures).
         let drop_style = move |style: gpui::StyleRefinement| style.bg(ui.drop_target);
         let root = crate::turns::scenario_actions(div(), cx)
-            .key_context(if in_agent {
+            .key_context(if in_agent || session.read(cx).is_subagent() {
                 "ClaudeChat ClaudeAgentView"
             } else {
                 "ClaudeChat"
@@ -402,7 +401,6 @@ impl Render for AgentChat {
             // The cards and the field keep to the conversation's column (centered, at most
             // `COLUMN_MAX_WIDTH` wide in an editor tab); the field's own inset is 10 px.
             .children(cards.map(|cards| transcript::column(cards).flex_none()))
-            .children(agent_footer)
             .children(field.map(|field| {
                 div().flex_none().w_full().flex().justify_center().child(
                     div()

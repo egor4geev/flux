@@ -25,7 +25,6 @@ mod implementations {
 }
 
 pub(crate) use implementations::head::{crumb, head_over, live_crumb, stop_button};
-pub use implementations::header::render_footer;
 pub use implementations::header::render_header;
 use implementations::header::{agent_description, agent_target};
 pub use implementations::navigation::*;

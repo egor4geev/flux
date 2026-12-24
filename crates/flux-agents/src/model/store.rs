@@ -79,6 +79,7 @@ pub use implementations::limit_labels::limit_level;
 pub use implementations::limit_labels::percent;
 pub use implementations::limit_labels::resets_in;
 pub use implementations::limit_labels::shorten;
+pub use implementations::limit_labels::spent_until;
 pub use implementations::registration::AddSelectionToClaude;
 pub use implementations::registration::CheckAgain;
 pub use implementations::registration::CloseSession;

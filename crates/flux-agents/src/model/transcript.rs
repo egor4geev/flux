@@ -5,8 +5,10 @@ mod enums {
     pub(super) mod background_run;
     pub(super) mod fold_key;
     pub(super) mod item;
+    pub(super) mod kin;
     pub(super) mod line_kind;
     pub(super) mod segment;
+    pub(super) mod step_row;
 }
 /// Structs, one per file.
 mod structs {
@@ -26,6 +28,7 @@ mod implementations {
     pub(super) mod attachments;
     pub(super) mod classification;
     pub(super) mod command_results;
+    pub(super) mod failures;
     pub(super) mod formatting;
     pub(super) mod grouping;
     mod item;
@@ -33,6 +36,8 @@ mod implementations {
     pub(super) mod message_list;
     pub(super) mod patches;
     pub(super) mod segments;
+    pub(super) mod step_rows;
+    pub(super) mod step_titles;
     pub(super) mod subagents;
     pub(super) mod thumbnails;
     pub(super) mod timestamps;
@@ -46,6 +51,7 @@ pub(crate) use enums::fold_key::FoldKey;
 pub(crate) use enums::item::Item;
 pub(crate) use enums::line_kind::LineKind;
 pub(crate) use enums::segment::Segment;
+pub(crate) use enums::step_row::StepRow;
 pub(crate) use implementations::activity::activity_label;
 pub(crate) use implementations::attachments::bubble_text;
 pub(crate) use implementations::attachments::leading_attachments;
@@ -58,12 +64,12 @@ pub(crate) use implementations::command_results::background_run;
 pub(crate) use implementations::command_results::bash_body_texts;
 pub(crate) use implementations::command_results::exit_code;
 pub(crate) use implementations::command_results::group_summary;
+pub(crate) use implementations::failures::lost_connection;
 pub(crate) use implementations::formatting::clip_chars;
 pub(crate) use implementations::formatting::clip_lines;
 use implementations::formatting::compact_json;
 pub(crate) use implementations::formatting::first_line;
 use implementations::formatting::first_lines;
-pub(crate) use implementations::formatting::fits_in_row;
 pub use implementations::formatting::format_duration;
 pub(crate) use implementations::formatting::format_elapsed;
 pub(crate) use implementations::formatting::format_tokens;
@@ -71,7 +77,6 @@ pub(crate) use implementations::formatting::host;
 use implementations::formatting::plain_text;
 pub(crate) use implementations::formatting::relative;
 pub(crate) use implementations::formatting::thinking_label;
-pub(crate) use implementations::grouping::chat_items;
 pub(crate) use implementations::grouping::find_tool;
 pub(crate) use implementations::grouping::find_user;
 pub(crate) use implementations::grouping::item_index;
@@ -85,6 +90,10 @@ use implementations::patches::first_changed_line;
 pub(crate) use implementations::patches::patch_counts;
 pub(crate) use implementations::patches::patch_lines;
 pub(crate) use implementations::segments::split_mentions;
+pub(crate) use implementations::step_rows::{
+    chat_items, is_long_run, is_step, stands_out, step_rows,
+};
+pub(crate) use implementations::step_titles::step_title;
 pub(crate) use implementations::subagents::agent_answer;
 pub(crate) use implementations::subagents::agent_card_answer;
 pub(crate) use implementations::subagents::agent_is_running;

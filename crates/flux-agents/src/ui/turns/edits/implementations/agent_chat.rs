@@ -1,7 +1,7 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use flux_agent::{EntryId, EntryKind, FileRestore};
+use flux_agent::{EntryId, EntryKind, FileRestore, UserInput};
 use gpui::{AppContext, ClipboardItem, Context, Image, Window};
 
 use crate::chat::{AgentChat, AgentChatEvent};
@@ -60,6 +60,27 @@ impl AgentChat {
         .detach();
     }
 
+    /// The last message goes again as it was: the agent failed on it.
+    pub(crate) fn retry_last_message(&mut self, cx: &mut Context<Self>) {
+        let last = self.session().read(cx).model().entries.iter().rev();
+        let input = last
+            .filter_map(|entry| match &entry.kind {
+                EntryKind::User(user) if user.sender.is_none() && !user.cancelled => Some(user),
+                _ => None,
+            })
+            .map(|user| UserInput {
+                text: user.text.clone(),
+                images: user.images.clone(),
+                priority: None,
+            })
+            .next();
+        if let Some(input) = input {
+            self.session()
+                .clone()
+                .update(cx, |session, cx| session.send(input, cx));
+        }
+    }
+
     /// The files Claude changed after this message, back to what they were just before it (asks
     /// first; Claude's edits only — not what its commands did).
     pub fn rewind_code(&mut self, id: EntryId, window: &mut Window, cx: &mut Context<Self>) {
@@ -72,8 +93,7 @@ impl AgentChat {
         );
     }
 
-    /// The "Done" card's Review: the turn's files (or the one in `path`) against their text before
-    /// the turn, each in a diff tab.
+    /// The "Done" card's Review: the window with the turn's files, the one in `path` in sight.
     pub fn review_turn(
         &mut self,
         turn_end: EntryId,
@@ -81,11 +101,21 @@ impl AgentChat {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        cx.emit(AgentChatEvent::ReviewTurn {
+            turn: turn_end,
+            path,
+        });
+    }
+
+    /// A file of the turn against its text before the turn, in a diff tab.
+    pub(crate) fn compare_turn_file(
+        &mut self,
+        turn_end: EntryId,
+        path: &Path,
+        cx: &mut Context<Self>,
+    ) {
         let files = self.session().read(cx).model().turn_restores(turn_end);
-        for file in files
-            .into_iter()
-            .filter(|file| path.as_ref().is_none_or(|path| *path == file.path))
-        {
+        if let Some(file) = files.into_iter().find(|file| file.path == path) {
             cx.emit(AgentChatEvent::OpenCompare {
                 path: file.path,
                 left: DiffSide::Text {
