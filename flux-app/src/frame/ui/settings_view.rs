@@ -38,12 +38,22 @@ mod structs {
 }
 /// Methods, trait implementations and free functions.
 mod implementations {
+    mod about;
+    mod agent_country;
+    mod agent_detail;
+    mod agents;
     pub(super) mod components;
     pub(super) mod key_bindings;
+    mod language_servers;
+    mod notifications;
     pub(super) mod overlay;
+    mod plugins;
     mod section;
     pub(super) mod servers;
     mod settings_view;
+    mod sidebar;
+    mod system;
+    mod version_control;
 }
 
 use enums::job::Job;
