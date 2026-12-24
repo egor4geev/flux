@@ -89,7 +89,7 @@ dependencies = [
 
 [[package]]
 name = "flux-plugin-api"
-version = "0.10.0-beta.2"
+version = "0.10.0-beta.2.1"
 dependencies = [
  "serde",
  "serde_json",
