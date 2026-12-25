@@ -96,6 +96,10 @@ impl PluginCatalog {
     }
 
     fn keep_selection_listed(&mut self, cx: &mut Context<Self>) {
+        // The catalog is on its way: the plugin a link leads to waits for it.
+        if peek(cx).is_none() {
+            return;
+        }
         let listed = self.listed(cx);
         keep_selection(&mut self.selected, &listed);
     }
