@@ -29,8 +29,6 @@ use crate::base::prompt_input::{self, PromptInput, PromptInputEvent};
 use crate::base::selection::{self, Collect, Joint, Selection};
 use crate::base::theme::{self, Theme, UiColors};
 use crate::i18n::{file_size, tr, trf};
-use crate::media::image_popup::{self, MediaItem, VideoItem};
-use crate::media::image_view::ImageSource;
 use crate::model::conversation::markup;
 use crate::model::conversation::view::{
     Mark, TranscriptOverlay, code_parts, code_parts_changed, fit, format_marks, insertion_index,
@@ -39,15 +37,15 @@ use crate::model::conversation::view::{
     unix_now,
 };
 use crate::services::conversation::view::{
-    blurred_preview, can_attach, copy_part, dirs_downloads, part_path, save_pasted,
+    can_attach, copy_part, dirs_downloads, part_path, save_pasted,
 };
 use crate::ui::conversation::view::{
     CONTEXT, CancelEdit, ClearSelection, Code, Conversation, ConversationEvent, CopySelection,
     FIELD_CONTEXT, FormatBold, FormatItalic, FormatLink, FormatMonospace, FormatSpoiler,
-    FormatStrikethrough, Look, Menu, Send, ShowFieldMenu, TEXT_SIZE, Viewer, day_divider,
-    drag_listener, field_bar, link_dialog, loading_pill, natural_width, open_with_system,
-    quote_block, quote_lines, render_avatar, render_meta, render_notice, render_picture,
-    reveal_path, rich_runs, unread_divider, window_active,
+    FormatStrikethrough, Look, Menu, Send, ShowFieldMenu, TEXT_SIZE, day_divider, drag_listener,
+    field_bar, link_dialog, loading_pill, natural_width, open_with_system, quote_block,
+    quote_lines, render_avatar, render_meta, render_notice, render_picture, reveal_path, rich_runs,
+    unread_divider, window_active,
 };
 use crate::ui::conversation::{keyboard, media, panel, poll, selecting};
 
@@ -870,134 +868,6 @@ impl Conversation {
         }
     }
 
-    /// A click on a picture: Flux's viewer with the conversation's pictures. One whose full size
-    /// isn't there yet opens at once on what is there — its file, else its preview made as large
-    /// as the picture and blurred — with a spinner, and the plugin downloads the full size
-    /// (`part-clicked`): the viewer swaps to it when the message comes with it
-    /// ([`Self::update_viewer`]). A video's (`play`) goes to the plugin: it plays it, and so does
-    /// an advertisement's picture (part 5): it opens the sponsor's page.
-    pub(in crate::ui::conversation) fn click_picture(
-        &mut self,
-        message: &str,
-        part: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self
-            .messages
-            .get(message)
-            .is_some_and(|message| message.sponsored.is_some())
-        {
-            return self.emit(UiEvent::PartClicked((message.to_string(), part as u32)), cx);
-        }
-        let mut pictures = Vec::new();
-        let mut clicked = None;
-        let mut preview = None;
-        for id in &self.order {
-            for (ix, spec) in self.messages[id].parts.iter().enumerate() {
-                let spec = match spec {
-                    MessagePart::Image(spec) | MessagePart::Sticker(spec) => spec,
-                    // The downloaded videos and GIFs among them (part 4): the viewer plays them.
-                    MessagePart::Video(video) if video.kind != VideoKind::Round => {
-                        if let Some(path) = self.allowed_path(video.path.as_ref(), cx) {
-                            let poster = self
-                                .allowed_path(video.poster.path.as_ref(), cx)
-                                .map(ImageSource::File);
-                            pictures.push(MediaItem::Video(VideoItem {
-                                path: Some(path),
-                                poster,
-                                duration: video.duration,
-                                gif: video.kind == VideoKind::Gif,
-                            }));
-                        }
-                        continue;
-                    }
-                    _ => continue,
-                };
-                if spec.play {
-                    continue;
-                }
-                let this = id == message && ix == part;
-                let full = self.allowed_path(spec.full.as_ref(), cx);
-                let path = self.allowed_path(spec.path.as_ref(), cx);
-                let source = match (full.clone().or(path.clone()), &spec.preview) {
-                    (Some(path), _) => ImageSource::File(path),
-                    (None, Some(bytes)) if this => {
-                        preview = Some((bytes.clone(), spec.width, spec.height));
-                        image_popup::conversation_picture(
-                            pictures.len(),
-                            "image/jpeg",
-                            bytes.as_slice().into(),
-                        )
-                    }
-                    _ => continue,
-                };
-                if this {
-                    clicked = Some((pictures.len(), full.is_none(), path.is_some()));
-                }
-                pictures.push(MediaItem::Picture(source));
-            }
-        }
-        let Some((index, waiting, shows_path)) = clicked else {
-            return self.emit(UiEvent::PartClicked((message.to_string(), part as u32)), cx);
-        };
-        if waiting {
-            self.emit(UiEvent::PartClicked((message.to_string(), part as u32)), cx);
-        }
-        let viewer = waiting.then(|| (message.to_string(), part, shows_path));
-        let Some((bytes, width, height)) = preview else {
-            return self.open_viewer(pictures, index, viewer, window, cx);
-        };
-        // Only the preview: made large and blurred off the window's thread, then the viewer opens.
-        let blurred = cx
-            .background_executor()
-            .spawn(async move { blurred_preview(&bytes, width, height) });
-        cx.spawn_in(window, async move |this, cx| {
-            let blurred = blurred.await;
-            this.update_in(cx, |this, window, cx| {
-                if let Some(data) = blurred {
-                    pictures[index] = MediaItem::Picture(image_popup::conversation_picture(
-                        index,
-                        "image/jpeg",
-                        data.into(),
-                    ));
-                }
-                this.open_viewer(pictures, index, viewer, window, cx)
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    /// Opens the viewer on the `index`th of `pictures` (and videos); `waiting` — that picture's
-    /// full size is on the way (the message, the part, whether its file is shown): a spinner until
-    /// it comes.
-    fn open_viewer(
-        &mut self,
-        pictures: Vec<MediaItem>,
-        index: usize,
-        waiting: Option<(String, usize, bool)>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let popup = image_popup::show_media(pictures, index, window, cx);
-        let Some((message, part, shows_path)) = waiting else {
-            return;
-        };
-        if let Some(popup) = popup {
-            popup.update(cx, |popup, cx| popup.set_loading(index, true, cx));
-            self.viewer = Some(Viewer {
-                popup: popup.downgrade(),
-                message,
-                part,
-                index,
-                shows_path,
-            });
-            // The full size may have come while the preview was made.
-            self.update_viewer(cx);
-        }
-    }
-
     /// A picture's file the plugin may show.
     pub(in crate::ui::conversation) fn allowed_path(
         &self,
@@ -1006,43 +876,6 @@ impl Conversation {
     ) -> Option<PathBuf> {
         let path = PathBuf::from(path?);
         crate::images::allowed(&self.plugin, &path, cx).then_some(path)
-    }
-
-    /// Messages were put: the viewer waiting for a picture's full size swaps to it (to its file
-    /// while the full size is still on the way).
-    fn update_viewer(&mut self, cx: &mut Context<Self>) {
-        let Some(viewer) = &self.viewer else {
-            return;
-        };
-        let Some(popup) = viewer.popup.upgrade() else {
-            self.viewer = None;
-            return;
-        };
-        let spec = match self
-            .messages
-            .get(&viewer.message)
-            .and_then(|message| message.parts.get(viewer.part))
-        {
-            Some(MessagePart::Image(spec) | MessagePart::Sticker(spec)) => spec.clone(),
-            _ => return,
-        };
-        let index = viewer.index;
-        if let Some(full) = self.allowed_path(spec.full.as_ref(), cx) {
-            popup.update(cx, |popup, cx| {
-                popup.replace_picture(index, ImageSource::File(full), cx);
-                popup.set_loading(index, false, cx);
-            });
-            self.viewer = None;
-        } else if !viewer.shows_path
-            && let Some(path) = self.allowed_path(spec.path.as_ref(), cx)
-        {
-            popup.update(cx, |popup, cx| {
-                popup.replace_picture(index, ImageSource::File(path), cx)
-            });
-            if let Some(viewer) = &mut self.viewer {
-                viewer.shows_path = true;
-            }
-        }
     }
 
     fn click_file(&mut self, message: &str, part: usize, cx: &mut Context<Self>) {

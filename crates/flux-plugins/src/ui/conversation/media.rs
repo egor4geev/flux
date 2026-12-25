@@ -38,7 +38,6 @@
 /// The structs, one per file.
 mod structs {
     pub(super) mod media_state;
-    pub(super) mod waiting_viewer;
 }
 /// Methods, trait implementations and free functions.
 mod implementations {
@@ -52,4 +51,3 @@ pub(super) use crate::model::conversation::media::ROUND_SIDE;
 use implementations::controls::{draw_frame, pause_glyph, play_glyph, ring, speed_pill};
 use implementations::now_playing::set_now_playing;
 pub(super) use structs::media_state::Media;
-use structs::waiting_viewer::WaitingViewer;

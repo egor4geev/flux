@@ -10,7 +10,8 @@ use gpui::{Bounds, Entity, FocusHandle, ListState, Pixels, SharedString, Subscri
 use crate::base::prompt_input::PromptInput;
 use crate::base::selection::{self, Selection};
 use crate::model::conversation::view::TranscriptOverlay;
-use crate::ui::conversation::view::{Code, Menu, Sight, Viewer};
+use crate::ui::conversation::view::{Code, Menu, Sight};
+use crate::ui::conversation::viewer::Viewer;
 use crate::ui::conversation::{media, panel, poll, reactions, selecting, suggest};
 
 pub struct Conversation {
@@ -66,7 +67,7 @@ pub struct Conversation {
     pub(in crate::ui::conversation::view) drawn: selection::Drawn,
     /// Frames drawn: the texts of a frame replace those of the frame before.
     pub(in crate::ui::conversation::view) frame: u64,
-    pub(in crate::ui::conversation::view) viewer: Option<Viewer>,
+    pub(in crate::ui::conversation) viewer: Option<Viewer>,
     /// Where the field was drawn last: its menu from the keyboard opens there.
     pub(in crate::ui::conversation) field_bounds: Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
     pub(in crate::ui::conversation::view) menu: Option<Menu>,

@@ -7,7 +7,7 @@ use futures::channel::mpsc;
 use gpui::{AnyWindowHandle, Bounds, Pixels, SharedString, Task};
 
 use crate::model::conversation::media::{Playing, Sightings, Video, Voice};
-use crate::ui::conversation::media::WaitingViewer;
+use crate::ui::conversation::viewer::WaitingViewer;
 
 /// The players of one conversation's media.
 pub(in crate::ui::conversation) struct Media {
@@ -41,7 +41,7 @@ pub(in crate::ui::conversation) struct Media {
     /// a message put in the place with the same file takes its player (a sent message's temporary
     /// id becoming the server's: the animation goes on, not from its start), else they go.
     pub(in crate::ui::conversation::media) orphans: Vec<(u64, Playing)>,
-    pub(in crate::ui::conversation::media) viewer: Option<WaitingViewer>,
+    pub(in crate::ui::conversation) viewer: Option<WaitingViewer>,
     /// The players tell of changes on their threads: the conversation hears them through this.
     pub(in crate::ui::conversation::media) changes: Option<mpsc::UnboundedSender<()>>,
     pub(in crate::ui::conversation::media) _listen: Option<Task<()>>,

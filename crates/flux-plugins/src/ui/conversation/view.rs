@@ -71,7 +71,6 @@ mod structs {
     pub(super) mod look;
     pub(super) mod menu;
     pub(super) mod sight;
-    pub(super) mod viewer;
 }
 /// Methods, trait implementations and free functions.
 mod implementations {
@@ -116,6 +115,5 @@ pub use structs::conversation::Conversation;
 use structs::look::Look;
 use structs::menu::Menu;
 use structs::sight::Sight;
-use structs::viewer::Viewer;
 
 pub(super) use crate::model::conversation::view::{civil_date, fit, local_seconds, message_text};

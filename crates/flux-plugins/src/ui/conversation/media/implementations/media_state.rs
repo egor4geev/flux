@@ -75,7 +75,7 @@ impl Media {
     }
 
     /// A media file the plugin may play: in its folders, as its pictures.
-    pub(in crate::ui::conversation::media) fn allowed(
+    pub(in crate::ui::conversation) fn allowed(
         &self,
         path: Option<&str>,
         cx: &mut App,

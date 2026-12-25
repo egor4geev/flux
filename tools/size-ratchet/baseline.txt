@@ -180,7 +180,7 @@ fn	197	crates/flux-plugins/src/ui/conversation/media/implementations/media_state
 fn	183	crates/flux-plugins/src/ui/conversation/media/implementations/media_state.rs	Media::render_voice
 fn	104	crates/flux-plugins/src/ui/conversation/pinned/implementations/conversation.rs	Conversation::render_pinned_bar
 fn	133	crates/flux-plugins/src/ui/conversation/poll/implementations/conversation.rs	Conversation::render_poll
-file	3201	crates/flux-plugins/src/ui/conversation/view/implementations/conversation.rs
+file	3034	crates/flux-plugins/src/ui/conversation/view/implementations/conversation.rs
 fn	167	crates/flux-plugins/src/ui/conversation/view/implementations/conversation.rs	<Conversation as Render>::render
 fn	129	crates/flux-plugins/src/ui/conversation/view/implementations/conversation.rs	Conversation::apply
 fn	343	crates/flux-plugins/src/ui/conversation/view/implementations/conversation.rs	Conversation::render_composer

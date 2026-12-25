@@ -39,6 +39,7 @@ mod ui {
         pub mod selecting;
         pub mod suggest;
         pub mod view;
+        pub mod viewer;
     }
     pub mod dialog;
     pub mod form;

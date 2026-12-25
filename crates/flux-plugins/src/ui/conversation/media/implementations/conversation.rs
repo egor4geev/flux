@@ -15,14 +15,12 @@ use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, Theme};
 use crate::i18n::tr;
 use crate::media::image_memory::Tally;
-use crate::media::image_popup::{MediaItem, VideoItem};
-use crate::media::image_view::ImageSource;
 use crate::media::now_playing;
 use crate::model::conversation::media::{
     VOLUME_KNOB, Video, Voice, clock, knob_at, next_speed, short_error, sound_parts, step_in, who,
 };
 use crate::ui::conversation::media::{
-    NowPlaying, WaitingViewer, pause_glyph, play_glyph, set_now_playing, speed_pill,
+    NowPlaying, pause_glyph, play_glyph, set_now_playing, speed_pill,
 };
 use crate::ui::conversation::view::Conversation;
 
@@ -373,6 +371,14 @@ impl Conversation {
         cx.notify();
     }
 
+    /// The viewer's video takes the sound: a voice message pauses, a round one is muted.
+    pub(in crate::ui::conversation) fn give_sound_away(&mut self, cx: &mut Context<Self>) {
+        if let Some(voice) = &self.media.voice {
+            voice.player.pause();
+        }
+        self.quiet_round(cx);
+    }
+
     /// The round message with sound goes back to its small muted loop.
     fn quiet_round(&mut self, cx: &mut Context<Self>) {
         if let Some((message, part)) = self.media.loud.take() {
@@ -382,80 +388,6 @@ impl Conversation {
             self.media.loud_paused = false;
             cx.notify();
         }
-    }
-
-    /// Opens the media viewer on a video or a GIF among the feed's pictures and videos; one not
-    /// downloaded opens at once on its poster with a spinner, the plugin downloads it, and the
-    /// viewer plays it when it comes ([`Self::media_put`]).
-    fn open_media_viewer(
-        &mut self,
-        message: &str,
-        part: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let mut items = Vec::new();
-        let mut clicked = None;
-        for id in &self.order {
-            for (index, found) in self.messages[id].parts.iter().enumerate() {
-                let this = id == message && index == part;
-                let item = match found {
-                    MessagePart::Image(spec) if !spec.play => {
-                        let full = self.allowed_path(spec.full.as_ref(), cx);
-                        let path = self.allowed_path(spec.path.as_ref(), cx);
-                        match full.or(path) {
-                            Some(path) => MediaItem::Picture(ImageSource::File(path)),
-                            None => continue,
-                        }
-                    }
-                    MessagePart::Video(spec) if spec.kind != VideoKind::Round => {
-                        let path = self.media.allowed(spec.path.as_deref(), cx);
-                        if path.is_none() && !this {
-                            continue;
-                        }
-                        MediaItem::Video(VideoItem {
-                            path,
-                            poster: self
-                                .allowed_path(spec.poster.path.as_ref(), cx)
-                                .map(ImageSource::File),
-                            duration: spec.duration,
-                            gif: spec.kind == VideoKind::Gif,
-                        })
-                    }
-                    _ => continue,
-                };
-                if this {
-                    clicked = Some(items.len());
-                }
-                items.push(item);
-            }
-        }
-        let Some(index) = clicked else {
-            return;
-        };
-        let waiting = matches!(&items[index], MediaItem::Video(video) if video.path.is_none());
-        if waiting {
-            self.emit(UiEvent::PartClicked((message.to_string(), part as u32)), cx);
-        }
-        // The viewer's video takes the sound.
-        if let Some(voice) = &self.media.voice {
-            voice.player.pause();
-        }
-        self.quiet_round(cx);
-        let popup = crate::media::image_popup::show_media(items, index, window, cx);
-        self.media.viewer = match (waiting, popup) {
-            (true, Some(popup)) => {
-                popup.update(cx, |popup, cx| popup.set_loading(index, true, cx));
-                Some(WaitingViewer {
-                    popup: popup.downgrade(),
-                    message: message.to_string(),
-                    part,
-                    index,
-                })
-            }
-            _ => None,
-        };
-        cx.notify();
     }
 
     // --- Changes ---
