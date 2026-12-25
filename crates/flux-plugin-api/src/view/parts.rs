@@ -41,7 +41,8 @@ pub fn footer(id: &str, children: impl IntoIterator<Item = Element>) -> Element 
     row(id, children).look(Look::Footer)
 }
 
-/// A frame around the children with lines between them: [`setting`]s, facts.
+/// A frame around the children with lines between them: [`setting`]s, facts. With the icon `warning`
+/// or `error` it is a notice: what is wrong, a button at the right.
 pub fn group(id: &str, children: impl IntoIterator<Item = Element>) -> Element {
     column(id, children).look(Look::Group)
 }

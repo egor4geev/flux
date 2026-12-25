@@ -105,7 +105,7 @@ pub(crate) use implementations::bindings::{
     CancelEdit, ClearSelection, CopySelection, FormatBold, FormatItalic, FormatLink,
     FormatMonospace, FormatSpoiler, FormatStrikethrough, SelectAllMessages, Send, ShowFieldMenu,
 };
-pub(super) use implementations::composer::FIELD_INSET;
+pub(super) use implementations::composer::{FIELD_EDGE, FIELD_INSET};
 pub use implementations::file_access::{open_with_system, reveal_path};
 use implementations::links::link_dialog;
 pub(super) use implementations::links::rich_runs;

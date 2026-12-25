@@ -29,6 +29,9 @@ const SEND: f32 = 30.;
 /// The field's inset from the feed's edges: its text stands on the feed's column.
 pub(in crate::ui::conversation) const FIELD_INSET: f32 = COLUMN_PADDING - 10.;
 
+/// How far the field, and what stands over it, keeps from the edges of a narrow conversation.
+pub(in crate::ui::conversation) const FIELD_EDGE: f32 = 10.;
+
 impl Conversation {
     /// The message field: the strip of what is answered or edited, the files, the text, the row of
     /// buttons under it.
@@ -98,7 +101,7 @@ impl Conversation {
                 .flex_none()
                 .flex()
                 .justify_center()
-                .px(px(FIELD_INSET))
+                .px(px(FIELD_EDGE))
                 .pb(px(12.))
                 .pt(px(4.))
                 .child(ui::focus_field(field, "fg-composer-ring", focused, ui))

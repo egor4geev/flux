@@ -73,15 +73,16 @@ impl Element {
         self
     }
 
-    /// An icon before a text, in a [`setting`], over a [`middle`] (API 0.12): a built-in name,
-    /// `file:<name>`, or an SVG of the plugin.
+    /// An icon before a text (in the text's tone), in a [`setting`], over a [`middle`] (API 0.12):
+    /// a built-in name, `file:<name>`, or an SVG of the plugin. `warning` or `error` on a [`group`]
+    /// makes it a notice.
     pub fn icon(mut self, icon: &str) -> Self {
         self.style.icon = Some(icon.to_string());
         self
     }
 
     /// The element's width in points (API 0.12): a [`pane`]'s, a [`page`]'s at most, a field's in a
-    /// [`setting`], a board's column.
+    /// [`setting`], a board's column, the side of a [`qr`] code.
     pub fn width(mut self, width: u32) -> Self {
         self.style.width = Some(width);
         self

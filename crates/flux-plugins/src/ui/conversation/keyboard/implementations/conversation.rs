@@ -9,7 +9,7 @@ use crate::base::{components as ui, motion};
 use crate::ui::conversation::keyboard::{
     BUTTON_HEIGHT, BUTTON_PADDING_X, GAP, reply_keyboard_shows, row_widths,
 };
-use crate::ui::conversation::view::{COLUMN_WIDTH, Conversation, FIELD_INSET};
+use crate::ui::conversation::view::{COLUMN_WIDTH, Conversation, FIELD_EDGE, FIELD_INSET};
 
 /// The strip in place of the field.
 const STRIP_HEIGHT: f32 = 50.;
@@ -93,7 +93,7 @@ impl Conversation {
                 .w_full()
                 .flex()
                 .justify_center()
-                .px(px(FIELD_INSET))
+                .px(px(FIELD_EDGE))
                 .pt(px(6.))
                 .child(
                     div()

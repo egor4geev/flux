@@ -11,7 +11,7 @@ use gpui::{
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::UiColors;
 use crate::ui::conversation::view::{
-    COLUMN_WIDTH, Conversation, FIELD_INSET, drag_listener, loading_pill, window_active,
+    COLUMN_WIDTH, Conversation, FIELD_EDGE, FIELD_INSET, drag_listener, loading_pill, window_active,
 };
 
 const CARD_RADIUS: f32 = 13.;
@@ -50,7 +50,7 @@ impl Conversation {
             div()
                 .flex_none()
                 .w_full()
-                .px(px(FIELD_INSET))
+                .px(px(FIELD_EDGE))
                 .pb(px(8.))
                 .child(
                     div()

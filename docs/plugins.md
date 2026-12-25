@@ -1111,16 +1111,18 @@ builders of `view` make them, and Flux draws them as in its own windows, in ever
 | `pane`, `page` | A side with a list or the sections; a page that scrolls, in the middle of its room. |
 | `bar`, `footer` | A strip under the header — a search, a choice; a strip at the bottom, a line over it. |
 | `navigation`, `segments`, `chips` | Buttons to choose with: the window's sections, one of a few, small filters. The `primary()` one is chosen. |
-| `group`, `setting` | A frame of settings; a line of it: what it is, then its controls at the right. |
+| `group`, `setting` | A frame of settings; a line of it: what it is, then its controls at the right. A group with the icon `warning` or `error` is a notice. |
 | `card`, `choice_card` | A framed block to press; one of several to choose from. |
 | `middle`, `landscape` | Nothing here yet, a step of a setup: in the middle of its room, plain or over Flux's landscape. |
 | `title`, `heading`, `note`, `status` | A page's title, a group's, an explanation, a state with its dot. |
 | `search_field`, `name_field`, `paper` | A search with ×; a page's title and its text to edit, without frames. |
 
 - `Element::look`, `icon` and `width` set the same on any element: an icon before a text or over a
-  `middle`, the width of a side, a field, a board's column or an avatar (a small one first in a row
-  stands at the first line of the words beside it). A look that the element's kind
+  `middle`, the width of a side, a field, a board's column, a QR code or an avatar (a small one first
+  in a row stands at the first line of the words beside it). A look that the element's kind
   doesn't have is ignored.
+- In a narrow large window the last `pane` of three columns gives way to the page: first it gets
+  narrower, then it hides.
 - `Button::look` — `Look::Quiet` (no frame), `Danger`, `Link`, `Menu` (⌄ after the label;
   with `primary()` it names what the window shows), `Chips` (a filter that stands alone in a strip).
   `Look::Status` on a `menu_badge` — a neutral button with the state's dot.
