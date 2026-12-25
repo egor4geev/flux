@@ -43,7 +43,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     // The commit panel and its window.
     (
         "There are no conflicts: the operation can go on",
-        "Конфликты разрешены, можно продолжать",
+        "Конфликтов нет, можно продолжать",
     ),
     ("Renamed", "Переименован"),
     ("Not tracked", "Не отслеживается"),

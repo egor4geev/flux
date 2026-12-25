@@ -4,18 +4,45 @@ use std::path::Path;
 use std::sync::Arc;
 
 use flux_core::{Rope, TextChange};
-use flux_syntax::{HighlightMap, HighlightSpan, Language, Syntax, language_for_path};
+use flux_syntax::{
+    HighlightMap, HighlightSpan, Language, Syntax, language_by_name, language_for_path,
+};
 
 use crate::model::highlighter::{Highlighter, MAX_HIGHLIGHT_BYTES};
 use flux_base::i18n::{tr, trf};
 use flux_base::theme::Theme;
+
+/// Resolves a document's language by path, falling back to C++ for extensionless C++ standard
+/// library headers (`<vector>`, `<string>`, …) that declare the Emacs `-*- C++ -*-` mode line.
+fn detect_language(path: Option<&Path>, text: &Rope) -> Option<Arc<Language>> {
+    let path = path?;
+    if let Some(language) = language_for_path(path) {
+        return Some(language);
+    }
+    if path.extension().is_none() && has_cpp_mode_line(text) {
+        return language_by_name("cpp");
+    }
+    None
+}
+
+/// Maximum characters inspected on line 0 when looking for an Emacs `-*- C++ -*-` mode line
+/// (guards against huge single-line extensionless files).
+const MODE_LINE_MAX_CHARS: usize = 200;
+
+fn has_cpp_mode_line(text: &Rope) -> bool {
+    let Some(first) = text.get_line(0) else {
+        return false;
+    };
+    let prefix: String = first.chars().take(MODE_LINE_MAX_CHARS).collect();
+    prefix.to_ascii_lowercase().contains("-*- c++ -*-")
+}
 
 impl Highlighter {
     /// The language is determined by the path; an unnamed document and files larger than
     /// [`MAX_HIGHLIGHT_BYTES`] have no highlighting.
     pub fn new(path: Option<&Path>, text: &Rope) -> Self {
         let generation = flux_syntax::generation();
-        let language = path.and_then(language_for_path);
+        let language = detect_language(path, text);
         let syntax = language
             .clone()
             .filter(|_| text.len_bytes() <= MAX_HIGHLIGHT_BYTES)
@@ -36,6 +63,11 @@ impl Highlighter {
     /// The document's syntax trees (the root tree and any embedded injection layers).
     pub fn syntax(&self) -> Option<&Syntax> {
         self.syntax.as_ref()
+    }
+
+    /// The document's language id (`"c"`, `"cpp"`, `"rust"`, …), if known.
+    pub fn language_name(&self) -> Option<&str> {
+        self.language.as_deref().map(|language| language.name())
     }
 
     /// The language of the tree and its nodes (the memory report); `None` without a syntax.
@@ -68,7 +100,7 @@ impl Highlighter {
     /// The document got a path ("Save As"). If the language changed, the syntax is set up anew;
     /// `true` means a parse is needed.
     pub fn set_path(&mut self, path: &Path, text: &Rope) -> bool {
-        if language_for_path(path) == self.language {
+        if detect_language(Some(path), text) == self.language {
             return false;
         }
         *self = Self::new(Some(path), text);
@@ -83,7 +115,7 @@ impl Highlighter {
             return false;
         }
         self.generation = generation;
-        if path.and_then(language_for_path) == self.language {
+        if detect_language(path, text) == self.language {
             // The same language, but one it embeds may have come or gone.
             let Some(syntax) = &mut self.syntax else {
                 return false;
@@ -166,5 +198,46 @@ mod tests {
         let text = Rope::from_str("fn main() {}\n");
         let h = Highlighter::new(Some(Path::new("/a/main.rs")), &text);
         assert!(h.highlight_lines(&text, 0..2).is_empty());
+    }
+
+    #[test]
+    fn extensionless_cpp_stdlib_headers_detect_cpp_from_mode_line() {
+        use flux_syntax::{GrammarSource, LanguageConfig, Precedence};
+        flux_syntax::register(
+            "test.cpp-mode-line",
+            vec![LanguageConfig {
+                name: "cpp".into(),
+                display_name: "C++".into(),
+                extensions: vec!["cpp".into()],
+                file_names: Vec::new(),
+                file_patterns: Vec::new(),
+                aliases: Vec::new(),
+                grammar: GrammarSource::Builtin("json".into()),
+                highlights: String::new(),
+                injections: String::new(),
+                precedence: Precedence::LastPattern,
+            }],
+        );
+        let header = Rope::from_str("// -*- C++ -*-\nnamespace std { class vector {}; }\n");
+        let h = Highlighter::new(Some(Path::new("/usr/include/c++/v1/vector")), &header);
+        assert_eq!(h.status(), "C++");
+
+        let plain = Rope::from_str("just notes\n");
+        let h_plain = Highlighter::new(Some(Path::new("/tmp/README")), &plain);
+        assert_eq!(h_plain.status(), "Plain Text");
+
+        // An explicit unknown extension is not overridden by a mode line.
+        let h_txt = Highlighter::new(Some(Path::new("/tmp/notes.txt")), &header);
+        assert_eq!(h_txt.status(), "Plain Text");
+
+        // Mode line past the 200-char prefix on a huge single line is ignored.
+        let far = Rope::from_str(&format!(
+            "{} // -*- C++ -*-",
+            "x".repeat(MODE_LINE_MAX_CHARS)
+        ));
+        let h_far = Highlighter::new(Some(Path::new("/tmp/huge")), &far);
+        assert_eq!(h_far.status(), "Plain Text");
+
+        flux_syntax::unregister("test.cpp-mode-line");
     }
 }

@@ -200,4 +200,50 @@ mod tests {
         assert!(!more);
         assert_eq!(final_sel.primary(), flux_core::Range::point(21));
     }
+
+    #[test]
+    fn auto_pairs_inside_active_snippet_stop_preserve_tab_advance() {
+        // Snippet `call($1, $2)$0`: type `"hi"` and `(x)` with auto-pairing inside `$1`, then Tab.
+        let (mut text, mut sel, session) = accept_snippet("call", 0, 4, "call($1, $2)$0", "    ");
+        assert_eq!(text, "call(, )");
+        let mut session = session.expect("snippet session");
+
+        for ch in ["\"", "h", "i", "\""] {
+            let tx = crate::pairs::type_pair(&text, &sel, ch, Some("cpp"), None)
+                .unwrap_or_else(|| edit::insert_text(&text, &sel, ch));
+            if !tx.changes.is_empty() {
+                tx.changes.apply(&mut text);
+                session.apply_changes(&tx.changes);
+            }
+            sel = tx.selection.unwrap();
+            assert!(session.contains_selection(&sel), "after typing {ch:?}");
+        }
+        assert_eq!(text, "call(\"hi\", )");
+
+        // Tab jumps cleanly to `$2`.
+        let (next_sel, more) = session.advance(text.len_chars()).unwrap();
+        assert!(more);
+        sel = next_sel;
+        assert_eq!(sel.primary(), flux_core::Range::point(11));
+
+        // Type `(1)` with auto-pair + skip inside `$2`, then Tab to `$0`.
+        for ch in ["(", "1", ")"] {
+            let tx = crate::pairs::type_pair(&text, &sel, ch, Some("cpp"), None)
+                .unwrap_or_else(|| edit::insert_text(&text, &sel, ch));
+            if !tx.changes.is_empty() {
+                tx.changes.apply(&mut text);
+                session.apply_changes(&tx.changes);
+            }
+            sel = tx.selection.unwrap();
+            assert!(session.contains_selection(&sel), "after typing {ch:?}");
+        }
+        assert_eq!(text, "call(\"hi\", (1))");
+
+        let (final_sel, more) = session.advance(text.len_chars()).unwrap();
+        assert!(!more);
+        assert_eq!(
+            final_sel.primary(),
+            flux_core::Range::point(text.len_chars())
+        );
+    }
 }

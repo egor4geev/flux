@@ -101,16 +101,6 @@ pub(in crate::ui::scrollbar) fn block_marks(
             lines: lines.clone(),
             target: target(lines.start),
         })
-        .chain(
-            decorations
-                .boundaries
-                .iter()
-                .map(|&(line, color)| LineMark {
-                    kind: MarkKind::Block(color),
-                    lines: line..line,
-                    target: target(line),
-                }),
-        )
         .collect()
 }
 

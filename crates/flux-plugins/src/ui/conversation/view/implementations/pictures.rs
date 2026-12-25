@@ -7,11 +7,11 @@ use gpui::{AnyElement, App, FontWeight, ObjectFit, Window, div, img, px};
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, Theme, UiColors};
 
-pub(in crate::ui::conversation) const PICTURE_RADIUS: f32 = 8.;
+pub(in crate::ui::conversation) const PICTURE_RADIUS: f32 = 9.;
 
 /// A picture at `size` (logical pixels): its file decoded at that size, the blurred preview until
 /// then, or a dim box; the download's progress over it; a video's ▶ in the middle and its label
-/// (the length, "GIF") in a pill at the top-left corner — at the bottom's middle of a round one,
+/// (the length, "GIF") in a pill at the lower right corner — at the bottom's middle of a round one,
 /// whose box is a square. Shared with the window's `image` element and the gallery.
 pub fn render_picture(
     spec: &ImageSpec,
@@ -45,22 +45,8 @@ pub fn render_picture(
             .as_ref()
             .and_then(|bytes| crate::images::preview(bytes, size.0, size.1, view, cx))
     });
-    // Over the picture, white on a dark glass in both themes, as a player's controls.
-    let shade = |alpha: f32| gpui::black().opacity(alpha);
     let label = spec.label.as_deref().map(|label| {
-        let pill = div()
-            .absolute()
-            .h(px(18.))
-            .px(px(6.))
-            .flex()
-            .items_center()
-            .rounded_full()
-            .bg(shade(0.55))
-            .text_size(px(theme::TEXT_XS))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(gpui::white())
-            .whitespace_nowrap()
-            .child(label.replace('\n', " "));
+        let label = label.replace('\n', " ");
         match round {
             true => div()
                 .absolute()
@@ -69,12 +55,12 @@ pub fn render_picture(
                 .bottom(px((size.1 * 0.08).max(6.)))
                 .flex()
                 .justify_center()
-                .child(pill.relative()),
-            false => pill.top(px(6.)).left(px(6.)),
+                .child(picture_pill(label).relative().right_0().bottom_0()),
+            false => picture_pill(label),
         }
     });
     let play = (spec.play && spec.progress.is_none()).then(|| {
-        let side = (size.0.min(size.1) * 0.28).clamp(26., 48.);
+        let side = (size.0.min(size.1) * 0.4).clamp(26., 42.);
         div()
             .absolute()
             .inset_0()
@@ -85,7 +71,7 @@ pub fn render_picture(
                 div()
                     .size(px(side))
                     .rounded_full()
-                    .bg(shade(0.45))
+                    .bg(gpui::black().opacity(0.5))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -138,7 +124,27 @@ pub fn render_picture(
         .into_any_element()
 }
 
-/// An avatar `size` across: the picture, or the initials on the avatar color.
+/// A video's length, "GIF": white on a dark glass in both themes, as a player's controls, at the
+/// lower right corner of a picture.
+pub(in crate::ui::conversation) fn picture_pill(label: String) -> gpui::Div {
+    div()
+        .absolute()
+        .right(px(8.))
+        .bottom(px(8.))
+        .h(px(19.))
+        .px(px(7.))
+        .flex()
+        .items_center()
+        .rounded_full()
+        .bg(gpui::black().opacity(0.6))
+        .text_size(px(theme::TEXT_XS))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(gpui::white())
+        .whitespace_nowrap()
+        .child(label)
+}
+
+/// An avatar `size` across: the picture, or the initials in the person's color on a tint of it.
 pub fn render_avatar(
     spec: &AvatarSpec,
     size: f32,
@@ -147,6 +153,7 @@ pub fn render_avatar(
     window: &mut Window,
     cx: &mut App,
 ) -> gpui::Div {
+    let ui = Theme::ui(cx);
     let scale = window.scale_factor();
     let device = (size * scale).ceil() as u32;
     let picture = spec
@@ -161,12 +168,12 @@ pub fn render_avatar(
         .size(px(size))
         .rounded_full()
         .overflow_hidden()
-        .bg(theme::avatar_color(spec.color))
+        .bg(theme::person_fill(spec.color, ui))
         .flex()
         .items_center()
         .justify_center()
-        .text_color(gpui::white())
-        .text_size(px((size * 0.4).round()))
+        .text_color(theme::person_color(spec.color, ui))
+        .text_size(px((size * 0.38).round()))
         .font_weight(FontWeight::SEMIBOLD)
         .map(|avatar| match picture {
             // A pixel radius: gpui clips a picture by its own corners, not by its parent's.

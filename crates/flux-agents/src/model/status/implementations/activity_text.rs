@@ -5,7 +5,7 @@ use flux_agent::{EntryKind, PendingKind, Session, ToolCall, ToolState};
 use crate::model::status::{
     Glance, GlanceState, Line, Phrase, Tone, clip, compact_elapsed, glance, turn_stopped,
 };
-use crate::transcript::first_line;
+use crate::model::transcript::{first_line, tool_display_name};
 use flux_base::i18n::{tr, trf, trn};
 
 /// A command's text in a phrase, at most.
@@ -149,7 +149,7 @@ fn doing(model: &Session) -> String {
             ToolCall::WebSearch { .. } => tr("Searching the web").to_string(),
             ToolCall::WebFetch { url } => trf("Reading {0}", &[&host(url)]),
             ToolCall::Subagent { description, .. } => trf("Agent: {0}", &[description]),
-            _ => trf("Running {0}", &[&tool.name]),
+            _ => trf("Running {0}", &[&tool_display_name(&tool.name)]),
         };
     }
     match model.entries.last().map(|entry| &entry.kind) {

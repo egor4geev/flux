@@ -16,7 +16,7 @@ use crate::base::agent_registry;
 use crate::base::prompt_input::{PromptInput, PromptInputEvent};
 use crate::base::region_guard;
 use crate::frame::ui::start_screen::{
-    AgentTask, ProjectRow, Sending, Shelf, StartPage, StartPageEvent, Stop,
+    AgentTask, PageWindow, ProjectRow, Sending, Shelf, StartPage, StartPageEvent, Stop,
 };
 use crate::i18n::{tr, trf};
 use crate::project::{popup::head_branch, recent};
@@ -61,6 +61,7 @@ impl StartPage {
             store,
             others: Vec::new(),
             over_window: false,
+            windows: Vec::new(),
             field,
             project: None,
             agent: None,
@@ -95,9 +96,10 @@ impl StartPage {
         self.refresh(cx);
     }
 
-    /// Whether there is a project or tabs under the page.
-    pub(crate) fn set_over_window(&mut self, over_window: bool) {
+    /// Whether there is a project or tabs under the page, and the plugins' windows it opens.
+    pub(crate) fn set_surroundings(&mut self, over_window: bool, windows: Vec<PageWindow>) {
         self.over_window = over_window;
+        self.windows = windows;
     }
 
     pub(in crate::frame::ui::start_screen) fn focus_field(

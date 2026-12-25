@@ -14,7 +14,7 @@
 //!     .start()?;
 //! ```
 
-pub use crate::host::agent::{Attachment, SessionSpec};
+pub use crate::host::agent::{Attachment, OpenChat, SessionSpec};
 
 use crate::host::agent as raw;
 
@@ -85,6 +85,19 @@ impl Session {
     pub fn spec(&self) -> &SessionSpec {
         &self.0
     }
+}
+
+/// The chats open in this window (API 0.12), in the order of their tabs: their titles, never their
+/// texts. Empty without the `agent` permission.
+pub fn open_chats() -> Vec<OpenChat> {
+    raw::open_chats()
+}
+
+/// Puts `text` at the end of a chat's field and brings the chat forward (API 0.12); the user reads
+/// it, edits it and sends it themselves. Fails when the chat is closed already, or without the
+/// `agent` permission.
+pub fn add_to_draft(chat: &str, text: &str) -> Result<(), String> {
+    raw::add_to_draft(chat, text)
 }
 
 #[cfg(test)]

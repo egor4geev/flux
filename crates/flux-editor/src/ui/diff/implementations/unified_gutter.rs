@@ -4,7 +4,7 @@ use gpui::{
     px, size,
 };
 
-use crate::model::diff::UnifiedLine;
+use crate::model::diff::{DiffModel, UnifiedLine};
 use crate::ui::diff::UnifiedGutter;
 use flux_base::theme::{self, UiColors};
 
@@ -18,15 +18,21 @@ const INSET: f32 = 9.;
 const SIGN: f32 = 16.;
 
 impl UnifiedGutter {
-    /// The width of a column in a text of `lines` lines.
-    pub(in crate::ui::diff) fn column(lines: u32) -> f32 {
+    /// The width of a column of the numbers of `model`'s texts.
+    pub(in crate::ui::diff) fn column(model: &DiffModel) -> f32 {
+        let lines = model.old_lines.max(model.new_lines);
         let digits = lines.to_string().len() as f32;
         COLUMN.max(digits * theme::font_size() * 0.62 + INSET + 4.)
     }
 
+    /// The width of the gutter: two columns of numbers, `column` wide each, and the signs.
+    pub(in crate::ui::diff) fn width(column: f32) -> f32 {
+        column * 2. + SIGN
+    }
+
     /// Follows the text's scroll: it is painted after the text, by the rows of this frame.
     pub(in crate::ui::diff) fn render(self) -> impl IntoElement {
-        let width = self.column * 2. + SIGN;
+        let width = Self::width(self.column);
         canvas(
             |_, _, _| (),
             move |bounds, (), window, cx| {
@@ -60,12 +66,17 @@ impl UnifiedGutter {
         }
         for index in layout.shown_lines() {
             if let Some(line) = self.unified.lines.get(index) {
-                let area = row(layout.line_top(index), 1);
+                let top = layout.line_top(index);
+                let area = Bounds::from_corners(
+                    point(bounds.left(), top),
+                    point(bounds.right(), layout.line_bottom(index)),
+                );
                 self.paint_line(line, area, window, cx);
             }
         }
     }
 
+    /// The numbers and the sign are at the first row of `area`, the background is under all of them.
     fn paint_line(
         &self,
         line: &UnifiedLine,
@@ -89,7 +100,7 @@ impl UnifiedGutter {
         let color = if is_current { ui.accent_text } else { ui.dim };
         if let Some((sign, line, background, hunk)) = look {
             window.paint_quad(fill(area, background));
-            let end = self.column * 2. + SIGN - 4.;
+            let end = Self::width(self.column) - 4.;
             self.paint_text(sign.to_string(), end, line, false, area, window, cx);
             if self.left_out.get(hunk) == Some(&true) {
                 window.paint_quad(fill(area, UiColors::tint(ui.editor, 0.5)));
@@ -104,7 +115,7 @@ impl UnifiedGutter {
         }
     }
 
-    /// `text` ends `end` pixels from the left of `area`.
+    /// `text` ends `end` pixels from the left of `area`, on its first row.
     #[allow(clippy::too_many_arguments)]
     fn paint_text(
         &self,
@@ -131,6 +142,7 @@ impl UnifiedGutter {
         let system = window.text_system().clone();
         let shaped = system.shape_line(text.into(), px(theme::font_size()), &[run], None);
         let origin = point(area.left() + px(end) - shaped.width, area.top());
-        shaped.paint(origin, area.size.height, window, cx).ok();
+        let line_height = px(theme::line_height());
+        shaped.paint(origin, line_height, window, cx).ok();
     }
 }

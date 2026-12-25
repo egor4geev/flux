@@ -2,10 +2,10 @@
 pub use crate::actions::{
     AbortRepoOperation, CheckoutAndRebase, CheckoutCommit, CheckoutRef, CherryPick,
     CompareWithCurrent, ContinueRepoOperation, DeleteRef, DiffWithWorkingTree, DropCommits,
-    DropStash, EditCommitMessage, InteractiveRebase, MeldCommits, MergeRef, NewBranchFrom,
-    NewTagAt, OpenCompareDiff, OpenMerge, PullRef, PushBranch, RebaseOnto, RenameBranch,
-    ResetToCommit, RestoreRef, RevertCommits, ShowCommitInLog, ShowGitOutput, ShowHistory,
-    SkipRepoCommit, UndoCommit, UpdateBranch,
+    DropEmptiedCommit, DropStash, EditCommitMessage, InteractiveRebase, MeldCommits, MergeRef,
+    NewBranchFrom, NewTagAt, OpenCompareDiff, OpenMerge, PullRef, PushBranch, RebaseOnto,
+    RenameBranch, ResetToCommit, RestoreRef, RevertCommits, ShowCommitInLog, ShowGitOutput,
+    ShowHistory, SkipRepoCommit, UndoCommit, UpdateBranch,
 };
 pub use crate::api::GitEvent;
 pub use flux_editor::repository::GitStore;

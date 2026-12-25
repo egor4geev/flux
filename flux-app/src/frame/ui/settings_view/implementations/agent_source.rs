@@ -13,7 +13,7 @@ use crate::frame::ui::settings_view::{AgentFacts, SettingsView};
 const ORDER: [&str; 3] = ["claude", "chatgpt", "gemini"];
 
 /// The agents Flux knows in the order Settings show them.
-pub(super) fn in_order(cx: &App) -> Vec<std::sync::Arc<dyn flux_agent::AgentFactory>> {
+pub(crate) fn in_order(cx: &App) -> Vec<std::sync::Arc<dyn flux_agent::AgentFactory>> {
     let mut factories = agent_registry::all_factories(cx);
     factories.sort_by_key(|factory| {
         let id = factory.descriptor().id.as_str();
@@ -93,6 +93,12 @@ impl SettingsView {
     }
 }
 
+/// How the agent `id` is in the scenario's file; `None` — there is no such file.
+#[cfg(feature = "scenario")]
+pub(crate) fn invented_state(id: &str) -> Option<agents::AgentRuntimeState> {
+    stand_in::agents().map(|agents| stand_in::runtime(&agents[id]))
+}
+
 /// The agents shown are a scenario's: the real ones are left alone.
 fn invented() -> bool {
     #[cfg(feature = "scenario")]
@@ -152,17 +158,21 @@ mod stand_in {
         })
     }
 
-    pub(super) fn invented(facts: AgentFacts, from: &Value) -> AgentFacts {
-        let executable = PathBuf::from(text(from, "path").unwrap_or_default());
+    fn executable(from: &Value) -> PathBuf {
+        PathBuf::from(text(from, "path").unwrap_or_default())
+    }
+
+    pub(super) fn runtime(from: &Value) -> AgentRuntimeState {
+        let executable = executable(from);
         let version = text(from, "version");
         let cli = match from["cli"].as_str() {
             Some("ready") => CliState::Ready {
-                executable: executable.clone(),
+                executable,
                 version: version.unwrap_or_default(),
                 account: text(from, "account"),
             },
             Some("signed_out") => CliState::SignedOut {
-                executable: executable.clone(),
+                executable,
                 version,
             },
             Some("missing") => CliState::Missing,
@@ -170,20 +180,25 @@ mod stand_in {
             Some("down") => CliState::Failed(text(from, "error").unwrap_or_default()),
             _ => CliState::Checking,
         };
+        let models = from["models"].as_array().into_iter().flatten();
+        AgentRuntimeState {
+            cli,
+            tier: text(from, "tier"),
+            models: models.filter_map(model).collect(),
+            ..AgentRuntimeState::default()
+        }
+    }
+
+    pub(super) fn invented(facts: AgentFacts, from: &Value) -> AgentFacts {
+        let executable = executable(from);
         let limits = RateLimits {
             status: LimitStatus::Allowed,
             five_hour: limit(&from["five_hour"]),
             seven_day: limit(&from["seven_day"]),
             groups: Vec::new(),
         };
-        let models = from["models"].as_array().into_iter().flatten();
         AgentFacts {
-            runtime: AgentRuntimeState {
-                cli,
-                tier: text(from, "tier"),
-                models: models.filter_map(model).collect(),
-                ..AgentRuntimeState::default()
-            },
+            runtime: runtime(from),
             limits: limits.five_hour.is_some().then_some(limits),
             found: (!executable.as_os_str().is_empty()).then_some(executable),
             ..facts

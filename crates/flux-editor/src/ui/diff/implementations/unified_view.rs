@@ -4,12 +4,13 @@
 use std::rc::Rc;
 
 use flux_core::Document;
+use flux_git::Hunk;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, SharedString, Window, div};
 
 use crate::Editor;
 use crate::element::Shown;
-use crate::model::diff::build_unified;
+use crate::model::diff::{Fold, build_unified};
 use crate::ui::diff::{DiffView, UnifiedGutter, replace_text};
 use flux_base::theme::Theme;
 
@@ -49,7 +50,19 @@ impl DiffView {
         self.unified_text = Some((model, unified));
     }
 
-    pub(in crate::ui::diff) fn render_unified(&self, cx: &Context<Self>) -> AnyElement {
+    /// How wide the unified text's gutter is.
+    pub(in crate::ui::diff) fn unified_gutter_width(&self) -> f32 {
+        let model = self.unified_text.as_ref().map(|(model, _)| model);
+        model.map_or(0., |model| {
+            UnifiedGutter::width(UnifiedGutter::column(model))
+        })
+    }
+
+    pub(in crate::ui::diff) fn render_unified(
+        &self,
+        shown: (Vec<Hunk>, Vec<Fold>),
+        cx: &Context<Self>,
+    ) -> AnyElement {
         let (Some(editor), Some((model, unified))) = (&self.unified_editor, &self.unified_text)
         else {
             return div().flex_1().into_any_element();
@@ -57,7 +70,7 @@ impl DiffView {
         let gutter = UnifiedGutter {
             editor: editor.clone(),
             unified: unified.clone(),
-            column: UnifiedGutter::column(model.old_lines.max(model.new_lines)),
+            column: UnifiedGutter::column(model),
             current: self.current,
             left_out: self.left_out(model, cx),
             ui: Theme::ui(cx),
@@ -74,6 +87,7 @@ impl DiffView {
             .min_h_0()
             .flex()
             .flex_row_reverse()
+            .child(self.render_rows(shown, cx))
             .child(div().flex_1().min_w_0().h_full().child(text))
             .child(gutter.render())
             .child(self.render_overlay(cx))

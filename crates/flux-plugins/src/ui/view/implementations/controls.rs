@@ -165,6 +165,11 @@ pub(in crate::ui::view) fn count_pill(text: &str, primary: bool, ui: UiColors) -
         .child(single_line(text))
 }
 
+/// A state's dot.
+pub(in crate::ui::view) fn status_dot(color: gpui::Hsla) -> gpui::Div {
+    div().flex_none().size(px(7.)).rounded_full().bg(color)
+}
+
 /// The mark of a chat where the user is mentioned (API 0.5): an accent "@" in a circle `size`
 /// across, as the messengers mark one.
 pub(in crate::ui::view) fn mention_mark(size: f32, ui: UiColors) -> gpui::Div {

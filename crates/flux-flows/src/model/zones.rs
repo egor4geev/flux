@@ -19,8 +19,6 @@ pub(crate) const ZONE_PAD_BOTTOM: f32 = 24.0;
 /// The smallest frame a resize leaves (world px).
 pub(crate) const ZONE_MIN_W: f32 = 200.0;
 pub(crate) const ZONE_MIN_H: f32 = 120.0;
-/// Height of the title strip: the handle that selects, drags and renames a group (world px).
-pub(crate) const ZONE_TITLE_H: f32 = 36.0;
 /// How far outside a frame a block's centre may sit and still belong to it (world px).
 pub(crate) const ZONE_MEMBER_SLOP: f32 = 8.0;
 /// The longest group title the AI builder may set (characters).

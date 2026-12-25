@@ -7,7 +7,9 @@ use gpui::{App, Subscription, Task};
 
 use crate::api::{SessionDraft, SessionToolHost};
 use crate::model::mailbox::TurnInitiator;
-use crate::model::session::{History, RegionWait, Restart, SessionOrigin, ShellRun, TitleState};
+use crate::model::session::{
+    History, InterruptedBy, RegionWait, Restart, SessionOrigin, ShellRun, TitleState,
+};
 
 pub struct AgentSession {
     pub(in crate::model::session) launch: crate::model::session::SubagentLaunch,
@@ -17,8 +19,8 @@ pub struct AgentSession {
     pub(in crate::model::session) turn_read_foreign_text: bool,
     /// Who initiated the current or most recent turn (controls subagent reply routing).
     pub(in crate::model::session) turn_initiator: TurnInitiator,
-    /// Whether the current turn was interrupted before finishing.
-    pub(in crate::model::session) turn_interrupted: bool,
+    /// Who asked to stop the current turn, if anyone did.
+    pub(in crate::model::session) interrupted_by: Option<InterruptedBy>,
     /// Set when a parent-initiated mailbox envelope is sent; consumed once when the turn ends.
     pub(in crate::model::session) pending_parent_reply: bool,
     pub(in crate::model::session) model: Session,

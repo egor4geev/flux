@@ -376,7 +376,6 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Правка диффа до принятия",
     ),
     ("Live subagent progress", "Живой прогресс субагентов"),
-    ("Account: {0}", "Аккаунт: {0}"),
     ("Block {0} by IP country", "Блокировать {0} по стране IP"),
     ("{0} Settings", "Настройки {0}"),
     ("What {0} can do in Flux", "Что {0} умеет в Flux"),
@@ -416,40 +415,22 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Install {0} · {1}", "Установка {0} · {1}"),
     ("Discuss task with {0}", "Обсудить задачу с {0}"),
     (
-        "No agent connected yet — you can connect one now or later in Settings → Agents.",
-        "Агент пока не подключён — подключите его сейчас или позже в Настройках → Агенты.",
-    ),
-    ("Setup · Agents", "Настройка · Агенты"),
-    (
         "Connect an agent for coding",
         "Подключите агента для работы с кодом",
     ),
     (
-        "Flux works with local coding agents using your subscription or key. You can connect several and switch anytime — the default agent's name appears on editor and plugin buttons.",
-        "Flux работает с локальными агентами по вашей подписке или ключу. Подключите несколько агентов и переключайтесь между ними. Имя основного агента появится на кнопках в редакторе и плагинах.",
-    ),
-    ("Needs setup", "Нужна настройка"),
-    ("Account: not signed in", "Аккаунт: вход не выполнен"),
-    (
         "Install in terminal, then sign in",
         "Установите в терминале, затем войдите",
     ),
-    ("Account: —", "Аккаунт: —"),
-    ("Switch account", "Сменить аккаунт"),
     ("Sign in in terminal", "Войти в терминале"),
     ("Install in terminal", "Установить в терминале"),
     (
         "Interface buttons will show:",
         "На кнопках интерфейса будет:",
     ),
-    ("Found: {0}", "Найден: {0}"),
     ("Reply with {0}", "Ответить с {0}"),
     ("Agents Beside Your Code", "Агенты рядом с кодом"),
     ("Fix with Agent", "Исправить с агентом"),
-    (
-        "Open a project folder — Flux finds its git, languages and agent sessions by itself. The guide is always at hand: Help → Welcome Guide, or {0}.",
-        "Откройте папку проекта — Flux сам найдёт в ней git, языки и сессии агентов. Гайд всегда под рукой: Справка → Гайд по Flux или {0}.",
-    ),
     // --- Plugin API 0.7 & multi-agent permissions / settings ---
     ("an agent", "агентом"),
     ("Default ({0})", "Основной ({0})"),

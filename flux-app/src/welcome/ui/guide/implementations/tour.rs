@@ -5,7 +5,7 @@ impl Tour {
         Tour::Search,
         Tour::Code,
         Tour::Git,
-        Tour::Claude,
+        Tour::Agents,
         Tour::Windows,
     ];
 }

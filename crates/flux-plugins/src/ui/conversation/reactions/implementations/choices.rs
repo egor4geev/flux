@@ -1,4 +1,4 @@
-use flux_plugin::api::ui::Message;
+use flux_plugin::api::ui::{Delivery, Message};
 
 /// An emoji as it is drawn: a lone symbol whose text form is the default ("❤", as Telegram names
 /// the reaction) with the emoji form's selector — a red heart, not a black one. The events keep
@@ -11,9 +11,11 @@ pub(in crate::ui::conversation::reactions) fn shown(emoji: &str) -> String {
     }
 }
 
-/// A message the user may react to: not an advertisement, not a line of the chat itself.
+/// A message the user may react to: not an advertisement, not a line of the chat itself, nor one
+/// that hasn't gone.
 pub(in crate::ui::conversation::reactions) fn reacts(message: &Message) -> bool {
     message.sponsored.is_none()
+        && !matches!(message.delivery, Some(Delivery::Sending | Delivery::Failed))
         && !matches!(
             message.parts.first(),
             Some(flux_plugin::api::ui::MessagePart::Notice(_))

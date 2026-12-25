@@ -19,7 +19,7 @@ const ICON_SIZES: [f32; 6] = [12., 14., 16., 18., 20., 22.];
 const CODE_SIZES: [f32; 8] = [11., 12., 13., 14., 15., 16., 17., 18.];
 
 /// The sizes, the fonts, the look of the panels, the icons of files.
-pub(in crate::frame::ui) fn interface_params(cx: &App) -> Vec<Param> {
+pub(crate) fn interface_params(cx: &App) -> Vec<Param> {
     let kept = settings::appearance(cx);
     vec![
         scale(&kept, cx),

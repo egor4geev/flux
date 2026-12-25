@@ -84,6 +84,10 @@ pub enum WindowCall {
     },
     /// `claude.new-session` (the `claude` permission checked) → `Session`.
     NewClaudeSession(SessionSpec),
+    /// `agent.open-chats` (API 0.12; the `agent` permission checked) → `Chats`.
+    OpenChats,
+    /// `agent.add-to-draft` (API 0.12; the `agent` permission checked) → `Done`.
+    AddToDraft { chat: String, text: String },
     /// `contexts.switch` → `Done`. The keys are the plugin's own: the window keeps them apart
     /// from other plugins' and the user's.
     SwitchContext {

@@ -1,38 +1,64 @@
-//! The look (the guide's second slide): the theme — Flux's own and the catalog's, a card each
-//! drawn in its colors, one click shows it (a theme of the catalog is installed first) — Sync with
-//! OS, the look of the window (Islands or Flat) and the scale. Everything applies at once, to the
-//! guide too.
-//!
-//! The catalog's themes aren't installed yet, so their colors are read from their packages (a few
-//! kilobytes each) in the background when the slide first shows: their cards are drawn as the
-//! installed ones are. A click installs the plugin quietly (it asks for no permissions) and then
-//! shows the theme.
+//! The look (the guide's second slide): the scheme and its mode, the landscape, the look of the
+//! panels, the density of the rows, the scale. The cards and the controls are those of Settings →
+//! Appearance, Landscape and Interface; everything applies at once, to the guide too.
 
-/// The enums, one per file.
-mod enums {
-    pub(super) mod source;
-}
-/// The structs, one per file.
-mod structs {
-    pub(super) mod card;
-    pub(super) mod catalog_themes;
-}
-/// The code: the catalog themes' global, the slide, the theme cards, reading the catalog's themes,
-/// choosing a theme, the window's look and the scale.
-mod implementations {
-    pub(super) mod catalog_reading;
-    mod catalog_themes;
-    pub(super) mod slide;
-    pub(super) mod theme_cards;
-    pub(super) mod theme_choice;
-    pub(super) mod window_look;
+use gpui::prelude::*;
+use gpui::{AnyElement, Context, div, px};
+
+use super::guide::{WelcomeGuide, heading, part};
+use crate::base::params::{Param, ParamControl};
+use crate::base::theme::Theme;
+use crate::frame::settings_look::{appearance_params, interface_params, small_scene_cards};
+use crate::i18n::tr;
+
+/// The picture on a landscape's card.
+const SCENE: f32 = 42.;
+
+/// The parameters of the interface chosen here, in their order.
+const LOOK: [&str; 3] = [
+    "appearance.ui_style",
+    "appearance.density",
+    "appearance.ui_scale",
+];
+
+pub fn render(guide: &mut WelcomeGuide, cx: &mut Context<WelcomeGuide>) -> AnyElement {
+    let ui = Theme::ui(cx);
+    let mode = find(appearance_params(cx), "appearance.mode")
+        .map(|param| ParamControl::new(param).into_any_element());
+    let scenes = small_scene_cards(&guide.landscapes, SCENE, cx);
+    let mut interface = interface_params(cx);
+    let look = LOOK.into_iter().filter_map(|id| {
+        let at = interface.iter().position(|param| param.id == id)?;
+        let param = interface.swap_remove(at);
+        Some(part(
+            param.label.clone(),
+            None,
+            ParamControl::new(param),
+            ui,
+        ))
+    });
+    div()
+        .flex()
+        .flex_col()
+        .child(heading(
+            tr("How Flux Will Look"),
+            tr("Everything changes at once. Later it is in Settings, in Appearance and Interface."),
+            ui,
+        ))
+        .child(part(tr("Color scheme"), mode, guide.schemes.clone(), ui))
+        .children(scenes.map(|scenes| part(tr("Landscape"), None, scenes, ui).mt(px(12.))))
+        .child(
+            div()
+                .mt(px(12.))
+                .flex()
+                .flex_wrap()
+                .gap_x(px(30.))
+                .gap_y(px(12.))
+                .children(look),
+        )
+        .into_any_element()
 }
 
-use enums::source::Source;
-use implementations::catalog_reading::{catalog_theme_plugins, read_catalog_themes};
-pub use implementations::slide::render;
-use implementations::theme_cards::themes_section;
-use implementations::theme_choice::{choose, install_and_choose};
-use implementations::window_look::{scale_section, style_section};
-use structs::card::Card;
-use structs::catalog_themes::CatalogThemes;
+fn find(params: Vec<Param>, id: &str) -> Option<Param> {
+    params.into_iter().find(|param| param.id == id)
+}

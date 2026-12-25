@@ -2,6 +2,7 @@
 pub(crate) enum PortTone {
     TriggerTelegram,
     TriggerTracker,
+    TriggerTimer,
     Success,
     Accent,
     Info,

@@ -52,19 +52,6 @@ pub fn prepaint_decorations(
     for lines in &decorations.quiet {
         paint.veils.extend(area(lines).map(|area| fill(area, veil)));
     }
-    for (line, color) in &decorations.boundaries {
-        if *line < first_line || *line > last_line {
-            continue;
-        }
-        let y = layout.line_top(*line);
-        paint.lines.push(fill(
-            Bounds::from_corners(
-                point(bounds.left(), y - px(1.)),
-                point(bounds.right(), y + px(1.)),
-            ),
-            *color,
-        ));
-    }
     let height = px(theme::font_size() * WORD_HEIGHT).min(layout.line_height);
     let inset = (layout.line_height - height) / 2.;
     for (range, color) in &decorations.words {

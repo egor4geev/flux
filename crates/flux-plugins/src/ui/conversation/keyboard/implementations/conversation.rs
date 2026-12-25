@@ -1,24 +1,24 @@
 use flux_plugin::api::events::UiEvent;
 use flux_plugin::api::ui::{Composed, KeyboardButton, KeyboardKind, RowAction};
 use gpui::prelude::*;
-use gpui::{AnyElement, ClickEvent, Context, FontWeight, SharedString, div, px, relative};
+use gpui::{AnyElement, ClickEvent, Context, SharedString, div, px, relative};
 
-use crate::base::icons::{IconName, icon};
+use crate::base::icons::{IconName, icon, plugin_icon};
 use crate::base::theme::{self, UiColors};
 use crate::base::{components as ui, motion};
 use crate::ui::conversation::keyboard::{
     BUTTON_HEIGHT, BUTTON_PADDING_X, GAP, reply_keyboard_shows, row_widths,
 };
-use crate::ui::conversation::view::{COLUMN_PADDING, COLUMN_WIDTH, Conversation};
+use crate::ui::conversation::view::{COLUMN_WIDTH, Conversation, FIELD_EDGE, FIELD_INSET};
 
-/// A button's height in a bot's keyboard over the field.
-const REPLY_BUTTON_HEIGHT: f32 = 34.;
+/// The strip in place of the field.
+const STRIP_HEIGHT: f32 = 50.;
 
 /// The most of the conversation's height the bot's keyboard takes: taller, it scrolls.
 const REPLY_MOST: f32 = 0.4;
 
 impl Conversation {
-    /// The message's buttons, `width` wide (the bubble's).
+    /// The message's buttons, `width` wide: a long text wraps.
     pub(in crate::ui::conversation) fn render_keyboard(
         &self,
         message: &str,
@@ -29,6 +29,7 @@ impl Conversation {
     ) -> AnyElement {
         div()
             .w(px(width))
+            .pb(px(2.))
             .flex()
             .flex_col()
             .gap(px(GAP))
@@ -38,40 +39,15 @@ impl Conversation {
                     .flex()
                     .gap(px(GAP))
                     .children(row.iter().zip(widths).map(|(button, button_width)| {
-                        let (message, id) = (message.to_string(), button.id.clone());
                         let mark = match button.kind {
                             KeyboardKind::Action => None,
                             KeyboardKind::Link => Some(IconName::ArrowUpRight),
                             KeyboardKind::Field => Some(IconName::CornerDownRight),
                         };
-                        div()
-                            .id(SharedString::from(format!(
-                                "fg-key-{message}-{row_index}-{}",
-                                button.id
-                            )))
-                            .relative()
-                            .flex_none()
+                        let (message, id) = (message.to_string(), button.id.clone());
+                        let key = format!("fg-key-{message}-{row_index}-{id}");
+                        bot_button(SharedString::from(key), button, ui)
                             .w(px(button_width))
-                            .h(px(BUTTON_HEIGHT))
-                            .px(px(BUTTON_PADDING_X))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(px(ui::RADIUS_MD))
-                            .bg(UiColors::tint(ui.foreground, 0.05))
-                            .border_1()
-                            .border_color(ui.input_border)
-                            .text_size(px(theme::TEXT_SM))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(ui.foreground)
-                            .cursor_pointer()
-                            .hover(move |style| style.bg(ui.hover))
-                            .active(move |style| motion::press(style.bg(ui.pressed)))
-                            // A press here isn't a selection of the feed's text.
-                            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
-                                cx.stop_propagation()
-                            })
-                            .child(div().min_w_0().truncate().child(button.text.clone()))
                             .children(mark.map(|mark| {
                                 div()
                                     .absolute()
@@ -79,6 +55,10 @@ impl Conversation {
                                     .right(px(4.))
                                     .child(icon(mark, ui.text_muted).size(px(10.)))
                             }))
+                            // A press here isn't a selection of the feed's text.
+                            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
+                                cx.stop_propagation()
+                            })
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                 cx.stop_propagation();
                                 this.emit(
@@ -113,13 +93,13 @@ impl Conversation {
                 .w_full()
                 .flex()
                 .justify_center()
-                .px(px(COLUMN_PADDING))
+                .px(px(FIELD_EDGE))
                 .pt(px(6.))
                 .child(
                     div()
                         .id("fg-reply-keyboard")
                         .w_full()
-                        .max_w(px(COLUMN_WIDTH))
+                        .max_w(px(COLUMN_WIDTH - 2. * FIELD_INSET))
                         .max_h_full()
                         .overflow_y_scroll()
                         .flex()
@@ -128,29 +108,10 @@ impl Conversation {
                         .children(rows.enumerate().map(|(row_index, row)| {
                             div().flex().gap(px(GAP)).children(row.iter().map(|button| {
                                 let id = button.id.clone();
-                                div()
-                                    .id(SharedString::from(format!(
-                                        "fg-reply-key-{row_index}-{}",
-                                        button.id
-                                    )))
+                                let key = format!("fg-reply-key-{row_index}-{id}");
+                                bot_button(SharedString::from(key), button, ui)
                                     .flex_1()
                                     .min_w_0()
-                                    .h(px(REPLY_BUTTON_HEIGHT))
-                                    .px(px(BUTTON_PADDING_X))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded(px(ui::RADIUS_MD))
-                                    .bg(UiColors::tint(ui.foreground, 0.05))
-                                    .border_1()
-                                    .border_color(ui.input_border)
-                                    .text_size(px(theme::TEXT_SM))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(ui.foreground)
-                                    .cursor_pointer()
-                                    .hover(move |style| style.bg(ui.hover))
-                                    .active(move |style| motion::press(style.bg(ui.pressed)))
-                                    .child(div().min_w_0().truncate().child(button.text.clone()))
                                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                         this.emit(
                                             UiEvent::KeyboardPressed((String::new(), id.clone())),
@@ -164,38 +125,17 @@ impl Conversation {
         )
     }
 
-    /// The line in place of the field where the user can't write (`field-note`), as tall as the
-    /// button in its place.
+    /// The line in place of the field where the user can't write (`field-note`).
     pub(in crate::ui::conversation) fn render_field_note(
         &self,
         ui: UiColors,
     ) -> Option<AnyElement> {
         let note = self.spec.field_note.clone()?;
-        Some(
-            div()
-                .w_full()
-                .flex()
-                .justify_center()
-                .px(px(COLUMN_PADDING))
-                .pb(px(12.))
-                .pt(px(6.))
-                .child(
-                    div()
-                        .w_full()
-                        .max_w(px(COLUMN_WIDTH))
-                        .h(px(40.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_size(px(theme::TEXT_SM))
-                        .text_color(ui.text_muted)
-                        .child(note),
-                )
-                .into_any_element(),
-        )
+        Some(field_strip(ui).child(note).into_any_element())
     }
 
-    /// The button in place of the field: its label in the accent, across the column.
+    /// The button in place of the field: the main one ("Join", "Start"), or a quiet one with its
+    /// icon ("Mute").
     pub(in crate::ui::conversation) fn render_field_button(
         &self,
         button: &RowAction,
@@ -203,42 +143,77 @@ impl Conversation {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = button.id.clone();
-        div()
-            .w_full()
-            .flex()
-            .justify_center()
-            .px(px(COLUMN_PADDING))
-            .pb(px(12.))
-            .pt(px(6.))
+        let key = SharedString::from(format!("fg-field-button-{id}"));
+        let label = button.label.clone().unwrap_or_default();
+        let glyph = button
+            .icon
+            .as_deref()
+            .and_then(|name| plugin_icon(&self.plugin, name, &ui));
+        let shown = match glyph {
+            Some(glyph) => ui::quiet_button(key, "", ui)
+                .flex()
+                .items_center()
+                .gap(px(7.))
+                .child(glyph.render(ui.text_soft))
+                .child(label),
+            None => ui::primary_button(key, label, true, ui),
+        };
+        field_strip(ui)
             .child(
-                div()
-                    .id(SharedString::from(format!("fg-field-button-{}", button.id)))
-                    .w_full()
-                    .max_w(px(COLUMN_WIDTH))
-                    .h(px(40.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(11.))
-                    .bg(ui.input_background)
-                    .border_1()
-                    .border_color(ui.input_border)
-                    .text_size(px(theme::TEXT_MD))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(ui.accent_text)
-                    .cursor_pointer()
-                    .hover(move |style| style.bg(ui.hover))
-                    .active(move |style| motion::press(style.bg(ui.pressed)))
-                    .child(button.label.clone().unwrap_or_default())
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        let composed = Composed {
-                            text: String::new(),
-                            files: Vec::new(),
-                            reply_to: None,
-                        };
-                        this.emit(UiEvent::ComposerAction((id.clone(), composed)), cx)
-                    })),
+                shown.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    let composed = Composed {
+                        text: String::new(),
+                        files: Vec::new(),
+                        reply_to: None,
+                    };
+                    this.emit(UiEvent::ComposerAction((id.clone(), composed)), cx)
+                })),
             )
             .into_any_element()
     }
+}
+
+/// The strip where the field would be: a line over it, what is in it in the middle.
+fn field_strip(ui: UiColors) -> gpui::Div {
+    div()
+        .w_full()
+        .flex_none()
+        .min_h(px(STRIP_HEIGHT))
+        .px(px(16.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .border_t_1()
+        .border_color(ui.divider)
+        .text_size(px(theme::TEXT_SM))
+        .text_color(ui.text_muted)
+}
+
+/// A button of a bot's: the accent's text on the feed's background.
+fn bot_button(
+    id: SharedString,
+    button: &KeyboardButton,
+    ui: UiColors,
+) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .relative()
+        .flex_none()
+        .min_h(px(BUTTON_HEIGHT))
+        .px(px(BUTTON_PADDING_X))
+        .py(px(5.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(9.))
+        .bg(ui.editor)
+        .border_1()
+        .border_color(ui.divider)
+        .text_size(px(theme::TEXT_MD))
+        .line_height(px(17.))
+        .text_color(ui.accent_text)
+        .cursor_pointer()
+        .hover(move |style| style.bg(UiColors::tint(ui.accent, 0.12)))
+        .active(move |style| motion::press(style.bg(ui.pressed)))
+        .child(div().min_w_0().text_center().child(button.text.clone()))
 }

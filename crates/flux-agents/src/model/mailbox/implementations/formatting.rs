@@ -1,6 +1,8 @@
 use flux_agent::{Entry, EntryKind, Notice, Session, Status};
 
+use crate::model::composer::queued_messages;
 use crate::model::mailbox::{Envelope, EnvelopeKind, TurnInitiator};
+use crate::model::transcript::stopped;
 
 /// Maximum trailing stderr lines included when reporting a crashed subagent to its parent.
 const MAX_EXIT_STDERR_LINES: usize = 6;
@@ -60,12 +62,8 @@ pub fn extract_turn_reply(
     let turn = recent_turn_entries(&model.entries);
     let assistant_text = collect_assistant_text(turn);
     let (turn_end_error, errors) = collect_turn_errors(turn);
-    let was_interrupted = interrupted
-        || turn
-            .iter()
-            .any(|entry| matches!(entry.kind, EntryKind::Notice(Notice::Interrupted)));
 
-    if was_interrupted {
+    if interrupted || turn_was_interrupted(model) {
         return format_interrupted_reply(agent, &assistant_text);
     }
 
@@ -88,10 +86,54 @@ pub fn extract_turn_reply(
     }
 }
 
+/// Whether the most recent turn was cut short, by the agent's own record.
+pub(crate) fn turn_was_interrupted(model: &Session) -> bool {
+    recent_turn_entries(&model.entries)
+        .iter()
+        .any(|entry| matches!(entry.kind, EntryKind::Notice(Notice::Interrupted)))
+}
+
+/// Whether the most recent turn is over while a message of the user waits for its own. A turn that
+/// an urgent message cut short isn't over: the work goes on after the message (`by_hand` — somebody
+/// stopped the turn).
+pub(crate) fn user_turn_follows(model: &Session, by_hand: bool) -> bool {
+    let last_end = model
+        .entries
+        .iter()
+        .rev()
+        .find_map(|entry| match &entry.kind {
+            EntryKind::TurnEnd(summary) => Some(summary),
+            _ => None,
+        });
+    !queued_messages(&model.entries).is_empty()
+        && last_end.is_some_and(|summary| by_hand || !stopped(summary))
+}
+
+/// The last message of the most recent turn, when `reply` is the turn's own text: a note about an
+/// error, a stop or a crash in front of it must reach the parent in any case.
+pub(crate) fn plain_answer(model: &Session, reply: &str) -> Option<String> {
+    let turn = recent_turn_entries(&model.entries);
+    if reply != collect_assistant_text(turn) {
+        return None;
+    }
+    turn.iter().rev().find_map(|entry| match &entry.kind {
+        EntryKind::Text { text, .. } => Some(text.trim())
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned),
+        _ => None,
+    })
+}
+
+/// The most recent turn, from the message of the agent that asked for it: what the user wrote into
+/// the chat meanwhile is a part of the turn.
 fn recent_turn_entries(entries: &[Entry]) -> &[Entry] {
-    let last_user = entries.iter().rposition(
-        |entry| matches!(&entry.kind, EntryKind::User(user) if !user.queued && !user.cancelled),
-    );
+    let last_user = |by_agent: bool| {
+        entries.iter().rposition(|entry| {
+            matches!(&entry.kind, EntryKind::User(user)
+                if !user.queued && !user.cancelled && (!by_agent || user.sender.is_some()))
+        })
+    };
+    let last_user = last_user(true).or_else(|| last_user(false));
     let last_turn_end = entries
         .iter()
         .rposition(|entry| matches!(entry.kind, EntryKind::TurnEnd(_)));
@@ -231,6 +273,8 @@ mod tests {
     use std::path::PathBuf;
     use std::time::{Duration, SystemTime};
 
+    use flux_agent::session::AgentSender;
+    use flux_agent::types::MessageLifecycle;
     use flux_agent::{AgentEvent, AgentId, TurnSummary, UserInput};
 
     use super::*;
@@ -245,6 +289,7 @@ mod tests {
             from_session_id: "p-1".into(),
             from_label: "Coordinator".into(),
             body: "Check parser tests".into(),
+            answer: None,
             created_at: SystemTime::UNIX_EPOCH,
             kind: EnvelopeKind::ParentTask,
         };
@@ -257,6 +302,7 @@ mod tests {
             from_session_id: "p-1".into(),
             from_label: "Coordinator".into(),
             body: "Also check Windows CI".into(),
+            answer: None,
             created_at: SystemTime::UNIX_EPOCH,
             kind: EnvelopeKind::ParentFollowUp,
         };
@@ -269,6 +315,7 @@ mod tests {
             from_session_id: "c-7".into(),
             from_label: "Test Runner".into(),
             body: "All 42 tests passed.".into(),
+            answer: None,
             created_at: SystemTime::UNIX_EPOCH,
             kind: EnvelopeKind::SubagentReply,
         };
@@ -353,6 +400,94 @@ mod tests {
         assert_eq!(
             extract_turn_reply(&session, false, false, "Claude"),
             "Part one.\n\nPart two."
+        );
+    }
+
+    fn says(session: &mut Session, text: &str) {
+        session.apply_event(AgentEvent::TextCommit {
+            text: text.into(),
+            parent: None,
+        });
+    }
+
+    fn ends(session: &mut Session, reason: &str) {
+        session.apply_event(AgentEvent::TurnFinished(TurnSummary {
+            duration: Duration::from_secs(1),
+            cost_usd: 0.0,
+            is_error: false,
+            reason: Some(reason.into()),
+            errors: Vec::new(),
+            new_lsp_errors: None,
+        }));
+    }
+
+    /// A subagent at its parent's task, with a message the user has just written into its chat.
+    fn note_during_a_task(said: &str) -> Session {
+        let mut session = new_session();
+        let input = |text: &str| UserInput {
+            text: text.into(),
+            ..UserInput::default()
+        };
+        let parent = AgentSender::Parent("Coordinator".into());
+        session.push_user_from(
+            Some("task".into()),
+            &input("Check the parser"),
+            Some(parent),
+        );
+        says(&mut session, said);
+        session.push_user(Some("note".into()), &input("And the tables"));
+        session
+    }
+
+    fn note_starts(session: &mut Session) {
+        session.apply_event(AgentEvent::UserLifecycle {
+            uuid: "note".into(),
+            state: MessageLifecycle::Started,
+        });
+    }
+
+    #[test]
+    fn a_message_that_joins_the_parents_turn_is_a_part_of_it() {
+        let mut session = note_during_a_task("The parser is fine.");
+        note_starts(&mut session);
+        says(&mut session, "So are the tables.");
+        ends(&mut session, "completed");
+        assert!(!user_turn_follows(&session, false));
+        assert_eq!(
+            extract_turn_reply(&session, false, false, "Gemini"),
+            "The parser is fine.\n\nSo are the tables."
+        );
+    }
+
+    #[test]
+    fn a_message_that_waits_for_its_own_turn_takes_nothing_from_the_parent() {
+        let mut session = note_during_a_task("The parser is fine.");
+        assert!(!user_turn_follows(&session, false));
+        ends(&mut session, "completed");
+        assert!(user_turn_follows(&session, false));
+        let reply = extract_turn_reply(&session, false, false, "Claude");
+        assert_eq!(reply, "The parser is fine.");
+        assert_eq!(
+            plain_answer(&session, &reply).as_deref(),
+            Some("The parser is fine.")
+        );
+        note_starts(&mut session);
+        assert!(!user_turn_follows(&session, false));
+    }
+
+    #[test]
+    fn a_turn_cut_short_by_an_urgent_message_is_answered_after_it() {
+        let mut session = note_during_a_task("Reading the");
+        ends(&mut session, "aborted_streaming");
+        assert!(!user_turn_follows(&session, false));
+        // Stopped by hand, it is over.
+        assert!(user_turn_follows(&session, true));
+        note_starts(&mut session);
+        says(&mut session, "Both are fine.");
+        ends(&mut session, "completed");
+        assert_eq!(
+            extract_turn_reply(&session, false, false, "Claude"),
+            "Both are fine."
         );
     }
 
@@ -443,6 +578,34 @@ mod tests {
             extract_turn_reply(&partial_interrupt, false, true, "Gemini"),
             "[Interrupted before completion]\n\nPartial findings so far."
         );
+    }
+
+    #[test]
+    fn only_a_turn_that_ended_well_has_an_answer_to_compare() {
+        let task = UserInput {
+            text: "Check the parser".into(),
+            ..UserInput::default()
+        };
+        let mut session = new_session();
+        session.push_user(None, &task);
+        for text in ["Reading the code.", "All 42 tests passed.\n"] {
+            session.apply_event(AgentEvent::TextCommit {
+                text: text.into(),
+                parent: None,
+            });
+        }
+        let reply = extract_turn_reply(&session, false, false, "Claude");
+        assert!(!turn_was_interrupted(&session));
+        assert_eq!(
+            plain_answer(&session, &reply).as_deref(),
+            Some("All 42 tests passed.")
+        );
+
+        // The parent has to learn about a stop, whatever it has read before.
+        session.apply_event(AgentEvent::Interrupted);
+        let reply = extract_turn_reply(&session, false, false, "Claude");
+        assert!(turn_was_interrupted(&session));
+        assert_eq!(plain_answer(&session, &reply), None);
     }
 
     #[test]

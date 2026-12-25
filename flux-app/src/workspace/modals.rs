@@ -1,9 +1,10 @@
 use std::any::TypeId;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use flux_agent::EntryId;
 use gpui::{
-    AnyElement, App, Context, Corner, DismissEvent, Div, Entity, Focusable, ManagedView,
+    AnyElement, App, Context, Corner, DismissEvent, Div, ElementId, Entity, Focusable, ManagedView,
     MouseDownEvent, Pixels, Point, Subscription, Window, anchored, deferred, div, prelude::*, px,
 };
 
@@ -12,14 +13,14 @@ use super::enums::modal_kind::ModalKind;
 use super::structs::modal::Modal;
 use crate::agents::chat::AgentChat;
 use crate::base::components::{self as ui, TITLE_BAR_HEIGHT};
-use crate::base::motion::TransitionExt;
+use crate::base::motion::{Leaving, TransitionExt};
 use crate::base::theme::{Theme, UiColors};
 use crate::editor::find_bar::FindBar;
 use crate::editor::merge_view::MergeView;
 use crate::git::commit_window::CommitWindow;
 use crate::git::compare_dialog::CompareDialog;
 use crate::git::window::LogWindow;
-
+use crate::plugins::dialog::PluginDialog;
 use crate::search::project_search::{ProjectSearch, ProjectSearchEvent};
 use crate::search::recent_files;
 
@@ -28,6 +29,9 @@ use crate::search::recent_files;
 const POPUP_TOP_SHARE: f32 = 0.13;
 const POPUP_TOP_MAX: f32 = 120.;
 const POPUP_TOP_MIN: f32 = TITLE_BAR_HEIGHT + 4.;
+
+/// Closes an overlay window: a click beside a popup.
+type Dismiss = dyn Fn(&MouseDownEvent, &mut Window, &mut App);
 
 /// How far from the top a popup opens in a window `height` high.
 fn popup_top(height: f32) -> f32 {
@@ -211,20 +215,34 @@ impl Workspace {
     }
 
     /// [`Self::anchor_modal`] with the overlay's `corner` at the point: `BottomLeft` opens it
-    /// above a status bar item, as JetBrains' status bar popups (part 10.3).
+    /// above a status bar item, as JetBrains' status bar popups (part 10.3). A popup over a dialog
+    /// ([`Self::open_plugin_popup`]) is the one to place, when there is one.
     pub(crate) fn anchor_modal_at(&mut self, anchor: Point<Pixels>, corner: Corner) {
-        if let Some(modal) = &mut self.modal {
+        let over = self
+            .over
+            .as_mut()
+            .filter(|over| over.kind == ModalKind::Popup);
+        if let Some(modal) = over.or(self.modal.as_mut()) {
             modal.anchor = Some(anchor);
             modal.anchor_corner = corner;
         }
     }
 
-    /// The open overlay window, when it is a `V` (a plugin's picker getting new items, part
-    /// 10.3).
+    /// The open overlay window, when it is a `V`: the plugins' dialog in it.
     pub(crate) fn modal_view<V: 'static>(&self) -> Option<Entity<V>> {
         self.modal
             .as_ref()
             .and_then(|modal| modal.view.clone().downcast::<V>().ok())
+    }
+
+    /// A plugin's window over the app is open: its dialog (API 0.5) or its large window (0.12).
+    pub(super) fn plugin_window_open(&self) -> bool {
+        self.modal_is::<PluginDialog>()
+    }
+
+    /// What a plugin's window or page of Settings asks opens over it, not in its place.
+    fn plugin_ground_open(&self) -> bool {
+        crate::frame::settings_view::is_open(self) || self.plugin_window_open()
     }
 
     /// Closes the overlay window. Focus returns to its previous place only if it was inside the
@@ -249,24 +267,39 @@ impl Workspace {
     }
 
     /// A plugin's form or text question can be shown now: no overlay window is open, or Settings
-    /// are and nothing is over them yet — the plugin's own page asked (Other Ways to sign in, an
-    /// organization's ID). Otherwise it waits ([`super::plugin_requests::ask_pending`]).
+    /// or a plugin's window are and nothing is over them yet — the plugin's own page asked (Other
+    /// Ways to sign in, an organization's ID), its large window did (a note for a chat). Otherwise
+    /// it waits ([`super::plugin_requests::ask_pending`]).
     pub(crate) fn can_ask_plugin_question(&self) -> bool {
-        self.modal.is_none() || (crate::frame::settings_view::is_open(self) && self.over.is_none())
+        self.modal.is_none() || (self.plugin_ground_open() && self.over.is_none())
     }
 
-    /// Opens a plugin's dialog: over Settings when they are open ([`Self::over`]), as the overlay
-    /// window otherwise.
+    /// Opens a plugin's dialog: over Settings or the plugin's window when they are open
+    /// ([`Self::over`]), as the overlay window otherwise.
     pub(crate) fn open_plugin_dialog<V: ManagedView>(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
         build: impl FnOnce(&mut Window, &mut Context<V>) -> V,
     ) {
-        if !crate::frame::settings_view::is_open(self) {
+        if !self.plugin_ground_open() {
             return self.toggle_dialog(window, cx, build);
         }
         self.open_over(ModalKind::Dialog, window, cx, build);
+    }
+
+    /// Opens a plugin's list or menu: over Settings or the plugin's window when they are open and
+    /// nothing is over them, as the overlay window otherwise.
+    pub(crate) fn open_plugin_popup<V: ManagedView>(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        build: impl FnOnce(&mut Window, &mut Context<V>) -> V,
+    ) {
+        if self.plugin_ground_open() && self.over.is_none() {
+            return self.open_over(ModalKind::Popup, window, cx, build);
+        }
+        self.toggle_modal(window, cx, build);
     }
 
     /// Opens `V` over the overlay window that is open ([`Self::over`]): a dialog over Settings, a
@@ -284,12 +317,19 @@ impl Workspace {
         let previous_focus = window.focused(cx);
         let view = cx.new(|cx| build(window, cx));
         let focus_handle = view.focus_handle(cx);
-        let subscriptions =
+        let mut subscriptions =
             vec![
                 cx.subscribe_in(&view, window, |this, _, _: &DismissEvent, window, cx| {
                     this.dismiss_over(window, cx)
                 }),
             ];
+        if kind == ModalKind::Popup {
+            subscriptions.push(
+                cx.on_focus_out(&focus_handle, window, |this, _, window, cx| {
+                    this.dismiss_over(window, cx)
+                }),
+            );
+        }
         window.focus(&focus_handle);
         self.over = Some(Modal {
             view: view.into(),
@@ -338,8 +378,7 @@ impl Workspace {
     fn leave_over(&mut self, mut over: Modal, cx: &mut Context<Self>) {
         over._subscriptions.clear();
         self.closed(&over, cx);
-        self.leaving_over =
-            crate::base::motion::enabled().then(|| crate::base::motion::Leaving::new(over));
+        self.leaving_over = crate::base::motion::enabled().then(|| Leaving::new(over));
     }
 
     /// A closed overlay window fades out (`crate::base::motion`): drawn without input — its
@@ -347,19 +386,14 @@ impl Workspace {
     fn leave(&mut self, mut modal: Modal, cx: &mut Context<Self>) {
         modal._subscriptions.clear();
         self.closed(&modal, cx);
-        self.leaving_modal =
-            crate::base::motion::enabled().then(|| crate::base::motion::Leaving::new(modal));
+        self.leaving_modal = crate::base::motion::enabled().then(|| Leaving::new(modal));
     }
 
     /// An overlay window has just closed, however it went: the plugins hear that their windows
     /// in it are out of sight — a plugin's dialog, the blocks of a plugin's Settings page (API
     /// 0.5).
     fn closed(&mut self, modal: &Modal, cx: &mut Context<Self>) {
-        if let Ok(dialog) = modal
-            .view
-            .clone()
-            .downcast::<crate::plugins::dialog::PluginDialog>()
-        {
+        if let Ok(dialog) = modal.view.clone().downcast::<PluginDialog>() {
             dialog.update(cx, |dialog, cx| dialog.closed(cx));
         }
         if let Ok(settings) = modal
@@ -388,61 +422,84 @@ impl Workspace {
         let popup_top = popup_top(height);
         let mut layers = self.render_modal_backdrops(ui);
         if let Some(leaving) = &self.leaving_modal {
-            let progress = leaving.progress(window);
-            let modal = &leaving.value;
-            let view = div()
-                .id(("modal-leaving", modal.view.entity_id().as_u64()))
-                .when(modal.kind == ModalKind::Viewer, |view| view.size_full())
-                .child(modal.view.clone());
-            // It shrinks toward where it came from. Inert inside the placement: an anchored
-            // popup is deferred, prepainted after (and outside) whatever is around it.
-            let view = match modal.anchor {
-                Some(anchor) => crate::base::motion::leaving_from(view, progress, anchor),
-                None => {
-                    crate::base::motion::leaving_style(view, progress, Self::modal_origin(modal))
-                        .into_any_element()
-                }
-            };
-            layers.push(Self::place_modal(
-                modal,
+            layers.push(Self::leaving_layer(
+                leaving,
+                "modal-leaving",
                 popup_top,
-                crate::base::motion::inert(view),
+                window,
             ));
         }
         if let Some(modal) = &self.modal {
-            if modal.kind == ModalKind::Popup && modal.anchor.is_none() {
-                layers.push(Self::click_shield(
-                    "popup-shield",
-                    cx.listener(|this, _, window, cx| this.dismiss_modal(window, cx)),
-                ));
-            }
-            // The popup takes the mouse: a click on its row must not reach what lies under it (a
-            // plugin's board tab, a tree) — that would take the focus and close the popup before
-            // the click's mouse-up chose the row.
-            let view = div()
-                .occlude()
-                .when(modal.kind == ModalKind::Viewer, |view| view.size_full())
-                .when(
-                    modal.kind == ModalKind::Popup && modal.anchor.is_some(),
-                    |view| {
-                        view.on_mouse_down_out(
-                            cx.listener(|this, _, window, cx| this.dismiss_modal(window, cx)),
-                        )
-                    },
-                )
-                .child(modal.view.clone());
-            // It grows out of where it was called: its anchor point (wherever the window's edges
-            // moved it), or the top middle of the window.
-            let id = ("modal", modal.view.entity_id().as_u64());
-            let view = match modal.anchor {
-                Some(anchor) => crate::base::motion::Appear::pop(Self::modal_origin(modal))
-                    .apply_from(id, anchor, view),
-                None => crate::base::motion::Appear::dialog().apply(id, view),
-            };
-            layers.push(Self::place_modal(modal, popup_top, view));
+            layers.extend(Self::open_layer(
+                modal,
+                "modal",
+                popup_top,
+                Rc::new(cx.listener(|this, _, window, cx| this.dismiss_modal(window, cx))),
+            ));
         }
-        layers.extend(self.render_over(ui, window));
+        layers.extend(self.render_over(ui, window, cx));
         layers
+    }
+
+    /// A closed overlay window: it shrinks toward where it came from.
+    fn leaving_layer(
+        leaving: &Leaving<Modal>,
+        id: &'static str,
+        popup_top: f32,
+        window: &Window,
+    ) -> AnyElement {
+        let progress = leaving.progress(window);
+        let modal = &leaving.value;
+        let view = div()
+            .id((id, modal.view.entity_id().as_u64()))
+            .child(modal.view.clone());
+        // Inert inside the placement: an anchored popup is deferred, prepainted after (and outside)
+        // whatever is around it.
+        let view = match modal.anchor {
+            Some(anchor) => crate::base::motion::leaving_from(view, progress, anchor),
+            None => crate::base::motion::leaving_style(view, progress, Self::modal_origin(modal))
+                .into_any_element(),
+        };
+        Self::place_modal(modal, popup_top, crate::base::motion::inert(view))
+    }
+
+    /// An open overlay window, and under a popup without an anchor or a viewer the shield whose
+    /// click closes it.
+    fn open_layer(
+        modal: &Modal,
+        id: &'static str,
+        popup_top: f32,
+        dismiss: Rc<Dismiss>,
+    ) -> Vec<AnyElement> {
+        let popup = modal.kind == ModalKind::Popup;
+        let shield =
+            (popup && modal.anchor.is_none() || modal.kind == ModalKind::Viewer).then(|| {
+                let dismiss = dismiss.clone();
+                Self::click_shield((id, 1usize), move |event, window, cx| {
+                    dismiss(event, window, cx)
+                })
+            });
+        // The popup takes the mouse: a click on its row must not reach what lies under it (a
+        // plugin's board tab, a tree) — that would take the focus and close the popup before the
+        // click's mouse-up chose the row.
+        let view = div()
+            .occlude()
+            .when(popup && modal.anchor.is_some(), |view| {
+                view.on_mouse_down_out(move |event, window, cx| dismiss(event, window, cx))
+            })
+            .child(modal.view.clone());
+        // It grows out of where it was called: its anchor point (wherever the window's edges moved
+        // it), or the top middle of the window.
+        let view_id = (id, modal.view.entity_id().as_u64());
+        let view = match modal.anchor {
+            Some(anchor) => crate::base::motion::Appear::pop(Self::modal_origin(modal))
+                .apply_from(view_id, anchor, view),
+            None => crate::base::motion::Appear::dialog().apply(view_id, view),
+        };
+        shield
+            .into_iter()
+            .chain([Self::place_modal(modal, popup_top, view)])
+            .collect()
     }
 
     /// The shade under a dialog, over the whole window as under a question. It takes the clicks below
@@ -459,20 +516,19 @@ impl Workspace {
         )
     }
 
-    /// The backdrop under dialogs and the veil under a viewer, each its own layer, fading in and
-    /// out with the overlay windows over them.
+    /// The backdrop under a dialog and a viewer, fading in and out with the window over it.
     fn render_modal_backdrops(&self, ui: UiColors) -> Vec<AnyElement> {
         let mut layers = Vec::new();
-        // The backdrop under dialogs, its own layer: it fades in under the first dialog, stays
+        // Its own layer: it fades in under the first dialog, stays
         // while one dialog gives way to the next, and fades out after the last.
         let dialog = self
             .modal
             .as_ref()
-            .is_some_and(|modal| modal.kind == ModalKind::Dialog);
+            .is_some_and(|modal| modal.kind != ModalKind::Popup);
         let dialog_leaving = self
             .leaving_modal
             .as_ref()
-            .is_some_and(|leaving| leaving.value.kind == ModalKind::Dialog);
+            .is_some_and(|leaving| leaving.value.kind != ModalKind::Popup);
         if dialog || dialog_leaving {
             let target = if dialog { 1. } else { 0. };
             let backdrop = Self::dialog_shade(ui)
@@ -490,42 +546,17 @@ impl Workspace {
                 crate::base::motion::inert(backdrop).into_any_element()
             });
         }
-        // The veil under a viewer, the same way: deeper than a dialog's backdrop.
-        let viewer = self
-            .modal
-            .as_ref()
-            .is_some_and(|modal| modal.kind == ModalKind::Viewer);
-        let viewer_leaving = self
-            .leaving_modal
-            .as_ref()
-            .is_some_and(|leaving| leaving.value.kind == ModalKind::Viewer);
-        if viewer || viewer_leaving {
-            let veil = crate::media::image_popup::veil(ui)
-                .id("viewer-veil")
-                .absolute()
-                .top(px(TITLE_BAR_HEIGHT))
-                .bottom_0()
-                .left_0()
-                .right_0()
-                .with_transition_from(
-                    "viewer-veil-fade",
-                    0.,
-                    if viewer { 1. } else { 0. },
-                    crate::base::motion::FADE,
-                    |veil, opacity| veil.opacity(opacity),
-                );
-            layers.push(if viewer {
-                veil.into_any_element()
-            } else {
-                crate::base::motion::inert(veil).into_any_element()
-            });
-        }
         layers
     }
 
-    /// The dialog over Settings ([`Self::over`]) and its backdrop, which dims Settings and takes
-    /// their clicks while it is open.
-    pub(super) fn render_over(&mut self, ui: UiColors, window: &mut Window) -> Vec<AnyElement> {
+    /// The dialog over Settings or a plugin's window ([`Self::over`]) and its backdrop, which dims
+    /// them and takes their clicks while it is open; a popup over them dims nothing.
+    pub(super) fn render_over(
+        &mut self,
+        ui: UiColors,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         if self
             .leaving_over
             .as_ref()
@@ -538,55 +569,43 @@ impl Workspace {
             return layers;
         }
         let open = self.over.is_some();
-        // A viewer's veil is deeper than a dialog's backdrop.
-        let viewer = self
+        let kind = self
             .over
             .as_ref()
             .or(self.leaving_over.as_ref().map(|leaving| &leaving.value))
-            .is_some_and(|over| over.kind == ModalKind::Viewer);
-        let backdrop = match viewer {
-            true => crate::media::image_popup::veil(ui)
-                .absolute()
-                .top(px(TITLE_BAR_HEIGHT))
-                .bottom_0()
-                .left_0()
-                .right_0(),
-            false => Self::dialog_shade(ui),
-        };
-        let backdrop = backdrop.id("over-backdrop").with_transition_from(
-            "over-backdrop-fade",
-            0.,
-            if open { 1. } else { 0. },
-            crate::base::motion::FADE,
-            |backdrop, opacity| backdrop.opacity(opacity),
-        );
-        layers.push(if open {
-            backdrop.into_any_element()
-        } else {
-            crate::base::motion::inert(backdrop).into_any_element()
-        });
+            .map(|over| over.kind);
+        let backdrop = kind
+            .is_some_and(|kind| kind != ModalKind::Popup)
+            .then(|| Self::dialog_shade(ui));
+        if let Some(backdrop) = backdrop {
+            let backdrop = backdrop.id("over-backdrop").with_transition_from(
+                "over-backdrop-fade",
+                0.,
+                if open { 1. } else { 0. },
+                crate::base::motion::FADE,
+                |backdrop, opacity| backdrop.opacity(opacity),
+            );
+            layers.push(if open {
+                backdrop.into_any_element()
+            } else {
+                crate::base::motion::inert(backdrop).into_any_element()
+            });
+        }
         if let Some(leaving) = &self.leaving_over {
-            let progress = leaving.progress(window);
-            let over = &leaving.value;
-            let view = div()
-                .id(("over-leaving", over.view.entity_id().as_u64()))
-                .when(over.kind == ModalKind::Viewer, |view| view.size_full())
-                .child(over.view.clone());
-            let view = crate::base::motion::leaving_style(view, progress, Self::modal_origin(over));
-            layers.push(Self::place_modal(
-                over,
+            layers.push(Self::leaving_layer(
+                leaving,
+                "over-leaving",
                 POPUP_TOP_MIN,
-                crate::base::motion::inert(view),
+                window,
             ));
         }
         if let Some(over) = &self.over {
-            let view = div()
-                .occlude()
-                .when(over.kind == ModalKind::Viewer, |view| view.size_full())
-                .child(over.view.clone());
-            let view = crate::base::motion::Appear::dialog()
-                .apply(("over", over.view.entity_id().as_u64()), view);
-            layers.push(Self::place_modal(over, POPUP_TOP_MIN, view));
+            layers.extend(Self::open_layer(
+                over,
+                "over",
+                POPUP_TOP_MIN,
+                Rc::new(cx.listener(|this, _, window, cx| this.dismiss_over(window, cx))),
+            ));
         }
         layers
     }
@@ -603,20 +622,10 @@ impl Workspace {
         }
     }
 
-    /// An overlay window's place: a dialog in the middle of the window (over the backdrop), a viewer over
-    /// everything under the title bar, a popup at its anchor or `popup_top` from the top of the window.
+    /// An overlay window's place: a dialog and a viewer in the middle of the window (over the
+    /// backdrop), a popup at its anchor or `popup_top` from the top of the window.
     pub(super) fn place_modal(modal: &Modal, popup_top: f32, view: impl IntoElement) -> AnyElement {
-        if modal.kind == ModalKind::Viewer {
-            return div()
-                .absolute()
-                .top(px(TITLE_BAR_HEIGHT))
-                .bottom_0()
-                .left_0()
-                .right_0()
-                .child(view)
-                .into_any_element();
-        }
-        if modal.kind == ModalKind::Dialog {
+        if modal.kind != ModalKind::Popup {
             return div()
                 .absolute()
                 .inset_0()
@@ -653,7 +662,7 @@ impl Workspace {
     /// dimmed: the window's own shadow sets it apart. The title bar stays in reach — its buttons
     /// put one search window in place of another.
     fn click_shield(
-        id: &'static str,
+        id: impl Into<ElementId>,
         on_click: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
     ) -> AnyElement {
         div()

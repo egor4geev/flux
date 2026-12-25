@@ -31,9 +31,14 @@ pub fn modules(text: &str) -> Option<Vec<Vec<bool>>> {
 /// An empty text — the code isn't there yet (API 0.5): the light square with the spinner in the
 /// middle, so the code takes its place without the view moving.
 pub fn render(text: &str) -> impl IntoElement + use<> {
+    render_sized(text, SIZE)
+}
+
+/// The code of `text`, `size` square.
+pub fn render_sized(text: &str, size: f32) -> impl IntoElement + use<> {
     let square = div()
         .flex_none()
-        .size(px(SIZE))
+        .size(px(size))
         .rounded(px(components::RADIUS_MD))
         .bg(rgb(0xffffff));
     if text.is_empty() {

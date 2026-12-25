@@ -58,6 +58,16 @@ impl Surface {
                 wooded: true,
                 ..PANORAMA
             },
+            // Fields and answers stand here, not two words: the calm place is larger and denser.
+            Surface::Gate => Composition {
+                halo: Some(Halo {
+                    center: (0.5, 0.47),
+                    radius: (0.48, 0.62),
+                    from: 0.34,
+                    to: 1.,
+                }),
+                ..Surface::EmptyList.composition(scene, period)
+            },
             Surface::About => Composition {
                 fade: &[(0., 0.), (0.24, 1.), (0.62, 1.), (1., 0.)],
                 ..PANORAMA

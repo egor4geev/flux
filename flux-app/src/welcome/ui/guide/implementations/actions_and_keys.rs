@@ -1,5 +1,6 @@
 use gpui::{App, KeyBinding, actions};
 
+use crate::base::params::{FocusNext, FocusPrevious};
 use crate::welcome::ui::guide::{CONTEXT, Slide, Start, open};
 use crate::welcome::ui::tour;
 use crate::workspace;
@@ -41,6 +42,8 @@ pub fn init(cx: &mut App) {
             KeyBinding::new("enter", Next, Some(CONTEXT)),
             KeyBinding::new("left", Previous, Some(CONTEXT)),
             KeyBinding::new("escape", Close, Some(CONTEXT)),
+            KeyBinding::new("tab", FocusNext, Some(CONTEXT)),
+            KeyBinding::new("shift-tab", FocusPrevious, Some(CONTEXT)),
             KeyBinding::new("cmd-w", CloseWindow, Some(CONTEXT)),
             // On the first launch the guide may be Flux's only window: ⌘Q works in it too.
             KeyBinding::new("cmd-q", workspace::Quit, Some(CONTEXT)),

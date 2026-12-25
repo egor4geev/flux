@@ -3,24 +3,8 @@
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
     // The look.
-    ("Setup · Appearance", "Настройка · внешний вид"),
-    ("Make Flux Yours", "Каким будет Flux"),
-    (
-        "Everything changes at once — this window already shows your choice. Later: Settings → Appearance, or {0} Quick Switch.",
-        "Всё меняется сразу — это окно уже показывает выбор. Потом: Настройки → Оформление или {0} Быстрое переключение.",
-    ),
-    (
-        "Everything changes at once — this window already shows your choice. Later: Settings → Appearance.",
-        "Всё меняется сразу — это окно уже показывает выбор. Потом: Настройки → Оформление.",
-    ),
     ("Catalog", "Каталог"),
-    (
-        "Couldn't install: click to try again",
-        "Не установилась: щёлкните, чтобы повторить",
-    ),
-    ("Window Style", "Стиль окна"),
     // The languages.
-    ("Setup · Languages", "Настройка · языки"),
     ("What Do You Write In?", "На чём вы пишете?"),
     (
         "The languages found on this Mac are checked. Flux installs their plugins from the catalog; a language server comes by itself when you open the first file.",
@@ -42,15 +26,38 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ),
     ("Highlighting", "Подсветка"),
     ("JavaScript · TypeScript", "JavaScript · TypeScript"),
+    ("C · C++", "C · C++"),
     ("Come with Flux", "Встроены во Flux"),
-    ("Reading the catalog…", "Читаем каталог…"),
-    (
-        "The catalog can't be reached. Languages can be installed later: Settings → Plugins.",
-        "Каталог недоступен. Языки можно поставить потом: Настройки → Плагины.",
-    ),
     (
         "Themes, file icons and tools are in the Marketplace: Settings → Plugins.",
         "Темы, значки файлов и инструменты — в Маркетплейсе: Настройки → Плагины.",
+    ),
+    ("How Flux Will Look", "Каким будет Flux"),
+    (
+        "Everything changes at once. Later it is in Settings, in Appearance and Interface.",
+        "Всё меняется сразу. Позже — Настройки → Оформление и Интерфейс.",
+    ),
+    ("What to Start With?", "С чего начать работу?"),
+    (
+        "Choose what opens when you enter a project. Files and chats always stay at hand, in tabs.",
+        "Выберите, что открывать при входе в проект. Файлы и чаты всегда под рукой, во вкладках.",
+    ),
+    (
+        "A chat in the middle, the console with chats and folders on the left",
+        "В центре чат, слева Пульт с чатами и папками",
+    ),
+    (
+        "The project tree on the left, a file in the middle",
+        "Слева дерево проекта, в центре файл",
+    ),
+    (
+        "The console opens by the button “Agents” on the strip with the tools.",
+        "Пульт открывается кнопкой «Агенты» на полосе инструментов.",
+    ),
+    ("The Catalog Can’t Be Reached", "Каталог недоступен"),
+    (
+        "Languages can be installed later: Settings → Plugins.",
+        "Языки можно поставить позже: Настройки → Плагины.",
     ),
 ];
 

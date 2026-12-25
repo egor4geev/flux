@@ -1,12 +1,9 @@
 use flux_flow::{Flow, NodeId, ZoneTone};
 use gpui::prelude::*;
-use gpui::{
-    AnyElement, Context, CursorStyle, Div, Focusable, FontWeight, MouseButton, MouseDownEvent,
-    Pixels, Point, SharedString, Stateful, Window, actions, div, px,
-};
+use gpui::{Context, Div, Focusable, MouseDownEvent, Pixels, Point, Stateful, Window, actions};
 
-use crate::model::groups::{self, Marquee, zone_title_metrics};
-use crate::ui::canvas::{PaintedZone, zone_tone_color};
+use crate::model::groups::{self, Marquee};
+use crate::ui::canvas::zone_tone_color;
 use crate::ui::editor::{self, CanvasInteraction, FlowsView, NodeDrag};
 use crate::ui::groups::{ZoneDrag, ZoneResize};
 use crate::view::geometry::{Pt, Rect};
@@ -15,11 +12,10 @@ use crate::view::zones::{
     zone_member_ids, zone_rect,
 };
 use flux_base::agent_registry;
-use flux_base::components::{self as ui, RADIUS_SM};
 use flux_base::context_menu::ContextMenu;
-use flux_base::i18n::{tr, trn};
-use flux_base::icons::{IconName, icon};
-use flux_base::theme::{self, Theme, UiColors};
+use flux_base::i18n::tr;
+use flux_base::icons::IconName;
+use flux_base::theme::Theme;
 
 actions!(
     flows,
@@ -229,8 +225,8 @@ impl FlowsView {
 
     /// Esc on the canvas: lets go of a selected group or several selected blocks.
     pub(in crate::ui) fn clear_canvas_selection(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.selected_zone.take().is_some() {
-            cx.notify();
+        if self.selected_zone.is_some() {
+            self.close_inspector_commit(cx);
             return true;
         }
         if self.multi_selection.len() >= 2 {
@@ -304,6 +300,7 @@ impl FlowsView {
         if removed {
             self.selected_zone = None;
             self.renaming_zone = None;
+            self.inspector_open = false;
             cx.notify();
         }
     }
@@ -316,14 +313,14 @@ impl FlowsView {
         cx.notify();
     }
 
-    fn set_zone_tone(&mut self, tone: ZoneTone, cx: &mut Context<Self>) {
+    pub(super) fn set_zone_tone(&mut self, tone: ZoneTone, cx: &mut Context<Self>) {
         let Some(zone_id) = self.selected_zone.clone() else {
             return;
         };
         self.mutate_current_flow(cx, |flow| groups::set_zone_tone(flow, &zone_id, tone));
     }
 
-    fn select_zone_blocks(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn select_zone_blocks(&mut self, cx: &mut Context<Self>) {
         let Some(flow) = self.current_flow(cx) else {
             return;
         };
@@ -460,6 +457,8 @@ impl FlowsView {
                     drag.delta.y,
                 )
             });
+        } else {
+            self.inspector_open = true;
         }
         cx.notify();
     }
@@ -565,14 +564,33 @@ impl FlowsView {
         if !self.is_node_selected(&node_id) {
             self.set_node_selection(vec![node_id], cx);
         }
-        let single = self.selected_node_ids().len() == 1;
+        let selected = self.selected_node_ids();
+        let single = selected.len() == 1;
+        let grouped = self.current_flow(cx).is_some_and(|flow| {
+            let rects = self.current_node_rects(&flow, cx);
+            !groups::selected_zones(&flow, &selected, &rects).is_empty()
+        });
         window.focus(&self.focus_handle);
         let menu = cx.new(|cx| {
-            ContextMenu::new(window, cx)
+            let menu = ContextMenu::new(window, cx);
+            let menu = if single {
+                menu.entry(tr("Duplicate"), editor::DuplicateSelected)
+                    .icon(IconName::Copy)
+            } else {
+                menu
+            };
+            let menu = menu
                 .entry(tr("Group"), GroupSelection)
-                .entry_if(single, tr("Duplicate"), editor::DuplicateSelected)
-                .separator()
+                .icon(IconName::Board);
+            let menu = if grouped {
+                menu.entry(tr("Ungroup"), Ungroup).icon(IconName::Close)
+            } else {
+                menu
+            };
+            menu.separator()
                 .entry(tr("Delete"), editor::DeleteSelected)
+                .icon(IconName::Trash)
+                .danger()
         });
         self.show_canvas_menu(menu, position, window, cx);
     }
@@ -587,6 +605,7 @@ impl FlowsView {
     ) {
         self.commit_zone_rename(cx);
         self.select_zone(zone_id, cx);
+        self.inspector_open = true;
         window.focus(&self.focus_handle);
         let ui = Theme::ui(cx);
         let tones = [
@@ -598,6 +617,7 @@ impl FlowsView {
         let menu = cx.new(|cx| {
             let mut menu = ContextMenu::new(window, cx)
                 .entry(tr("Rename"), RenameZone)
+                .icon(IconName::Pencil)
                 .separator();
             for (label, tone) in tones {
                 let color = zone_tone_color(tone, ui);
@@ -618,7 +638,9 @@ impl FlowsView {
             }
             menu.separator()
                 .entry(tr("Select group blocks"), SelectZoneBlocks)
+                .icon(IconName::Check)
                 .entry(tr("Ungroup"), Ungroup)
+                .icon(IconName::Close)
         });
         self.show_canvas_menu(menu, position, window, cx);
     }
@@ -639,9 +661,6 @@ impl FlowsView {
             f32::from(event.position.x - vp.origin.x),
             f32::from(event.position.y - vp.origin.y),
         );
-        if self.point_over_overlay(local, cx) {
-            return;
-        }
         let world = self.camera.screen_to_world(local);
         let hit = self
             .node_world_rects
@@ -656,7 +675,11 @@ impl FlowsView {
         }
         self.new_zone_point = Some(Pt::new(world.x - 24.0, world.y - 24.0));
         window.focus(&self.focus_handle);
-        let menu = cx.new(|cx| ContextMenu::new(window, cx).entry(tr("New group"), NewZoneHere));
+        let menu = cx.new(|cx| {
+            ContextMenu::new(window, cx)
+                .entry(tr("New group"), NewZoneHere)
+                .icon(IconName::Board)
+        });
         self.show_canvas_menu(menu, event.position, window, cx);
     }
 
@@ -725,193 +748,6 @@ impl FlowsView {
     #[cfg(feature = "scenario")]
     pub fn scenario_select_zone(&mut self, zone_id: &str, cx: &mut Context<Self>) {
         self.select_zone(zone_id.to_string(), cx);
-    }
-
-    // --- Canvas overlay ---
-
-    /// A group's interactive parts over the painted frame: the title strip (select, drag,
-    /// double-click rename, menu) with the inline title editor, and the corner resize handle.
-    pub(in crate::ui) fn render_zone_overlay(
-        &self,
-        zone: PaintedZone,
-        ui: UiColors,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
-        let z = self.camera.zoom;
-        let (font_px, dot_px, strip_h) = zone_title_metrics(z);
-        let handle_px = (14.0 * z).clamp(10.0, 18.0);
-        let renaming = self.renaming_zone.as_ref() == Some(&zone.id);
-        let dragging = matches!(
-            &self.interaction,
-            Some(CanvasInteraction::ZoneDrag(d)) if d.zone_id == zone.id && d.moved
-        );
-        let title: AnyElement = if renaming {
-            div()
-                .key_context("FlowsZoneRename")
-                .w(px(220.))
-                .child(self.zone_title_input.clone())
-                .into_any_element()
-        } else {
-            div()
-                .min_w_0()
-                .truncate()
-                .text_size(px(font_px))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(if zone.selected { ui.foreground } else { ui.dim })
-                .child(zone.title.to_uppercase())
-                .into_any_element()
-        };
-        let down_id = zone.id.clone();
-        let menu_id = zone.id.clone();
-        let strip = div()
-            .id(SharedString::from(format!("zone-title-{}", zone.id)))
-            .absolute()
-            .left(px(zone.title_left))
-            .top(px(zone.rect.min_y))
-            .w(px(zone.rect.max_x - zone.title_left))
-            .h(px(strip_h))
-            .pl(px(14.0 * z))
-            .pr(px(10.0 * z))
-            .flex()
-            .items_center()
-            .gap(px((6.0 * z).max(3.0)))
-            .when(dragging, |el| el.cursor_grabbing())
-            .when(!dragging && !renaming, |el| el.cursor_grab())
-            .child(
-                div()
-                    .flex_none()
-                    .size(px(dot_px))
-                    .rounded_full()
-                    .bg(zone.color),
-            )
-            .child(title)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    this.on_zone_title_mouse_down(down_id.clone(), event, window, cx);
-                }),
-            )
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    this.open_zone_menu(menu_id.clone(), event.position, window, cx);
-                }),
-            );
-        let resize_id = zone.id.clone();
-        let drawn_size = (zone.world.width(), zone.world.height());
-        let handle = div()
-            .id(SharedString::from(format!("zone-resize-{}", zone.id)))
-            .absolute()
-            .left(px(zone.rect.max_x - handle_px - 3.0))
-            .top(px(zone.rect.max_y - handle_px - 3.0))
-            .size(px(handle_px))
-            .rounded_br(px(handle_px * 0.6))
-            .border_r_2()
-            .border_b_2()
-            .border_color(if zone.selected { ui.accent } else { zone.color })
-            .cursor(CursorStyle::ResizeUpLeftDownRight)
-            .opacity(if zone.selected { 1.0 } else { 0.0 })
-            .hover(|s| s.opacity(1.0))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    this.on_zone_resize_mouse_down(
-                        resize_id.clone(),
-                        drawn_size,
-                        event,
-                        window,
-                        cx,
-                    );
-                }),
-            );
-        vec![strip.into_any_element(), handle.into_any_element()]
-    }
-
-    // --- Panels ---
-
-    /// The right panel with several blocks selected: their count and what can be done with them.
-    pub(in crate::ui) fn render_multi_select_body(
-        &self,
-        body: Stateful<Div>,
-        ui: UiColors,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let count = self.multi_selection.len();
-        body.child(
-            div()
-                .p_3()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .child(
-                    div()
-                        .text_size(px(theme::TEXT_SM))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(ui.foreground)
-                        .child(trn(count, "{n} block selected", "{n} blocks selected")),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .id("insp-group-selection")
-                                .flex_1()
-                                .h(px(28.))
-                                .px_2p5()
-                                .rounded(px(RADIUS_SM))
-                                .border_1()
-                                .border_color(ui.input_border)
-                                .bg(ui.input_background)
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .gap_1p5()
-                                .text_size(px(theme::TEXT_XS))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(ui.foreground)
-                                .cursor_pointer()
-                                .hover(move |s| s.bg(ui.hover))
-                                .tooltip(ui::tooltip(
-                                    tr("Group selected blocks"),
-                                    ui::shortcut_for(&GroupSelection, cx),
-                                ))
-                                .child(icon(IconName::Board, ui.text_muted).size(px(12.)))
-                                .child(tr("Group"))
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.group_selection(window, cx);
-                                })),
-                        )
-                        .child(
-                            div()
-                                .id("insp-delete-selection")
-                                .h(px(28.))
-                                .px_2p5()
-                                .rounded(px(RADIUS_SM))
-                                .border_1()
-                                .border_color(UiColors::tint(ui.error, 0.42))
-                                .bg(UiColors::tint(ui.error, 0.12))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .gap_1p5()
-                                .text_size(px(theme::TEXT_XS))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(ui.error)
-                                .cursor_pointer()
-                                .hover(move |s| s.bg(UiColors::tint(ui.error, 0.22)))
-                                .child(icon(IconName::Trash, ui.error).size(px(12.)))
-                                .child(tr("Delete"))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.delete_selected_nodes(cx);
-                                })),
-                        ),
-                ),
-        )
+        self.inspector_open = true;
     }
 }

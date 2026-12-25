@@ -83,12 +83,7 @@ impl Workspace {
 
     /// Pictures whose files changed on disk are read again (`None` — any may have).
     fn sync_images(&mut self, paths: Option<&[PathBuf]>, cx: &mut Context<Self>) {
-        let views: Vec<Entity<ImageView>> = self
-            .tabs
-            .iter()
-            .filter_map(|tab| tab.item.image().cloned())
-            .collect();
-        for view in views {
+        for view in self.image_views(cx) {
             let affected = view.read(cx).path().is_some_and(|path| {
                 paths.is_none_or(|paths| paths.iter().any(|changed| canonical(changed) == path))
             });

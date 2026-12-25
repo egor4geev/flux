@@ -3,7 +3,7 @@ use gpui::Window;
 use crate::ui::diff::DecorationsPaint;
 
 impl DecorationsPaint {
-    /// Line backgrounds, empty rows and boundaries: under the current line and the gutter numbers.
+    /// Line backgrounds and empty rows: under the current line and the gutter numbers.
     pub fn paint_lines(&mut self, window: &mut Window) {
         for quad in self.lines.drain(..) {
             window.paint_quad(quad);

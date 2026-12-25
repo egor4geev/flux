@@ -1,12 +1,16 @@
-//! The start page's own title bar: the version in the middle; on the right What's New, the light or
-//! dark theme, the settings. The system's window buttons stay where they are in any title bar.
+//! The start page's own title bar: the version in the middle; on the right the plugins' large
+//! windows, What's New, the light or dark theme, the settings. The system's window buttons stay
+//! where they are in any title bar.
 
 use gpui::prelude::*;
-use gpui::{Action, Context, Div, FontWeight, Hsla, Stateful, Window, div, px};
+use gpui::{
+    Action, AnyElement, App, Context, Div, ElementId, FontWeight, Hsla, SharedString, Stateful,
+    Svg, Window, div, px,
+};
 
 use crate::base::api::Appearance;
 use crate::base::components::{self as ui, TITLE_BAR_HEIGHT};
-use crate::base::icons::{IconName, icon};
+use crate::base::icons::{IconName, icon, icon_at};
 use crate::base::keymap::KeyOs;
 use crate::base::landscape::landscape_sky;
 use crate::base::theme::{self, Theme, UiColors};
@@ -16,8 +20,10 @@ use crate::frame::ui::start_screen::{StartPage, StartPageEvent};
 use crate::i18n::tr;
 use crate::{welcome, workspace};
 
-/// In a narrower window What's New is only its icon.
+/// In a narrower window What's New is only its icon; each window of a plugin needs more room.
 const ROOM_FOR_LABELS: f32 = 735.;
+
+const ROOM_FOR_WINDOW: f32 = 200.;
 
 /// The least difference in lightness between the header's text and the sky.
 const READABLE: f32 = 0.3;
@@ -45,10 +51,20 @@ fn over_sky(ui: UiColors, sky: Hsla) -> UiColors {
     }
 }
 
-/// What's New: its icon and, where there is room, its name.
-fn whats_new(wide: bool, ui: UiColors) -> Stateful<Div> {
+/// What the header opens by name: a plugin's large window, What's New. The icon and, where there is
+/// room (`wide`), the name.
+fn named_button(
+    id: impl Into<ElementId>,
+    mark: Svg,
+    name: SharedString,
+    does: Box<dyn Action>,
+    wide: bool,
+    ui: UiColors,
+    cx: &App,
+) -> Stateful<Div> {
+    let keys = ui::shortcut_for(does.as_ref(), cx);
     div()
-        .id("start-news")
+        .id(id)
         .flex_none()
         .flex()
         .items_center()
@@ -56,19 +72,53 @@ fn whats_new(wide: bool, ui: UiColors) -> Stateful<Div> {
         .h(px(ui::ICON_BUTTON_SIZE))
         .px_2()
         .rounded(px(ui::RADIUS_MD))
+        .whitespace_nowrap()
         .text_size(px(12.5))
         .text_color(ui.text_soft)
         .hover(|style| style.bg(ui.hover))
         .active(|style| style.bg(ui.pressed))
-        .child(icon(IconName::Sparkle, ui.text_soft).size(px(15.)))
-        .when(wide, |news| news.child(tr("What's New")))
-        .when(!wide, |news| {
-            news.tooltip(ui::tooltip(tr("What's New"), None))
+        .child(mark.size(px(15.)))
+        .when(!wide || keys.is_some(), |button| {
+            button.tooltip(ui::tooltip(name.clone(), keys))
         })
-        .on_click(|_, window, cx| window.dispatch_action(Box::new(welcome::ShowWhatsNew), cx))
+        .when(wide, |button| button.child(name))
+        .on_click(move |_, window, cx| window.dispatch_action(does.boxed_clone(), cx))
 }
 
 impl StartPage {
+    /// The plugins' large windows and What's New.
+    fn named_buttons(&self, window: &Window, ui: UiColors, cx: &App) -> Vec<AnyElement> {
+        let os = title_bar::os();
+        let room = ROOM_FOR_LABELS + ROOM_FOR_WINDOW * self.windows.len() as f32;
+        let wide = f32::from(window.viewport_size().width) > room;
+        let mut buttons: Vec<_> = (self.windows.iter().enumerate())
+            .map(|(index, window)| {
+                named_button(
+                    ("start-window", index),
+                    icon_at(window.icon.clone(), ui.text_soft),
+                    window.title.clone(),
+                    Box::new(window.opens.clone()),
+                    wide,
+                    ui,
+                    cx,
+                )
+            })
+            .collect();
+        buttons.push(named_button(
+            "start-news",
+            icon(IconName::Sparkle, ui.text_soft),
+            tr("What's New").into(),
+            Box::new(welcome::ShowWhatsNew),
+            wide,
+            ui,
+            cx,
+        ));
+        buttons
+            .into_iter()
+            .map(|button| title_bar::clickable(os, button).into_any_element())
+            .collect()
+    }
+
     pub(super) fn render_header(
         &self,
         window: &mut Window,
@@ -79,7 +129,6 @@ impl StartPage {
         let dark = Theme::get(cx).appearance == Appearance::Dark;
         let os = title_bar::os();
         let fullscreen = window.is_fullscreen();
-        let wide = f32::from(window.viewport_size().width) > ROOM_FOR_LABELS;
         let button = |id: &'static str,
                       name: IconName,
                       label: &'static str,
@@ -108,7 +157,6 @@ impl StartPage {
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(StartPageEvent::Leave))),
             )
         });
-        let news = title_bar::clickable(os, whats_new(wide, ui));
         let window_buttons = title_bar::render_window_buttons(
             title_bar::window_buttons(os, fullscreen, true, window.is_maximized()),
             ui,
@@ -146,7 +194,7 @@ impl StartPage {
             .children(menu)
             .children(back)
             .child(div().flex_1())
-            .child(news)
+            .children(self.named_buttons(window, ui, cx))
             .child(div().flex_none().mx_1().w(px(1.)).h(px(15.)).bg(ui.divider))
             .child(button(
                 "start-theme",

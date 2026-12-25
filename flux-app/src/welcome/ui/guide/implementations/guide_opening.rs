@@ -105,7 +105,7 @@ fn open_window(
     // part.
     let display = front_display(cx).or_else(|| cx.primary_display().map(|display| display.id()));
     let room = free_room(display, cx);
-    let size = window_size(scale, room.size);
+    let size = window_size(start.mode(), scale, room.size);
     let bounds = Bounds {
         origin: room.origin
             + point(

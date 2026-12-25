@@ -16,7 +16,7 @@ use crate::i18n::tr;
 pub(in crate::frame::ui::settings_look) const SCHEME: &str = "appearance.scheme";
 
 /// The mode, the scheme or two (one for each mode of the system), the accent, the colors of the code.
-pub(in crate::frame::ui) fn appearance_params(cx: &App) -> Vec<Param> {
+pub(crate) fn appearance_params(cx: &App) -> Vec<Param> {
     let mut params = vec![mode(cx)];
     if settings::appearance(cx).sync_with_os {
         params.push(scheme_for(Appearance::Light, cx));

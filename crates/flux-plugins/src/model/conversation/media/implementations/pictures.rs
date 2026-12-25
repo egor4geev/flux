@@ -7,10 +7,10 @@ use gpui::RenderImage;
 use crate::model::conversation::view::fit;
 
 /// A round video message's side in the feed…
-pub(crate) const ROUND_SIDE: f32 = 240.;
+pub(crate) const ROUND_SIDE: f32 = 170.;
 
 /// …and while it plays with sound.
-const ROUND_LOUD_SIDE: f32 = 320.;
+const ROUND_LOUD_SIDE: f32 = 240.;
 
 /// Computes a video’s box before drawing it in the feed.
 pub(crate) fn video_size(
@@ -68,8 +68,8 @@ mod tests {
             autoplay: true,
             unheard: false,
         };
-        assert_eq!(video_size(&spec, false, 300., 360., 360.), (240., 240.));
-        assert_eq!(video_size(&spec, true, 300., 360., 360.), (320., 320.));
+        assert_eq!(video_size(&spec, false, 300., 360., 360.), (170., 170.));
+        assert_eq!(video_size(&spec, true, 300., 360., 360.), (240., 240.));
         spec.kind = VideoKind::Video;
         assert_eq!(video_size(&spec, true, 300., 360., 360.), (300., 150.));
         spec.kind = VideoKind::Gif;

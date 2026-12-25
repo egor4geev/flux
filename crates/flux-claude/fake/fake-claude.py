@@ -243,6 +243,8 @@ class Host:
                 if log:
                     with open(log, "a") as file:
                         file.write(json.dumps(message, ensure_ascii=False) + "\n")
+                if self.delegates():
+                    self.lifecycle(message, "queued")
                 with self.turn_ready:
                     self.turns.append(message)
                     self.turn_ready.notify_all()
@@ -437,10 +439,20 @@ class Host:
                 self.take_context(message.get("uuid"))
                 continue
             self.interrupted.clear()
-            if os.environ.get("FLUX_FAKE_DELEGATION") and os.environ.get("FLUX_FAKE_CLAUDE") == "a_text":
+            if self.delegates():
+                self.lifecycle(message, "started")
                 self.delegation_turn(message)
+                self.lifecycle(message, "completed")
             else:
                 self.play_turn(message.get("uuid"))
+
+    @staticmethod
+    def delegates():
+        return bool(os.environ.get("FLUX_FAKE_DELEGATION")) and os.environ.get("FLUX_FAKE_CLAUDE") == "a_text"
+
+    def lifecycle(self, message, state):
+        """As the CLI: a message sent during a turn waits `queued`, and no `idle` comes before its own turn."""
+        self.write({"type": "command_lifecycle", "command_uuid": message.get("uuid"), "state": state})
 
     def delegation_turn(self, message):
         def rpc(frame):
@@ -456,10 +468,21 @@ class Host:
         if self.interrupted.is_set():
             self.finish_interrupted()
             return
+        if isinstance(text, tuple):
+            text, output = text
+            self.ran_command(message["uuid"], output)
         self.write({"type": "assistant", "message": {"id": message["uuid"], "role": "assistant",
                     "model": "fake", "content": [{"type": "text", "text": text}]}, "parent_tool_use_id": None})
         self.write({"type": "result", "subtype": "success", "is_error": False, "result": text,
                     "duration_ms": 50, "num_turns": 1, "total_cost_usd": 0, "terminal_reason": "completed"})
+
+    def ran_command(self, uuid, output):
+        """A finished command of the turn, with its output."""
+        call = {"type": "tool_use", "id": "toolu_" + uuid, "name": "Bash", "input": {"command": "wait-for-agent"}}
+        result = {"type": "tool_result", "tool_use_id": call["id"], "content": output, "is_error": False}
+        self.write({"type": "assistant", "message": {"id": "msg_" + uuid, "role": "assistant", "model": "fake",
+                    "content": [call]}, "parent_tool_use_id": None})
+        self.write({"type": "user", "message": {"role": "user", "content": [result]}, "parent_tool_use_id": None})
 
     def take_context(self, uuid):
         """A message of context only: what the CLI 2.1.287 writes for it — no turn."""

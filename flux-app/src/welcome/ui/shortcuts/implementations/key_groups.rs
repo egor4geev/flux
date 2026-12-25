@@ -1,12 +1,10 @@
 use crate::welcome::ui::shortcuts::Group;
 
-/// The groups, in the order of the tour: find, the code, version control, the windows. The widths
-/// make room for the longest Russian label of each column, and the four fit side by side at 100 %.
+/// The groups, in the order of the tour: find, the code, version control, the windows.
 pub(in crate::welcome::ui::shortcuts) fn groups() -> Vec<Group> {
     vec![
         Group {
             title: "Find",
-            width: 232.,
             keys: vec![
                 (Box::new(crate::search::file_finder::Toggle), "Find File"),
                 (
@@ -25,7 +23,6 @@ pub(in crate::welcome::ui::shortcuts) fn groups() -> Vec<Group> {
         },
         Group {
             title: "Code",
-            width: 232.,
             keys: vec![
                 (
                     Box::new(crate::editor::navigation::GoToDefinition),
@@ -44,7 +41,6 @@ pub(in crate::welcome::ui::shortcuts) fn groups() -> Vec<Group> {
         },
         Group {
             title: "Version Control",
-            width: 190.,
             keys: vec![
                 (Box::new(crate::git::Commit), "Commit"),
                 (Box::new(crate::git::Push), "Push"),
@@ -54,7 +50,6 @@ pub(in crate::welcome::ui::shortcuts) fn groups() -> Vec<Group> {
         },
         Group {
             title: "Windows",
-            width: 190.,
             keys: vec![
                 (Box::new(crate::project::file_tree::ToggleOpen), "Project"),
                 (Box::new(crate::terminal::actions::TogglePanel), "Terminal"),

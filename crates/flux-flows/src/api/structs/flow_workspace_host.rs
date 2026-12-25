@@ -16,6 +16,7 @@ pub struct FlowWorkspaceHost {
     pub plugin_stores: fn(&App) -> Vec<Entity<PluginStore>>,
     /// Opens a flow agent step's session in an editor tab of the active (or first) window.
     pub open_session_tab: fn(Entity<AgentSession>, &mut App),
-    /// Delivers a flow notification to the active (or first) project window.
-    pub notify: fn(Notification, &mut App),
+    /// Delivers a flow notification to the active (or first) project window. `true` — the
+    /// Automations window says it itself: with the window in front, no card over it.
+    pub notify: fn(Notification, bool, &mut App),
 }

@@ -31,15 +31,15 @@ impl Manifest {
     }
 
     /// The plugin has a page in Settings: settings of its own, a window drawn on that page
-    /// (`location = "settings"`, API 0.5), or a `write` tool for agents (its confirmation switch
-    /// lives there).
+    /// (`location = "settings"`, API 0.5), or a `write` tool for agents whose question may be
+    /// turned off (the switch lives there).
     pub fn has_settings_page(&self) -> bool {
         !self.settings.is_empty()
             || self
                 .tool_windows
                 .iter()
                 .any(|window| window.location == ToolWindowLocation::Settings)
-            || self.tools.iter().any(|tool| tool.write)
+            || self.tools.iter().any(|tool| tool.write && !tool.always_ask)
     }
 
     pub fn setting(&self, key: &str) -> Option<&SettingSpec> {
@@ -110,6 +110,11 @@ impl Manifest {
     /// The tool for Claude by its name (API 0.5).
     pub fn tool(&self, name: &str) -> Option<&ClaudeToolSpec> {
         self.tools.iter().find(|tool| tool.name == name)
+    }
+
+    /// The tools an automation may use: not the ones that ask the person every time (API 0.12).
+    pub fn automation_tools(&self) -> impl Iterator<Item = &ClaudeToolSpec> {
+        self.tools.iter().filter(|tool| !tool.always_ask)
     }
 }
 

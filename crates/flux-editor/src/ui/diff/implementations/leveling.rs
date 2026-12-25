@@ -1,18 +1,22 @@
-//! The rows of a frame: what is folded, what keeps the sides level, and the side that leads.
+//! The rows of a frame: how the lines wrap, what is folded, what keeps the sides level, and the side
+//! that leads.
 
 use std::rc::Rc;
 
 use flux_git::Hunk;
 use gpui::prelude::*;
-use gpui::{App, Background, Context, Entity, Point, Window, canvas, pattern_slash, point};
+use gpui::{
+    App, Background, Context, Entity, Pixels, Point, Size, Window, canvas, pattern_slash, point, px,
+};
 
 use crate::Editor;
+use crate::element::gutter;
 use crate::model::diff::{
-    DiffModel, Fold, Rows, Side, Spot, around, folds, level, moved, open, reverted, still_folded,
-    unified_folds,
+    DiffModel, Fold, Levels, Rows, Side, Spot, around, folds, level, moved, open, reverted,
+    still_folded, unified_folds,
 };
-use crate::ui::diff::{DiffView, cursor_line};
-use crate::wrap::{Anchor, Gap};
+use crate::ui::diff::{DiffView, LANE, MIDDLE, cursor_line};
+use crate::wrap::{Anchor, Gap, WrapMap};
 use flux_base::theme::{self, Theme, UiColors};
 
 /// Where a side has no lines of a block: a hatch, its lines a pixel wide and this far apart.
@@ -26,55 +30,189 @@ pub(in crate::ui::diff) fn hatch(ui: &UiColors, window: &Window) -> Background {
 }
 
 impl DiffView {
-    /// Lays out the rows of this frame before the texts are drawn: the blocks as they are now, the
-    /// folds, the empty rows. What is at the top stays there.
-    pub(in crate::ui::diff) fn lay_rows(&mut self, window: &Window, cx: &mut Context<Self>) {
+    /// What this frame shows: the blocks as they are now, and what stays folded. The rows of it are
+    /// laid out by [`Self::render_rows`], once the width of the texts is known.
+    pub(in crate::ui::diff) fn shown_now(
+        &mut self,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> (Vec<Hunk>, Vec<Fold>) {
         let Some(model) = self.model.clone() else {
-            return;
+            return (Vec::new(), Vec::new());
         };
         let hunks = self.live_hunks(&model, cx);
         self.current = self.current.min(hunks.len().saturating_sub(1));
         let folds = self.live_folds(&model, &hunks, window, cx);
+        (hunks, folds)
+    }
+
+    /// The first child of the texts' row: before the texts are drawn, lays out the rows of `hunks`
+    /// and `folds` at their width, and gives them their colors.
+    pub(in crate::ui::diff) fn render_rows(
+        &self,
+        (hunks, folds): (Vec<Hunk>, Vec<Fold>),
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let view = cx.entity();
+        let rows = canvas(
+            move |bounds, window, cx| {
+                view.update(cx, |view, cx| {
+                    view.wrap_texts(bounds.size, window, cx);
+                    view.lay_rows(hunks, folds, window, cx);
+                    match view.unified {
+                        true => view.decorate_unified(cx),
+                        false => view.decorate_sides(window, cx),
+                    }
+                });
+            },
+            |_, _, _, _| {},
+        );
+        rows.absolute().top_0().left_0().size_full()
+    }
+
+    /// Wraps the lines of the texts, which share `area`: both sides as wide as the narrower one is, so
+    /// that what they have alike takes as many rows on both.
+    fn wrap_texts(&self, area: Size<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let host = Some(cx.entity_id());
+        let em = gutter::em(window);
+        let texts = self.texts();
+        let area_width = match self.unified {
+            // The blocks' buttons are over the text there: they get a place of their own.
+            true if self.has_buttons(cx) => {
+                area.width - px(self.unified_gutter_width() + LANE + MIDDLE)
+            }
+            true => area.width - px(self.unified_gutter_width() + LANE),
+            false => (area.width - px(MIDDLE)) / 2.,
+        };
+        let widths = texts
+            .iter()
+            .map(|editor| gutter::text_width(editor.read(cx), area_width, em));
+        let width = widths.fold(area_width, Pixels::min);
+        let params = gutter::wrap_params(width, em, cx);
+        let rows = (area.height / px(theme::line_height())).ceil() as usize + 1;
+        let mut pending = false;
+        for editor in texts {
+            editor.update(cx, |editor, cx| {
+                editor.in_view(host, |editor| {
+                    editor.wrap_for_host(params, rows, window, cx);
+                    pending |= editor.wrap.pending();
+                })
+            });
+        }
+        // A long text still wrapping at a new width: more of it in the next frame.
+        if pending {
+            window.request_animation_frame();
+        }
+    }
+
+    /// Lays out the rows of this frame: the folds, the empty rows. What is at the top stays there.
+    fn lay_rows(
+        &mut self,
+        hunks: Vec<Hunk>,
+        folds: Vec<Fold>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
         let ui = Theme::ui(cx);
         let bar = Some(ui.hover.into());
         let top = self.top.take();
         if self.unified {
-            let (Some(editor), Some((_, unified))) = (&self.unified_editor, &self.unified_text)
-            else {
-                return;
-            };
-            let gaps = unified_folds(&hunks, &folds, bar);
-            let lines: Vec<usize> = gaps.iter().map(|gap| gap.line).collect();
-            self.space(editor, gaps, top.map(|line| unified.line_of_new(line)), cx);
-            let wrap = &editor.read(cx).wrap;
-            let row = |line: &usize| wrap.line_to_row(*line);
-            self.rows = Rc::new(Rows {
-                tops: unified.hunk_starts.iter().map(row).collect(),
-                folds: folds.into_iter().zip(lines.iter().map(row)).collect(),
-                hunks,
-            });
+            self.lay_unified_rows(hunks, folds, bar, top, cx);
             return;
         }
-        self.choose_driver(cx);
-        let new_lines = self.new_lines(&model, cx);
-        let missing = Some(hatch(&ui, window));
-        let (left, right) = match (&self.base_editor, &self.working) {
-            (Some(_), Some(_)) => level(&hunks, &folds, model.old_lines, new_lines, missing, bar),
-            // One text alone has nothing to keep level with.
-            _ => (Vec::new(), Vec::new()),
-        };
+        let levels = self.levels(&hunks, &folds, Some(hatch(&ui, window)), bar, cx);
         let leads = |side: Side| {
             top.filter(|_| self.driver == side)
                 .map(|line| line as usize)
         };
         if let Some(editor) = &self.base_editor {
-            self.space(editor, left, leads(Side::Left), cx);
+            self.space(editor, levels.left, leads(Side::Left), cx);
         }
         if let Some(editor) = &self.working {
-            self.space(editor, right, leads(Side::Right), cx);
+            self.space(editor, levels.right, leads(Side::Right), cx);
         }
-        self.reach_alike(cx);
-        self.rows = Rc::new(self.place_rows(hunks, folds, cx));
+        self.rows = Rc::new(self.place_rows(hunks, folds, &levels.heights, cx));
+    }
+
+    fn lay_unified_rows(
+        &mut self,
+        hunks: Vec<Hunk>,
+        folds: Vec<Fold>,
+        bar: Option<Background>,
+        top: Option<u32>,
+        cx: &mut Context<Self>,
+    ) {
+        let (Some(editor), Some((_, unified))) = (&self.unified_editor, &self.unified_text) else {
+            return;
+        };
+        let gaps = unified_folds(&hunks, &folds, bar);
+        let lines: Vec<usize> = gaps.iter().map(|gap| gap.line).collect();
+        self.space(editor, gaps, top.map(|line| unified.line_of_new(line)), cx);
+        let host = Some(cx.entity_id());
+        self.rows = Rc::new(editor.clone().update(cx, |editor, _| {
+            editor.in_view(host, |editor| {
+                let wrap = &editor.wrap;
+                let block = |(start, hunk): (&usize, &Hunk)| {
+                    let end = start + hunk.old.len() + hunk.new.len();
+                    let height = wrap.row_in_text(end) - wrap.row_in_text(*start);
+                    let top = wrap.line_to_row(*start);
+                    top..top + height
+                };
+                let fold_rows = lines.iter().map(|line| wrap.line_to_row(*line));
+                Rows {
+                    blocks: unified.hunk_starts.iter().zip(&hunks).map(block).collect(),
+                    folds: folds.into_iter().zip(fold_rows).collect(),
+                    hunks,
+                }
+            })
+        }));
+    }
+
+    /// The empty rows of both sides, whose texts are wrapped by now. One text alone has nothing to keep
+    /// level with: its gaps are the other side's.
+    fn levels(
+        &self,
+        hunks: &[Hunk],
+        folds: &[Fold],
+        missing: Option<Background>,
+        bar: Option<Background>,
+        cx: &mut Context<Self>,
+    ) -> Levels {
+        let ui = Theme::ui(cx);
+        let left_out = match &self.model {
+            Some(model) => self.left_out(model, cx),
+            None => Vec::new(),
+        };
+        // The veil of what the commit leaves out is only over the lines.
+        let color = |index: usize, side: Side| {
+            let color = match side {
+                Side::Left => ui.diff_deleted_bg,
+                Side::Right => ui.diff_added_bg,
+            };
+            Some(match left_out.get(index) {
+                Some(true) => color.opacity(0.5).into(),
+                _ => color.into(),
+            })
+        };
+        let host = Some(cx.entity_id());
+        // The rows of a side, put aside while they are read.
+        let take = |editor: &Option<Entity<Editor>>, cx: &mut Context<Self>| {
+            editor.as_ref().map_or_else(WrapMap::default, |editor| {
+                editor.update(cx, |editor, _| {
+                    editor.in_view(host, |editor| std::mem::take(&mut editor.wrap))
+                })
+            })
+        };
+        let (left, right) = (take(&self.base_editor, cx), take(&self.working, cx));
+        let levels = level(hunks, folds, (&left, &right), color, missing, bar);
+        for (editor, wrap) in [(&self.base_editor, left), (&self.working, right)] {
+            if let Some(editor) = editor {
+                editor.update(cx, |editor, _| {
+                    editor.in_view(host, |editor| editor.wrap = wrap)
+                });
+            }
+        }
+        levels
     }
 
     /// The blocks over the texts as they are now: the diff may be behind a revert or an edit.
@@ -150,7 +288,13 @@ impl DiffView {
         });
     }
 
-    fn place_rows(&self, hunks: Vec<Hunk>, folds: Vec<Fold>, cx: &mut Context<Self>) -> Rows {
+    fn place_rows(
+        &self,
+        hunks: Vec<Hunk>,
+        folds: Vec<Fold>,
+        heights: &[usize],
+        cx: &mut Context<Self>,
+    ) -> Rows {
         let host = Some(cx.entity_id());
         let row_of = |editor: &Option<Entity<Editor>>, line: u32, cx: &mut Context<Self>| {
             let editor = editor.as_ref()?;
@@ -159,13 +303,17 @@ impl DiffView {
             }))
         };
         // A side that has none of a block's lines has its empty rows there: the other one knows.
-        let tops = hunks
+        let blocks = hunks
             .iter()
-            .map(|hunk| match hunk.new.is_empty() {
-                true => row_of(&self.base_editor, hunk.old.start, cx),
-                false => row_of(&self.working, hunk.new.start, cx),
+            .zip(heights)
+            .map(|(hunk, height)| {
+                let top = match hunk.new.is_empty() {
+                    true => row_of(&self.base_editor, hunk.old.start, cx),
+                    false => row_of(&self.working, hunk.new.start, cx),
+                };
+                let top = top.unwrap_or_default();
+                top..top + height
             })
-            .map(Option::unwrap_or_default)
             .collect();
         let folds = folds
             .into_iter()
@@ -174,11 +322,15 @@ impl DiffView {
                 (fold, row)
             })
             .collect();
-        Rows { hunks, tops, folds }
+        Rows {
+            hunks,
+            blocks,
+            folds,
+        }
     }
 
     /// The side that moved since the last frame, or is about to, leads; of both, the one that led.
-    fn choose_driver(&mut self, cx: &Context<Self>) {
+    pub(in crate::ui::diff) fn choose_driver(&mut self, cx: &Context<Self>) {
         let host = Some(cx.entity_id());
         self.driver = match (&self.base_editor, &self.working, self.synced) {
             (Some(left), Some(right), Some((left_was, right_was))) => {
@@ -192,27 +344,6 @@ impl DiffView {
             (Some(_), None, _) => Side::Left,
             _ => Side::Right,
         };
-    }
-
-    /// Sideways, each side goes as far as the longer line of both: they scroll together.
-    fn reach_alike(&self, cx: &mut Context<Self>) {
-        let (Some(left), Some(right)) = (&self.base_editor, &self.working) else {
-            return;
-        };
-        let host = Some(cx.entity_id());
-        let width = |editor: &Entity<Editor>, cx: &mut Context<Self>| {
-            editor.update(cx, |editor, _| {
-                editor.in_view(host, |editor| {
-                    editor.layout.as_ref().map_or(0., |layout| layout.widest())
-                })
-            })
-        };
-        let (left_width, right_width) = (width(left, cx), width(right, cx));
-        for (editor, other) in [(left, right_width), (right, left_width)] {
-            editor.update(cx, |editor, _| {
-                editor.in_view(host, |editor| editor.reach = other)
-            });
-        }
     }
 
     /// Between the leading side and the other one, in the order they are laid out: the second goes

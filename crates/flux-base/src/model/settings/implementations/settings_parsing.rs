@@ -273,6 +273,9 @@ fn parse_editor(value: &Value) -> EditorSettings {
         soft_wrap_signs_current_line_only: value["soft_wrap_signs_current_line_only"]
             .as_bool()
             .unwrap_or(defaults.soft_wrap_signs_current_line_only),
+        close_brackets_and_quotes: value["close_brackets_and_quotes"]
+            .as_bool()
+            .unwrap_or(defaults.close_brackets_and_quotes),
     }
 }
 

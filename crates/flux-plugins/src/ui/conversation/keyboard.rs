@@ -1,11 +1,11 @@
 //! The buttons under a message (API 0.5, part 5): a bot's keyboard, an advertisement's button —
-//! rows of them right under the bubble and as wide as it, a row's buttons sharing its width
-//! evenly, as the design system's quiet buttons (a border, the hover's tint). A mark in a
+//! rows of them under the bubble, up to 420 px wide whatever the bubble's width, a row's buttons
+//! sharing it evenly; a long text wraps. A mark in a
 //! button's corner tells what it does: ↗ opens a page, ↪ puts a text into the field; none — the
 //! plugin answers it. A press comes as `keyboard-pressed(message, button)`.
 //!
 //! The button in place of the field (`field-button`: "Join" a channel, "Mute" one) is drawn here
-//! too: a full-width flat button where the field would be — or, where the user can't write, the
+//! too: a strip where the field would be, the button in its middle — or, where the user can't write, the
 //! plugin's line there (`field-note`), dim and in the middle; and a bot's keyboard over the field
 //! (`reply-keyboard`): its rows between the feed and the field, the same buttons a little taller,
 //! a row's sharing its width, scrolling when it is taller than two fifths of the conversation. The
@@ -20,5 +20,5 @@ mod implementations {
 
 use implementations::button_layout::{BUTTON_HEIGHT, BUTTON_PADDING_X, GAP};
 pub(super) use implementations::button_layout::{
-    field_placeholder, height, needed_width, reply_keyboard_shows, row_widths,
+    field_placeholder, reply_keyboard_shows, row_widths,
 };

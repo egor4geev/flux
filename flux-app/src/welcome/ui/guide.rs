@@ -14,7 +14,8 @@ mod structs {
     pub(super) mod welcome_guide;
 }
 /// The code: the slides' and chapters' methods, the guide's actions and keys, opening its window,
-/// the window's size on the screen, the guide's view, the shared heading and buttons, AppKit.
+/// the window's size on the screen, the guide's view and
+/// what stands around a slide, the shared elements, AppKit.
 mod implementations {
     pub(super) mod actions_and_keys;
     /// AppKit: the screens' free parts, "Reduce motion", and moving the guide's window.
@@ -23,10 +24,12 @@ mod implementations {
     #[allow(unexpected_cfgs)]
     pub(super) mod appkit;
     mod chapter;
+    mod guide_frame;
     pub(super) mod guide_opening;
     pub(super) mod reduced_motion;
     pub(super) mod shared_elements;
     pub(super) mod slide;
+    mod start;
     mod tour;
     pub(super) mod welcome_guide;
     pub(super) mod window_geometry;
@@ -44,9 +47,10 @@ use implementations::appkit;
 use implementations::guide_opening::window_title;
 pub use implementations::guide_opening::{open, startup};
 pub use implementations::reduced_motion::reduce_motion;
-pub use implementations::shared_elements::{cta_button, ghost_button, heading};
+pub use implementations::shared_elements::{
+    BUTTON_HEIGHT, bar_button, by_tab, centered_heading, heading, key_cap, key_row, part,
+};
 pub use implementations::slide::SLIDES;
-pub use implementations::welcome_guide::{BAR_HEIGHT, CONTEXT};
-pub use implementations::window_geometry::HEIGHT;
+pub use implementations::welcome_guide::CONTEXT;
 use implementations::window_geometry::{free_room, front_display, window_size};
 pub use structs::welcome_guide::WelcomeGuide;

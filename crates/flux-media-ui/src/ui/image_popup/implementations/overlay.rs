@@ -5,15 +5,6 @@ use flux_base::components as ui;
 use flux_base::i18n::tr;
 use flux_base::theme::{self, UiColors};
 
-/// How deep the veil over the window is: the picture stands out, as in a photo viewer (a dialog's
-/// shade is much lighter).
-const VEIL: f32 = 0.6;
-
-/// The veil over the window under the popup; it takes the window's clicks.
-pub fn veil(ui: UiColors) -> Div {
-    div().occlude().bg(UiColors::tint(ui.shadow, VEIL))
-}
-
 /// Over a picture whose full size is on the way: a spinner and "Loading…" in a pill in the
 /// middle, white on dark glass in both themes as over a picture in the chat. It takes no clicks.
 pub(in crate::ui::image_popup) fn loading_pill(index: usize) -> Div {

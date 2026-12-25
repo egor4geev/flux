@@ -5,8 +5,8 @@ use flux_core::{Document, EditKind, Range, Rope, Selection, Transaction, edit};
 use gpui::prelude::*;
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, EntityInputHandler, EventEmitter,
-    FocusHandle, Focusable, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels,
-    Point, Render, SharedString, UTF16Selection, Window, div, point, px,
+    FocusHandle, Focusable, Font, FontWeight, IntoElement, MouseButton, MouseDownEvent,
+    MouseMoveEvent, Pixels, Point, Render, SharedString, UTF16Selection, Window, div, point, px,
 };
 
 use crate::api::InputEvent;
@@ -30,6 +30,11 @@ const COMPACT_RADIUS: f32 = 6.;
 const INPUT_LINE_HEIGHT: f32 = 20.;
 
 const LARGE_LINE_HEIGHT: f32 = 22.;
+
+/// A page's title ([`TextInput::title`]).
+const TITLE_TEXT_SIZE: f32 = 22.;
+
+const TITLE_LINE_HEIGHT: f32 = 30.;
 
 /// Height of a field with a border; for the compact one, it fits a list row (the name field in the
 /// tree).
@@ -58,6 +63,7 @@ impl TextInput {
             icon: None,
             borderless: false,
             large: false,
+            title: false,
             tall: false,
             masked: false,
         }
@@ -98,11 +104,18 @@ impl TextInput {
         self
     }
 
+    /// The title of a page, edited in its place: large semibold letters without a frame.
+    pub fn title(mut self) -> Self {
+        self.title = true;
+        self.borderless = true;
+        self
+    }
+
     pub(in crate::ui::input) fn text_size(&self) -> Pixels {
-        px(if self.large {
-            theme::TEXT_LG
-        } else {
-            INPUT_TEXT_SIZE
+        px(match (self.title, self.large) {
+            (true, _) => TITLE_TEXT_SIZE,
+            (false, true) => theme::TEXT_LG,
+            (false, false) => INPUT_TEXT_SIZE,
         })
     }
 
@@ -115,10 +128,10 @@ impl TextInput {
     }
 
     pub(in crate::ui::input) fn line_height(&self) -> Pixels {
-        px(if self.large {
-            LARGE_LINE_HEIGHT
-        } else {
-            INPUT_LINE_HEIGHT
+        px(match (self.title, self.large) {
+            (true, _) => TITLE_LINE_HEIGHT,
+            (false, true) => LARGE_LINE_HEIGHT,
+            (false, false) => INPUT_LINE_HEIGHT,
         })
     }
 
@@ -134,11 +147,22 @@ impl TextInput {
         self
     }
 
-    pub(in crate::ui::input) fn font_family(&self) -> &'static str {
+    fn font_family(&self) -> &'static str {
         if self.code {
             theme::code_font()
         } else {
             theme::ui_font()
+        }
+    }
+
+    /// The font its text is drawn in.
+    pub(in crate::ui::input) fn font(&self) -> Font {
+        Font {
+            weight: match self.title {
+                true => FontWeight::SEMIBOLD,
+                false => FontWeight::default(),
+            },
+            ..gpui::font(self.font_family())
         }
     }
 

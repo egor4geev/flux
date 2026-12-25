@@ -70,7 +70,11 @@ pub fn plugin_params(plugin: &str, plugins: &Entity<PluginStore>, cx: &App) -> V
             params.push(param.heading(heading.clone()).hint(hint));
         }
     }
-    let tools = manifest.tools.iter().filter(|tool| tool.write);
+    // A tool that always asks (API 0.12) has no switch: there is nothing to turn off.
+    let tools = manifest
+        .tools
+        .iter()
+        .filter(|tool| tool.write && !tool.always_ask);
     params.extend(tools.map(|tool| {
         let confirm = settings::confirm_plugin_tool(plugin, &tool.name, cx);
         let (id, name) = (plugin.to_string(), tool.name.clone());

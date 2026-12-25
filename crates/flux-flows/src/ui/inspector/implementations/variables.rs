@@ -1,12 +1,5 @@
 use flux_flow::{Flow, NodeKind};
-use gpui::prelude::*;
-use gpui::{ClipboardItem, Context, IntoElement, div, px};
 use serde_json::Value;
-
-use crate::ui::editor::FlowsView;
-use flux_base::components::{self as ui, RADIUS_XS};
-use flux_base::i18n::tr;
-use flux_base::theme::{self, UiColors};
 
 /// Extracts top-level template placeholders (`{{prefix.key}}`) from a JSON object for clickable
 /// insertion chips in the Inspector's "Data" tab.
@@ -79,36 +72,4 @@ pub(in crate::ui::inspector) fn flow_field_hints(flow: &Flow) -> &'static [&'sta
             "trigger.chat_kind",
         ]
     }
-}
-
-pub(in crate::ui::inspector) fn render_copyable_var_chips(
-    prefix: &'static str,
-    vars: &'static [&'static str],
-    ui: UiColors,
-    cx: &mut Context<FlowsView>,
-) -> impl IntoElement {
-    div()
-        .flex()
-        .flex_wrap()
-        .gap_1()
-        .children(vars.iter().enumerate().map(|(i, &var)| {
-            div()
-                .id((prefix, i))
-                .px_1p5()
-                .py(px(2.))
-                .rounded(px(RADIUS_XS))
-                .bg(ui.accent_soft)
-                .border_1()
-                .border_color(UiColors::tint(ui.accent, 0.30))
-                .font_family(theme::code_font())
-                .text_size(px(10.5))
-                .text_color(ui.accent_text)
-                .cursor_pointer()
-                .hover(move |s| s.bg(ui.accent).text_color(ui.on_accent))
-                .tooltip(ui::tooltip(tr("Copy variable"), None))
-                .child(var)
-                .on_click(cx.listener(move |_, _, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(var.to_string()));
-                }))
-        }))
 }

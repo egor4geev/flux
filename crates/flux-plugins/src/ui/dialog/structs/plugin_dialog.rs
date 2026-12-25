@@ -1,11 +1,13 @@
 use gpui::{Entity, FocusHandle, WeakEntity};
 
+use crate::ui::dialog::DialogFrame;
 use crate::view::PluginView;
 use crate::{PluginStore, ToolKey};
 
-/// A plugin's dialog window in its frame.
+/// A plugin's dialog, or its large window, in its frame.
 pub struct PluginDialog {
     pub(in crate::ui::dialog) key: ToolKey,
+    pub(in crate::ui::dialog) frame: DialogFrame,
     pub(in crate::ui::dialog) plugins: WeakEntity<PluginStore>,
     pub(in crate::ui::dialog) view: Entity<PluginView>,
     /// The dialog's own focus: the view's fields are inside it, so the window's modal layer knows

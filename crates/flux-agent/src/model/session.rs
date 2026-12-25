@@ -33,6 +33,7 @@ mod implementations {
     mod status;
     pub(super) mod tool_result_slimming;
     pub(super) mod turn_changes;
+    mod turn_start;
     mod user_entry;
 }
 

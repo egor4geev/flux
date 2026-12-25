@@ -103,6 +103,11 @@ pub fn start_flow_call(
             "Plugin \"{plugin_id}\" does not declare tool \"{tool_name}\"."
         ));
     };
+    if spec.always_ask {
+        return Err(format!(
+            "The tool \"{tool_name}\" asks the person every time: an automation can't use it."
+        ));
+    }
     let foreign_text = spec.is_foreign_text();
     let id = next_id();
     flux_plugin::automation::set_call_grants(plugin_id, id, grants);

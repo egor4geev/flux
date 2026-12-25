@@ -114,6 +114,16 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Так выглядит уведомление.",
     ),
     // Editor.
+    ("Typing", "Набор текста"),
+    ("Close brackets and quotes", "Закрывать скобки и кавычки"),
+    (
+        "Inserts the matching bracket or quote while typing, wraps a selection, and removes empty pairs with Backspace.",
+        "Добавляет парную скобку или кавычку при наборе, оборачивает выделение и удаляет пустую пару по Backspace.",
+    ),
+    (
+        "auto close pairs parentheses brackets quotes",
+        "автозакрытие пары скобки кавычки",
+    ),
     ("Soft-wrap these files", "Мягкий перенос в файлах"),
     (
         "Masks of file names, separated with semicolons: *.md, README.*. In other files long lines scroll.",

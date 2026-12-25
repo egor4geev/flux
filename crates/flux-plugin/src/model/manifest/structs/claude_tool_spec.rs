@@ -28,4 +28,8 @@ pub struct ClaudeToolSpec {
     /// `None` defaults to `true` for read tools (`!write`) and `false` for write tools.
     #[serde(default)]
     pub foreign_text: Option<bool>,
+    /// The tool's question can't be turned off (API 0.12): Settings has no switch for it, and an
+    /// automation doesn't answer it for the person — there the tool isn't offered.
+    #[serde(default)]
+    pub always_ask: bool,
 }

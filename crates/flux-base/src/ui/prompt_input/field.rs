@@ -35,8 +35,6 @@ mod implementations {
     pub(super) mod prompt_keys;
 }
 
-pub use implementations::prompt_input::LINE_HEIGHT;
-pub use implementations::prompt_input::TEXT_SIZE;
 pub use implementations::prompt_keys::Backspace;
 pub use implementations::prompt_keys::Copy;
 pub use implementations::prompt_keys::Cut;

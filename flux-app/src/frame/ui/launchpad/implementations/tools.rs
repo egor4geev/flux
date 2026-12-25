@@ -2,10 +2,9 @@
 
 use std::rc::Rc;
 
-use gpui::{App, Entity, SharedString};
+use gpui::{App, Entity};
 
 use crate::base::components as ui;
-use crate::base::icons::IconName;
 use crate::base::settings::{TOOLS, ToolZone, plugin_tool_id};
 use crate::frame::ui::launchpad::{PlacedTool, StripTool, Tool};
 use crate::plugins::{PluginStore, ToggleToolWindow, ToolWindow};
@@ -58,13 +57,14 @@ pub fn placed_tools(plugins: &PluginStore, cx: &App) -> Vec<PlacedTool> {
         .map(|(window, zone)| PlacedTool {
             id: plugin_tool_id(&window.plugin, &window.id).into(),
             label: window.title.clone(),
-            icon: window_icon(window),
+            icon: window.icon_path(),
             zone,
         });
     own.chain(plugins).collect()
 }
 
-/// The plugins' windows with buttons and where these stand by default, the ones of the left side first.
+/// The plugins' windows with buttons and where these stand by default, the ones of the left side
+/// first; the large ones (API 0.12) are at the bottom with the ones of the right side.
 fn plugin_windows(plugins: &PluginStore) -> Vec<(&ToolWindow, ToolZone)> {
     let windows = plugins.tool_windows();
     let left = windows
@@ -73,7 +73,7 @@ fn plugin_windows(plugins: &PluginStore) -> Vec<(&ToolWindow, ToolZone)> {
         .map(|window| (window, ToolZone::LeftTop));
     let right = windows
         .iter()
-        .filter(|window| window.on_right())
+        .filter(|window| window.on_right() || window.is_large())
         .map(|window| (window, ToolZone::LeftBottom));
     left.chain(right)
         .map(|(window, zone)| {
@@ -82,13 +82,6 @@ fn plugin_windows(plugins: &PluginStore) -> Vec<(&ToolWindow, ToolZone)> {
             (window, if off { ToolZone::Hidden } else { zone })
         })
         .collect()
-}
-
-fn window_icon(window: &ToolWindow) -> SharedString {
-    window
-        .icon
-        .clone()
-        .unwrap_or_else(|| SharedString::from(IconName::Puzzle.path()))
 }
 
 /// A plugin's window: its icon from the manifest (a puzzle piece without one), its title, its keys,
@@ -109,10 +102,10 @@ fn plugin_tool(
     StripTool {
         id: id.into(),
         label: window.title.clone(),
-        icon: window_icon(window),
+        icon: window.icon_path(),
         keys: ui::shortcut_for(&action, cx),
         zone,
-        open: workspace.plugin_tool_open(window.key),
+        open: workspace.plugin_tool_open(window.key, cx),
         badge: window.badge.as_ref().map(|badge| plugin_badge(badge)),
         alarm: false,
         dot: None,

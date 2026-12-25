@@ -34,6 +34,13 @@ pub enum AgentConsoleEvent {
     Review(Entity<AgentSession>),
     /// A done session's Rollback: its changes undone (asked first).
     Rollback(Entity<AgentSession>),
+    /// A plugin's action at the session: one that doesn't watch the sessions of every agent gets the
+    /// session's chat, opened (API 0.12).
+    PluginAction {
+        session: SessionRef,
+        plugin: String,
+        action: String,
+    },
     /// The header's "Hide": the console goes.
     Hide,
     /// Focus goes back to the editor (Esc).

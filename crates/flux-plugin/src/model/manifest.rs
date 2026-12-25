@@ -172,9 +172,7 @@ pub use structs::trigger_spec::TriggerSpec;
 
 use enums::one_or_many::OneOrMany;
 use enums::raw_install::RawInstall;
-use implementations::api_version_checks::{
-    api_at_least, check_api_05, check_api_06, check_api_07, check_api_08, check_api_09,
-};
+use implementations::api_version_checks::{api_at_least, check_api_versions};
 use implementations::field_checks::{check_relative, unique};
 use implementations::language_checks::check_languages;
 use implementations::setting_values::records_fit;

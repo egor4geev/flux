@@ -1,8 +1,8 @@
 use flux_flow::FlowId;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, Context, DismissEvent, Div, Entity, Focusable, Pixels, Point, Stateful, Window,
-    actions,
+    AnyElement, Context, DismissEvent, Div, Entity, Focusable, MouseButton, Pixels, Point,
+    Stateful, Window, actions, div,
 };
 
 use crate::ui::editor::FlowsView;
@@ -10,6 +10,9 @@ use crate::ui::list_menu::ListMenu;
 use flux_base::context_menu::ContextMenu;
 use flux_base::dialog::Dialog;
 use flux_base::i18n::{tr, trf};
+use flux_base::icons::IconName;
+use flux_base::input_dialog::InputDialog;
+use flux_base::theme::UiColors;
 
 actions!(
     flows,
@@ -18,6 +21,10 @@ actions!(
         DeleteFlow,
         /// The list's menu: turns the selected automation on or off.
         ToggleFlowEnabled,
+        /// The list's menu: a new name for the selected automation.
+        RenameFlow,
+        /// The list's menu: a copy of the selected automation, turned off.
+        DuplicateFlow,
     ]
 );
 
@@ -36,18 +43,23 @@ impl FlowsView {
         self.select_flow(flow_id, cx);
         // The items go to whoever had the keyboard before the menu: the view itself.
         window.focus(&self.focus_handle);
+        let (label, glyph) = if enabled {
+            (tr("Turn off"), IconName::Stop)
+        } else {
+            (tr("Turn on"), IconName::Play)
+        };
         let menu = cx.new(|cx| {
             ContextMenu::new(window, cx)
-                .entry(
-                    if enabled {
-                        tr("Turn off")
-                    } else {
-                        tr("Turn on")
-                    },
-                    ToggleFlowEnabled,
-                )
+                .entry(label, ToggleFlowEnabled)
+                .icon(glyph)
+                .entry(tr("Rename…"), RenameFlow)
+                .icon(IconName::Pencil)
+                .entry(tr("Duplicate"), DuplicateFlow)
+                .icon(IconName::Copy)
                 .separator()
                 .entry(tr("Delete…"), DeleteFlow)
+                .icon(IconName::Trash)
+                .danger()
         });
         self.show_canvas_menu(menu, position, window, cx);
     }
@@ -117,12 +129,90 @@ impl FlowsView {
         let Some(flow_id) = self.selected_flow.clone() else {
             return;
         };
-        let (Some(model), Some(enabled)) = (self.model(cx), self.flow_enabled(&flow_id, cx)) else {
+        if let Some(enabled) = self.flow_enabled(&flow_id, cx) {
+            self.set_flow_on(&flow_id, !enabled, cx);
+        }
+    }
+
+    /// Asks for a new name of the selected automation.
+    fn request_rename_flow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(flow) = self.current_flow(cx) else {
             return;
         };
-        model.update(cx, |model, cx| {
-            model.set_flow_enabled(flow_id, !enabled, cx)
+        let view = cx.entity().downgrade();
+        let dialog = cx.new(|cx| {
+            InputDialog::new(
+                IconName::Pencil,
+                tr("Rename the flow"),
+                tr("Name"),
+                window,
+                cx,
+            )
+            .text(&flow.name, cx)
+            .confirm_label(tr("Rename"))
+            .validate(
+                |name, _, _| {
+                    if name.trim().is_empty() {
+                        Err(tr("The name can't be empty").into())
+                    } else {
+                        Ok(())
+                    }
+                },
+                cx,
+            )
+            .on_confirm(move |name, _, _, cx| {
+                let _ = view.update(cx, |this, cx| {
+                    this.rename_flow(&flow.id, name.trim().to_string(), cx)
+                });
+            })
         });
+        let closed = cx.subscribe_in(&dialog, window, |this, _, _: &DismissEvent, window, cx| {
+            this.rename_dialog = None;
+            window.focus(&this.focus_handle);
+            cx.notify();
+        });
+        window.focus(&dialog.focus_handle(cx));
+        self.rename_dialog = Some((dialog, closed));
+        cx.notify();
+    }
+
+    /// The open question for a name, over the whole window.
+    pub(in crate::ui) fn render_rename_dialog(
+        &self,
+        ui: UiColors,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let (dialog, _) = self.rename_dialog.as_ref()?;
+        Some(
+            div()
+                .occlude()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(UiColors::tint(ui.shadow, 0.30))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| {
+                        this.rename_dialog = None;
+                        window.focus(&this.focus_handle);
+                        cx.notify();
+                    }),
+                )
+                .child(
+                    div()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(dialog.clone()),
+                )
+                .into_any_element(),
+        )
+    }
+
+    fn duplicate_selected_flow(&mut self, cx: &mut Context<Self>) {
+        if let Some(flow_id) = self.selected_flow.clone() {
+            self.duplicate_flow(&flow_id, cx);
+        }
     }
 
     /// Deletes an automation after a question; with the selected one its inspector closes.
@@ -177,6 +267,10 @@ impl FlowsView {
         .on_action(
             cx.listener(|this, _: &ToggleFlowEnabled, _, cx| this.toggle_selected_flow_enabled(cx)),
         )
+        .on_action(
+            cx.listener(|this, _: &RenameFlow, window, cx| this.request_rename_flow(window, cx)),
+        )
+        .on_action(cx.listener(|this, _: &DuplicateFlow, _, cx| this.duplicate_selected_flow(cx)))
     }
 
     /// The menu over the view, drawn in every frame, open or not: it fades out once closed.

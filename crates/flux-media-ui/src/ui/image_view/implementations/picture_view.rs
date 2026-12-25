@@ -23,14 +23,8 @@ use crate::ui::image_view::{
     ZoomGlide, ZoomIn, ZoomOut, checkerboard, message, tab_frame,
 };
 use flux_base::i18n::tr;
+use flux_base::motion;
 use flux_base::theme::Theme;
-use flux_base::{components as ui, motion};
-
-/// Room around the picture in the popup: the popup's toolbar and arrows sit in it.
-const POPUP_MARGIN: f32 = 64.;
-
-/// The rounding of the picture in the popup.
-const POPUP_RADIUS: f32 = ui::RADIUS_MD;
 
 /// How often a view holding a picture looks whether it is still drawn.
 const WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
@@ -49,6 +43,11 @@ impl ImageView {
     /// A picture of the popup ([`Place::Popup`]).
     pub fn popup(source: ImageSource, cx: &mut Context<Self>) -> Self {
         Self::at(source, Place::Popup, cx)
+    }
+
+    /// One of two versions beside each other ([`Place::Side`]).
+    pub fn side(source: ImageSource, cx: &mut Context<Self>) -> Self {
+        Self::at(source, Place::Side, cx)
     }
 
     fn at(source: ImageSource, place: Place, cx: &mut Context<Self>) -> Self {
@@ -353,8 +352,8 @@ impl ImageView {
     /// The room around the picture.
     fn padding(&self) -> f32 {
         match self.place {
-            Place::Tab => PADDING,
-            Place::Popup => POPUP_MARGIN,
+            Place::Tab | Place::Side => PADDING,
+            Place::Popup => 0.,
         }
     }
 
@@ -535,17 +534,15 @@ impl ImageView {
         window.refresh();
     }
 
-    /// A press starts a drag: anywhere in the tab, on the picture in the popup (the popup keeps the
-    /// focus, and the press doesn't reach the area beside the picture, which would close it).
+    /// A press starts a drag, wherever in the view it is. The popup keeps its focus.
     fn on_mouse_down(
         &mut self,
         event: &MouseDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        match self.place {
-            Place::Tab => window.focus(&self.focus_handle),
-            Place::Popup => cx.stop_propagation(),
+        if self.place != Place::Popup {
+            window.focus(&self.focus_handle);
         }
         self.settle_zoom();
         self.pan = Some(Pan {
@@ -693,25 +690,15 @@ impl Render for ImageView {
                     (true, false) => element.cursor_grab(),
                     (true, true) => element.cursor_grabbing(),
                 };
+                // In the popup the picture goes up to the window's edges, without a frame.
                 let popup = self.place == Place::Popup;
-                // In the popup the picture is a card of its own: rounded, over the popover's
-                // surface (a transparent picture shows that, not the shadow), lifted by its shadow.
-                let rounded = if popup { POPUP_RADIUS } else { TAB_RADIUS };
+                let rounded = if popup { 0. } else { TAB_RADIUS };
                 let crossfade = previous.is_some();
                 let picture = div()
                     .relative()
                     .flex_none()
                     .w(shown.width)
                     .h(shown.height)
-                    .when(popup, |picture| {
-                        grab(
-                            picture
-                                .rounded(px(rounded))
-                                .bg(ui.elevated)
-                                .shadow(ui::popover_shadow(ui)),
-                        )
-                        .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
-                    })
                     .when(!popup, |picture| tab_frame(picture, ui))
                     .when(appear < 1. && !crossfade, |picture| picture.opacity(appear))
                     .child(checkerboard(ui, rounded).absolute().size_full())
@@ -731,7 +718,7 @@ impl Render for ImageView {
                             .object_fit(ObjectFit::Fill)
                             .when(crossfade, |image| image.opacity(appear))
                     }));
-                let content = div()
+                let content = grab(div())
                     .w(content.width)
                     .h(content.height)
                     .flex()
@@ -739,17 +726,9 @@ impl Render for ImageView {
                     .justify_center()
                     .on_scroll_wheel(cx.listener(Self::on_wheel))
                     .on_pinch(cx.listener(Self::on_pinch))
+                    .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
                     .on_mouse_move(cx.listener(Self::on_mouse_move))
                     .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up));
-                // The tab drags the picture from anywhere; the popup closes on a press beside it.
-                let content = if popup {
-                    content.on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|_, _, _, cx| cx.emit(ImageViewEvent::Dismiss)),
-                    )
-                } else {
-                    grab(content).on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
-                };
                 div()
                     .id("image-scroll")
                     .absolute()
@@ -795,7 +774,7 @@ impl Render for ImageView {
                     )
                     .child(body),
             )
-            .when(self.place == Place::Tab, |view| {
+            .when(self.place != Place::Popup, |view| {
                 view.child(self.render_bar(scale, ui, cx))
             })
     }

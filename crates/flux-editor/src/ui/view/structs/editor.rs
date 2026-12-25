@@ -42,6 +42,8 @@ pub struct Editor {
     /// How wide the text beside it is, which a host scrolls together with this one: sideways, the view
     /// goes as far.
     pub(crate) reach: f32,
+    /// The host wraps the lines itself, before the text is drawn ([`Editor::wrap_for_host`]).
+    pub(crate) host_wraps: bool,
     pub(in crate::ui::view) sights: Vec<(Option<EntityId>, Sight)>,
     /// Who drew the editor in the last frame, and whether that frame's list is complete.
     pub(in crate::ui::view) seen: Vec<Option<EntityId>>,

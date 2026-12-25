@@ -149,6 +149,12 @@ impl Runner {
                 &shared.linker,
             )
             .map(Exports::V0_10),
+            crate::compat::v011::API => crate::compat::v011::bindings::Plugin::instantiate(
+                &mut self.store,
+                component,
+                &shared.linker,
+            )
+            .map(Exports::V0_11),
             _ => Plugin::instantiate(&mut self.store, component, &shared.linker)
                 .map(Exports::Current),
         };

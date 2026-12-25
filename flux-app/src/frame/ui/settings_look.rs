@@ -23,6 +23,7 @@ mod structs {
     pub(super) mod landscape_view;
     pub(super) mod open_fonts;
     pub(super) mod panels_view;
+    pub(super) mod scheme_cards;
     pub(super) mod send_to;
 }
 /// Methods, trait implementations and free functions.
@@ -48,14 +49,18 @@ mod implementations {
 }
 
 pub(super) use implementations::accent::OWN_COLOR;
-pub(super) use implementations::appearance_params::{appearance_extras, appearance_params};
-pub(super) use implementations::interface_params::interface_params;
+pub(super) use implementations::appearance_params::appearance_extras;
+pub(crate) use implementations::appearance_params::appearance_params;
+pub(crate) use implementations::interface_params::interface_params;
 pub(super) use implementations::landscape_params::landscape_params;
+pub(crate) use implementations::landscape_view::{landscape_param, small_scene_cards};
+pub(crate) use implementations::panels_params::opening_params;
 pub(super) use implementations::panels_params::panels_params;
 pub(super) use structs::appearance_view::AppearanceView;
 pub(super) use structs::interface_view::InterfaceView;
 pub(super) use structs::landscape_view::LandscapeView;
 pub(super) use structs::panels_view::PanelsView;
+pub(crate) use structs::scheme_cards::SchemeCards;
 
 use enums::desk_drop::DeskDrop;
 use enums::font_kind::FontKind;

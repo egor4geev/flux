@@ -470,6 +470,11 @@ workspace's `Cargo.toml`. Every change is marked in the code with a `Flux patch`
   started to listen for the release of the button only in the frame after the press. A tap on a
   trackpad can press and release within one frame: the click was lost, and the next one counted from
   the lost one's place. It listens for both at once now; a release outside the text forgets the press.
+- **Texts of several lines** (2026-12-25, release 0.10.0, `src/elements/text.rs`): `line_clamp` with
+  `text_ellipsis` cut the text to the clamp's lines times the width, counted without the breaks
+  between words: the last line went on past the edge without its “…”. The text is cut now where the
+  last line in sight ends — whole words, then “…” — as `line-clamp` of CSS (`TextSource::clamp`).
+  Test: `a_text_of_several_lines_ends_with_the_suffix_on_the_last_one`.
 
 ## Moving to a newer gpui
 

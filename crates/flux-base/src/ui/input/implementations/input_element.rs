@@ -1,7 +1,7 @@
 use gpui::{
     App, Bounds, ContentMask, Element, ElementId, ElementInputHandler, GlobalElementId,
     InspectorElementId, IntoElement, LayoutId, Pixels, ShapedLine, Style, TextRun, UnderlineStyle,
-    Window, fill, font, point, px, relative, size,
+    Window, fill, point, px, relative, size,
 };
 
 use crate::display::display_line;
@@ -64,13 +64,13 @@ impl Element for InputElement {
         let focused = input.focus_handle.is_focused(window);
         let placeholder_text = input.placeholder.clone();
         let masked = input.masked;
-        let family = input.font_family();
+        let font = input.font();
         let font_size = input.text_size();
         let mut scroll_x = input.scroll_x;
 
         let run = |len: usize, color| TextRun {
             len,
-            font: font(family),
+            font: font.clone(),
             color,
             background_color: None,
             underline: None,

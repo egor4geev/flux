@@ -7,11 +7,11 @@ use gpui::{
 };
 
 use crate::base::icons::{IconName, icon};
-use crate::base::theme::{self, Theme, UiColors};
+use crate::base::theme::{Theme, UiColors};
 use crate::base::{components as ui, popup};
 use crate::i18n::tr;
 use crate::ui::conversation::reactions::{Reacting, reacts, shown};
-use crate::ui::conversation::view::Conversation;
+use crate::ui::conversation::view::{Conversation, tool};
 
 /// The row shows this many reactions; more — a ⌄ opens the grid.
 pub(in crate::ui::conversation::reactions) const ROW: usize = 7;
@@ -22,9 +22,12 @@ const COLUMNS: usize = 8;
 const GRID_ROWS: usize = 5;
 
 /// A reaction's square, and the emoji in it.
-const CELL: f32 = 34.;
+const CELL: f32 = 36.;
 
 const EMOJI: f32 = 20.;
+
+/// A reaction at a bubble's foot.
+const CHIP_HEIGHT: f32 = 24.;
 
 /// The popup's inner padding.
 const PADDING: f32 = 4.;
@@ -68,15 +71,8 @@ impl Conversation {
         }
         let id = message.id.clone();
         Some(
-            div()
-                .id(SharedString::from(format!("fg-react-{id}")))
-                .size(px(24.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(ui::RADIUS_SM))
-                .hover(|style| style.bg(ui.hover))
-                .child(icon(IconName::Smile, ui.text_muted))
+            tool(SharedString::from(format!("fg-react-{id}")), ui)
+                .child(icon(IconName::Smile, ui.text_muted).size(px(15.)))
                 // Not over its own row: the two would take turns drawing.
                 .when(self.reacting.is_none(), |button| {
                     button.tooltip(ui::tooltip(tr("Add Reaction"), None))
@@ -89,70 +85,61 @@ impl Conversation {
         )
     }
 
-    /// The reactions under a message: a chip whose emoji the user may put toggles it.
+    /// The reactions at a bubble's foot: a chip whose emoji the user may put toggles it.
     pub(in crate::ui::conversation) fn render_reaction_chips(
         &self,
         message: &Message,
         ui: UiColors,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
-        div()
-            .flex()
-            .flex_wrap()
-            .gap(px(4.))
-            .children(
-                message
-                    .reactions
-                    .iter()
-                    .enumerate()
-                    .map(|(index, reaction)| {
-                        let toggles =
-                            reacts(message) && self.spec.reactions.contains(&reaction.emoji);
-                        let chip = div()
-                            .id(("fg-reaction", index))
-                            .flex()
-                            .items_center()
-                            .gap(px(4.))
-                            .px(px(7.))
-                            .py(px(1.))
-                            .rounded(px(10.))
-                            .text_size(px(theme::TEXT_SM))
-                            .border_1()
-                            .map(|chip| {
-                                if reaction.chosen {
-                                    chip.bg(UiColors::tint(ui.accent, 0.25))
-                                        .border_color(UiColors::tint(ui.accent, 0.6))
-                                        .text_color(ui.accent_text)
-                                } else {
-                                    chip.bg(UiColors::tint(ui.foreground, 0.063))
-                                        .border_color(gpui::transparent_black())
-                                        .text_color(ui.text_muted)
-                                }
+    ) -> Vec<AnyElement> {
+        let chips = message.reactions.iter().enumerate();
+        chips
+            .map(|(index, reaction)| {
+                let toggles = reacts(message) && self.spec.reactions.contains(&reaction.emoji);
+                let chosen = reaction.chosen;
+                let chip = div()
+                    .id(("fg-reaction", index))
+                    .flex_none()
+                    .h(px(CHIP_HEIGHT))
+                    .my(px(3.))
+                    .px(px(8.))
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .rounded(px(CHIP_HEIGHT / 2.))
+                    .text_size(px(12.5))
+                    .bg(match chosen {
+                        true => UiColors::tint(ui.accent, 0.24),
+                        false => UiColors::tint(ui.foreground, 0.08),
+                    })
+                    .child(shown(&reaction.emoji))
+                    .child(
+                        div()
+                            .text_size(px(11.5))
+                            .text_color(match chosen {
+                                true => ui.accent_text,
+                                false => ui.text_soft,
                             })
-                            .child(shown(&reaction.emoji))
-                            .child(reaction.count.to_string());
-                        if !toggles {
-                            return chip;
-                        }
-                        let (id, emoji, chosen) =
-                            (message.id.clone(), reaction.emoji.clone(), reaction.chosen);
-                        chip.cursor_pointer()
-                            .hover(move |style| {
-                                if chosen {
-                                    style.bg(UiColors::tint(ui.accent, 0.35))
-                                } else {
-                                    style.bg(UiColors::tint(ui.foreground, 0.12))
-                                }
-                            })
-                            // Not a selection of the bubble's text.
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                cx.stop_propagation();
-                                this.toggle_reaction(&id, &emoji, cx)
-                            }))
-                    }),
-            )
-            .into_any_element()
+                            .child(reaction.count.to_string()),
+                    );
+                if !toggles {
+                    return chip.into_any_element();
+                }
+                let (id, emoji) = (message.id.clone(), reaction.emoji.clone());
+                chip.cursor_pointer()
+                    .hover(move |style| match chosen {
+                        true => style.bg(UiColors::tint(ui.accent, 0.35)),
+                        false => style.bg(UiColors::tint(ui.foreground, 0.14)),
+                    })
+                    // Not a selection of the bubble's text.
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.toggle_reaction(&id, &emoji, cx)
+                    }))
+                    .into_any_element()
+            })
+            .collect()
     }
 
     /// The open row (or grid) of reactions, over its ☺.

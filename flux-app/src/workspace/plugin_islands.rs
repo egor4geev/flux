@@ -106,17 +106,18 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (openable, left) = self
-            .plugins
-            .read(cx)
-            .tool_window(key)
-            .map_or((false, false), |tool| (tool.openable(), tool.on_left()));
+        let store = self.plugins.read(cx);
         // A window with tabs is opened by its plugin only.
-        if !openable {
+        let Some(tool) = store.tool_window(key).filter(|tool| tool.openable()) else {
             return;
+        };
+        let (left, large) = (tool.on_left(), tool.is_large());
+        // A large window (API 0.12) is over everything, Automations too.
+        if large {
+            return super::plugin_dialog::toggle(self, key, window, cx);
         }
         // Behind Automations: the window comes into sight as it was, not hidden by the toggle.
-        if self.uncover(window, cx) && self.plugin_tool_open(key) {
+        if self.uncover(window, cx) && self.plugin_tool_open(key, cx) {
             if let Some(view) = self.plugin_tool_view(key, cx) {
                 window.focus(&view.focus_handle(cx));
             }
@@ -143,18 +144,18 @@ impl Workspace {
 
     /// Whether a plugin's tool window is shown: its launchpad icon is highlighted (not while it is
     /// covered).
-    pub(crate) fn plugin_tool_open(&self, key: ToolKey) -> bool {
-        !self.covered()
-            && (self.right_tool == Some(RightTool::Plugin(key))
-                || self.left_tool() == Some(LeftTool::Plugin(key)))
+    pub(crate) fn plugin_tool_open(&self, key: ToolKey, cx: &App) -> bool {
+        let in_island = self.right_tool == Some(RightTool::Plugin(key))
+            || self.left_tool() == Some(LeftTool::Plugin(key));
+        (in_island && !self.covered()) || super::plugin_dialog::is_open(self, key, cx)
     }
 
-    /// Whether a plugin's tool window is a dialog (API 0.5).
-    fn plugin_tool_in_dialog(&self, key: ToolKey, cx: &App) -> bool {
+    /// Whether a plugin's tool window is over the app: a dialog (API 0.5), a large window (0.12).
+    fn plugin_tool_over_the_app(&self, key: ToolKey, cx: &App) -> bool {
         self.plugins
             .read(cx)
             .tool_window(key)
-            .is_some_and(|tool| tool.in_dialog())
+            .is_some_and(|tool| tool.over_the_app())
     }
 
     /// Whether a plugin's tool window lives in the island on the left (API 0.5).
@@ -206,11 +207,11 @@ impl Workspace {
         {
             self.hide_left_plugin(window, cx);
         }
-        // And its dialog (API 0.5).
-        if let Some(key) = super::plugin_dialog::shown(self, cx)
-            && self.plugin_tool_view(key, cx).is_none()
-        {
-            super::plugin_dialog::hide(self, key, window, cx);
+        // And its dialog (API 0.5), its large window (API 0.12).
+        for key in super::plugin_dialog::shown(self, cx) {
+            if self.plugin_tool_view(key, cx).is_none() {
+                super::plugin_dialog::hide(self, key, window, cx);
+            }
         }
         // The window the project's state had on the left, once the plugins are found.
         if self.plugins.read(cx).scanned()
@@ -254,11 +255,11 @@ impl Workspace {
     ) {
         match event {
             PluginStoreEvent::Changed => self.plugins_changed(window, cx),
-            // A dialog (API 0.5): over everything, Settings too.
-            PluginStoreEvent::ShowToolWindow(key) if self.plugin_tool_in_dialog(*key, cx) => {
+            // A dialog (API 0.5), a large window (0.12): over everything.
+            PluginStoreEvent::ShowToolWindow(key) if self.plugin_tool_over_the_app(*key, cx) => {
                 super::plugin_dialog::show(self, *key, window, cx)
             }
-            PluginStoreEvent::HideToolWindow(key) if self.plugin_tool_in_dialog(*key, cx) => {
+            PluginStoreEvent::HideToolWindow(key) if self.plugin_tool_over_the_app(*key, cx) => {
                 super::plugin_dialog::hide(self, *key, window, cx)
             }
             PluginStoreEvent::ShowToolWindow(key) if self.plugin_tool_on_left(*key, cx) => {

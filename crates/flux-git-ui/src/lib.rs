@@ -131,6 +131,7 @@ pub mod commit_panel {
 pub mod conflicts_dialog {
     pub use super::model::conflicts::opened_from_dialog;
     pub use super::ui::conflicts::{
-        ConflictsDialog, abort_operation, continue_operation, init, repo_in_progress, skip_commit,
+        ConflictsDialog, abort_operation, continue_operation, drop_emptied, init, repo_in_progress,
+        skip_commit,
     };
 }

@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
-use gpui::{App, Entity, SharedString, Subscription, Window};
+use gpui::{App, Entity, Subscription, Window};
 
-use crate::base::landscape::LandscapeCards;
+use crate::frame::ui::settings_look::SchemeCards;
 use crate::plugins::PluginStore;
 
 /// Goes to another page of Settings.
@@ -15,10 +15,7 @@ pub(in crate::frame::ui) struct AppearanceView {
     /// Leads to the field for a color of one's own, once it is there.
     pub(in crate::frame::ui::settings_look) to_own_color: LeadTo,
     pub(in crate::frame::ui::settings_look) plugins: Entity<PluginStore>,
-    /// The landscapes on the schemes' cards.
-    pub(in crate::frame::ui::settings_look) pictures: Entity<LandscapeCards>,
-    /// The scheme shown over the whole window while the mouse is on its card.
-    pub(in crate::frame::ui::settings_look) tried: Option<SharedString>,
+    pub(in crate::frame::ui::settings_look) schemes: Entity<SchemeCards>,
     /// The field for a color of one's own is open.
     pub(in crate::frame::ui::settings_look) own_color: bool,
     pub(in crate::frame::ui::settings_look) _subscriptions: Vec<Subscription>,

@@ -20,4 +20,9 @@ pub struct ToolWindowSpec {
     /// the tab `<id>/<key>` — a chat. The palette and the keys don't open such a window.
     #[serde(default)]
     pub tabs: bool,
+    /// The width of a large window in points (API 0.12, `location = "window"` only), the room of
+    /// the Flux window at most.
+    pub width: Option<u32>,
+    /// Its height, the header included.
+    pub height: Option<u32>,
 }

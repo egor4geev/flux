@@ -63,7 +63,7 @@ mod implementations {
     mod agent_params;
     mod agent_parts;
     mod agent_rows;
-    mod agent_source;
+    pub(super) mod agent_source;
     mod agent_state;
     mod agents;
     mod appearance;
@@ -92,7 +92,7 @@ mod implementations {
     mod settings_view;
     mod shared_params;
     mod sidebar;
-    mod system;
+    pub(super) mod system;
     mod updates;
     mod version_control;
 }
@@ -102,12 +102,16 @@ use enums::badge::Badge;
 use enums::body::Body;
 use enums::job::Job;
 use enums::page_icon::PageIcon;
+pub(crate) use implementations::agent_source::in_order;
+#[cfg(feature = "scenario")]
+pub(crate) use implementations::agent_source::invented_state;
 use implementations::components::logo_tile;
 pub(crate) use implementations::key_bindings::{About, Dismiss, Toggle, init};
 use implementations::key_bindings::{Find, FoldGroup, NextRow, OpenRow, PreviousRow, UnfoldGroup};
 use implementations::overlay::open_in_active_window;
 pub(crate) use implementations::overlay::{is_open, open, open_at, open_plugin, toggle};
 use implementations::servers::server_rows;
+pub(crate) use implementations::system::language_param;
 use structs::agent_facts::AgentFacts;
 use structs::handles::Handles;
 use structs::page::Page;

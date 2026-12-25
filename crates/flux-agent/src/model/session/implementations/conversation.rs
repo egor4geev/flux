@@ -59,6 +59,7 @@ impl Session {
             thinking_base: 0,
             streaming_tools: Vec::new(),
             task_tools: HashMap::new(),
+            history_end: None,
         }
     }
 
@@ -370,6 +371,7 @@ impl Session {
             }
         }
         renumber(&mut saved.entries, &mut self.next_id);
+        self.history_end = saved.entries.last().map(|entry| entry.id);
         saved.entries.append(&mut self.entries);
         self.entries = saved.entries;
         for file in saved.changed_files {
@@ -425,10 +427,7 @@ impl Session {
         let Some(end) = self.entries.iter().position(|entry| entry.id == turn_end) else {
             return Vec::new();
         };
-        let start = self.entries[..end]
-            .iter()
-            .rposition(|entry| matches!(entry.kind, EntryKind::TurnEnd(_)))
-            .map_or(0, |index| index + 1);
+        let start = self.turn_start(end);
         let mut files = Vec::new();
         collect_turn_changes(&self.entries[start..end], &mut files);
         files
@@ -449,10 +448,7 @@ impl Session {
         let Some(end) = self.entries.iter().position(|entry| entry.id == turn_end) else {
             return Vec::new();
         };
-        let start = self.entries[..end]
-            .iter()
-            .rposition(|entry| matches!(entry.kind, EntryKind::TurnEnd(_)))
-            .map_or(0, |index| index + 1);
+        let start = self.turn_start(end);
         let mut files = Vec::new();
         collect_restores(&self.entries[start..end], &mut files);
         files

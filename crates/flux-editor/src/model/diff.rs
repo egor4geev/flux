@@ -6,6 +6,7 @@
 /// The enums, one per file.
 mod enums {
     pub(super) mod base;
+    pub(super) mod picture_version;
     pub(super) mod revision_text;
     pub(super) mod right_state;
     pub(super) mod side;
@@ -18,6 +19,7 @@ mod structs {
     pub(super) mod compare;
     pub(super) mod diff_model;
     pub(super) mod fold;
+    pub(super) mod levels;
     pub(super) mod reverted;
     pub(super) mod rows;
     pub(super) mod unified;
@@ -35,6 +37,7 @@ mod implementations {
 }
 
 pub use enums::base::Base;
+pub use enums::picture_version::PictureVersion;
 pub use enums::revision_text::RevisionText;
 pub use enums::right_state::RightState;
 pub use enums::side::Side;
@@ -53,6 +56,7 @@ pub use structs::block_words::BlockWords;
 pub use structs::compare::Compare;
 pub use structs::diff_model::DiffModel;
 pub use structs::fold::Fold;
+pub use structs::levels::Levels;
 pub use structs::reverted::Reverted;
 pub use structs::rows::Rows;
 pub use structs::unified::Unified;

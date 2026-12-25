@@ -148,7 +148,7 @@ The tokens of the design system, by name.
 | `diff_conflict`, `diff_conflict_bg`, `diff_conflict_word` | the merge tool: a conflict |
 | `diff_resolved_bg` | the merge tool: a change already taken into the result |
 | `graph_lanes` | the lanes of the log's commit graph: a list of 8 colors, used in turn |
-| `blame_recent` | the background of the annotations' column at the newest commit (older ones fade) |
+| `blame_recent` | nothing since Flux 0.10: annotations have no background of their own. A theme that names it still loads |
 
 **Shades** — they carry meaning: file types, categories, counters
 
@@ -188,7 +188,7 @@ The bases name these scopes: `attribute`, `boolean`, `comment`, `constant`, `con
 | `ansi` | the 16 colors programs pick from: black, red, green, yellow, blue, magenta, cyan, white, then the same eight bright |
 
 **One file for Flux 0.9.0 too.** `editor` and `text_soft` are newer than Flux 0.9.0, and there an unknown
-token is a mistake: the whole theme is gone. The plugin API doesn't tell the two apart (0.11 in both). A
+token is a mistake: the whole theme is gone. The plugin API doesn't tell the two apart (0.12 in both). A
 theme for both leaves the two out: Flux 0.10.0 takes the middle island from `[terminal] background` and
 `text_soft` from the two texts around it.
 

@@ -191,6 +191,12 @@ impl LineWrapper {
         matches!(c, '\u{00A0}' | '\u{2007}' | '\u{202F}' | '\u{2060}')
     }
 
+    /// Flux patch: the width of a few characters on one line (`elements/text.rs`).
+    pub(crate) fn width_of(&mut self, text: &str) -> Pixels {
+        text.chars()
+            .fold(px(0.), |width, c| width + self.width_for_char(c))
+    }
+
     #[inline(always)]
     fn width_for_char(&mut self, c: char) -> Pixels {
         if (c as u32) < 128 {
@@ -226,7 +232,8 @@ impl LineWrapper {
     }
 }
 
-fn update_runs_after_truncation(result: &str, ellipsis: &str, runs: &mut Vec<TextRun>) {
+// Flux patch: a text of several lines is cut by it too (`elements/text.rs`).
+pub(crate) fn update_runs_after_truncation(result: &str, ellipsis: &str, runs: &mut Vec<TextRun>) {
     let mut truncate_at = result.len() - ellipsis.len();
     for (run_index, run) in runs.iter_mut().enumerate() {
         if run.len <= truncate_at {

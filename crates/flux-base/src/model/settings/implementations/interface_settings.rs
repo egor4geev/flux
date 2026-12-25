@@ -265,6 +265,7 @@ mod tests {
                 soft_wrap_indent: false,
                 soft_wrap_extra_indent: 2,
                 soft_wrap_signs_current_line_only: false,
+                close_brackets_and_quotes: false,
             },
             welcome: WelcomeSettings { whats_new: false },
             updates: UpdateSettings {
@@ -308,6 +309,7 @@ mod tests {
         assert_eq!(settings.appearance.accent, Accent::Theme);
         assert_eq!(settings.appearance.syntax, None);
         assert_eq!(settings.appearance.ui_font, None);
+        assert!(settings.editor.close_brackets_and_quotes);
         let panels = &settings.panels;
         assert!(panels.title_button && panels.strips && panels.status_bar && panels.breadcrumbs);
         // What the user had stays, the unknown key too.

@@ -39,6 +39,7 @@ mod ui {
         pub mod selecting;
         pub mod suggest;
         pub mod view;
+        pub mod viewer;
     }
     pub mod dialog;
     pub mod form;
@@ -84,8 +85,8 @@ pub use services::calls;
 /// [`install`]: crate::ui::catalog::install
 pub mod catalog {
     pub use super::model::catalog::{
-        Catalog, cancel, ensure_fresh, error, fetch, index, is_fresh, is_loading, peek, progress,
-        updates,
+        Catalog, InstallProgress, cancel, ensure_fresh, error, fetch, index, is_fresh, is_loading,
+        peek, progress, updates,
     };
     pub use super::model::catalog::{count_in, update_count};
     pub(crate) use super::ui::catalog::PluginCatalog;

@@ -18,7 +18,9 @@ use crate::agents::{AgentStore, console::SessionRef};
 use crate::base::agent_registry;
 use crate::base::notifications::Notification;
 use crate::frame::api::NewFile;
-use crate::frame::start_screen::{self, AgentTask, StartPage, StartPageEvent, StartScreen};
+use crate::frame::start_screen::{
+    self, AgentTask, PageWindow, StartPage, StartPageEvent, StartScreen,
+};
 use crate::i18n::{tr, trf};
 
 /// How long a window that has just opened may look for its agent, and how often it is asked.
@@ -51,7 +53,14 @@ impl Workspace {
     /// The mark in the title bar, the command: the start page comes over the window, or goes back
     /// to what was under it.
     fn toggle_home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.leave_home(window, cx) || self.nothing_open() {
+        if !self.leave_home(window, cx) {
+            self.show_home(window, cx);
+        }
+    }
+
+    /// The start page comes over the window, unless it is there already.
+    pub(crate) fn show_home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.home_shown() {
             return;
         }
         self.home.open = true;
@@ -63,7 +72,7 @@ impl Workspace {
     }
 
     /// The start page goes and what it covered comes back, with the keyboard. `true` — it was open.
-    pub(super) fn leave_home(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn leave_home(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !std::mem::take(&mut self.home.open) {
             return false;
         }
@@ -83,7 +92,8 @@ impl Workspace {
         self.redraw_with_shortcuts(window, cx);
         let page = self.start_page(window, cx);
         let over_window = !self.nothing_open();
-        page.update(cx, |page, _| page.set_over_window(over_window));
+        let windows = PageWindow::of(self.plugins.read(cx).tool_windows());
+        page.update(cx, |page, _| page.set_surroundings(over_window, windows));
         if !std::mem::replace(&mut self.home.page_shown, true) {
             // After this frame: the other windows' projects can't be read while this one is drawn.
             let page = page.clone();

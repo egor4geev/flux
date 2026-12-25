@@ -87,9 +87,13 @@ pub fn update(
 /// them). Waits for an install of the same server in progress.
 pub fn uninstall(config: &ServerConfig) -> Result<(), String> {
     let dir = dir().ok_or("No directory for language servers")?;
+    uninstall_in(&dir, config)
+}
+
+fn uninstall_in(dir: &std::path::Path, config: &ServerConfig) -> Result<(), String> {
     let cancel = AtomicBool::new(false);
     let installer = Installer {
-        dir: dir.clone(),
+        dir: dir.to_path_buf(),
         sources: Sources::default(),
         progress: &|_| {},
         cancel: &cancel,
@@ -230,6 +234,82 @@ pub(in crate::services::install) mod tests {
 
         // A second install finds it in place and does nothing.
         installer.install_with(&config, false).unwrap();
+    }
+
+    #[test]
+    // The fixture is a macOS clangd-style zip: `bin/<bin>` with a sibling `lib/` tree.
+    #[cfg(unix)]
+    fn github_release_with_bin_and_lib_installs_whole_tree_and_uninstalls_cleanly() {
+        let fixture = Fixture::new();
+        let file = "clangd-mac-23.1.0.zip";
+        let archive = fixture.zip(
+            &format!("dl/{file}"),
+            &[
+                (
+                    "clangd_23.1.0/bin/clangd",
+                    "#!/bin/sh\ncat \"$(dirname \"$0\")/../lib/clang/23/include/stddef.h\"\n",
+                ),
+                (
+                    "clangd_23.1.0/lib/clang/23/include/stddef.h",
+                    "typedef unsigned long size_t;\n",
+                ),
+                ("clangd_23.1.0/LICENSE.TXT", "Apache-2.0"),
+            ],
+        );
+        fixture.write(
+            "api/repos/clangd/clangd/releases/latest",
+            json!({
+                "tag_name": "23.1.0",
+                "assets": [
+                    { "name": file, "size": fs::metadata(&archive).unwrap().len(),
+                      "browser_download_url": fixture.url(&format!("dl/{file}")) },
+                ],
+            })
+            .to_string(),
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let cancel = AtomicBool::new(false);
+        let progress = quiet();
+        let installer = Installer {
+            dir: dir.path().to_path_buf(),
+            sources: fixture.sources(),
+            progress: &progress,
+            cancel: &cancel,
+        };
+        let config = config(
+            "clangd",
+            Install::GitHubRelease {
+                repo: "clangd/clangd".into(),
+                asset: "clangd-mac-{tag}.zip".into(),
+                bin: "clangd".into(),
+            },
+        );
+        installer.install_with(&config, false).unwrap();
+
+        let command = installed_in(dir.path(), &config).unwrap();
+        assert_eq!(command, dir.path().join("clangd/bin/clangd"));
+        assert!(is_executable(&command));
+        let header = dir.path().join("clangd/lib/clang/23/include/stddef.h");
+        assert!(header.is_file());
+        // The binary runs and reads its sibling lib/ tree.
+        let output = Command::new(&command).output().unwrap();
+        assert!(output.status.success());
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "typedef unsigned long size_t;\n"
+        );
+        let manifest: Value = serde_json::from_str(
+            &fs::read_to_string(dir.path().join("clangd/install.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(manifest["version"], "23.1.0");
+        assert_eq!(fs::read_dir(dir.path().join(".tmp")).unwrap().count(), 0);
+        assert!(!dir.path().join(".locks/clangd").exists());
+
+        // Uninstall removes both bin/ and lib/ cleanly.
+        uninstall_in(dir.path(), &config).unwrap();
+        assert!(!dir.path().join("clangd").exists());
+        assert!(installed_in(dir.path(), &config).is_none());
     }
 
     #[test]

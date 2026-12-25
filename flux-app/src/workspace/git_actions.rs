@@ -18,7 +18,8 @@ use crate::git::actions::{OpenCompareDiff, StashSelected, UnstashToBranch};
 use crate::git::api::CompareEvent;
 use crate::git::compare_dialog::CompareDialog;
 use crate::git::conflicts_dialog::{
-    ConflictsDialog, abort_operation, continue_operation, repo_in_progress, skip_commit,
+    ConflictsDialog, abort_operation, continue_operation, drop_emptied, repo_in_progress,
+    skip_commit,
 };
 use crate::git::push_dialog::PushDialog;
 use crate::git::stash_panel::{StashDialog, drop_by_oid, stash_by_oid, unstash_to_branch_dialog};
@@ -353,6 +354,11 @@ pub(super) fn conflict_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
     .on_action(
         cx.listener(|this, action: &git::SkipRepoCommit, window, cx| {
             skip_commit(this.git().clone(), action.repo, window, cx)
+        }),
+    )
+    .on_action(
+        cx.listener(|this, action: &git::DropEmptiedCommit, window, cx| {
+            drop_emptied(this.git().clone(), action.repo, window, cx)
         }),
     )
 }

@@ -370,6 +370,19 @@ mod tests {
             ToolState::Running,
         ));
         assert!(phrase(&model, None).text.starts_with("Editing main.rs"));
+        // A tool of a plugin without the server's prefix.
+        let title = "suggest_note".into();
+        model.entries.push(tool(
+            5,
+            "mcp__flux__suggest_note",
+            ToolCall::Other { title },
+            ToolState::Running,
+        ));
+        assert!(
+            phrase(&model, None)
+                .text
+                .starts_with("Running suggest_note")
+        );
     }
 
     #[test]

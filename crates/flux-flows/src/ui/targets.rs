@@ -18,10 +18,9 @@ mod structs {
 mod implementations {
     pub(super) mod controls;
     mod flows_view;
+    mod picker;
 }
 
 pub(in crate::ui) use crate::model::targets::node_target_chip;
-use implementations::controls::{
-    choose_button, hidden_hint, label_text, target_chip, target_section,
-};
+use implementations::controls::{choose_button, hidden_hint, label_text, target_chip};
 pub(in crate::ui) use structs::target_picker::TargetPicker;

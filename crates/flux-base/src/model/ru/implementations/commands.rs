@@ -48,6 +48,8 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Delete Line", "Удалить строку"),
     ("Newline", "Новая строка"),
     ("Tab", "Табуляция"),
+    ("Toggle Line Comment", "Закомментировать строку"),
+    ("Toggle Block Comment", "Закомментировать блок"),
     ("Undo", "Отменить правку"),
     ("Redo", "Повторить правку"),
     // Lists and panels.

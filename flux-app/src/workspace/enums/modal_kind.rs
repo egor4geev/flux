@@ -10,8 +10,7 @@ pub enum ModalKind {
     /// shortcuts don't replace it with a popup; focus leaving it (a question on top of it) doesn't
     /// close it either.
     Dialog,
-    /// A viewer over the whole window under the title bar, on a veil of its own: the picture popup
-    /// (`image_popup`). It closes as a popup does, except that a click beside its picture is its
-    /// own to handle; the title bar stays live, as under a dialog.
+    /// A viewer (the picture popup, `image_popup`): a window in the middle on a dialog's backdrop
+    /// that closes as a popup does — a click beside it, Esc — and opens over a dialog too.
     Viewer,
 }

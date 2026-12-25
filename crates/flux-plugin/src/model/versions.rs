@@ -17,11 +17,13 @@
 /// 0.10 (offline media & vision) — `media` (16 kHz PCM audio decode, video storyboard collages,
 /// image resizing), `automation.emit-scoped-with-media`, `tools.respond-with-images`, and
 /// `ui.conversation-transcript` / `conversation-transcript-clear`;
-/// 0.11 — generated images for remote agent sessions (`agent-images`).
-pub const API_VERSION: &str = "0.11";
+/// 0.11 — generated images for remote agent sessions (`agent-images`);
+/// 0.12 (the plugins' windows in the look of the app) — `ui.set-styled-view`, large windows
+/// (`location = "window"`), `agent.open-chats` / `add-to-draft` and `always-ask` on `[[tools]]`.
+pub const API_VERSION: &str = "0.12";
 
 /// The versions this Flux runs, oldest first: a plugin built for an older one keeps working (its
-/// calls are answered through `wit/v0.2` through `wit/v0.10`), and a plugin
+/// calls are answered through `wit/v0.2` through `wit/v0.11`), and a plugin
 /// without code (a language, a theme) names any of them.
 pub const SUPPORTED_API_VERSIONS: &[&str] = &[
     "0.2",
@@ -33,6 +35,7 @@ pub const SUPPORTED_API_VERSIONS: &[&str] = &[
     "0.8",
     "0.9",
     "0.10",
+    "0.11",
     API_VERSION,
 ];
 

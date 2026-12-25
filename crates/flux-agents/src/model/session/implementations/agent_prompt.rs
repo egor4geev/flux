@@ -128,6 +128,7 @@ mod tests {
                 from_label: "Review \"UI\"".into(),
                 from_session_id: "abc".into(),
                 body: "Line 1\n\nLine 2".into(),
+                answer: None,
                 created_at: SystemTime::UNIX_EPOCH,
             };
             let mut wire = format_envelope_prompt(&envelope);
@@ -178,6 +179,7 @@ mod tests {
                 from_label: "Lead".into(),
                 from_session_id: "abc".into(),
                 body: "Review".into(),
+                answer: None,
                 created_at: SystemTime::UNIX_EPOCH,
             });
             let (sent, sender) = AgentPrompt::prepare(&input, Some(prompt));

@@ -18,17 +18,16 @@ use crate::element::EditorElement;
 use crate::highlighter::{self, Highlighter, ParseMode};
 use crate::ui::rename;
 use crate::ui::view::{
-    AddCursorAbove, AddCursorBelow, Autoscroll, Backspace, Cancel, Copy, Cut, Delete, DeleteLine,
+    AddCursorAbove, AddCursorBelow, Autoscroll, Cancel, Copy, Cut, Delete, DeleteLine,
     DeleteWordBackward, Editor, Glide, MoveDocumentEnd, MoveDocumentStart, MoveDown, MoveLeft,
-    MoveLineEnd, MoveLineStart, MoveRight, MoveUp, MoveWordLeft, MoveWordRight, Newline, PageDown,
-    PageUp, Paste, Redo, Save, SearchHighlights, SelectAll, SelectDocumentEnd, SelectDocumentStart,
+    MoveLineEnd, MoveLineStart, MoveRight, MoveUp, MoveWordLeft, MoveWordRight, PageDown, PageUp,
+    Paste, Redo, Save, SearchHighlights, SelectAll, SelectDocumentEnd, SelectDocumentStart,
     SelectDown, SelectLeft, SelectLineEnd, SelectLineStart, SelectRight, SelectUp, SelectWordLeft,
-    SelectWordRight, Tab, Undo, file_mtime, reloaded_position,
+    SelectWordRight, Undo, file_mtime, reloaded_position,
 };
-use crate::wrap::ToggleSoftWrap;
 use flux_base::i18n::{tr, trf};
 use flux_base::motion;
-use flux_base::settings::{self, MarkdownLayout};
+use flux_base::settings::MarkdownLayout;
 use flux_base::theme::{self, Theme};
 
 /// How long the tint of a reloaded change holds before it fades.
@@ -103,6 +102,7 @@ impl Editor {
             behind: false,
             no_scrollbar: false,
             reach: 0.,
+            host_wraps: false,
             sights: Vec::new(),
             seen: Vec::new(),
             seen_over: false,
@@ -264,74 +264,6 @@ impl Editor {
             && !self.is_hosted()
             && self.frame_decorations.is_none()
             && self.recorded_changes.is_none()
-    }
-
-    /// Whether this editor's long lines wrap (part 10.5): a commit message's always; a side of a
-    /// diff or of the merge tool and read-only text never (their hosts line them up by lines);
-    /// otherwise the editor's own choice (⌃⌥W), else Settings → Editor for the file's name.
-    pub fn soft_wrap_wanted(&self, cx: &App) -> bool {
-        if self.message.is_some() {
-            return true;
-        }
-        if !self.can_toggle_soft_wrap() {
-            return false;
-        }
-        if let Some(on) = self.soft_wrap {
-            return on;
-        }
-        let Some(name) = self
-            .document
-            .path()
-            .and_then(Path::file_name)
-            .and_then(|name| name.to_str())
-        else {
-            return false;
-        };
-        cx.try_global::<settings::Settings>().map_or_else(
-            || {
-                let masks = settings::EditorSettings::default().soft_wrap_files;
-                crate::wrap::matches_masks(&masks, name)
-            },
-            |settings| crate::wrap::matches_masks(&settings.editor.soft_wrap_files, name),
-        )
-    }
-
-    /// ⌃⌥W applies: not a commit message (it always wraps), not a side of a diff or of the merge
-    /// tool, not read-only text.
-    pub fn can_toggle_soft_wrap(&self) -> bool {
-        self.message.is_none()
-            && !self.read_only
-            && !self.is_hosted()
-            && self.frame_decorations.is_none()
-            && self.recorded_changes.is_none()
-    }
-
-    /// ⌃⌥W: soft wraps on or off in this editor. The caret's row stays where it is on screen while
-    /// the text rewraps around it (a caret out of sight leaves the line at the top where it is), and
-    /// the rewrapped text fades in.
-    fn toggle_soft_wrap(&mut self, _: &ToggleSoftWrap, _: &mut Window, cx: &mut Context<Self>) {
-        if !self.can_toggle_soft_wrap() {
-            return;
-        }
-        self.soft_wrap = Some(!self.soft_wrap_wanted(cx));
-        let text = self.document.text();
-        let head = self
-            .document
-            .selection()
-            .primary()
-            .head
-            .min(text.len_chars());
-        let on_screen = self.wrap.row_of(text, head) as f32 * theme::line_height() - self.scroll.y;
-        let height = self
-            .layout
-            .as_ref()
-            .map_or(0., |layout| f32::from(layout.text_bounds.size.height));
-        self.rewrap_caret = (0. ..height).contains(&on_screen).then_some(on_screen);
-        self.autoscroll = None;
-        self.glide = None;
-        self.glide_x = None;
-        self.rewrapped = motion::enabled().then(Instant::now);
-        cx.notify();
     }
 
     pub(in crate::ui::view) fn edit(
@@ -1139,9 +1071,7 @@ impl Render for Editor {
                 this.set_selection(Selection::single(0, end), cx)
             }))
             // Edit
-            .on_action(cx.listener(|this, _: &Backspace, _, cx| {
-                this.edit(EditKind::Delete, cx, edit::delete_backward)
-            }))
+            .map(|root| crate::ui::view::implementations::typing::actions(root, cx))
             .on_action(cx.listener(|this, _: &Delete, _, cx| {
                 this.edit(EditKind::Delete, cx, edit::delete_forward)
             }))
@@ -1150,15 +1080,6 @@ impl Render for Editor {
             }))
             .on_action(cx.listener(|this, _: &DeleteLine, _, cx| {
                 this.edit(EditKind::Other, cx, edit::delete_lines)
-            }))
-            .on_action(cx.listener(|this, _: &Newline, _, cx| {
-                let ending = this.document.line_ending();
-                this.edit(EditKind::Other, cx, |t, s| {
-                    edit::insert_newline(t, s, ending)
-                })
-            }))
-            .on_action(cx.listener(|this, _: &Tab, _, cx| {
-                crate::ui::view::implementations::typing::tab(this, cx)
             }))
             .on_action(cx.listener(|this, _: &Undo, _, cx| this.history_step(cx, Document::undo)))
             .on_action(cx.listener(|this, _: &Redo, _, cx| this.history_step(cx, Document::redo)))

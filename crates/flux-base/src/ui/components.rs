@@ -96,6 +96,7 @@ pub use implementations::sizes::RADIUS_XS;
 pub use implementations::sizes::STATUS_BAR_HEIGHT;
 pub use implementations::sizes::TITLE_BAR_HEIGHT;
 pub use implementations::sizes::dialog_height;
+pub use implementations::sizes::dialog_width;
 pub use implementations::statuses::empty_state;
 pub use implementations::statuses::meter;
 pub use implementations::statuses::notice;

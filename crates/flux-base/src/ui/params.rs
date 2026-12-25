@@ -16,7 +16,8 @@
 //!    [`ParamList::wide`] gives a long text the whole width.
 //! 4. A part that is only the page's own: [`Section`] with [`card`]s of [`Line`]s. Put the parts in a
 //!    [`column`], it keeps the distance between them. A row the page draws itself (a line of a table) begins
-//!    with a [`place`] and ends with a [`reset_button`] while its parameter is changed.
+//!    with a [`place`] and ends with a [`reset_button`] while its parameter is changed. [`ParamControl`] is
+//!    a parameter's control without a row.
 //!
 //! ```text
 //! column()
@@ -59,6 +60,7 @@ mod structs {
     pub(super) mod line;
     pub(super) mod list_field;
     pub(super) mod list_item;
+    pub(super) mod param_control;
     pub(super) mod param_list;
     pub(super) mod param_row;
     pub(super) mod place;
@@ -78,6 +80,7 @@ mod implementations {
     pub(super) mod keys;
     pub(super) mod line;
     pub(super) mod list_field;
+    mod param_control;
     pub(super) mod param_list;
     pub(super) mod param_row;
     pub(super) mod place;
@@ -96,6 +99,7 @@ pub use implementations::param_row::reset_button;
 pub use implementations::target::{lead_to, place};
 pub use implementations::texts::{link, marked, note};
 pub use structs::line::Line;
+pub use structs::param_control::ParamControl;
 pub use structs::param_list::ParamList;
 pub use structs::param_row::ParamRow;
 pub use structs::section::Section;

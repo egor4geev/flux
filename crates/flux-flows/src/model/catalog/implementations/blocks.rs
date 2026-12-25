@@ -66,7 +66,7 @@ pub(crate) fn collect_block_catalog(ui: UiColors, cx: &App) -> Vec<(String, Vec<
             });
         }
 
-        for tool in &entry.manifest.tools {
+        for tool in entry.manifest.automation_tools() {
             let key = format!("action:{plugin_id}:{}", tool.name);
             if !seen_keys.insert(key.clone()) {
                 continue;

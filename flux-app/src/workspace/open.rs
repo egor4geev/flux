@@ -135,8 +135,6 @@ impl Workspace {
                 window,
                 |this, _, event: &ImageViewEvent, window, cx| match event {
                     ImageViewEvent::EditAsText(path) => this.open_text(path.clone(), window, cx),
-                    // Only the popup's pictures send it.
-                    ImageViewEvent::Dismiss => {}
                 },
             ),
             cx.observe(view, |_, _, cx| cx.notify()),
@@ -438,11 +436,16 @@ impl Workspace {
         }
     }
 
-    /// The picture tabs of the window (the memory report).
-    pub(crate) fn image_views(&self) -> Vec<Entity<ImageView>> {
-        self.tabs
+    /// The pictures in the window's tabs, those of the diffs too.
+    pub(crate) fn image_views(&self, cx: &App) -> Vec<Entity<ImageView>> {
+        let mut views: Vec<_> = self
+            .tabs
             .iter()
             .filter_map(|tab| tab.item.image().cloned())
-            .collect()
+            .collect();
+        for diff in self.tabs.iter().filter_map(|tab| tab.item.diff()) {
+            views.extend(diff.read(cx).image_views().cloned());
+        }
+        views
     }
 }

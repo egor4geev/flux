@@ -1,7 +1,7 @@
 //! Reading for the rebase flows and how a rewrite ended, with git, in the store's background
 //! tasks.
 
-use flux_git::{GitError, Outcome, RebaseAction, RebaseEntry};
+use flux_git::{GitError, Outcome, RebaseAction, RebaseEntry, RepoState};
 
 use crate::model::rebase::{Ended, Loaded, MeldPlan, Row};
 
@@ -46,16 +46,9 @@ pub(crate) fn load_plan_onto(repo: &flux_git::Repo, onto: &str) -> Result<Loaded
 }
 
 pub(crate) fn ended(repo: &flux_git::Repo, outcome: Outcome) -> Ended {
-    let conflicts = repo
-        .git()
-        .read_only()
-        .args(["diff", "--name-only", "--diff-filter=U"])
-        .output_string()
-        .is_ok_and(|files| !files.trim().is_empty());
     Ended {
         outcome,
-        operation: flux_git::operation(repo),
-        conflicts,
+        rebasing: flux_git::operation(repo).state == RepoState::Rebasing,
     }
 }
 

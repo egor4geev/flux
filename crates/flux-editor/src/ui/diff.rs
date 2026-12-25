@@ -20,17 +20,24 @@
 //! and the commit, so a block here is the block the commit checkboxes know. Until the new diff is
 //! there, the blocks move with the text (`moved`), and the left text changes together with them.
 //!
-//! **A frame**: `lay_rows` gives the editors the gaps and the folds of their rows and says which
-//! side leads; `decorate_sides` hands them their colors ([`Decorations`]); the leading side is laid
-//! out, `render_link` puts the other one at the same place, and `render_overlay` — the bars, the
-//! buttons — comes last, where the texts are in this very frame. The file's editor may be in sight
-//! in its own tab too: its scroll, rows and colors are of each view apart (`element::Shown`).
+//! Long lines wrap; a line of a block that takes fewer rows than the one beside it gets empty ones in
+//! its color, so that each pair of them starts on one row.
+//!
+//! **A frame**: `render_rows` comes first and knows how wide the texts are: it wraps their lines
+//! (`wrap_texts`), gives the editors the gaps and the folds of their rows (`lay_rows`) and hands them
+//! their colors ([`Decorations`]). The leading side is laid out, `render_link` puts the other one at
+//! the same place, and `render_overlay` — the bars, the buttons — comes last, where the texts are in
+//! this very frame. The file's editor may be in sight in its own tab too: its scroll, rows and colors
+//! are of each view apart (`element::Shown`).
 //!
 //! **Comparisons** ([`DiffView::compare`]) show a file at two revisions (Compare with Current, the
 //! files of a stash), or at a revision and the working copy (Show Diff with Working Tree): the
 //! revisions are read once, when the tab opens; a working copy side is the file's editor, as in the
 //! HEAD diff, and its blocks can be reverted to the revision's; commit checkboxes are only in the
 //! HEAD diff.
+//!
+//! **Pictures** (`pictures`) have no lines to compare: both versions are shown side by side, each with
+//! its size and a zoom of its own.
 //!
 //! **Before Claude** ([`DiffSide::Text`], part 9.2): a file of a Claude changelist in the commit
 //! window against its text before Claude's first change in the session — a text the session kept,
@@ -55,6 +62,8 @@ mod structs {
     pub(super) mod decorations;
     pub(super) mod decorations_paint;
     pub(super) mod diff_view;
+    pub(super) mod picture_side;
+    pub(super) mod pictures;
     pub(super) mod proposal;
     pub(super) mod unified_by_choice;
     pub(super) mod unified_gutter;
@@ -71,6 +80,7 @@ mod implementations {
     pub(super) mod leveling;
     pub(super) mod navigation;
     pub(super) mod overlay;
+    pub(super) mod pictures;
     pub(super) mod proposals;
     pub(super) mod sides;
     pub(super) mod toolbar;
@@ -96,8 +106,10 @@ pub use structs::diff_view::DiffView;
 
 use enums::proposal_owner::ProposalOwner;
 use implementations::leveling::hatch;
-use implementations::overlay::MIDDLE;
+use implementations::overlay::{LANE, MIDDLE};
 use implementations::view_helpers::{cursor_line, replace_text};
+use structs::picture_side::PictureSide;
+use structs::pictures::Pictures;
 use structs::proposal::Proposal;
 use structs::unified_by_choice::UnifiedByChoice;
 use structs::unified_gutter::UnifiedGutter;

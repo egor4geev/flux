@@ -56,3 +56,12 @@ pub(in crate::ui::view) fn styled(
     }
     StyledText::new(text).with_runs(runs)
 }
+
+/// The same text, bold: a file over its places, the name of a chat.
+pub(in crate::ui::view) fn bold(spans: &[Span]) -> Vec<Span> {
+    spans
+        .iter()
+        .cloned()
+        .map(|span| Span { bold: true, ..span })
+        .collect()
+}

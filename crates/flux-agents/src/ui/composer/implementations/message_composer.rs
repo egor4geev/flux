@@ -333,6 +333,31 @@ impl Composer {
         self.focus(window, cx);
     }
 
+    /// A plugin's text (API 0.12) after what is typed, a blank line apart, the caret at its end.
+    /// While a sent message is edited it goes into the draft that comes back after it; a shell
+    /// command being typed becomes a text with its `!` — the plugin's text must not run with it.
+    pub fn add_to_draft(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let joined = |typed: String| match typed.trim_end() {
+            "" => text.to_string(),
+            typed => format!("{typed}\n\n{text}"),
+        };
+        if let Some(editing) = &mut self.editing {
+            editing.draft = joined(std::mem::take(&mut editing.draft));
+        } else {
+            let mut typed = self.input.read(cx).text();
+            if std::mem::take(&mut self.shell_mode) && !typed.is_empty() {
+                typed.insert(0, '!');
+            }
+            // Not empty before the change: a text starting with `!` doesn't start shell mode.
+            self.was_empty = false;
+            let text = joined(typed);
+            self.input.update(cx, |input, cx| input.set_text(&text, cx));
+            self.close_suggestions(cx);
+        }
+        self.focus(window, cx);
+        cx.notify();
+    }
+
     /// The workspace tells the field which file and lines the user works in (when sharing the
     /// selection is on in the settings).
     pub fn set_editor_context(&mut self, context: Option<EditorContext>, cx: &mut Context<Self>) {

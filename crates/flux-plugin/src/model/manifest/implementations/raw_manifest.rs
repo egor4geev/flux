@@ -1,7 +1,7 @@
 use crate::api::{MenuLocation, MenuWhen};
 use crate::model::manifest::{
-    Manifest, ManifestError, RawManifest, RawSetting, SettingKind, check_api_05, check_api_06,
-    check_api_07, check_api_08, check_api_09, check_languages, check_relative, is_valid_id, unique,
+    Manifest, ManifestError, RawManifest, RawSetting, SettingKind, check_api_versions,
+    check_languages, check_relative, is_valid_id, unique,
 };
 
 impl RawManifest {
@@ -54,11 +54,7 @@ impl RawManifest {
                 ));
             }
         }
-        check_api_05(&self)?;
-        check_api_06(&self)?;
-        check_api_07(&self)?;
-        check_api_08(&self)?;
-        check_api_09(&self)?;
+        check_api_versions(&self)?;
         let permissions = self.permissions.check()?;
         let settings = self
             .settings
@@ -87,8 +83,7 @@ impl RawManifest {
         for icons in &self.icon_themes {
             check_relative("icon-themes", &icons.file)?;
         }
-        let mut claude_actions = self.claude_actions;
-        claude_actions.extend(self.agent_actions);
+        let claude_actions = [self.claude_actions, self.agent_actions].concat();
         Ok(Manifest {
             id: self.id,
             name: self.name,
@@ -117,6 +112,7 @@ impl RawManifest {
             claude_actions,
             task_source: self.task_source,
             triggers: self.triggers,
+            keep_secrets: self.keep_secrets,
         })
     }
 }

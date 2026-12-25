@@ -21,7 +21,8 @@ pub use implementations::process_tree::executable;
 #[cfg(any(windows, target_os = "macos"))]
 pub use implementations::process_tree::{list, started};
 pub use implementations::program_lookup::{
-    find_in_path, is_executable, program_dirs, program_files,
+    developer_dir_exists, find_in_path, has_macos_developer_tools, is_dev_tool_stub_in,
+    is_executable, is_macos_dev_tool_stub, program_dirs, program_files,
 };
 pub use implementations::stderr::{redirect_stderr, stderr_unread};
 pub use implementations::test_timeouts::{TEST_WAIT_SCALE, test_wait};

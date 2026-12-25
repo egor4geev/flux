@@ -1,3 +1,4 @@
+use flux_agent::EffortOption;
 use gpui::App;
 
 use crate::ui::inspector::AgentChoices;
@@ -24,5 +25,12 @@ impl AgentChoices {
             efforts = factory.default_efforts();
         }
         Self { models, efforts }
+    }
+
+    /// The efforts of a model; of the agent, when the model is the settings' or unknown.
+    pub(super) fn efforts_of(&self, model: Option<&str>) -> Vec<EffortOption> {
+        model
+            .and_then(|id| self.models.iter().find(|model| model.id == id))
+            .map_or_else(|| self.efforts.clone(), |model| model.efforts.clone())
     }
 }

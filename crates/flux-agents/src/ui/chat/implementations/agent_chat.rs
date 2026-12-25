@@ -205,6 +205,13 @@ impl AgentChat {
             .update(cx, |composer, cx| composer.insert(text, window, cx));
     }
 
+    /// A plugin's text for the message (API 0.12): at the end of the field, a blank line after what
+    /// is typed.
+    pub fn add_to_draft(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.composer
+            .update(cx, |composer, cx| composer.add_to_draft(text, window, cx));
+    }
+
     /// Messages the country check sent back: into the field in sight (a subagent's own, when its
     /// view is open), each as its field remembers it was written.
     fn put_back(&mut self, inputs: &[UserInput], cx: &mut Context<Self>) {

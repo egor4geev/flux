@@ -153,6 +153,13 @@ pub struct SkipRepoCommit {
     pub repo: usize,
 }
 
+/// A rebase goes on without the commit nothing is left of (the notification about it).
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = git, no_json)]
+pub struct DropEmptiedCommit {
+    pub repo: usize,
+}
+
 /// The merge tool for a conflicted file.
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = git, no_json)]

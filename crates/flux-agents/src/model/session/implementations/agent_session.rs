@@ -275,7 +275,7 @@ impl AgentSession {
             launch: Default::default(),
             turn_read_foreign_text: false,
             turn_initiator: TurnInitiator::User,
-            turn_interrupted: false,
+            interrupted_by: None,
             pending_parent_reply: false,
             model,
             options,

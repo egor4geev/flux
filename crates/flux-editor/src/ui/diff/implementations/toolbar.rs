@@ -226,6 +226,10 @@ impl DiffView {
 
     /// What the sides are: "HEAD · 4d7de13" and "Working copy" — or a comparison's labels.
     fn captions(&self, cx: &App) -> (String, String) {
+        let (old_there, new_there) = match self.is_picture() {
+            true => self.pictures_there(),
+            false => (!self.new_file, self.working.is_some()),
+        };
         if let Some(compare) = &self.compare {
             let caption = |side: &DiffSide, there: bool| match (there, side) {
                 (false, side) => missing_note(side),
@@ -235,8 +239,8 @@ impl DiffView {
                 (true, DiffSide::WorkingCopy) => tr("Working copy").to_string(),
             };
             return (
-                caption(&compare.left, !self.new_file),
-                caption(&compare.right, self.working.is_some()),
+                caption(&compare.left, old_there),
+                caption(&compare.right, new_there),
             );
         }
         if let Some(proposal) = &self.proposal {
@@ -256,13 +260,13 @@ impl DiffView {
                 .map(|oid| trf("HEAD · {0}", &[&oid.chars().take(7).collect::<String>()]))
                 .unwrap_or_else(|| tr("HEAD").to_string())
         };
-        let left = match self.new_file {
-            true => tr("New file").to_string(),
-            false => head(),
+        let left = match old_there {
+            true => head(),
+            false => tr("New file").to_string(),
         };
-        let right = match &self.working {
-            Some(_) => tr("Working copy"),
-            None => tr("Deleted"),
+        let right = match new_there {
+            true => tr("Working copy"),
+            false => tr("Deleted"),
         };
         (left, right.to_string())
     }
@@ -282,7 +286,7 @@ impl DiffView {
             .border_color(ui.divider)
             .text_size(px(CAPTION_TEXT))
             .text_color(ui.text_muted);
-        if self.unified {
+        if self.unified && !self.is_picture() {
             return row
                 .px(px(INSET))
                 .gap(px(8.))
@@ -302,8 +306,10 @@ impl DiffView {
                 .truncate()
                 .child(text)
         };
+        // Between two pictures there is only a line.
+        let between = if self.is_picture() { 1. } else { MIDDLE };
         row.child(caption(left))
-            .child(div().flex_none().w(px(MIDDLE)))
+            .child(div().flex_none().w(px(between)))
             .child(caption(right))
     }
 }

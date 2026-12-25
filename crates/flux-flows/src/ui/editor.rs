@@ -1,15 +1,11 @@
-//! Full-bleed visual Automations workspace on GPUI (ADR-045, Parts 3a & 3b — Viewing & Editing).
+//! The Automations window: islands around the canvas of the open flow.
 //!
-//! Composition matching the approved design spec (`zen-studio.html`, `Design System.md`):
-//! - Full-bleed interactive node canvas (`canvas_view.rs`, `geometry.rs`) with pan/zoom/pinch,
-//!   node dragging, port-to-port wire drawing with cycle protection, mid-wire `+` insert and `×`
-//!   disconnect on hover, and auto-layout ("Align").
-//! - Unified block catalog (`catalog.rs`) powering drag-and-drop / click-to-add from the left
-//!   sidebar "Blocks" tab and the centered `+ Block` / mid-wire `+` block picker modal.
-//! - Right slide-in Inspector (`inspector.rs`) bound strictly to the selected node with full
-//!   editors for Fast AI Router branches, Quiet Hours & `Guard.condition` rules, `FluxOp::Notify`,
-//!   plugin tool/trigger JSON-schema parameters, live Data (I/O), and Duplicate / Delete actions.
-//! - Per-flow Undo/Redo (`⌘Z` / `⇧⌘Z`), grounded bottom Pulse ("Пульт"), and floating dock.
+//! - The left island (`overlays`): the flows or the blocks to drag onto the canvas, the agents' limits.
+//! - The middle one: a header with the flow's state and what can be done with it, the canvas (`canvas`), the dock.
+//! - The right one, a thing at a time: the inspector of a block or of the flow (`inspector`), or the builder's chat.
+//! - The bottom one: the Pulse, with the runs, the approvals and the queue.
+//!
+//! This module keeps the state ([`FlowsView`]), the edits with undo, the camera and the forms of the inspector.
 
 /// The enums, one per file.
 mod enums {
@@ -18,7 +14,6 @@ mod enums {
     pub(super) mod inspector_tab;
     pub(super) mod left_tab;
     pub(super) mod pause_policy_choice;
-    pub(super) mod pulse_right_view;
     pub(super) mod pulse_tab;
 }
 /// The structs, one per file.
@@ -30,7 +25,6 @@ mod structs {
     pub(super) mod flows_view;
     pub(super) mod node_drag;
     pub(super) mod node_trace_badge;
-    pub(super) mod overlay_metrics;
     pub(super) mod pan_drag;
     pub(super) mod panel_glide;
     pub(super) mod param_editor_field;
@@ -41,19 +35,34 @@ mod structs {
 /// Methods, trait implementations and free functions.
 mod implementations {
     pub(super) mod bindings;
+    mod block_picker;
+    mod builder;
+    mod camera;
     pub(super) mod conditions;
+    mod flow_lifecycle;
     mod flows_view;
-    mod overlay_metrics;
+    mod form_loading;
+    mod form_params;
+    mod form_saving;
+    mod graph_edits;
+    mod history;
+    mod notices;
     mod panel_glide;
     pub(super) mod parameters;
     mod pause_policy_choice;
+    mod project_groups;
+    mod rendering;
+    mod run_trace;
+    #[cfg(feature = "scenario")]
+    mod scenario;
+    mod selection;
     mod undo_history;
 }
 
 pub(in crate::ui) use crate::model::editor::{
-    ConditionOpChoice, builder_panel_width, format_duration_ms, format_param_value,
-    has_invalid_quiet_hours, plugin_short_name, port_label, port_label_for_node, run_status_label,
-    trigger_label,
+    ConditionOpChoice, PanelLayout, format_duration_ms, format_param_value,
+    has_invalid_quiet_hours, plugin_short_name, port_label, port_label_for_node, pulse_height,
+    run_status_label, trigger_label,
 };
 use crate::model::editor::{
     apply_reserve_override, apply_undo_security_invariants, non_overlapping_spawn_position,
@@ -65,7 +74,6 @@ pub(in crate::ui) use enums::condition_combinator::ConditionCombinator;
 pub(in crate::ui) use enums::inspector_tab::InspectorTab;
 pub(in crate::ui) use enums::left_tab::LeftTab;
 pub(in crate::ui) use enums::pause_policy_choice::PausePolicyChoice;
-pub(in crate::ui) use enums::pulse_right_view::PulseRightView;
 pub(in crate::ui) use enums::pulse_tab::PulseTab;
 pub(crate) use implementations::bindings::{
     Cancel, DeleteSelected, DuplicateSelected, PickerConfirm, PickerDown, PickerUp, Redo, Undo,
@@ -80,7 +88,6 @@ pub(in crate::ui) use structs::condition_rule_editor::ConditionRuleEditor;
 pub use structs::flows_view::FlowsView;
 pub(in crate::ui) use structs::node_drag::NodeDrag;
 pub(in crate::ui) use structs::node_trace_badge::NodeTraceBadge;
-pub(in crate::ui) use structs::overlay_metrics::OverlayMetrics;
 pub(in crate::ui) use structs::pan_drag::PanDrag;
 use structs::panel_glide::PanelGlide;
 pub(in crate::ui) use structs::param_editor_field::ParamEditorField;

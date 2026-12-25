@@ -88,25 +88,34 @@ pub(in crate::ui::params) fn row(
     under: bool,
     window: &Window,
 ) -> Div {
-    let row = div()
+    if under || window.viewport_size().width < px(NARROW) {
+        return empty_row()
+            .flex_col()
+            .gap(px(9.))
+            .child(div().w_full().min_w_0().child(text))
+            .children(control.map(|control| div().w_full().min_w_0().flex().child(control)));
+    }
+    level_row(text, control)
+}
+
+/// The text with the control beside it, however narrow the window is.
+pub(in crate::ui::params) fn level_row(text: impl IntoElement, control: Option<AnyElement>) -> Div {
+    empty_row()
+        .items_center()
+        .gap(px(PADDING))
+        .child(div().flex_1().min_w_0().child(text))
+        .children(control.map(|control| div().flex_none().flex().items_center().child(control)))
+}
+
+fn empty_row() -> Div {
+    div()
         .relative()
         .w_full()
         .min_h(px(HEIGHT))
         .px(px(PADDING))
         .py(px(8.))
         .flex()
-        .justify_center();
-    if under || window.viewport_size().width < px(NARROW) {
-        return row
-            .flex_col()
-            .gap(px(9.))
-            .child(div().w_full().min_w_0().child(text))
-            .children(control.map(|control| div().w_full().min_w_0().flex().child(control)));
-    }
-    row.items_center()
-        .gap(px(PADDING))
-        .child(div().flex_1().min_w_0().child(text))
-        .children(control.map(|control| div().flex_none().flex().items_center().child(control)))
+        .justify_center()
 }
 
 /// The quiet text under a name.
@@ -218,7 +227,7 @@ fn reset_after(
 }
 
 /// The control and whether it stands under the name.
-fn control(
+pub(in crate::ui::params) fn control(
     param: &Rc<Param>,
     state: &State,
     (own, stretched): (Option<(AnyElement, bool)>, bool),
@@ -280,7 +289,7 @@ fn control(
 }
 
 /// Dimmed, and the mouse doesn't get to it.
-fn unavailable(control: AnyElement) -> AnyElement {
+pub(in crate::ui::params) fn unavailable(control: AnyElement) -> AnyElement {
     div()
         .relative()
         .opacity(UNAVAILABLE)

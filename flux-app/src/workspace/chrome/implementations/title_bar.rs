@@ -1,7 +1,7 @@
 //! The title bar: the mark, the project and its branch, the file search, the buttons.
 
 use gpui::prelude::*;
-use gpui::{Action, AnyElement, Context, FontWeight, Stateful, Window, div, point, px};
+use gpui::{Action, AnyElement, Context, Stateful, Window, div, point, px};
 
 use crate::base::components::{self as ui, RADIUS_SM, TITLE_BAR_HEIGHT};
 use crate::base::context_menu::ContextMenu;
@@ -66,19 +66,15 @@ impl Workspace {
                 })
             });
         let bar = title_bar::caption(os, bar).children(menu);
-        let bar = if self.home_shown() {
-            self.home_header(bar, os, ui, cx)
-        } else {
-            let button = |shown| if shown { TITLE_BUTTON } else { 0. };
-            let taken = title_bar::leading(os, fullscreen)
-                + title_bar::trailing(os, fullscreen)
-                + window_buttons_width
-                + button(menu_shown)
-                + button(launchpad::all_hidden(self, cx));
-            let fit = HeaderFit::new(window.viewport_size().width.into(), taken);
-            self.project_header(bar, fit, os, ui, cx)
-        };
-        bar.children(window_buttons)
+        let button = |shown| if shown { TITLE_BUTTON } else { 0. };
+        let taken = title_bar::leading(os, fullscreen)
+            + title_bar::trailing(os, fullscreen)
+            + window_buttons_width
+            + button(menu_shown)
+            + button(launchpad::all_hidden(self, cx));
+        let fit = HeaderFit::new(window.viewport_size().width.into(), taken);
+        self.project_header(bar, fit, os, ui, cx)
+            .children(window_buttons)
     }
 
     /// Over a project: where we are, what to find, what to turn on and off.
@@ -164,54 +160,6 @@ impl Workspace {
                 .child(appearance_button(os, ui, cx))
                 .child(settings_button(self, os, ui, cx)),
         )
-    }
-
-    /// Over the start page: Flux itself. The mark leads back when the page covers a project.
-    fn home_header(
-        &self,
-        bar: Stateful<gpui::Div>,
-        os: KeyOs,
-        ui: UiColors,
-        cx: &Context<Self>,
-    ) -> Stateful<gpui::Div> {
-        let news = div()
-            .id("title-news")
-            .h(px(28.))
-            .px_2()
-            .flex()
-            .items_center()
-            .gap_1p5()
-            .rounded(px(RADIUS_SM))
-            .whitespace_nowrap()
-            .cursor_pointer()
-            .text_color(ui.text_soft)
-            .hover(move |style| style.bg(ui.hover).text_color(ui.foreground))
-            .active(motion::press)
-            .on_click(|_, window, cx| {
-                window.dispatch_action(Box::new(crate::welcome::ShowWhatsNew), cx)
-            })
-            .child(icon(IconName::Sparkle, ui.text_muted).size(px(15.)))
-            .child(tr("What's New"));
-        bar.children(
-            self.home
-                .open
-                .then(|| home_button(tr("Back to the Project"), os, ui, cx)),
-        )
-        .child(
-            div()
-                .absolute()
-                .inset_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(concat!("Flux ", env!("CARGO_PKG_VERSION"))),
-        )
-        .child(div().flex_1())
-        .child(title_bar::clickable(os, news))
-        .child(div().flex_none().w(px(1.)).h(px(16.)).bg(ui.island_border))
-        .child(appearance_button(os, ui, cx))
-        .child(settings_button(self, os, ui, cx))
     }
 
     /// The title bar's menu button on Windows (part 10.9): the menu bar's menus in Flux's own

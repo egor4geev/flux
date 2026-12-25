@@ -107,6 +107,23 @@ impl Workspace {
         }
     }
 
+    /// The user has just chosen what a project opens with (What's New): the window shows it now, what
+    /// is open in it stays.
+    pub(crate) fn lay_out_as_chosen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let panels = crate::base::settings::panels(cx);
+        let agents = panels.first == FirstPanel::Agents && agents::enabled(cx);
+        if agents && panels.console {
+            return self.show_console(window, cx);
+        }
+        if self.left.console_open() {
+            self.hide_console(window, cx);
+        }
+        if self.file_tree.is_some() && (agents || self.left_tool().is_none()) {
+            self.left.set_tree(!agents);
+        }
+        cx.notify();
+    }
+
     /// The islands as they were: the tree or the commit window, the terminal panel (a new shell in
     /// the project), the tool window on the right. The keyboard stays in the editor area.
     fn restore_layout(

@@ -48,6 +48,7 @@ mod implementations {
     pub(super) mod git_store;
     pub(super) mod head_branch;
     pub(super) mod inclusion;
+    mod resolving;
     pub(super) mod status_colors;
     pub(super) mod status_index;
 }

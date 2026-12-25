@@ -17,6 +17,9 @@ pub const WIDTH: f32 = 440.;
 pub const MIDDLE: f32 = 540.;
 pub const WIDE: f32 = 920.;
 
+/// The size of the mark before a dialog's title.
+pub const MARK: f32 = 19.;
+
 /// Between a dialog and the sides of the window.
 const MARGIN: f32 = 20.;
 
@@ -134,8 +137,7 @@ impl Sheet {
                     .map(|part| div().w_full().flex_none().child(part)),
             );
         let foot = self.foot(ui);
-        let frame = ui::window(ui)
-            .w(px(self.width.min(room)))
+        let frame = ui::dialog_width(ui::window(ui), self.width.min(room))
             .max_h(px(ui::dialog_height(f32::MAX, window)))
             // Clicks on the dialog stay on it.
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -158,33 +160,10 @@ impl Sheet {
             ui::icon_button("sheet-close", IconName::Close, ui)
                 .tooltip(ui::tooltip(tr("Close"), Some("⎋".into())))
                 .on_click(move |event, window, cx| on_close(event, window, cx))
+                .into_any_element()
         });
-        div()
-            .flex_none()
-            .w_full()
-            .min_h(px(55.))
-            .pl_5()
-            .pr(px(15.))
-            .pt(px(14.))
-            .pb(px(8.))
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .child(
-                icon(self.icon, self.tone.color(ui))
-                    .size(px(19.))
-                    .flex_none(),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(px(16.5))
-                    .line_height(px(21.5))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(title(&self.title)),
-            )
-            .children(close)
+        let mark = icon(self.icon, self.tone.color(ui)).size(px(MARK));
+        head(mark, &self.title, close)
     }
 
     fn foot(&mut self, ui: UiColors) -> Option<Div> {
@@ -223,6 +202,33 @@ impl Sheet {
     }
 }
 
+/// The head of a dialog: its mark ([`MARK`] across), the title, the ✕. For a dialog that isn't put together by
+/// [`Sheet`] too: a plugin's.
+pub fn head(mark: impl IntoElement, title: &SharedString, close: Option<AnyElement>) -> Div {
+    div()
+        .flex_none()
+        .w_full()
+        .min_h(px(55.))
+        .pl_5()
+        .pr(px(15.))
+        .pt(px(14.))
+        .pb(px(8.))
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .child(div().flex_none().child(mark))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(px(16.5))
+                .line_height(px(21.5))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(whole_words(title)),
+        )
+        .children(close)
+}
+
 /// A name longer than this may be parted from the quotes around it by the wrapping of a line.
 const LONG_WORD: usize = 16;
 
@@ -231,7 +237,7 @@ const WIDEST_WORD: usize = 34;
 
 /// The title's text; with a long name in it (a branch) — word by word, so that the closing quote and
 /// the question mark never go to the next line without it.
-fn title(text: &SharedString) -> AnyElement {
+fn whole_words(text: &SharedString) -> AnyElement {
     if text
         .split(' ')
         .all(|word| word.chars().count() <= LONG_WORD)

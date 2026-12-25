@@ -3,10 +3,12 @@
 
 use std::path::Path;
 
-use flux_git::{Outcome, RepoState};
-use gpui::{App, Entity, Window};
+use flux_git::{GitError, Operation, Outcome, RepoState};
+use gpui::{App, Entity, Task, Window};
 
 use crate::model::conflicts::{describe, remaining_after};
+use crate::model::log::commit_actions::is_empty_commit;
+use crate::ui::conflicts::{nothing_to_apply, rebase_paused};
 use crate::{self as git, GitEvent, GitStore};
 use flux_base::dialog::Dialog;
 use flux_base::i18n::{tr, trf};
@@ -70,70 +72,68 @@ pub fn continue_operation(
             git.report(GitEvent::Message(tr("No operation in progress").into()), cx)
         });
     }
-    let (onto, _) = git.read(cx).conflict_sides(repo);
-    let branch = operation.rebase_branch.clone();
-    let state = operation.state;
     let task = git.update(cx, |git, cx| git.continue_operation(repo, cx));
+    go_on(git, repo, task, window, cx);
+}
+
+/// The commit nothing is left of goes, and the rebase goes on without it.
+pub fn drop_emptied(git: Entity<GitStore>, repo: usize, window: &mut Window, cx: &mut App) {
+    let task = git.update(cx, |git, cx| git.drop_emptied(repo, cx));
+    go_on(git, repo, task, window, cx);
+}
+
+/// Tells how far the operation went.
+fn go_on(
+    git: Entity<GitStore>,
+    repo: usize,
+    task: Task<Result<Outcome, GitError>>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let operation = git.read(cx).operation(repo);
+    let (onto, _) = git.read(cx).conflict_sides(repo);
     window
         .spawn(cx, async move |cx| {
             let result = task.await;
-            cx.update(|_, cx| {
-                // Without conflicts, a rebase still in progress stopped at the next `edit`.
-                let now = git
-                    .read(cx)
-                    .repos()
-                    .get(repo)
-                    .map(|entry| flux_git::operation(&entry.repo));
-                match result {
-                    Ok(outcome)
-                        if outcome != Outcome::Conflicts
-                            && state == RepoState::Rebasing
-                            && now
-                                .as_ref()
-                                .is_some_and(|op| op.state == RepoState::Rebasing) =>
-                    {
-                        let at: String = now
-                            .and_then(|op| op.stopped_at)
-                            .map(|oid| oid.chars().take(7).collect())
-                            .unwrap_or_default();
-                        let notification =
-                            Notification::info(trf("Stopped at {0} for editing", &[&at]))
-                                .body(tr(
-                                    "Amend the commit as you need, then continue the rebase.",
-                                ))
-                                .action(tr("Continue Rebase"), git::ContinueRepoOperation { repo })
-                                .action(tr("Abort Rebase"), git::AbortRepoOperation { repo });
-                        git.update(cx, |git, cx| git.notify(notification, cx));
-                    }
-                    Ok(Outcome::Conflicts) => {
-                        git.update(cx, |git, cx| git.report(GitEvent::ShowConflicts, cx));
-                        stopped_on_conflicts(&git, repo, state, cx);
-                    }
-                    Ok(_) => finished(&git, repo, state, branch, onto, cx),
-                    Err(err) => {
-                        let mut notification =
-                            Notification::error(tr("Couldn't continue")).body(err.to_string());
-                        if state == RepoState::Rebasing {
-                            // "Nothing to commit" after taking the upstream's side: the commit is empty.
-                            notification = notification
-                                .action(tr("Skip Commit"), git::SkipRepoCommit { repo });
-                        }
-                        if let Some(details) = err.details() {
-                            notification = notification.action(
-                                tr("Details"),
-                                git::ShowGitOutput {
-                                    title: tr("Couldn't continue").to_string(),
-                                    output: details.to_string(),
-                                },
-                            );
-                        }
-                        git.update(cx, |git, cx| git.notify(notification, cx));
-                    }
+            cx.update(|_, cx| match result {
+                Ok(Outcome::Conflicts) => {
+                    git.update(cx, |git, cx| git.report(GitEvent::ShowConflicts, cx));
+                    stopped_on_conflicts(&git, repo, operation.state, cx);
                 }
+                Ok(Outcome::Paused(pause)) => rebase_paused(&git, repo, pause, cx),
+                Ok(_) => finished(&git, &operation, &onto, cx),
+                Err(err) => could_not_continue(&git, repo, operation.state, &err, cx),
             })
             .ok();
         })
         .detach();
+}
+
+fn could_not_continue(
+    git: &Entity<GitStore>,
+    repo: usize,
+    state: RepoState,
+    err: &GitError,
+    cx: &mut App,
+) {
+    let applying = matches!(state, RepoState::CherryPicking | RepoState::Reverting);
+    if applying && is_empty_commit(err) {
+        let notification = nothing_to_apply(repo, state, true);
+        return git.update(cx, |git, cx| git.notify(notification, cx));
+    }
+    let title = tr("Couldn't continue");
+    let mut notification = Notification::error(title).body(err.to_string());
+    if state == RepoState::Rebasing {
+        notification = notification.action(tr("Skip Commit"), git::SkipRepoCommit { repo });
+    }
+    if let Some(details) = err.details() {
+        let output = git::ShowGitOutput {
+            title: title.to_string(),
+            output: details.to_string(),
+        };
+        notification = notification.action(tr("Details"), output);
+    }
+    git.update(cx, |git, cx| git.notify(notification, cx));
 }
 
 /// The operation went on and stopped on conflicts again.
@@ -151,45 +151,19 @@ fn stopped_on_conflicts(git: &Entity<GitStore>, repo: usize, state: RepoState, c
     git.update(cx, |git, cx| git.notify(notification, cx));
 }
 
-/// Continue or Skip went through: the operation finished — or paused at a step that isn't a
-/// conflict (an `edit` of an interactive rebase).
-fn finished(
-    git: &Entity<GitStore>,
-    repo: usize,
-    state: RepoState,
-    branch: Option<String>,
-    onto: String,
-    cx: &mut App,
-) {
-    let still = git
-        .read(cx)
-        .repos()
-        .get(repo)
-        .map(|entry| flux_git::operation(&entry.repo).state)
-        .unwrap_or_default();
-    let notification = if still == state {
-        Notification::info(match state {
-            RepoState::Rebasing => tr("The rebase paused"),
-            _ => tr("The operation paused"),
-        })
-        .body(describe(git.read(cx), repo))
-        .action(tr("Continue"), git::ContinueRepoOperation { repo })
-        .action(tr("Abort"), git::AbortRepoOperation { repo })
-    } else {
-        match state {
-            RepoState::Rebasing => {
-                let notification = Notification::success(tr("Rebase finished"));
-                match branch {
-                    Some(branch) => {
-                        notification.body(trf("{0} is on top of {1}", &[&branch, &onto]))
-                    }
-                    None => notification,
-                }
+/// Continue or Skip went through to the end.
+fn finished(git: &Entity<GitStore>, operation: &Operation, onto: &str, cx: &mut App) {
+    let notification = match operation.state {
+        RepoState::Rebasing => {
+            let notification = Notification::success(tr("Rebase finished"));
+            match &operation.rebase_branch {
+                Some(branch) => notification.body(trf("{0} is on top of {1}", &[branch, &onto])),
+                None => notification,
             }
-            RepoState::CherryPicking => Notification::success(tr("Cherry-pick finished")),
-            RepoState::Reverting => Notification::success(tr("Revert finished")),
-            _ => Notification::success(tr("Done")),
         }
+        RepoState::CherryPicking => Notification::success(tr("Cherry-pick finished")),
+        RepoState::Reverting => Notification::success(tr("Revert finished")),
+        _ => Notification::success(tr("Done")),
     };
     git.update(cx, |git, cx| git.notify(notification, cx));
 }
@@ -273,7 +247,6 @@ pub fn skip_commit(git: Entity<GitStore>, repo: usize, window: &mut Window, cx: 
         .cancel(tr("Cancel"))
         .show(window, cx);
     let (onto, _) = git.read(cx).conflict_sides(repo);
-    let branch = operation.rebase_branch.clone();
     window
         .spawn(cx, async move |cx| {
             if answer.await != Some(0) {
@@ -288,7 +261,8 @@ pub fn skip_commit(git: Entity<GitStore>, repo: usize, window: &mut Window, cx: 
                     git.update(cx, |git, cx| git.report(GitEvent::ShowConflicts, cx));
                     stopped_on_conflicts(&git, repo, RepoState::Rebasing, cx);
                 }
-                Ok(_) => finished(&git, repo, RepoState::Rebasing, branch, onto, cx),
+                Ok(Outcome::Paused(pause)) => rebase_paused(&git, repo, pause, cx),
+                Ok(_) => finished(&git, &operation, &onto, cx),
                 Err(err) => git.update(cx, |git, cx| {
                     git.notify_error(tr("Couldn't skip the commit"), &err, cx)
                 }),

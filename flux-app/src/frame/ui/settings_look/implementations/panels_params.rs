@@ -48,6 +48,13 @@ fn params(panels: &PanelsSettings, tools: &[PlacedTool], agents: bool) -> Vec<Pa
     params
 }
 
+/// What a project opens with and whether the console stands on the left then, for the first run:
+/// the same parameters without the rest of the page.
+pub(crate) fn opening_params(cx: &App) -> (Param, Param) {
+    let panels = settings::panels(cx);
+    (first(&panels, crate::agents::enabled(cx)), console(&panels))
+}
+
 fn change(cx: &mut App, change: impl FnOnce(&mut PanelsSettings)) {
     settings::update_panels(cx, change);
     cx.refresh_windows();

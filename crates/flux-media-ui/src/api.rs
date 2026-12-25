@@ -9,6 +9,7 @@ mod enums {
 /// The structs, one per file.
 mod structs {
     pub mod image_cache_facts;
+    pub mod media_about;
     pub mod media_shown;
     pub mod now_playing_info;
     pub mod playing_source;
@@ -23,6 +24,7 @@ pub use enums::image_cache::ImageCache;
 pub use enums::image_view_event::ImageViewEvent;
 pub use enums::media_item::MediaItem;
 pub use structs::image_cache_facts::ImageCacheFacts;
+pub use structs::media_about::MediaAbout;
 pub use structs::media_shown::MediaShown;
 pub use structs::now_playing_info::NowPlayingInfo;
 pub use structs::playing_source::PlayingSource;

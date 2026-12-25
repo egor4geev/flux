@@ -1,5 +1,8 @@
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, FontWeight, IntoElement, Render, Window, div, px};
+use gpui::{
+    AnyElement, App, Context, Div, Entity, FontWeight, IntoElement, Render, Stateful, Window, div,
+    px,
+};
 
 use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
@@ -88,35 +91,6 @@ impl LandscapeView {
             )
     }
 
-    fn render_scenes(&self, param: &Param, columns: u16, cx: &mut Context<Self>) -> Div {
-        let ui = Theme::ui(cx);
-        let theme = Theme::get(cx);
-        let kept = settings::landscape(cx);
-        let cards = SCENES.into_iter().enumerate().map(|(index, scene)| {
-            let picture = match scene {
-                LandscapeScene::Off => no_picture(16., ui)
-                    .bg(ui.editor)
-                    .rounded(px(CARD_RADIUS))
-                    .into_any_element(),
-                _ => LandscapeCards::picture(&self.pictures, scene, kept.time, theme, CARD_RADIUS)
-                    .into_any_element(),
-            };
-            let chosen = scene == kept.scene;
-            let param = param.clone();
-            choice_card(
-                ("scene", index),
-                picture,
-                SCENE_PICTURE,
-                scene_name(scene),
-                chosen.then(|| tick(ui)),
-                chosen,
-                ui,
-            )
-            .on_click(move |_, window, cx| param.set(&scene.key().into(), window, cx))
-        });
-        grid(columns).children(cards)
-    }
-
     fn render_times(&self, param: &Param, columns: u16, cx: &mut Context<Self>) -> Div {
         let ui = Theme::ui(cx);
         let theme = Theme::get(cx);
@@ -169,6 +143,65 @@ impl LandscapeView {
     }
 }
 
+/// The scenes to choose from, on the page of Settings.
+fn scene_cards(pictures: &Entity<LandscapeCards>, param: &Param, columns: u16, cx: &App) -> Div {
+    let cards = cards_of_scenes(pictures, param, SCENE_PICTURE, true, cx);
+    grid(columns).children(cards)
+}
+
+/// The scene to choose, without the rest of the page.
+pub(crate) fn landscape_param(cx: &App) -> Option<Param> {
+    landscape_params(cx)
+        .into_iter()
+        .find(|param| param.id == SCENE)
+}
+
+/// The same in one row of small cards; the frame alone tells the chosen one.
+pub(crate) fn small_scene_cards(
+    pictures: &Entity<LandscapeCards>,
+    height: f32,
+    cx: &App,
+) -> Option<Div> {
+    let param = landscape_param(cx)?;
+    let cards = cards_of_scenes(pictures, &param, height, false, cx);
+    let row = grid(SCENES.len() as u16).gap(px(8.));
+    Some(row.children(cards.map(|card| card.text_center())))
+}
+
+fn cards_of_scenes(
+    pictures: &Entity<LandscapeCards>,
+    param: &Param,
+    height: f32,
+    ticks: bool,
+    cx: &App,
+) -> impl Iterator<Item = Stateful<Div>> {
+    let ui = Theme::ui(cx);
+    let theme = Theme::get(cx);
+    let kept = settings::landscape(cx);
+    SCENES.into_iter().enumerate().map(move |(index, scene)| {
+        let picture = match scene {
+            LandscapeScene::Off => no_picture(16., ui)
+                .bg(ui.editor)
+                .rounded(px(CARD_RADIUS))
+                .into_any_element(),
+            _ => LandscapeCards::picture(pictures, scene, kept.time, theme, CARD_RADIUS)
+                .into_any_element(),
+        };
+        let chosen = scene == kept.scene;
+        let param = param.clone();
+        choice_card(
+            ("scene", index),
+            picture,
+            height,
+            scene_name(scene),
+            (chosen && ticks).then(|| tick(ui)),
+            chosen,
+            ui,
+        )
+        .on_click(move |_, window, cx| param.set(&scene.key().into(), window, cx))
+    })
+}
+
 /// The light of the two is the same now.
 fn same_light(one: LandscapeTime, other: LandscapeTime) -> bool {
     DayPeriod::now(one) == DayPeriod::now(other)
@@ -209,7 +242,7 @@ impl Render for LandscapeView {
         let mut page = column().child(self.render_scene(window, cx));
         for param in landscape_params(cx) {
             if param.id == SCENE {
-                let found = self.render_scenes(&param, scenes, cx);
+                let found = scene_cards(&self.pictures, &param, scenes, cx);
                 page = page.child(cards(&param, found, None, ui));
             } else if param.id == TIME {
                 let found = self.render_times(&param, times, cx);
