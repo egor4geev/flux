@@ -12,7 +12,6 @@ use crate::ui::element::gutter;
 use crate::ui::element::implementations::line_numbers::line_numbers;
 use crate::ui::element::implementations::sharing::share_layout;
 use crate::ui::element::{EditorElement, LayoutCache, LineRows, PrepaintState, RowLayout};
-use crate::wrap::WrapParams;
 use crate::{Autoscroll, Editor, Glide, diagnostics};
 use flux_base::display::{display_line, display_range, row_spans, text_runs};
 use flux_base::motion;
@@ -85,10 +84,9 @@ impl Element for EditorElement {
                 true => px(0.),
                 false => blame::column_width(&editor.blame, window),
             };
-            let gutter_width = if editor.message.is_some() {
-                px(0.)
-            } else {
-                gutter::width(editor, em) + blame_width
+            let gutter_width = match editor.message {
+                Some(_) => px(0.),
+                None => gutter::width(editor, em) + blame_width,
             };
             let text_bounds = Bounds::from_corners(
                 point(bounds.left() + gutter_width, bounds.top()),
@@ -100,26 +98,21 @@ impl Element for EditorElement {
             (gutter_width, blame_width, text_bounds)
         };
 
-        // Soft wraps: the rows at this width, before anything is placed on them. The text ends a
-        // character before the edge: room for the caret and the wrap sign.
-        let settings = flux_base::settings::editor(cx);
-        let params = WrapParams {
-            width: f32::from(text_bounds.size.width) - theme::TEXT_PADDING - f32::from(em) * 1.5,
-            space: f32::from(em),
-            keep_indent: settings.soft_wrap_indent,
-            extra_indent: settings.soft_wrap_extra_indent,
-        };
+        // Soft wraps: the rows at this width, before anything is placed on them.
+        let params = gutter::wrap_params(text_bounds.size.width, em, cx);
         let visible_rows = (bounds.size.height / line_height).ceil() as usize + 1;
         let pending = self.editor.update(cx, |editor, cx| {
-            crate::wrap::update(
-                editor,
-                params,
-                visible_rows,
-                &text_system,
-                &font,
-                font_size,
-                cx,
-            );
+            if !editor.host_wraps {
+                crate::wrap::update(
+                    editor,
+                    params,
+                    visible_rows,
+                    &text_system,
+                    &font,
+                    font_size,
+                    cx,
+                );
+            }
             editor.wrap.pending()
         });
         // A long document still wrapping at a new width: more of it in the next frame.
@@ -458,9 +451,10 @@ impl Element for EditorElement {
             .collect();
 
         // Soft-wrap signs: on the caret's lines only, unless Settings → Editor shows them all
-        // (JetBrains: "Only show soft-wrap indicators for the current line").
+        // (JetBrains: "Only show soft-wrap indicators for the current line"). Not in a diff.
+        let settings = flux_base::settings::editor(cx);
         let mut wrap_signs = Vec::new();
-        if wrapped && editor.message.is_none() {
+        if wrapped && editor.message.is_none() && !editor.is_hosted() {
             let caret_lines: Vec<usize> = selection
                 .iter()
                 .map(|range| text.char_to_line(range.head.min(text.len_chars())))

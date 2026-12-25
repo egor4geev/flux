@@ -435,16 +435,26 @@ impl<E: GitDocument> GitStore<E> {
 
     // --- HEAD versions ---
 
+    /// The path of a file in the last commit, from the top of its working tree: a renamed file has the
+    /// one from before.
+    pub fn head_path(&self, path: &Path) -> Option<String> {
+        let repo = &self.repos[self.repo_index(path)?].repo;
+        let changes = &self.index.changes;
+        let renamed = changes.iter().find(|change| change.path == path);
+        let there = renamed.and_then(|change| change.orig_path.as_deref());
+        repo.relative(there.unwrap_or(path))
+    }
+
     /// The HEAD version of a file (absolute path): `None` — not in a repository, not in HEAD,
     /// binary, or too large. Read once per HEAD, in the background.
     pub fn base_text(&mut self, path: &Path, cx: &mut Context<Self>) -> Task<Option<Arc<str>>> {
         let Some(index) = self.repo_index(path) else {
             return Task::ready(None);
         };
-        let entry = &self.repos[index];
-        let Some(relative) = entry.repo.relative(path) else {
+        let Some(relative) = self.head_path(path) else {
             return Task::ready(None);
         };
+        let entry = &self.repos[index];
         if let Some(base) = entry.bases.get(&relative) {
             return Task::ready(base.clone());
         }

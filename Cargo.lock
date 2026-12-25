@@ -2263,6 +2263,7 @@ dependencies = [
  "flux-git",
  "flux-git-store",
  "flux-lsp",
+ "flux-media-ui",
  "flux-platform",
  "flux-search",
  "flux-syntax",

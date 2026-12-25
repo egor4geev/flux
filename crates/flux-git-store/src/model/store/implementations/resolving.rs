@@ -48,6 +48,15 @@ impl<E: GitDocument> GitStore<E> {
         })
     }
 
+    /// A rebase goes on without the commit nothing is left of.
+    pub fn drop_emptied(
+        &mut self,
+        repo: usize,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<Outcome, GitError>> {
+        self.run(repo, tr("Continuing…"), cx, flux_git::ops::drop_emptied)
+    }
+
     /// Aborts the operation in progress.
     pub fn abort_operation(
         &mut self,

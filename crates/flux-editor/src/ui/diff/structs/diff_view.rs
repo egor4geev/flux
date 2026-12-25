@@ -8,7 +8,7 @@ use gpui::{Entity, EntityId, FocusHandle, Point, Subscription, Task};
 use crate::Editor;
 use crate::model::diff::{Base, Compare, DiffModel, Reverted, Rows, Side, Unified};
 use crate::repository::GitStore;
-use crate::ui::diff::Proposal;
+use crate::ui::diff::{Pictures, Proposal};
 use flux_base::components::Segments;
 
 /// The diff of one file: HEAD ↔ working copy.
@@ -26,6 +26,8 @@ pub struct DiffView {
     pub(in crate::ui::diff) working: Option<Entity<Editor>>,
     /// The working copy has NUL bytes: it isn't compared.
     pub(in crate::ui::diff) binary: bool,
+    /// Both versions of a picture, in place of the texts.
+    pub(in crate::ui::diff) pictures: Pictures,
     /// The viewer opened the working copy's editor and the file has no tab of its own: closing the
     /// viewer asks to save its changes.
     pub(in crate::ui::diff) owns_working: bool,

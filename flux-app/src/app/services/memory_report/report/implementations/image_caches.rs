@@ -24,7 +24,7 @@ pub(in crate::app::services::memory_report::report) fn collect(cx: &App) -> Vec<
         let Ok(workspace) = window.read(cx) else {
             continue;
         };
-        for view in workspace.image_views() {
+        for view in workspace.image_views(cx) {
             view.read(cx).count_images(&mut image_viewer);
         }
         if let Some(popup) = workspace.modal_view::<ImagePopup>() {

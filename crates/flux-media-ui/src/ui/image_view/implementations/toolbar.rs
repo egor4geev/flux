@@ -6,7 +6,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, App, ClickEvent, Context, Entity, FontWeight, Window, div, px};
 
 use crate::model::image_view::details;
-use crate::ui::image_view::{ActualSize, FitToWindow, ImageView, Zoom, ZoomIn, ZoomOut};
+use crate::ui::image_view::{ActualSize, FitToWindow, ImageView, Place, Zoom, ZoomIn, ZoomOut};
 use flux_base::components as ui;
 use flux_base::i18n::{tr, trf};
 use flux_base::icons::IconName;
@@ -117,8 +117,8 @@ impl ImageView {
         ]
     }
 
-    /// The bar under the picture: what it is on the left, the zoom and the file's actions on the
-    /// right.
+    /// The bar under the picture: what it is on the left, the zoom and — in a tab — the file's actions
+    /// on the right.
     pub(in crate::ui::image_view) fn render_bar(
         &self,
         scale: f32,
@@ -126,18 +126,20 @@ impl ImageView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let mut buttons = Vec::from(self.zoom_controls(&cx.entity(), scale, ui, cx));
-        let mut actions = self.file_actions(ui, cx).into_iter();
-        // The line between the two groups comes with the first button after it.
-        buttons.push(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .child(div().w(px(1.)).h(px(16.)).mx_1().bg(ui.divider))
-                .children(actions.next())
-                .into_any_element(),
-        );
-        buttons.extend(actions);
+        if self.place == Place::Tab {
+            let mut actions = self.file_actions(ui, cx).into_iter();
+            // The line between the two groups comes with the first button after it.
+            buttons.push(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(div().w(px(1.)).h(px(16.)).mx_1().bg(ui.divider))
+                    .children(actions.next())
+                    .into_any_element(),
+            );
+            buttons.extend(actions);
+        }
         div()
             .flex_none()
             .h(px(36.))

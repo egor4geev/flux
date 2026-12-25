@@ -102,6 +102,7 @@ impl Editor {
             behind: false,
             no_scrollbar: false,
             reach: 0.,
+            host_wraps: false,
             sights: Vec::new(),
             seen: Vec::new(),
             seen_over: false,

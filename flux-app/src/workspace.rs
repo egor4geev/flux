@@ -155,6 +155,7 @@ const OPERATION_ACTIONS: &[&str] = &[
     "git::ContinueRepoOperation",
     "git::AbortRepoOperation",
     "git::SkipRepoCommit",
+    "git::DropEmptiedCommit",
 ];
 /// How long a status bar message stays while a terminal tab is active (an editor keeps its own until
 /// the next edit).

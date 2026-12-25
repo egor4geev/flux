@@ -1,14 +1,19 @@
 //! Side by side: the old text, the strip with the blocks' buttons, the new text.
 
+use flux_git::Hunk;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, Div, ScrollWheelEvent, div, px};
 
 use crate::element::Shown;
-use crate::model::diff::Side;
+use crate::model::diff::{Fold, Side};
 use crate::ui::diff::{DiffView, MIDDLE};
 
 impl DiffView {
-    pub(in crate::ui::diff) fn render_sides(&self, cx: &Context<Self>) -> AnyElement {
+    pub(in crate::ui::diff) fn render_sides(
+        &self,
+        shown: (Vec<Hunk>, Vec<Fold>),
+        cx: &Context<Self>,
+    ) -> AnyElement {
         let host = Some(cx.entity_id());
         let pane = |side: Side| -> Div {
             let editor = match side {
@@ -41,6 +46,7 @@ impl DiffView {
             .flex_1()
             .min_h_0()
             .flex()
+            .child(self.render_rows(shown, cx))
             .child(pane(first))
             .child(strip)
             .children(self.render_link(cx))

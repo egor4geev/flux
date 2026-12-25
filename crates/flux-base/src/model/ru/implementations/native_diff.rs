@@ -78,6 +78,14 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "{0} changed on disk while the merge was open.",
         "{0} изменился на диске, пока слияние было открыто.",
     ),
+    (
+        "The conflict in {0} was resolved elsewhere",
+        "Конфликт в {0} решили в другом месте",
+    ),
+    (
+        "The file stays as it was resolved there. What you chose in the merge window was not written.",
+        "Файл остался таким, каким его там сделали. Выбранное в окне слияния не записано.",
+    ),
 ];
 
 pub(super) const PLURALS: &[(&str, [&str; 3])] = &[

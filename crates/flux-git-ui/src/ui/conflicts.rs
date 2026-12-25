@@ -10,6 +10,7 @@
 //! - **The operation in progress**: Continue (a merge is concluded by a commit instead), Skip Commit
 //!   (a rebase) and Abort, each asked about first where something is lost; the simple actions act on
 //!   the active file's repository if it is in the middle of one, otherwise on the first that is.
+//!   One that waits with nothing to resolve says why: a commit to amend, a commit left empty.
 //!
 //! In a rebase git's "ours" is the branch being rebased onto and "theirs" the commit being
 //! replayed: the columns and buttons name the sides by what they are ("Upstream", "Current").
@@ -24,6 +25,7 @@ mod implementations {
     pub(super) mod conflicts_keys;
     mod conflicts_render;
     pub(super) mod operation_in_progress;
+    pub(super) mod paused;
     mod selection;
     mod table;
 }
@@ -39,8 +41,10 @@ pub use implementations::conflicts_keys::SelectPrevious;
 pub use implementations::conflicts_keys::init;
 pub use implementations::operation_in_progress::abort_operation;
 pub use implementations::operation_in_progress::continue_operation;
+pub use implementations::operation_in_progress::drop_emptied;
 pub use implementations::operation_in_progress::repo_in_progress;
 pub use implementations::operation_in_progress::skip_commit;
+pub(crate) use implementations::paused::{nothing_to_apply, rebase_paused};
 pub use structs::conflicts_dialog::ConflictsDialog;
 
 use structs::conflicts_dialog::{OnCommit, OnMerge};

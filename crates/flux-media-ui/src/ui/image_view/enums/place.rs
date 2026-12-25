@@ -9,4 +9,6 @@ pub enum Place {
     ///
     /// [`ImageViewEvent::Dismiss`]: crate::api::ImageViewEvent::Dismiss
     Popup,
+    /// One of two versions in the diff viewer: as a tab, without the buttons for the file.
+    Side,
 }

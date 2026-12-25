@@ -144,8 +144,8 @@ ui_colors! {
     diff_conflict_bg,
     diff_conflict_word,
     diff_resolved_bg,
-    /// Annotations (blame): the gutter column's background for the newest commit of the file; older
-    /// ones fade towards nothing.
+    /// Nothing is drawn in it since 0.10.0, where annotations have no background. Themes name it, and a
+    /// theme with an unknown token doesn't load.
     blame_recent,
 
     // --- Shade palette: meaning, not decoration (file types, categories, counters). ---

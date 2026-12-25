@@ -79,7 +79,7 @@ pub use log::{
 };
 pub use merge3::{Chunk, ChunkKind, initial_result, merge3, resolve_simple};
 pub use model::{diff, merge3};
-pub use ops::{Blocked, Operation, Outcome, blocked_by, operation};
+pub use ops::{Blocked, Operation, Outcome, Pause, blocked_by, operation};
 pub use push::{
     CommitInfo, PushProgress, PushRequest, PushResult, Remote, commit_files, outgoing, remotes,
 };

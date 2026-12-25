@@ -1,3 +1,5 @@
+use crate::services::ops::Pause;
+
 /// How an operation that may stop on conflicts ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
@@ -10,4 +12,6 @@ pub enum Outcome {
     /// Stopped on conflicts: the repository is in the middle of the operation (merge, rebase,
     /// cherry-pick) or, after an unstash, has conflicted files.
     Conflicts,
+    /// A rebase waits with nothing to resolve.
+    Paused(Pause),
 }

@@ -51,6 +51,11 @@ impl ImageView {
         Self::at(source, Place::Popup, cx)
     }
 
+    /// One of two versions beside each other ([`Place::Side`]).
+    pub fn side(source: ImageSource, cx: &mut Context<Self>) -> Self {
+        Self::at(source, Place::Side, cx)
+    }
+
     fn at(source: ImageSource, place: Place, cx: &mut Context<Self>) -> Self {
         let title = source.name();
         let release = cx.on_release(|view: &mut Self, cx| view.release_images(cx));
@@ -353,7 +358,7 @@ impl ImageView {
     /// The room around the picture.
     fn padding(&self) -> f32 {
         match self.place {
-            Place::Tab => PADDING,
+            Place::Tab | Place::Side => PADDING,
             Place::Popup => POPUP_MARGIN,
         }
     }
@@ -544,7 +549,7 @@ impl ImageView {
         cx: &mut Context<Self>,
     ) {
         match self.place {
-            Place::Tab => window.focus(&self.focus_handle),
+            Place::Tab | Place::Side => window.focus(&self.focus_handle),
             Place::Popup => cx.stop_propagation(),
         }
         self.settle_zoom();
@@ -795,7 +800,7 @@ impl Render for ImageView {
                     )
                     .child(body),
             )
-            .when(self.place == Place::Tab, |view| {
+            .when(self.place != Place::Popup, |view| {
                 view.child(self.render_bar(scale, ui, cx))
             })
     }

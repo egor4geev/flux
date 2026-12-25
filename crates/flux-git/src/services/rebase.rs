@@ -11,7 +11,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::cli::GitError;
-use crate::ops::{Outcome, has_unmerged, head_oid, rev_parse};
+use crate::ops::{Outcome, head_oid, rebase_outcome, rev_parse};
 use crate::repo::Repo;
 use crate::status::{RepoState, repo_state};
 
@@ -22,7 +22,7 @@ const WORK_DIR: &str = "flux-rebase";
 
 /// Removes the plan and messages of a rebase that is over (continued to the end, aborted).
 pub(crate) fn clean_up_finished(repo: &Repo) {
-    if crate::status::repo_state(&repo.git_dir) != crate::status::RepoState::Rebasing {
+    if repo_state(&repo.git_dir) != RepoState::Rebasing {
         fs::remove_dir_all(repo.git_dir.join(WORK_DIR)).ok();
     }
 }
@@ -84,8 +84,8 @@ pub fn rebase_plan(repo: &Repo, oid: &str) -> Result<Vec<RebaseEntry>, GitError>
 }
 
 /// Runs the plan: `onto` is the parent of the plan's first commit (`None` — the plan starts at the
-/// root commit). `autostash`: local changes are stashed around it. [`Outcome::Conflicts`] — stopped
-/// on conflicts or at an `edit` (the operation is in progress).
+/// root commit). `autostash`: local changes are stashed around it. [`Outcome::Conflicts`] and
+/// [`Outcome::Paused`] — it stopped, the operation is in progress.
 pub fn interactive_rebase(
     repo: &Repo,
     onto: Option<&str>,
@@ -128,21 +128,62 @@ pub fn interactive_rebase(
         None => command.arg("--root"),
     };
     let result = command.output().map(drop);
-    finish(repo, result)
+    rebase_outcome(repo, result)
 }
 
-/// How a rebase step ended: still rebasing — stopped (conflicts, or an `edit`); otherwise done,
-/// and the work directory is no longer needed.
-fn finish(repo: &Repo, result: Result<(), GitError>) -> Result<Outcome, GitError> {
-    if repo_state(&repo.git_dir) == RepoState::Rebasing {
-        return Ok(Outcome::Conflicts);
+/// Whether the next step left joins one more commit into the one just made.
+pub(crate) fn melds_next(repo: &Repo) -> bool {
+    let list = todo_list(repo);
+    list.lines().next().map(command_of).is_some_and(is_meld)
+}
+
+/// Whether the step just taken joined a commit into the one before it.
+pub(crate) fn melded_last(repo: &Repo) -> bool {
+    last_command(repo).is_some_and(|command| is_meld(&command))
+}
+
+/// Whether the rebase waits at an `edit`.
+pub(crate) fn at_edit(repo: &Repo) -> bool {
+    last_command(repo).is_some_and(|command| matches!(command.as_str(), "edit" | "e"))
+}
+
+/// How many steps were taken.
+pub(crate) fn steps_done(repo: &Repo) -> usize {
+    let done = fs::read_to_string(repo.git_dir.join("rebase-merge/done"));
+    done.map_or(0, |done| done.lines().count())
+}
+
+/// The next step, if it is to give the commit just made its new message, is left out: the commit goes.
+pub(crate) fn forget_message(repo: &Repo) -> Result<(), GitError> {
+    let list = todo_list(repo);
+    let next = list.lines().next().unwrap_or_default();
+    if command_of(next) == "exec" && next.contains(&format!("{WORK_DIR}/message-")) {
+        let rest = list.split_once('\n').map_or("", |(_, rest)| rest);
+        fs::write(repo.git_dir.join(TODO_LIST), rest)?;
     }
-    fs::remove_dir_all(repo.git_dir.join(WORK_DIR)).ok();
-    if has_unmerged(repo) {
-        // The autostash came back with conflicts.
-        return Ok(Outcome::Conflicts);
-    }
-    result.map(|()| Outcome::Done)
+    Ok(())
+}
+
+/// The steps left, as git keeps them.
+const TODO_LIST: &str = "rebase-merge/git-rebase-todo";
+
+fn todo_list(repo: &Repo) -> String {
+    fs::read_to_string(repo.git_dir.join(TODO_LIST)).unwrap_or_default()
+}
+
+/// The command of the step just taken.
+fn last_command(repo: &Repo) -> Option<String> {
+    let done = fs::read_to_string(repo.git_dir.join("rebase-merge/done")).ok()?;
+    let last = done.lines().rfind(|line| !line.trim().is_empty())?;
+    Some(command_of(last).to_string())
+}
+
+fn command_of(step: &str) -> &str {
+    step.split_whitespace().next().unwrap_or_default()
+}
+
+fn is_meld(command: &str) -> bool {
+    matches!(command, "fixup" | "f" | "squash" | "s")
 }
 
 /// The todo list for git: `pick`, `edit`, `fixup`, `squash`, `drop`; a new message goes to its
@@ -268,7 +309,7 @@ fn shell_path(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ops::{continue_operation, operation};
+    use crate::ops::{Pause, continue_operation, drop_emptied, operation};
     use crate::testing::{Sandbox, commit_all, git, head, read, write};
 
     /// main: base, then commits a, b, c each adding a file; returns their oids.
@@ -391,7 +432,7 @@ mod tests {
         plan[2].action = RebaseAction::Reword;
         plan[2].message = Some("C!".into());
         let outcome = interactive_rebase(&repo, Some(&base), &plan, false).unwrap();
-        assert_eq!(outcome, Outcome::Conflicts);
+        assert_eq!(outcome, Outcome::Paused(Pause::Edit));
         let op = operation(&repo);
         assert_eq!(op.state, RepoState::Rebasing);
         assert_eq!(op.rebase_branch.as_deref(), Some("main"));
@@ -403,6 +444,65 @@ mod tests {
         assert_eq!(outcome, Outcome::Done);
         assert_eq!(subjects(&repo), "C!\nadd b\nadd a\nbase\n");
         assert_eq!(read(&repo, "b.txt"), "b, edited\n");
+    }
+
+    /// A commit, its own revert and one more, to be joined as `actions` say; returns the base too.
+    fn undone(repo: &Repo, actions: [RebaseAction; 3]) -> (String, Vec<RebaseEntry>) {
+        write(repo, "base.txt", "base\n");
+        let base = commit_all(repo, "base");
+        write(repo, "a.txt", "a\n");
+        let first = commit_all(repo, "add a");
+        git(repo, &["revert", "--no-edit", "HEAD"]);
+        write(repo, "c.txt", "c\n");
+        commit_all(repo, "add c");
+        let mut plan = rebase_plan(repo, &first).unwrap();
+        for (entry, action) in plan.iter_mut().zip(actions) {
+            entry.action = action;
+        }
+        (base, plan)
+    }
+
+    #[test]
+    fn a_commit_joined_with_its_revert_goes_or_stays_empty() {
+        use RebaseAction::{Pick, Squash};
+        for drops in [true, false] {
+            let sandbox = Sandbox::new();
+            let repo = sandbox.repo("r");
+            let (base, mut plan) = undone(&repo, [Pick, Squash, Pick]);
+            // A message of its own: it must not go to another commit when this one goes.
+            plan[1].message = Some("nothing".into());
+            let outcome = interactive_rebase(&repo, Some(&base), &plan, false).unwrap();
+            assert_eq!(outcome, Outcome::Paused(Pause::Emptied));
+            let outcome = match drops {
+                true => drop_emptied(&repo).unwrap(),
+                false => continue_operation(&repo, RepoState::Rebasing).unwrap(),
+            };
+            assert_eq!(outcome, Outcome::Done);
+            let left = if drops {
+                "add c\nbase\n"
+            } else {
+                "add c\nnothing\nbase\n"
+            };
+            assert_eq!(subjects(&repo), left);
+            assert_eq!(git(&repo, &["status", "--porcelain"]), "");
+            assert!(!repo.absolute("a.txt").exists());
+            assert!(!repo.git_dir.join(WORK_DIR).exists());
+            // There is nothing to drop now.
+            assert!(drop_emptied(&repo).is_err());
+        }
+    }
+
+    #[test]
+    fn a_commit_emptied_halfway_takes_what_follows() {
+        use RebaseAction::{Fixup, Pick};
+        let sandbox = Sandbox::new();
+        let repo = sandbox.repo("r");
+        let (base, plan) = undone(&repo, [Pick, Fixup, Fixup]);
+        let outcome = interactive_rebase(&repo, Some(&base), &plan, false).unwrap();
+        assert_eq!(outcome, Outcome::Done);
+        assert_eq!(subjects(&repo), "add a\nbase\n");
+        assert_eq!(read(&repo, "c.txt"), "c\n");
+        assert!(!repo.absolute("a.txt").exists());
     }
 
     #[test]

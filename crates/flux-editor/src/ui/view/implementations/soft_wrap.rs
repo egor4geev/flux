@@ -10,11 +10,12 @@ use crate::wrap::ToggleSoftWrap;
 use flux_base::{motion, settings, theme};
 
 impl Editor {
-    /// Whether this editor's long lines wrap (part 10.5): a commit message's always; a side of a
-    /// diff or of the merge tool and read-only text never (their hosts line them up by lines);
-    /// otherwise the editor's own choice (⌃⌥W), else Settings → Editor for the file's name.
+    /// Whether this editor's long lines wrap (part 10.5): a commit message's always, and the diff's,
+    /// which wraps them itself; a pane of the merge tool and read-only text never (their hosts line
+    /// them up by lines); otherwise the editor's own choice (⌃⌥W), else Settings → Editor for the
+    /// file's name.
     pub fn soft_wrap_wanted(&self, cx: &App) -> bool {
-        if self.message.is_some() {
+        if self.message.is_some() || self.host_wraps {
             return true;
         }
         if !self.can_toggle_soft_wrap() {

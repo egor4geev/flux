@@ -48,10 +48,7 @@ impl WrapMap {
             return;
         }
         let mut gaps = std::mem::take(&mut self.gaps);
-        gaps.place(|line| match line < self.line_count {
-            true => self.text_row(line),
-            false => self.text_rows(),
-        });
+        gaps.place(|line| self.row_in_text(line));
         self.gaps = gaps;
     }
 
@@ -130,6 +127,25 @@ impl WrapMap {
     /// Lines are still to be wrapped at the current width: the editor asks for another frame.
     pub fn pending(&self) -> bool {
         self.enabled && self.pending.is_some()
+    }
+
+    /// `text` wrapped `width` characters wide, each of them as wide as another (the tests' map).
+    #[cfg(test)]
+    pub(crate) fn wrapped_at(text: &Rope, width: f32) -> Self {
+        let params = WrapParams {
+            width,
+            space: 1.,
+            keep_indent: false,
+            extra_indent: 0,
+        };
+        let mut map = Self {
+            enabled: true,
+            widths: Some(Widths::Fixed),
+            ..Self::default()
+        };
+        map.reset(text);
+        map.layout_rows(text, params, 0..text.len_lines());
+        map
     }
 
     /// Wraps every line at once (the tests' layout).
@@ -283,6 +299,20 @@ impl WrapMap {
         } else {
             line.min(self.text_rows() - 1)
         }
+    }
+
+    /// The first row of `line` in the text alone, without what the host hides and adds; for the line
+    /// past the last one, the number of rows.
+    pub fn row_in_text(&self, line: usize) -> usize {
+        match line < self.line_count {
+            true => self.text_row(line),
+            false => self.text_rows(),
+        }
+    }
+
+    /// The document's lines.
+    pub fn line_count(&self) -> usize {
+        self.line_count
     }
 
     /// The line on `row` of the text alone.
@@ -554,9 +584,11 @@ impl WrapMap {
         let first_row = self.row_with_text(0, Direction::Forward);
         let last_row = self.row_with_text(self.row_count() - 1, Direction::Backward);
         let target = match dir {
-            Direction::Backward if row <= first_row => return range.put_cursor(0, extend),
+            Direction::Backward if row <= first_row => {
+                return self.past_what_is_shown(text, range, line, dir, goal, extend);
+            }
             Direction::Forward if row >= last_row => {
-                return range.put_cursor(text.len_chars(), extend);
+                return self.past_what_is_shown(text, range, line, dir, goal, extend);
             }
             Direction::Backward => row.saturating_sub(count),
             Direction::Forward => (row + count).min(last_row),
@@ -567,6 +599,31 @@ impl WrapMap {
         let column = self.column_for_x(text, target_line, in_line, goal);
         range
             .put_cursor(line_start(text, target_line) + column, extend)
+            .with_goal_column(Some(goal.round().max(0.) as usize))
+    }
+
+    /// From the first or the last row shown the caret goes on to the next line, which the host hides
+    /// (it shows the caret's line then); with no line there, to the end of the text.
+    fn past_what_is_shown(
+        &mut self,
+        text: &Rope,
+        range: Range,
+        line: usize,
+        dir: Direction,
+        goal: f32,
+        extend: bool,
+    ) -> Range {
+        let (next, row) = match dir {
+            Direction::Backward if line == 0 => return range.put_cursor(0, extend),
+            Direction::Backward => (line - 1, usize::MAX),
+            Direction::Forward if line + 1 >= self.line_count => {
+                return range.put_cursor(text.len_chars(), extend);
+            }
+            Direction::Forward => (line + 1, 0),
+        };
+        let column = self.column_for_x(text, next, row, goal);
+        range
+            .put_cursor(line_start(text, next) + column, extend)
             .with_goal_column(Some(goal.round().max(0.) as usize))
     }
 }

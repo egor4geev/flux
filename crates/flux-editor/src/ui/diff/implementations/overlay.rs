@@ -15,7 +15,7 @@ use flux_base::theme::{self, Theme, UiColors};
 pub(in crate::ui::diff) const MIDDLE: f32 = 46.;
 
 /// The room the scrollbar keeps at the right of the texts.
-const LANE: f32 = 14.;
+pub(in crate::ui::diff) const LANE: f32 = 14.;
 
 /// A button of a block.
 const BUTTON: f32 = 19.;
@@ -64,14 +64,11 @@ impl DiffView {
         let rows = self.rows.clone();
         let mut over: Vec<AnyElement> = Vec::new();
         if !self.unified && self.texts().len() == 1 {
-            let lines = rows
-                .hunks
-                .first()
-                .map_or(0, |hunk| hunk.old.len().max(hunk.new.len()));
+            let height = rows.blocks.first().map_or(0, |block| block.end);
             let side = div()
                 .absolute()
                 .top(px(-scroll))
-                .h(px(lines as f32 * lh))
+                .h(px(height as f32 * lh))
                 .w(px(middle))
                 .bg(hatch(&ui, window));
             over.push(match self.working.is_some() {
@@ -94,11 +91,11 @@ impl DiffView {
                 over.push(bar.into_any_element());
             }
         }
-        let first = rows
-            .tops
-            .partition_point(|row| shown(*row).is_none() && (*row as f32) * lh < scroll);
-        for (index, row) in rows.tops.iter().enumerate().skip(first) {
-            let Some(top) = shown(*row) else {
+        let first = rows.blocks.partition_point(|block| {
+            shown(block.start).is_none() && (block.start as f32) * lh < scroll
+        });
+        for (index, block) in rows.blocks.iter().enumerate().skip(first) {
+            let Some(top) = shown(block.start) else {
                 break;
             };
             let Some(buttons) = self.block_buttons(index, ui, window, cx) else {

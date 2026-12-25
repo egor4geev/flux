@@ -18,6 +18,7 @@ use crate::services::merge::canonical;
 use crate::ui::merge::{MergeView, Panes, State};
 use crate::{Autoscroll, Editor, EditorEvent};
 use flux_base::i18n::{tr, trf};
+use flux_base::notifications::Notification;
 
 impl MergeView {
     /// The merge tool for a conflicted file (`path` absolute) of repository `repo`.
@@ -193,12 +194,29 @@ impl MergeView {
         }
         let conflicted = self.conflict(cx).is_some();
         if self.was_conflicted && !conflicted {
+            self.say_resolved_elsewhere(cx);
             return cx.emit(MergeViewEvent::Close);
         }
         if !self.was_conflicted && conflicted && matches!(self.state, State::Note(_)) {
             self.load(window, cx);
         }
         cx.notify();
+    }
+
+    /// The conflict was resolved somewhere else (a terminal, an agent), and what was chosen here goes
+    /// with the window: it says so.
+    fn say_resolved_elsewhere(&self, cx: &mut Context<Self>) {
+        if !self.is_modified(cx) {
+            return;
+        }
+        let title = trf(
+            "The conflict in {0} was resolved elsewhere",
+            &[&self.title()],
+        );
+        let notification = Notification::info(title).body(tr(
+            "The file stays as it was resolved there. What you chose in the merge window was not written.",
+        ));
+        self.git.update(cx, |git, cx| git.notify(notification, cx));
     }
 }
 

@@ -26,4 +26,5 @@ pub struct Sight {
     pub(in crate::ui::view) blame_column: Option<Bounds<Pixels>>,
     pub(in crate::ui::view) decorations: Option<Rc<crate::diff_view::Decorations>>,
     pub(in crate::ui::view) reach: f32,
+    pub(in crate::ui::view) host_wraps: bool,
 }

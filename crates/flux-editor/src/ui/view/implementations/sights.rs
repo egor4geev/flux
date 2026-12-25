@@ -2,12 +2,13 @@
 
 use std::mem::{replace, take};
 
+use flux_base::theme;
 use flux_core::text::line_start;
 use flux_core::{Assoc, Rope, TextChange};
-use gpui::{Context, EntityId, Point};
+use gpui::{App, Context, EntityId, Point, Window, font, px};
 
 use crate::ui::view::{Editor, Sight};
-use crate::wrap::Anchor;
+use crate::wrap::{Anchor, WrapParams};
 
 /// Where the start of `line` is after `changes`, which gave `text`.
 fn line_after(line: usize, changes: &[TextChange], text: &Rope) -> usize {
@@ -75,6 +76,7 @@ impl Editor {
             blame_column: replace(&mut self.blame.column, sight.blame_column),
             decorations: replace(&mut self.frame_decorations, sight.decorations),
             reach: replace(&mut self.reach, sight.reach),
+            host_wraps: replace(&mut self.host_wraps, sight.host_wraps),
         }
     }
 
@@ -114,6 +116,21 @@ impl Editor {
             ),
         };
         waits || scroll != place
+    }
+
+    /// The host in front wraps the lines, `rows` of them on screen: it keeps them level with what
+    /// stands beside them, so it has to know their rows before the text is drawn.
+    pub(crate) fn wrap_for_host(
+        &mut self,
+        params: WrapParams,
+        rows: usize,
+        window: &Window,
+        cx: &App,
+    ) {
+        self.host_wraps = true;
+        let font = font(theme::code_font());
+        let size = px(theme::font_size());
+        crate::wrap::update(self, params, rows, window.text_system(), &font, size, cx);
     }
 
     /// Puts the view at `scroll`: whatever was taking it elsewhere is over.

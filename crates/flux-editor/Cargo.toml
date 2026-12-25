@@ -15,6 +15,7 @@ flux-fs.workspace = true
 flux-git.workspace = true
 flux-git-store.workspace = true
 flux-lsp.workspace = true
+flux-media-ui.workspace = true
 flux-platform.workspace = true
 flux-search.workspace = true
 flux-syntax.workspace = true

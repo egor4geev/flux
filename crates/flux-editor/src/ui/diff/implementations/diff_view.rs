@@ -11,7 +11,7 @@ use crate::api::{DiffSide, DiffViewEvent};
 use crate::model::diff::{Base, Compare, RightState, Side, is_stash_pair, short_label};
 use crate::services::diff::canonical;
 use crate::ui::diff::{
-    AcceptProposal, DiffView, GitStore, JumpToSource, NextDifference, PreviousDifference,
+    AcceptProposal, DiffView, GitStore, JumpToSource, NextDifference, Pictures, PreviousDifference,
     ProposalOwner, RejectProposal, RevertChange, RollbackFile, ToggleUnified, UnifiedByChoice,
 };
 use crate::{Editor, EditorEvent};
@@ -37,6 +37,7 @@ impl DiffView {
         let mut view = Self::build(path, git, working, owns_working, None, window, cx);
         view.binary |= view.has_no_text();
         view.reload_base(window, cx);
+        view.load_pictures(cx);
         view
     }
 
@@ -68,6 +69,7 @@ impl DiffView {
         let mut view = Self::build(path, git, working, false, Some(compare), window, cx);
         view.binary |= on_working_copy && view.has_no_text();
         view.load_comparison(window, cx);
+        view.load_pictures(cx);
         view
     }
 
@@ -91,6 +93,7 @@ impl DiffView {
             if this.compare.is_none() && this.proposal.is_none() {
                 this.reload_base(window, cx)
             }
+            this.load_pictures(cx);
         })];
         let mut binary = false;
         if let Some(editor) = &working {
@@ -130,6 +133,7 @@ impl DiffView {
             base_editor: None,
             working,
             binary,
+            pictures: Pictures::default(),
             owns_working,
             model: None,
             computing: None,
@@ -307,15 +311,12 @@ impl DiffView {
         if self.unified {
             self.ensure_unified(window, cx);
         }
-        self.lay_rows(window, cx);
+        let shown = self.shown_now(window, cx);
         match self.unified {
-            true => {
-                self.decorate_unified(cx);
-                self.render_unified(cx)
-            }
+            true => self.render_unified(shown, cx),
             false => {
-                self.decorate_sides(window, cx);
-                self.render_sides(cx)
+                self.choose_driver(cx);
+                self.render_sides(shown, cx)
             }
         }
     }
@@ -323,8 +324,8 @@ impl DiffView {
 
 impl Focusable for DiffView {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
-        // A note stands instead of the texts: the keyboard has nowhere else to be.
-        if self.note().is_some() {
+        // A note or pictures stand instead of the texts: the keyboard has nowhere else to be.
+        if self.is_picture() || self.note().is_some() {
             return self.focus_handle.clone();
         }
         if self.unified
@@ -345,12 +346,14 @@ impl Render for DiffView {
         // The fades that have ended are dropped: no frames once nothing moves.
         self.reverted
             .take_if(|reverted| !motion::running(reverted.since, motion::FADE));
-        let note = self.note();
-        self.keep_keyboard(note.is_some(), window, cx);
+        let picture = self.is_picture();
+        let note = self.note().filter(|_| !picture);
+        self.keep_keyboard(picture || note.is_some(), window, cx);
         let body = match note {
             Some((glyph, title, detail)) => ui::empty_state(glyph, title, detail, ui)
                 .flex_1()
                 .into_any_element(),
+            None if picture => self.render_pictures(window, cx),
             None if self.model.is_none() => div().flex_1().into_any_element(),
             None => self.render_texts(window, cx),
         };
@@ -401,7 +404,7 @@ impl Render for DiffView {
             })
             .children(self.render_proposal_banner(window, cx))
             .child(self.render_toolbar(window, cx))
-            .when(self.comparable() && !self.brief, |view| {
+            .when(picture || self.comparable() && !self.brief, |view| {
                 view.child(self.render_captions(cx))
             })
             .child(body)

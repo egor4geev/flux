@@ -23,6 +23,11 @@ impl DiffView {
         }
     }
 
+    /// Whether the blocks have buttons at all.
+    pub(in crate::ui::diff) fn has_buttons(&self, cx: &App) -> bool {
+        self.can_revert() || self.can_roll_back(cx) || self.has_checkboxes(cx)
+    }
+
     /// Whether the whole file can go back to HEAD: it is a change of the working tree.
     pub(in crate::ui::diff) fn can_roll_back(&self, cx: &App) -> bool {
         self.compare.is_none()
@@ -100,11 +105,9 @@ impl DiffView {
             Some(Spot::Block(index)) => index,
             _ => self.current,
         };
-        let (Some(hunk), Some(&top)) = (rows.hunks.get(index), rows.tops.get(index)) else {
-            return;
-        };
-        let height = hunk.old.len().max(hunk.new.len());
-        if self.in_sight(top..top + height, cx) {
+        if let Some(block) = rows.blocks.get(index)
+            && self.in_sight(block.clone(), cx)
+        {
             self.revert(index, cx);
         }
     }
