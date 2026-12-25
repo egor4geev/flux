@@ -4,30 +4,25 @@ use std::sync::Arc;
 use gpui::prelude::*;
 use gpui::{
     App, ClickEvent, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
-    ObjectFit, Render, SharedString, Window, div, img, px,
+    ObjectFit, Render, Window, div, img, px,
 };
 
-use crate::api::{MediaItem, MediaShown};
-use crate::image_view::{
-    ActualSize, FitToWindow, ImageSource, ImageView, ImageViewEvent, ZoomIn, ZoomOut,
-};
+use crate::api::{MediaAbout, MediaItem, MediaShown};
+use crate::image_view::{ActualSize, FitToWindow, ImageSource, ImageView, ZoomIn, ZoomOut};
 use crate::ui::image_popup::{
     CONTEXT, Dismiss, ImagePopup, NextPicture, PreviousPicture, TogglePlay, conversation_picture,
-    loading_pill, open_in_tab, separator,
+    loading_pill, open_in_tab,
 };
 use crate::video_view::VideoView;
 use flux_base::components as ui;
 use flux_base::i18n::tr;
-use flux_base::icons::{IconName, icon};
-use flux_base::motion::{self, Appear};
-use flux_base::theme::{self, Theme, UiColors};
+use flux_base::motion::Appear;
+use flux_base::theme::{Theme, UiColors};
 
-/// The toolbar and the arrows keep this far from the edges (inside the picture's margin).
-const EDGE: f32 = 12.;
-
-const TOOLBAR_HEIGHT: f32 = 36.;
-
-const ARROW_SIZE: f32 = 36.;
+/// The window's largest size, and what it leaves of Flux's window around it.
+const WIDTH: f32 = 1080.;
+const HEIGHT: f32 = 720.;
+const AROUND: f32 = 28.;
 
 /// The strip of thumbnails at the bottom.
 const THUMB_WIDTH: f32 = 56.;
@@ -52,6 +47,7 @@ impl ImagePopup {
             views: vec![None; pictures.len()],
             loading: vec![false; pictures.len()],
             videos: vec![None; pictures.len()],
+            about: Vec::new(),
             player: None,
             pictures,
             index,
@@ -82,6 +78,7 @@ impl ImagePopup {
             views: vec![None; pictures.len()],
             loading: vec![false; pictures.len()],
             videos,
+            about: Vec::new(),
             player: None,
             pictures,
             index,
@@ -89,6 +86,12 @@ impl ImagePopup {
         };
         popup.show(index, cx);
         popup
+    }
+
+    /// Who showed each item, when and with what words: the line under the item in sight.
+    pub fn set_about(&mut self, about: Vec<MediaAbout>, cx: &mut Context<Self>) {
+        self.about = about;
+        cx.notify();
     }
 
     /// Its pictures' views and the video playing (the memory report).
@@ -134,7 +137,7 @@ impl ImagePopup {
     }
 
     /// The file of the item in sight: a picture's, a video's.
-    fn item_path(&self) -> Option<PathBuf> {
+    pub(in crate::ui::image_popup) fn item_path(&self) -> Option<PathBuf> {
         match self.videos.get(self.index) {
             Some(Some(video)) => video.path.clone(),
             _ => match self.pictures.get(self.index)? {
@@ -145,7 +148,7 @@ impl ImagePopup {
     }
 
     /// A video without a local file only has a poster, which must not be saved as the video.
-    fn save_source(&self) -> Option<ImageSource> {
+    pub(in crate::ui::image_popup) fn save_source(&self) -> Option<ImageSource> {
         if let Some(Some(video)) = self.videos.get(self.index) {
             return video.path.clone().map(ImageSource::File);
         }
@@ -153,121 +156,6 @@ impl ImagePopup {
             .get(self.index)
             .filter(|source| !matches!(source, ImageSource::Bytes { data, .. } if data.is_empty()))
             .cloned()
-    }
-
-    fn file_buttons(&self, ui: UiColors, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
-        let Some(source) = self.save_source() else {
-            return Vec::new();
-        };
-        let has_file = matches!(source, ImageSource::File(_));
-        let reveal = if cfg!(target_os = "windows") {
-            tr("Show in Explorer")
-        } else {
-            tr("Show in Finder")
-        };
-        let mut buttons = vec![
-            separator(ui).into_any_element(),
-            ui::icon_button("image-popup-save", IconName::Download, ui)
-                .tooltip(ui::tooltip(tr("Save As…"), None))
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                    if let Some(source) = this.save_source() {
-                        source.save_as(window, cx);
-                    }
-                }))
-                .into_any_element(),
-        ];
-        if has_file {
-            buttons.push(
-                ui::icon_button("image-popup-reveal", IconName::FolderOpen, ui)
-                    .tooltip(ui::tooltip(reveal, None))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        if let Some(path) = this.item_path() {
-                            flux_base::system_open::reveal_path(&path, cx);
-                        }
-                    }))
-                    .into_any_element(),
-            );
-            buttons.push(
-                ui::icon_button("image-popup-open", IconName::LayoutEditor, ui)
-                    .tooltip(ui::tooltip(tr("Open"), None))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        if let Some(path) = this.item_path() {
-                            flux_base::system_open::open_with_system(&path, cx);
-                        }
-                    }))
-                    .into_any_element(),
-            );
-        }
-        buttons
-    }
-
-    /// The toolbar over a video: the counter, its name and length, the file's buttons and ×.
-    fn render_video_toolbar(
-        &self,
-        ui: UiColors,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let video = self.videos.get(self.index).cloned().flatten();
-        let name: SharedString = video
-            .as_ref()
-            .and_then(|video| video.path.as_ref())
-            .and_then(|path| path.file_name())
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| tr("Video").to_string())
-            .into();
-        let length = video.as_ref().map_or(0, |video| video.duration);
-        let details = format!("{}:{:02}", length / 60, length % 60);
-        let counter = (self.pictures.len() > 1)
-            .then(|| format!("{} / {}", self.index + 1, self.pictures.len()));
-        let toolbar = flux_base::popup::panel(ui)
-            .id("image-popup-toolbar")
-            .occlude()
-            .min_w_0()
-            .h(px(TOOLBAR_HEIGHT))
-            .pl(px(12.))
-            .pr(px(5.))
-            .flex()
-            .items_center()
-            .gap_1()
-            .text_size(px(theme::TEXT_SM))
-            .children(counter.map(|counter| {
-                div()
-                    .flex_none()
-                    .mr_1()
-                    .whitespace_nowrap()
-                    .text_color(ui.text_muted)
-                    .child(counter)
-            }))
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_color(ui.foreground)
-                    .child(name),
-            )
-            .child(
-                div()
-                    .min_w_0()
-                    .ml_1()
-                    .truncate()
-                    .text_color(ui.dim)
-                    .child(details),
-            )
-            .children(self.file_buttons(ui, cx))
-            .child(separator(ui))
-            .child(
-                ui::icon_button("image-popup-close", IconName::Close, ui)
-                    .tooltip(ui::tooltip(tr("Close"), ui::shortcut_for(&Dismiss, cx)))
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(DismissEvent))),
-            );
-        div()
-            .absolute()
-            .top(px(EDGE))
-            .left(px(EDGE))
-            .right(px(EDGE))
-            .flex()
-            .justify_center()
-            .child(toolbar)
     }
 
     /// The strip of thumbnails at the bottom (the media viewer): a click goes to one.
@@ -338,22 +226,15 @@ impl ImagePopup {
             })
             .collect();
         div()
-            .absolute()
-            .left_0()
-            .right_0()
-            .bottom(px(EDGE))
+            .id("image-popup-strip")
+            .flex_none()
             .flex()
             .justify_center()
-            .child(
-                div()
-                    .id("image-popup-strip")
-                    .occlude()
-                    .flex()
-                    .gap(px(6.))
-                    .p(px(4.))
-                    .rounded(px(ui::RADIUS_MD))
-                    .children(thumbs),
-            )
+            .gap(px(6.))
+            .p(px(8.))
+            .border_t_1()
+            .border_color(ui.divider)
+            .children(thumbs)
     }
 
     /// Brings the `index`th picture into sight; its neighbors start loading, so ← / → show them
@@ -379,14 +260,8 @@ impl ImagePopup {
             return Some(view.clone());
         }
         let view = cx.new(|cx| ImageView::popup(source, cx));
-        self._subscriptions.extend([
-            cx.observe(&view, |_, _, cx| cx.notify()),
-            cx.subscribe(&view, |_, _, event: &ImageViewEvent, cx| {
-                if *event == ImageViewEvent::Dismiss {
-                    cx.emit(DismissEvent);
-                }
-            }),
-        ]);
+        self._subscriptions
+            .push(cx.observe(&view, |_, _, cx| cx.notify()));
         self.views[index] = Some(view.clone());
         Some(view)
     }
@@ -413,20 +288,24 @@ impl ImagePopup {
     }
 
     /// The picture `step` away from the one in sight, if there is one.
-    fn neighbor(&self, step: isize) -> Option<usize> {
+    pub(in crate::ui::image_popup) fn neighbor(&self, step: isize) -> Option<usize> {
         self.index
             .checked_add_signed(step)
             .filter(|index| *index < self.pictures.len())
     }
 
-    fn go(&mut self, step: isize, cx: &mut Context<Self>) {
+    pub(in crate::ui::image_popup) fn go(&mut self, step: isize, cx: &mut Context<Self>) {
         if let Some(index) = self.neighbor(step) {
             self.show(index, cx);
         }
     }
 
     /// The picture in sight in an image tab (what a thumbnail's click did before the popup).
-    fn open_in_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::ui::image_popup) fn open_in_tab(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(source) = self.pictures.get(self.index).cloned() else {
             return;
         };
@@ -444,140 +323,6 @@ impl ImagePopup {
             view.update(cx, |view, cx| act(view, window, cx));
         }
     }
-
-    /// The toolbar at the top: the counter, the name and the size, the zoom, Open in Tab and ×.
-    fn render_toolbar(
-        &self,
-        view: &Entity<ImageView>,
-        ui: UiColors,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let image = view.read(cx);
-        let name = image.title();
-        let details = image.details().join(" · ");
-        let zoom = image.zoom_controls(view, image.target_scale(), ui, cx);
-        let counter = (self.pictures.len() > 1)
-            .then(|| format!("{} / {}", self.index + 1, self.pictures.len()));
-        let toolbar = flux_base::popup::panel(ui)
-            .id("image-popup-toolbar")
-            .occlude()
-            .min_w_0()
-            .h(px(TOOLBAR_HEIGHT))
-            .pl(px(12.))
-            .pr(px(5.))
-            .flex()
-            .items_center()
-            .gap_1()
-            .text_size(px(theme::TEXT_SM))
-            .children(counter.map(|counter| {
-                div()
-                    .flex_none()
-                    .mr_1()
-                    .whitespace_nowrap()
-                    .text_color(ui.text_muted)
-                    .child(counter)
-            }))
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_color(ui.foreground)
-                    .child(name),
-            )
-            .child(
-                div()
-                    .min_w_0()
-                    .ml_1()
-                    .truncate()
-                    .text_color(ui.dim)
-                    .child(details),
-            )
-            .child(separator(ui))
-            .children(zoom)
-            .child(separator(ui))
-            .child(
-                ui::text_button("image-popup-open-in-tab", tr("Open in Tab"), false, ui)
-                    .on_click(cx.listener(|this, _, window, cx| this.open_in_tab(window, cx))),
-            )
-            .children(self.file_buttons(ui, cx))
-            .child(
-                ui::icon_button("image-popup-close", IconName::Close, ui)
-                    .tooltip(ui::tooltip(tr("Close"), ui::shortcut_for(&Dismiss, cx)))
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(DismissEvent))),
-            );
-        // The row spans the window but takes no clicks: beside the toolbar, a click still closes.
-        div()
-            .absolute()
-            .top(px(EDGE))
-            .left(px(EDGE))
-            .right(px(EDGE))
-            .flex()
-            .justify_center()
-            .child(toolbar)
-    }
-
-    /// The arrow at a side: the previous picture (`step` −1, on the left) or the next one; at the
-    /// end of the pictures it is dimmed.
-    fn render_arrow(
-        &self,
-        step: isize,
-        ui: UiColors,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let available = self.neighbor(step).is_some();
-        let (id, label, keys) = if step < 0 {
-            (
-                "image-popup-previous",
-                tr("Previous Picture"),
-                ui::shortcut_for(&PreviousPicture, cx),
-            )
-        } else {
-            (
-                "image-popup-next",
-                tr("Next Picture"),
-                ui::shortcut_for(&NextPicture, cx),
-            )
-        };
-        let chevron = icon(IconName::ChevronRight, ui.foreground).size(px(16.));
-        let chevron = if step < 0 {
-            chevron.with_transformation(gpui::Transformation::rotate(gpui::radians(
-                std::f32::consts::PI,
-            )))
-        } else {
-            chevron
-        };
-        // The surface stays opaque under the mouse: the veil is behind it.
-        let hover = motion::mix(ui.elevated, UiColors::tint(ui.hover, 1.), ui.hover.a);
-        let button = div()
-            .id(id)
-            .occlude()
-            .size(px(ARROW_SIZE))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .bg(ui.elevated)
-            .border_1()
-            .border_color(ui.elevated_border)
-            .shadow(ui::popover_shadow(ui))
-            .cursor_pointer()
-            .hover(move |style| style.bg(hover))
-            .active(motion::press)
-            .tooltip(ui::tooltip(label, keys))
-            .child(chevron)
-            .when(available, |button| {
-                button.on_click(cx.listener(move |this, _, _, cx| this.go(step, cx)))
-            });
-        div()
-            .absolute()
-            .top_0()
-            .bottom_0()
-            .when(step < 0, |side| side.left(px(EDGE)))
-            .when(step > 0, |side| side.right(px(EDGE)))
-            .flex()
-            .items_center()
-            .child(ui::available(button, available))
-    }
 }
 
 impl Render for ImagePopup {
@@ -588,10 +333,15 @@ impl Render for ImagePopup {
             Some(_) => None,
             None => self.view(self.index, cx),
         };
-        let video = self.videos.get(self.index).is_some_and(Option::is_some);
         let media = self.videos.iter().any(Option::is_some);
         let several = self.pictures.len() > 1;
-        div()
+        // A video's poster is not a picture of its own: no zoom, no tab for it.
+        let video = self.videos.get(self.index).is_some_and(Option::is_some);
+        let picture = view.as_ref().filter(|_| !video);
+        let head = self.render_head(picture, ui, cx);
+        let foot = self.render_foot(picture, ui, cx);
+        let viewport = window.viewport_size();
+        ui::window(ui)
             .id("image-popup")
             .key_context(CONTEXT)
             .track_focus(&self.focus_handle)
@@ -623,52 +373,36 @@ impl Render for ImagePopup {
                     view.fit_to_window(action, window, cx)
                 })
             }))
-            .relative()
-            .size_full()
-            .font_family(theme::ui_font())
-            .text_size(px(theme::TEXT_MD))
-            .text_color(ui.foreground)
-            // Another picture fades in in its place.
-            .children(view.clone().map(|view| {
-                Appear::fade().apply(
-                    ("image-popup-picture", self.index),
-                    div().absolute().size_full().child(view),
-                )
-            }))
-            // A video plays in a box of the window's middle, as a picture fits it.
-            .children(player.map(|player| {
+            .w(side(viewport.width, WIDTH))
+            .h(side(viewport.height, HEIGHT))
+            .child(head)
+            .child(
                 div()
-                    .absolute()
-                    .inset_0()
-                    .px(px(EDGE + ARROW_SIZE + 16.))
-                    .pt(px(EDGE + TOOLBAR_HEIGHT + 16.))
-                    .pb(px(EDGE + THUMB_HEIGHT + 24.))
-                    .child(
-                        div()
-                            .size_full()
-                            .rounded(px(ui::RADIUS_MD))
-                            .overflow_hidden()
-                            .bg(gpui::black())
-                            .child(player),
-                    )
-            }))
-            .when(self.loading.get(self.index) == Some(&true), |popup| {
-                popup.child(loading_pill(self.index))
-            })
-            .children(
-                view.filter(|_| !video)
-                    .map(|view| self.render_toolbar(&view, ui, cx)),
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .bg(ui.editor)
+                    // Another picture fades in in its place.
+                    .children(view.map(|view| {
+                        Appear::fade().apply(
+                            ("image-popup-picture", self.index),
+                            div().absolute().size_full().child(view),
+                        )
+                    }))
+                    .children(player.map(|player| div().absolute().size_full().child(player)))
+                    .when(self.loading.get(self.index) == Some(&true), |body| {
+                        body.child(loading_pill(self.index))
+                    }),
             )
-            .when(video, |popup| {
-                popup.child(self.render_video_toolbar(ui, cx))
-            })
             .when(media && several, |popup| {
                 popup.child(self.render_strip(window, cx))
             })
-            .when(several, |popup| {
-                popup
-                    .child(self.render_arrow(-1, ui, cx))
-                    .child(self.render_arrow(1, ui, cx))
-            })
+            .child(foot)
     }
+}
+
+/// A side of the popup's window in Flux's window, which is `room` large there.
+fn side(room: gpui::Pixels, most: f32) -> gpui::Pixels {
+    (room - px(2. * AROUND)).min(px(most)).max(px(0.))
 }

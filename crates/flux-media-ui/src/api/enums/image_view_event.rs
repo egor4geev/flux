@@ -6,6 +6,4 @@ use std::path::PathBuf;
 pub enum ImageViewEvent {
     /// Text in the toolbar of an SVG file: the file in its editor tab.
     EditAsText(PathBuf),
-    /// A click beside the picture in the popup ([`Place::Popup`](crate::image_view::Place::Popup)): it closes.
-    Dismiss,
 }

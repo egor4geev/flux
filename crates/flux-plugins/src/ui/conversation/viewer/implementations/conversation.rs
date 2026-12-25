@@ -2,13 +2,31 @@ use flux_plugin::api::events::UiEvent;
 use flux_plugin::api::ui::{MessagePart, VideoKind};
 use gpui::{Context, Window};
 
-use crate::media::image_popup::{self, MediaItem, VideoItem};
+use crate::media::image_popup::{self, MediaAbout, MediaItem, VideoItem};
 use crate::media::image_view::ImageSource;
+use crate::model::conversation::media::who;
+use crate::model::conversation::view::{
+    day_label, local_seconds, message_clock, message_text, unix_now,
+};
 use crate::services::conversation::view::blurred_preview;
 use crate::ui::conversation::view::Conversation;
 use crate::ui::conversation::viewer::{Viewer, WaitingViewer};
 
 impl Conversation {
+    /// Who showed the message's pictures, when and with what words: the line under them in the
+    /// viewer.
+    fn about_media(&self, message: &str) -> MediaAbout {
+        let Some(message) = self.messages.get(message) else {
+            return MediaAbout::default();
+        };
+        let day = day_label(local_seconds(message.date), local_seconds(unix_now()));
+        MediaAbout {
+            who: who(self.title.as_ref(), &self.messages, &message.id),
+            when: format!("{day}, {}", message_clock(message)).into(),
+            text: message_text(message).replace('\n', " ").into(),
+        }
+    }
+
     /// A click on a picture: Flux's viewer with the conversation's pictures. One whose full size
     /// isn't there yet opens at once on what is there — its file, else its preview made as large
     /// as the picture and blurred — with a spinner, and the plugin downloads the full size
@@ -29,7 +47,7 @@ impl Conversation {
         {
             return self.emit(UiEvent::PartClicked((message.to_string(), part as u32)), cx);
         }
-        let mut pictures = Vec::new();
+        let (mut pictures, mut about) = (Vec::new(), Vec::new());
         let mut clicked = None;
         let mut preview = None;
         for id in &self.order {
@@ -48,6 +66,7 @@ impl Conversation {
                                 duration: video.duration,
                                 gif: video.kind == VideoKind::Gif,
                             }));
+                            about.push(self.about_media(id));
                         }
                         continue;
                     }
@@ -75,6 +94,7 @@ impl Conversation {
                     clicked = Some((pictures.len(), full.is_none(), path.is_some()));
                 }
                 pictures.push(MediaItem::Picture(source));
+                about.push(self.about_media(id));
             }
         }
         let Some((index, waiting, shows_path)) = clicked else {
@@ -85,7 +105,7 @@ impl Conversation {
         }
         let viewer = waiting.then(|| (message.to_string(), part, shows_path));
         let Some((bytes, width, height)) = preview else {
-            return self.open_viewer(pictures, index, viewer, window, cx);
+            return self.open_viewer((pictures, about), index, viewer, window, cx);
         };
         // Only the preview: made large and blurred off the window's thread, then the viewer opens.
         let blurred = cx
@@ -101,25 +121,28 @@ impl Conversation {
                         data.into(),
                     ));
                 }
-                this.open_viewer(pictures, index, viewer, window, cx)
+                this.open_viewer((pictures, about), index, viewer, window, cx)
             })
             .ok();
         })
         .detach();
     }
 
-    /// Opens the viewer on the `index`th of `pictures` (and videos); `waiting` — that picture's
-    /// full size is on the way (the message, the part, whether its file is shown): a spinner until
-    /// it comes.
+    /// Opens the viewer on the `index`th of the pictures and videos, with who showed each;
+    /// `waiting` — that picture's full size is on the way (the message, the part, whether its file
+    /// is shown): a spinner until it comes.
     fn open_viewer(
         &mut self,
-        pictures: Vec<MediaItem>,
+        (pictures, about): (Vec<MediaItem>, Vec<MediaAbout>),
         index: usize,
         waiting: Option<(String, usize, bool)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let popup = image_popup::show_media(pictures, index, window, cx);
+        if let Some(popup) = &popup {
+            popup.update(cx, |popup, cx| popup.set_about(about, cx));
+        }
         let Some((message, part, shows_path)) = waiting else {
             return;
         };
@@ -184,7 +207,7 @@ impl Conversation {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut items = Vec::new();
+        let (mut items, mut about) = (Vec::new(), Vec::new());
         let mut clicked = None;
         for id in &self.order {
             for (index, found) in self.messages[id].parts.iter().enumerate() {
@@ -218,6 +241,7 @@ impl Conversation {
                     clicked = Some(items.len());
                 }
                 items.push(item);
+                about.push(self.about_media(id));
             }
         }
         let Some(index) = clicked else {
@@ -229,6 +253,9 @@ impl Conversation {
         }
         self.give_sound_away(cx);
         let popup = image_popup::show_media(items, index, window, cx);
+        if let Some(popup) = &popup {
+            popup.update(cx, |popup, cx| popup.set_about(about, cx));
+        }
         self.media.viewer = match (waiting, popup) {
             (true, Some(popup)) => {
                 popup.update(cx, |popup, cx| popup.set_loading(index, true, cx));

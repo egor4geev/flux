@@ -2,7 +2,8 @@
 //! opened over the window.
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
-    // The toolbar and the arrows.
+    // The head of the window.
+    ("Viewer", "Просмотр"),
     ("Open in Tab", "Открыть во вкладке"),
     ("Previous Picture", "Предыдущая картинка"),
     ("Next Picture", "Следующая картинка"),

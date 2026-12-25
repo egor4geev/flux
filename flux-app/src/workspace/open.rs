@@ -135,8 +135,6 @@ impl Workspace {
                 window,
                 |this, _, event: &ImageViewEvent, window, cx| match event {
                     ImageViewEvent::EditAsText(path) => this.open_text(path.clone(), window, cx),
-                    // Only the popup's pictures send it.
-                    ImageViewEvent::Dismiss => {}
                 },
             ),
             cx.observe(view, |_, _, cx| cx.notify()),
