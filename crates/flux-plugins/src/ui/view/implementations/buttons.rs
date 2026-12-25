@@ -1,12 +1,13 @@
 use flux_plugin::api::events::UiEvent;
-use flux_plugin::api::ui::{BadgeSpec, ButtonSpec, ToggleSpec, ToggleStyle, Tone};
+use flux_plugin::api::ui::{BadgeSpec, ButtonSpec, Look, ToggleSpec, ToggleStyle, Tone};
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, ElementId, FontWeight, SharedString, div, px};
+use gpui::{AnyElement, Context, Div, ElementId, FontWeight, SharedString, Stateful, div, px};
 
 use crate::base::components::{self as ui, CheckState};
-use crate::base::icons::{IconName, icon, plugin_icon};
+use crate::base::icons::{IconName, PluginIcon, icon, plugin_icon};
 use crate::base::motion;
+use crate::base::params;
 use crate::base::theme::{self, Theme, UiColors};
 use crate::model::view::single_line;
 use crate::ui::view::{
@@ -88,13 +89,18 @@ impl PluginView {
             .into_any_element()
     }
 
+    /// A button without a label, with one, the accent one; its looks (API 0.12): without a frame,
+    /// for what can't be undone, a link, one that opens a menu.
     pub(in crate::ui::view) fn render_button(
         &self,
+        index: usize,
         id: &str,
         spec: &ButtonSpec,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let ui = Theme::ui(cx);
+        let look = self.look(index);
+        let keys = self.shortcut_label(index);
         let element_id = ElementId::Name(format!("plugin-button-{id}").into());
         // At work after its press (API 0.5): the spinner in place of the icon, the label stays,
         // no press.
@@ -102,7 +108,7 @@ impl PluginView {
             let label = spec.label.as_deref().map(|label| single_line(label).into());
             let button = ui::busy_button(element_id, label, spec.primary, ui);
             return match spec.tooltip.as_deref() {
-                Some(tooltip) => button.tooltip(ui::tooltip(single_line(tooltip), None)),
+                Some(tooltip) => button.tooltip(ui::tooltip(single_line(tooltip), keys)),
                 None => button,
             }
             .into_any_element();
@@ -113,7 +119,13 @@ impl PluginView {
             .and_then(|name| plugin_icon(&self.plugin, name, &ui));
         let label = spec.label.as_deref().map(single_line);
         let has_label = label.is_some();
+        let hint = spec.tooltip.as_deref().map(single_line);
+        // A shortcut is worth telling even without words of the plugin's.
+        let hint = hint.or_else(|| keys.as_ref().and(label.clone()));
         let button = match (label, button_icon) {
+            (Some(label), button_icon) if look.is_some() => {
+                looking_button(element_id, label, button_icon, look, spec, ui)
+            }
             // The accent button keeps its icon, before the label, as the other buttons do.
             (Some(label), Some(button_icon)) if spec.primary => match spec.badge.as_deref() {
                 None => ui::primary_button(element_id, label, spec.enabled, ui)
@@ -144,28 +156,15 @@ impl PluginView {
             (None, Some(button_icon)) => ui::icon_button_plugin(element_id, &button_icon, ui),
             (None, None) => ui::icon_button(element_id, IconName::More, ui),
         };
-        // A count (API 0.5): a pill after the label; on an icon button, at its corner.
-        let button = match spec.badge.as_deref() {
-            Some(badge) if has_label && spec.primary => match spec.icon.is_some() {
-                true => button,
-                false => button.gap_1p5().child(count_pill(badge, true, ui)),
-            },
-            Some(badge) if has_label => button.gap_1p5().child(count_pill(badge, false, ui)),
-            Some(badge) => button.relative().child(
-                count_pill(badge, false, ui)
-                    .absolute()
-                    .top(px(-4.))
-                    .right(px(-5.))
-                    .min_w(px(14.))
-                    .h(px(14.))
-                    .px(px(3.))
-                    .text_size(px(9.)),
-            ),
+        let button = counted(button, spec, ui);
+        let button = match hint {
+            Some(hint) => button.tooltip(ui::tooltip(hint, keys)),
             None => button,
         };
-        let button = match spec.tooltip.as_deref() {
-            Some(tooltip) => button.tooltip(ui::tooltip(single_line(tooltip), None)),
-            None => button,
+        // The step of a setup leads on by larger ones.
+        let button = match has_label && look != Some(Look::Link) && self.in_setup(index) {
+            true => button.h(px(32.)).px(px(14.)).rounded(px(ui::RADIUS_MD)),
+            false => button,
         };
         // Unavailable: dimmed, no hover or press; the change fades.
         let button = ui::available(button, spec.enabled);
@@ -206,7 +205,7 @@ impl PluginView {
         match spec.style {
             // A switch is a setting: the label on the left, the switch at the end of the line.
             ToggleStyle::Switch => row
-                .when(parent != Parent::Row, |row| row.w_full())
+                .when(!parent.is_row(), |row| row.w_full())
                 .child(label.flex_1())
                 .child(ui::switch(id, on, ui)),
             ToggleStyle::Checkbox => row
@@ -214,5 +213,63 @@ impl PluginView {
                 .child(label),
         }
         .into_any_element()
+    }
+}
+
+/// A button with a look of its own (API 0.12).
+fn looking_button(
+    id: ElementId,
+    label: String,
+    glyph: Option<PluginIcon>,
+    look: Option<Look>,
+    spec: &ButtonSpec,
+    ui: UiColors,
+) -> Stateful<Div> {
+    let glyph = |color| glyph.map(|glyph| glyph.render(color).size(px(14.)).flex_none());
+    match look {
+        Some(Look::Danger) if spec.primary => ui::danger_button(id, label, spec.enabled, ui),
+        // The icon before the label the frame has already.
+        Some(Look::Danger) => ui::text_button(id, label, true, ui)
+            .gap_1p5()
+            .flex_row_reverse()
+            .children(glyph(ui.error)),
+        Some(Look::Link) => params::link(id, label, ui)
+            .flex()
+            .flex_row_reverse()
+            .items_center()
+            .gap(px(5.))
+            .children(glyph(ui.accent_text)),
+        Some(Look::Menu) => ui::quiet_button(id, SharedString::default(), ui)
+            .px(px(8.))
+            .gap(px(5.))
+            .children(glyph(ui.text_muted))
+            .child(div().min_w_0().truncate().child(label))
+            .child(icon(IconName::ChevronDown, ui.text_muted).size(px(12.))),
+        _ => ui::quiet_button(id, label, ui)
+            .gap_1p5()
+            .flex_row_reverse()
+            .children(glyph(ui.text_muted)),
+    }
+}
+
+/// A count (API 0.5): a pill after the label; on an icon button, at its corner.
+fn counted(button: Stateful<Div>, spec: &ButtonSpec, ui: UiColors) -> Stateful<Div> {
+    let Some(badge) = spec.badge.as_deref() else {
+        return button;
+    };
+    match (spec.label.is_some(), spec.primary) {
+        // The accent button with an icon has the count between its parts already.
+        (true, true) if spec.icon.is_some() => button,
+        (true, primary) => button.gap_1p5().child(count_pill(badge, primary, ui)),
+        (false, _) => button.relative().child(
+            count_pill(badge, false, ui)
+                .absolute()
+                .top(px(-4.))
+                .right(px(-5.))
+                .min_w(px(14.))
+                .h(px(14.))
+                .px(px(3.))
+                .text_size(px(9.)),
+        ),
     }
 }

@@ -1339,7 +1339,7 @@ interface ui {
         /// A column of buttons: the window's sections, the `primary` one is open.
         navigation,
         /// A column in the middle of its room, no wider than `width`: nothing here yet, a step of a
-        /// setup; `icon` — in a square over it.
+        /// setup; `icon` — over it.
         middle,
         /// The same over Flux's landscape: a first step, a locked window.
         landscape,
@@ -1351,7 +1351,8 @@ interface ui {
         link,
         /// A button that opens a menu: ⌄ after its label.
         menu,
-        /// A text field: a search — a magnifier, × clears it, ↓ goes to the list under it.
+        /// A text field: a search — a magnifier, × and Esc clear it, ↓ goes to the list under it,
+        /// ↵ opens the row chosen there, or comes as `submitted`.
         search,
         /// A text field: a page's title — large, no frame.
         name,
@@ -1365,10 +1366,12 @@ interface ui {
         note,
         /// A text: a state — a dot of its first span's tone before it.
         status,
-        /// A tree: every row is as tall as its texts need; the tags — plain texts on the right, the
-        /// top rows with children — as in `headings`.
+        /// A tree: every row is as tall as its texts need. A row with a subtitle: the label is its
+        /// key, small, the tags at the right, the subtitle its name — two lines at most. One
+        /// without: a text after its tags. The top rows with children are as in `headings`.
         wrapped,
-        /// A tree: the top rows with children are headings with their count.
+        /// A tree: the top rows with children are headings with their count; one with an icon (a
+        /// file) stays a row that folds.
         headings,
     }
 

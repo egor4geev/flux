@@ -227,15 +227,12 @@ fn	112	crates/flux-plugins/src/ui/conversation/view/implementations/conversation
 fn	351	crates/flux-plugins/src/ui/conversation/view/implementations/conversation.rs	Conversation::render_message
 fn	154	crates/flux-plugins/src/ui/conversation/view/implementations/conversation.rs	Conversation::render_transcript_button
 fn	124	crates/flux-plugins/src/ui/conversation/view/implementations/pictures.rs	render_picture
-fn	126	crates/flux-plugins/src/ui/form/implementations/form_dialog.rs	<FormDialog as Render>::render
-fn	125	crates/flux-plugins/src/ui/form/implementations/form_dialog.rs	FormDialog::render_field
 fn	147	crates/flux-plugins/src/ui/manager/implementations/contributions.rs	contribution_sections
-fn	104	crates/flux-plugins/src/ui/view/implementations/elements.rs	PluginView::render_content
-fn	169	crates/flux-plugins/src/ui/view/implementations/plugin_view.rs	<PluginView as Render>::render
-fn	108	crates/flux-plugins/src/ui/view/implementations/properties.rs	PluginView::render_properties
-fn	158	crates/flux-plugins/src/ui/view/implementations/rows.rs	PluginView::render_tree_card
+fn	167	crates/flux-plugins/src/ui/view/implementations/plugin_view.rs	<PluginView as Render>::render
+fn	106	crates/flux-plugins/src/ui/view/implementations/properties.rs	PluginView::render_properties
+fn	150	crates/flux-plugins/src/ui/view/implementations/rows.rs	PluginView::render_tree_card
 fn	186	crates/flux-plugins/src/ui/view/implementations/rows.rs	PluginView::render_tree_row
-fn	215	crates/flux-plugins/src/ui/view/implementations/rows.rs	PluginView::render_two_line_row
+fn	196	crates/flux-plugins/src/ui/view/implementations/rows.rs	PluginView::render_two_line_row
 fn	198	crates/flux-syntax/src/model/injection/implementations/injector.rs	Injector::inject
 fn	153	crates/flux-syntax/src/model/standard.rs	configs
 fn	125	crates/flux-syntax/tests/bench.rs	bench

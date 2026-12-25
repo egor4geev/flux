@@ -87,7 +87,8 @@ pub fn landscape(id: &str, width: u32, children: impl IntoIterator<Item = Elemen
     column(id, children).look(Look::Landscape).width(width)
 }
 
-/// A search field: its changes come as `changed`, ↵ as `submitted`.
+/// A search field: its changes come as `changed`; ↓ goes to the list, ↵ opens the row chosen in it
+/// (`activated`) or comes as `submitted`; × and Esc clear it.
 pub fn search_field(id: &str, value: &str, placeholder: &str) -> Element {
     text_field(id, value, Some(placeholder)).look(Look::Search)
 }

@@ -14,10 +14,11 @@ A plugin without code can add languages, their grammars and language servers: [L
 color themes: [Themes](themes.md); sets of file icons: [File icon sets](icon-themes.md).
 
 > [!NOTE]
-> The plugin API is version **0.11**. A manifest names the version it is built for; Flux keeps
-> running plugins built for **0.10**, **0.9**, **0.8**, **0.7**, **0.6**, **0.5**, **0.4**, **0.3** and
-> **0.2**, the version the [catalog](catalog.md) opened with
-> ([From 0.10 to 0.11](#from-010-to-011), [From 0.9 to 0.10](#from-09-to-010), [From 0.8 to 0.9](#from-08-to-09),
+> The plugin API is version **0.12**. A manifest names the version it is built for; Flux keeps
+> running plugins built for **0.11**, **0.10**, **0.9**, **0.8**, **0.7**, **0.6**, **0.5**, **0.4**,
+> **0.3** and **0.2**, the version the [catalog](catalog.md) opened with
+> ([From 0.11 to 0.12](#from-011-to-012), [From 0.10 to 0.11](#from-010-to-011),
+> [From 0.9 to 0.10](#from-09-to-010), [From 0.8 to 0.9](#from-08-to-09),
 > [From 0.7 to 0.8](#from-07-to-08),
 > [From 0.6 to 0.7](#from-06-to-07), [From 0.5 to 0.6](#from-05-to-06),
 > [From 0.4 to 0.5](#from-04-to-05), [From 0.3 to 0.4](#from-03-to-04),
@@ -27,8 +28,8 @@ color themes: [Themes](themes.md); sets of file icons: [File icon sets](icon-the
 
 A plugin is a **WebAssembly component** of the `flux:plugin` world, run by
 [wasmtime](https://wasmtime.dev) inside Flux. The API is described in WIT —
-[`crates/flux-plugin/wit/v0.11/flux-plugin.wit`](../crates/flux-plugin/wit/v0.11/flux-plugin.wit) is
-the reference (`wit/v0.10`, `wit/v0.9`, `wit/v0.8`, `wit/v0.7`, `wit/v0.6`, `wit/v0.5`, `wit/v0.3` and
+[`crates/flux-plugin/wit/v0.12/flux-plugin.wit`](../crates/flux-plugin/wit/v0.12/flux-plugin.wit) is
+the reference (`wit/v0.11`, `wit/v0.10`, `wit/v0.9`, `wit/v0.8`, `wit/v0.7`, `wit/v0.6`, `wit/v0.5`, `wit/v0.3` and
 `wit/v0.2` — the previous interfaces, which Flux still runs; API 0.4 kept the 0.3 interfaces and
 added keys of the manifest only); this guide summarizes it.
 Plugins are written in Rust with the SDK ([`crates/flux-plugin-api`](../crates/flux-plugin-api)) and
@@ -249,7 +250,7 @@ default = "Hello!"
 | `id` | required | Lowercase letters and digits, words joined by `.` or `-`: `someone.hello-world`. The plugin's key everywhere: its folder, settings, notification group, secrets. |
 | `name` | required | Shown in the manager, the palette's chips, Settings. |
 | `version` | required | The plugin's version. |
-| `api` | required | The plugin API it is built for: `"0.11"`. Flux runs 0.11, 0.10, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3 and 0.2 ([From 0.10 to 0.11](#from-010-to-011), [From 0.9 to 0.10](#from-09-to-010), [From 0.8 to 0.9](#from-08-to-09), [From 0.7 to 0.8](#from-07-to-08), [From 0.6 to 0.7](#from-06-to-07), [From 0.5 to 0.6](#from-05-to-06), [From 0.4 to 0.5](#from-04-to-05), [From 0.3 to 0.4](#from-03-to-04), [From 0.2 to 0.3](#from-02-to-03)); a plugin with code names the version of the SDK it was built with — Flux checks it against the component (a 0.4 plugin's component imports the 0.3 interfaces). |
+| `api` | required | The plugin API it is built for: `"0.12"`. Flux runs 0.12, 0.11, 0.10, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3 and 0.2 ([From 0.11 to 0.12](#from-011-to-012), [From 0.10 to 0.11](#from-010-to-011), [From 0.9 to 0.10](#from-09-to-010), [From 0.8 to 0.9](#from-08-to-09), [From 0.7 to 0.8](#from-07-to-08), [From 0.6 to 0.7](#from-06-to-07), [From 0.5 to 0.6](#from-05-to-06), [From 0.4 to 0.5](#from-04-to-05), [From 0.3 to 0.4](#from-03-to-04), [From 0.2 to 0.3](#from-02-to-03)); a plugin with code names the version of the SDK it was built with — Flux checks it against the component (a 0.4 plugin's component imports the 0.3 interfaces). |
 | `authors` | `[]` | |
 | `description` | `""` | Shown in the manager. |
 | `repository` | — | A link for the manager. |
@@ -313,7 +314,8 @@ or a tab among the editor's tabs, or (API 0.5) a window in the island on the lef
 | `title` | required | `ui.set-title` changes it while the plugin runs. |
 | `icon` | a puzzle piece | A monochrome 16×16 SVG in the folder, drawn in the launchpad's colors. |
 | `keys` | — | A default shortcut that opens and hides the window. |
-| `location` | `"island"` | `"editor"` — a tab among the editor's tabs, for something wide: a board, a preview. No launchpad icon: `ui.show` and the palette open it. `"left"` (API 0.5) — the island on the left, in place of the project tree, its icon among the launchpad's tools at the top: a list to work from, the chats ([Windows on the left, tabs, badges](#windows-on-the-left-tabs-badges)). |
+| `location` | `"island"` | `"editor"` — a tab among the editor's tabs, for something wide: a board, a preview. No launchpad icon: `ui.show` and the palette open it. `"left"` (API 0.5) — the island on the left, in place of the project tree, its icon among the launchpad's tools at the top: a list to work from, the chats ([Windows on the left, tabs, badges](#windows-on-the-left-tabs-badges)). `"window"` (API 0.12) — a large window over the app, as Settings: its icon at the bottom of the launchpad, Esc and ✕ close it ([From 0.11 to 0.12](#from-011-to-012)). |
+| `width`, `height` | 820 × 560 | API 0.12, with `location = "window"`: the window's size in points, 320–1600; a smaller Flux window gives what it has. From 960 points wide it is a place to work in, with a low header, as Settings. |
 | `tabs` | `false` | API 0.5, with `location = "editor"`: a tab per key — a chat each — that the plugin opens with `view::open_tab`; the palette and the keys don't open such a window. |
 
 **`[[status-items]]`** — `id`: an item of the status bar; the plugin sets its text with
@@ -1095,6 +1097,56 @@ Yandex Tracker and Calendar — is built of these pieces:
    `actions`, and a run of one in the project's window: item 3 asking nothing (the defaults of its
    form, Git's quiet calls), then item 6 — answered with `tasks::started`.
 
+## From 0.11 to 0.12
+
+Plugins built with this SDK declare `api = "0.12"`. A plugin built for an earlier version runs and
+looks as it is: its elements are drawn in Flux's present style, its interfaces didn't change.
+
+**The parts of Flux's own windows.** An element can have a *look*: a column can be a side of the
+window, a page or a group of settings, a row of buttons — a choice, a text — a title or a note. The
+builders of `view` make them, and Flux draws them as in its own windows, in every theme:
+
+| | |
+|-|-|
+| `pane`, `page` | A side with a list or the sections; a page that scrolls, in the middle of its room. |
+| `bar`, `footer` | A strip under the header — a search, a choice; a strip at the bottom, a line over it. |
+| `navigation`, `segments`, `chips` | Buttons to choose with: the window's sections, one of a few, small filters. The `primary()` one is chosen. |
+| `group`, `setting` | A frame of settings; a line of it: what it is, then its controls at the right. |
+| `card`, `choice_card` | A framed block to press; one of several to choose from. |
+| `middle`, `landscape` | Nothing here yet, a step of a setup: in the middle of its room, plain or over Flux's landscape. |
+| `title`, `heading`, `note`, `status` | A page's title, a group's, an explanation, a state with its dot. |
+| `search_field`, `name_field`, `paper` | A search with ×; a page's title and its text to edit, without frames. |
+
+- `Element::look`, `icon` and `width` set the same on any element: an icon before a text or over a
+  `middle`, the width of a side, a field or a board's column. A look that the element's kind
+  doesn't have is ignored.
+- `Button::look` — `Look::Quiet` (no frame), `Danger`, `Link`, `Menu` (⌄ after the label).
+  `Button::keys("cmd-n")` — a shortcut that presses the button while the window has the keyboard;
+  the tooltip tells it.
+- The first toolbar of a window, when it has only icon buttons, `Look::Menu` buttons, a status or a
+  note, stands in the window's header: menus after the title, the rest at the right; an
+  `arrow-left` button that comes first leads back and stands before the title.
+- `Look::Wrapped` on a tree: rows as tall as their texts. A row with a subtitle is an item — the
+  label is its key, small, the tags at the right, the subtitle its name, two lines at most; one
+  without is a text after its tag, the `detail` at the right. The top rows with children are
+  headings with their count; a top row with an icon (a file) stays a row that folds.
+  `Look::Headings` gives only the headings.
+- In a search field ↓ goes to the list, ↵ opens the chosen row (or comes as `submitted`), Esc and
+  × clear it.
+
+**Large windows** — `location = "window"` in `[[tool-windows]]`, with `width` and `height`: over
+the app, as Settings. `ui::show` opens it, but doesn't take the place of a window the user is in.
+
+**A text for a chat.** `agent::open_chats()` — the chats open in the window: their ids, titles and
+agents, never their texts. `agent::add_to_draft(chat, text)` puts a text at the end of a chat's
+field and brings the chat forward; it is never sent, the user does that. Both need `agent = true`.
+
+**A question that stays.** `always-ask = true` on a tool with `write = true`: the user can't turn
+its question off, and automations aren't offered it.
+
+[`examples/window-playground`](../examples/window-playground) has all of it in three windows: a
+place to work in, a notebook, a list on the left.
+
 ## From 0.10 to 0.11
 
 Plugins built with this SDK declare `api = "0.11"`. Existing components built for 0.2–0.10
@@ -1328,7 +1380,7 @@ title in the plugin from `agents::default()` instead.
   Each `write = true` tool gets a confirmation toggle in Settings → `<Plugin>` → **Agent tools**
   (asking by default); when the user turns it off, Flux replies to `tools::confirm` immediately
   with `ConfirmChoice::Confirmed` without showing a card, so tool descriptions should not promise
-  a card is always shown.
+  a card is always shown. A tool with `always-ask = true` (API 0.12) has no toggle and always asks.
 
 ### Multi-agent remote work (`agent-remote`) and `tasks`
 
@@ -1586,6 +1638,7 @@ title = "Read a chat"              # the step in Claude's chat, the install ques
 description = "Reads the last messages of a chat. …"   # for Claude, in English
 schema = "tools/read_chat.json"    # the JSON schema of the arguments
 write = false                      # true: the plugin asks the user before it acts
+# always-ask = true                # with write (API 0.12): the question can't be turned off
 ```
 
 Flux puts the tools of the plugins running in a window into its MCP server `flux` of each Claude

@@ -5,7 +5,7 @@ use flux_plugin::api::ui::{Tone, TreeRow, TreeSpec};
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, Context, ElementId, FontWeight, MouseButton,
+    AnyElement, App, Bounds, ClickEvent, Context, Div, ElementId, FontWeight, MouseButton,
     MouseDownEvent, Pixels, Window, div, px, relative, uniform_list,
 };
 
@@ -16,11 +16,11 @@ use crate::base::theme::{self, Theme, UiColors};
 use crate::model::view::{
     CARD_DETAIL_LINE, CARD_GAP, CARD_LINE_HEIGHT, CARD_PADDING_Y, CARD_SUBTITLE_LINE,
     CARD_TAGS_GAP, CARD_TAGS_LINE, ROW_ACTION_HEIGHT, ROW_HEIGHT, TAG_GAP, TWO_LINE_HEIGHT,
-    Visible, single_line,
+    TreeState, Visible, single_line,
 };
 use crate::ui::view::{
     CHEVRON_SIZE, CHEVRON_WIDTH, Chrome, PluginView, ROW_INSET, RowMotion, RowsLook,
-    SETTINGS_ROW_GAP, TEXT_SIZE, empty_state, fitting_tags, indent_guides, mention_mark,
+    SETTINGS_ROW_GAP, TEXT_SIZE, empty_state, fitting_tags, heading, indent_guides, mention_mark,
     own_axis_only, selection_colors, styled, tag_badge, text_button_with_icon,
 };
 
@@ -50,7 +50,7 @@ const LABEL_MIN_WIDTH: f32 = 48.;
 const DETAIL_SHRINK: f32 = 1000.;
 
 /// Row hover group: the box is highlighted when the mouse is over the row, including its insets.
-const ROW_GROUP: &str = "plugin-tree-row";
+pub(in crate::ui::view) const ROW_GROUP: &str = "plugin-tree-row";
 
 const CARD_PADDING_X: f32 = 12.;
 
@@ -62,8 +62,10 @@ const ROW_ACTION_GAP: f32 = 4.;
 impl PluginView {
     pub(in crate::ui::view) fn render_tree(
         &self,
+        index: usize,
         id: &str,
         spec: &TreeSpec,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let ui = Theme::ui(cx);
@@ -86,6 +88,9 @@ impl PluginView {
             }
             return empty_state(text, ui).into_any_element();
         }
+        if tree.wrapped {
+            return self.render_wrapped_tree(index, id, tree, window, cx);
+        }
         let tree_id = id.to_string();
         let list = uniform_list(
             ElementId::Name(format!("plugin-tree-{id}").into()),
@@ -98,7 +103,7 @@ impl PluginView {
         // A sideways swipe over a board's lane slides the board, not the lane down.
         .map(own_axis_only)
         .size_full();
-        if self.natural_height() {
+        if self.natural(index) {
             // As tall as its rows: the dialog or the Settings page scrolls, not the tree.
             let rows = tree.visible.len() as f32 * self.tree_row_height(tree);
             return div()
@@ -133,34 +138,26 @@ impl PluginView {
         let Some(tree) = self.trees.get(tree_id) else {
             return Vec::new();
         };
-        // A card's line of tags has the list's width less the insets — as of the last frame;
-        // before the first one every tag is drawn (and clipped).
-        let list_width = f32::from(tree.scroll.0.borrow().base_handle.bounds().size.width);
-        let look = RowsLook {
-            height: tree.row_height(),
-            actions: tree.has_actions,
-            tags_width: (list_width > 0.)
-                .then_some(list_width - 2. * (ROW_INSET + CARD_PADDING_X + 1.)),
-        };
+        let look = self.rows_look(tree);
         range
             .filter_map(|index| {
                 let visible = tree.visible.get(index).copied()?;
                 let row = &tree.rows[visible.row];
-                let selected = tree.selected.as_ref() == Some(&row.key);
-                let expanded = visible.has_children && tree.is_expanded(visible.row);
-                let mut motion = RowMotion {
-                    chevron: tree.disclosure.chevron(&row.key, expanded, window),
-                    unfold: tree.disclosure.unfold(index, window),
-                    slide: None,
-                };
-                if let Some(arrival) = tree.arrivals.get(&row.key) {
-                    let value = motion::animate(arrival.since, arrival.curve(), window);
-                    if arrival.side == 0. {
-                        motion.unfold = motion.unfold.min(value);
-                    } else {
-                        motion.slide = Some((arrival.side, value));
-                    }
+                if tree.is_heading(visible.row) {
+                    let count = tree.children_count(visible.row);
+                    // As tall as the rows of the list, its text at the bottom.
+                    let heading = heading(row, count, 0, ui);
+                    return Some(
+                        div()
+                            .h(px(ROW_HEIGHT))
+                            .flex()
+                            .items_end()
+                            .child(heading)
+                            .into_any_element(),
+                    );
                 }
+                let selected = tree.selected.as_ref() == Some(&row.key);
+                let motion = self.row_motion(tree, index, visible, window);
                 Some(if tree.cards {
                     self.render_tree_card(
                         tree_id, index, visible, row, selected, motion, focused, look, window, ui,
@@ -177,6 +174,48 @@ impl PluginView {
                 })
             })
             .collect()
+    }
+
+    /// What the tree's cards share.
+    pub(in crate::ui::view) fn rows_look(&self, tree: &TreeState) -> RowsLook {
+        // A card's line of tags has the list's width less the insets — as of the last frame;
+        // before the first one every tag is drawn (and clipped).
+        let list = match tree.wrapped {
+            true => tree.list.viewport_bounds(),
+            false => tree.scroll.0.borrow().base_handle.bounds(),
+        };
+        let width = f32::from(list.size.width);
+        RowsLook {
+            height: (!tree.wrapped).then(|| tree.row_height()),
+            actions: tree.has_actions,
+            tags_width: (width > 0.).then_some(width - 2. * (ROW_INSET + CARD_PADDING_X + 1.)),
+        }
+    }
+
+    /// How a row moves now: its chevron turns, it unfolds with its parent or comes in with a view.
+    pub(in crate::ui::view) fn row_motion(
+        &self,
+        tree: &TreeState,
+        index: usize,
+        visible: Visible,
+        window: &Window,
+    ) -> RowMotion {
+        let key = &tree.rows[visible.row].key;
+        let expanded = visible.has_children && tree.is_expanded(visible.row);
+        let mut motion = RowMotion {
+            chevron: tree.disclosure.chevron(key, expanded, window),
+            unfold: tree.disclosure.unfold(index, window),
+            slide: None,
+        };
+        if let Some(arrival) = tree.arrivals.get(key) {
+            let value = motion::animate(arrival.since, arrival.curve(), window);
+            if arrival.side == 0. {
+                motion.unfold = motion.unfold.min(value);
+            } else {
+                motion.slide = Some((arrival.side, value));
+            }
+        }
+        motion
     }
 
     /// Records where a row of a tree is drawn, as `<tree>/<row key>` (API 0.5): a picker the
@@ -473,7 +512,9 @@ impl PluginView {
         ui: UiColors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let picture = match &row.avatar {
+        // No row of the list has a picture: the texts start at its edge.
+        let pictures = self.trees.get(tree_id).is_none_or(|tree| tree.has_pictures);
+        let picture = pictures.then(|| match &row.avatar {
             Some(avatar) => crate::conversation::render_avatar(
                 avatar,
                 TWO_LINE_AVATAR,
@@ -494,7 +535,7 @@ impl PluginView {
                         .and_then(|name| plugin_icon(&self.plugin, name, &ui))
                         .map(|glyph| glyph.render(ui.text_muted)),
                 ),
-        };
+        });
         let label_icons = row.label_icons.iter().filter_map(|name| {
             plugin_icon(&self.plugin, name, &ui).map(|glyph| {
                 let color = if let Some(desc) = crate::base::agent_registry::descriptor(name, cx) {
@@ -509,27 +550,6 @@ impl PluginView {
                 glyph.render(color).size(px(12.))
             })
         });
-        let badge = row.badge.clone().map(|badge| {
-            let (background, color) = match row.badge_tone {
-                Some(Tone::Accent) => (ui.accent, ui.on_accent),
-                Some(Tone::Muted) => (UiColors::tint(ui.foreground, 0.12), ui.text_muted),
-                _ => (UiColors::tint(ui.text_muted, 0.16), ui.text_muted),
-            };
-            div()
-                .flex_none()
-                .min_w(px(18.))
-                .h(px(18.))
-                .px(px(5.))
-                .rounded(px(9.))
-                .bg(background)
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_size(px(theme::TEXT_XS))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(color)
-                .child(single_line(&badge))
-        });
         let body = div()
             .id("plugin-tree-body")
             .size_full()
@@ -538,7 +558,7 @@ impl PluginView {
             .gap(px(11.))
             .px(px(10.))
             .rounded(px(9.))
-            .child(picture)
+            .children(picture)
             .child(
                 div()
                     .flex_1()
@@ -592,7 +612,7 @@ impl PluginView {
                             .when(row.mention, |line| {
                                 line.child(mention_mark(MENTION_SIZE, ui))
                             })
-                            .children(badge),
+                            .children(unread_pill(row, ui)),
                     ),
             );
         // A Settings block's row is a card (an account) with its buttons always there; elsewhere
@@ -741,10 +761,15 @@ impl PluginView {
                     .clone()
                     .map(|badge| ui::badge(single_line(&badge), ui.text_muted)),
             );
+        // A card as tall as its texts shows more of them.
+        let lines = if look.height.is_some() { 2 } else { 4 };
         // The id lets the hover's backdrop fade.
         let card = div()
             .id("plugin-tree-card")
-            .size_full()
+            .map(|card| match look.height {
+                Some(_) => card.size_full(),
+                None => card.w_full(),
+            })
             .overflow_hidden()
             .flex()
             .flex_col()
@@ -754,20 +779,7 @@ impl PluginView {
             .border_1()
             .text_size(px(TEXT_SIZE))
             .child(first_line)
-            // Two lines of the subtitle at most. No … on the second: gpui 0.2.2 panics truncating
-            // a clamped multi-line text inside a multi-byte character (Cyrillic).
-            .children(row.subtitle.as_ref().map(|subtitle| {
-                div()
-                    .flex_none()
-                    .mt(px(4.))
-                    .min_w_0()
-                    .max_h(px(CARD_SUBTITLE_LINE * 2.))
-                    .overflow_hidden()
-                    .line_height(px(CARD_SUBTITLE_LINE))
-                    .line_clamp(2)
-                    .text_color(ui.foreground)
-                    .child(styled(subtitle, ui, selected, false))
-            }))
+            .children(card_subtitle(row, lines, selected, ui))
             // One line of tags: the ones that fit, then "+N" for the rest.
             .when(!row.tags.is_empty(), |card| {
                 let shown = fitting_tags(&row.tags, look.tags_width, window);
@@ -829,7 +841,7 @@ impl PluginView {
             .on_children_prepainted(self.record_row(tree_id, &row.key))
             .id(("plugin-tree-row", index))
             .group(ROW_GROUP)
-            .h(px(look.height))
+            .when_some(look.height, |row, height| row.h(px(height)))
             .w_full()
             .px(px(ROW_INSET))
             .pb(px(CARD_GAP))
@@ -839,4 +851,44 @@ impl PluginView {
             .child(card);
         motion.style(element).into_any_element()
     }
+}
+
+/// How much is new in a chat: a pill at the end of a two-line row, on the accent while it notifies.
+fn unread_pill(row: &TreeRow, ui: UiColors) -> Option<Div> {
+    let (background, color) = match row.badge_tone {
+        Some(Tone::Accent) => (ui.accent, ui.on_accent),
+        Some(Tone::Muted) => (UiColors::tint(ui.foreground, 0.12), ui.text_muted),
+        _ => (UiColors::tint(ui.text_muted, 0.16), ui.text_muted),
+    };
+    let pill = div()
+        .flex_none()
+        .min_w(px(18.))
+        .h(px(18.))
+        .px(px(5.))
+        .rounded(px(9.))
+        .bg(background)
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px(theme::TEXT_XS))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(color);
+    row.badge
+        .as_deref()
+        .map(|badge| pill.child(single_line(badge)))
+}
+
+/// The name of a card's task, `lines` lines at most.
+fn card_subtitle(row: &TreeRow, lines: usize, selected: bool, ui: UiColors) -> Option<Div> {
+    let subtitle = row.subtitle.as_ref()?;
+    let name = div()
+        .flex_none()
+        .mt(px(4.))
+        .min_w_0()
+        .line_height(px(CARD_SUBTITLE_LINE))
+        .line_clamp(lines)
+        .text_ellipsis()
+        .text_color(ui.foreground)
+        .child(styled(subtitle, ui, selected, false));
+    Some(name)
 }

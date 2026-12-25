@@ -1,0 +1,60 @@
+# The Window Playground: the looks of the plugin API 0.12 (docs/plugins.md) — plugin windows made of
+# the parts Flux's own are made of: a place to work in with sections and pages of settings, a
+# notebook over the landscape, a list in the left island.
+# Not bundled into Flux — install the folder: Settings → Plugins → … → Install Plugin from Disk….
+id = "flux.window-playground"
+name = "Window Playground"
+version = "0.1.0"
+api = "0.12"
+authors = ["Egor Ageev"]
+description = "Plugin windows made of the parts Flux's own windows are made of: sections, pages, groups of settings, cards, a notebook, a list."
+repository = "https://github.com/egor4geev/flux"
+icon = "icons/window.svg"
+wasm = "target/wasm32-wasip2/release/flux_window_playground.wasm"
+
+[permissions]
+project = "none"
+
+[[commands]]
+id = "open-workplace"
+title = "Open the Workplace"
+category = "Playground"
+
+[[commands]]
+id = "open-notebook"
+title = "Open the Notebook"
+category = "Playground"
+
+[[commands]]
+id = "open-tasks"
+title = "Open the List"
+category = "Playground"
+
+# A large window: over the app, as Settings. 960 points and wider — a place to work in.
+[[tool-windows]]
+id = "workplace"
+title = "Workplace"
+icon = "icons/window.svg"
+location = "window"
+width = 1060
+height = 700
+
+[[tool-windows]]
+id = "notebook"
+title = "Notebook"
+icon = "icons/window.svg"
+location = "window"
+width = 818
+height = 598
+
+[[tool-windows]]
+id = "tasks"
+title = "List"
+icon = "icons/window.svg"
+location = "left"
+
+[[tool-windows]]
+id = "send"
+title = "Add the Note to a Chat"
+icon = "icons/window.svg"
+location = "dialog"

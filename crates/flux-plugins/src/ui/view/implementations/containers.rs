@@ -1,4 +1,4 @@
-use flux_plugin::api::ui::{Element, ElementKind};
+use flux_plugin::api::ui::{Element, ElementKind, Look};
 
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, SharedString, Window, div, px};
@@ -14,7 +14,11 @@ const TOOLBAR_HEIGHT: f32 = 34.;
 const TOOLBAR_GAP: f32 = 6.;
 
 /// Between the blocks of a column, as the paragraphs of the Notifications window and the chat.
-const BLOCK_GAP: f32 = 10.;
+pub(in crate::ui::view) const BLOCK_GAP: f32 = 10.;
+
+/// The same in a part with distances of its own: a name over its field. The lines of a text — a name
+/// and what it means — have none.
+const PART_GAP: f32 = 6.;
 
 /// Between the items of a row; a row that doesn't fit wraps, its lines this far apart.
 const ROW_GAP: f32 = 8.;
@@ -35,13 +39,21 @@ impl PluginView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if let Some(part) = self.render_part(walk, element, index, parent, window, cx) {
+            return part;
+        }
         let ui = Theme::ui(cx);
         let holds_tree = self.fills(index);
+        let (column, line) = (parent.column(), parent.row());
+        // Sides and pages stand side by side, each with its own distances.
+        let whole = self.holds_whole(element);
+        let of_texts = of_texts(element, walk.elements);
+        let cards = self.of_cards(element);
         let id = element.id.as_str();
         match &element.kind {
             // A column of cards in a row is a board's lane: a tinted surface under its heading and
             // cards, as the columns of Tracker's board.
-            ElementKind::Column if parent == Parent::Row && self.has_cards(index) => div()
+            ElementKind::Column if parent.is_row() && self.has_cards(index) => div()
                 .w_full()
                 .flex_1()
                 .min_h_0()
@@ -57,9 +69,14 @@ impl PluginView {
                 .w_full()
                 .flex()
                 .flex_col()
-                .gap(px(BLOCK_GAP))
+                .gap(px(match column {
+                    _ if whole => 0.,
+                    Parent::Block if of_texts => 0.,
+                    Parent::Block => PART_GAP,
+                    _ => BLOCK_GAP,
+                }))
                 .when(holds_tree, |column| column.flex_1().min_h_0())
-                .children(self.render_children(walk, element, Parent::Column, window, cx))
+                .children(self.render_children(walk, element, column, window, cx))
                 .into_any_element(),
             // A row of trees (a board's columns, each a heading and a tree) takes the height left,
             // and its children stretch down it: each tree scrolls by itself.
@@ -84,14 +101,18 @@ impl PluginView {
                 .w_full()
                 .min_w_0()
                 .flex()
-                .gap(px(ROW_GAP))
+                .gap(px(if whole { 0. } else { ROW_GAP }))
                 // Without an alignment a flex row stretches its children (taffy's default).
                 .map(|row| match holds_tree {
                     true => row.flex_1().min_h_0(),
                     // Buttons that don't fit go on the next line rather than off the edge.
-                    false => row.items_center().flex_wrap().gap_y(px(ROW_LINE_GAP)),
+                    false => row
+                        .when(!cards, |row| row.items_center())
+                        .flex_wrap()
+                        .gap_y(px(ROW_LINE_GAP))
+                        .when(parent == Parent::Middle, |row| row.justify_center()),
                 })
-                .children(self.render_children(walk, element, Parent::Row, window, cx))
+                .children(self.render_children(walk, element, line, window, cx))
                 .into_any_element(),
             ElementKind::Toolbar => div()
                 .flex_none()
@@ -106,4 +127,21 @@ impl PluginView {
             _ => div().into_any_element(),
         }
     }
+    /// Cards stand side by side in the row: they are of one height.
+    fn of_cards(&self, row: &Element) -> bool {
+        row.children.iter().any(|&child| {
+            matches!(
+                self.look(child as usize),
+                Some(Look::Card | Look::ChosenCard)
+            )
+        })
+    }
+}
+
+/// The column holds texts only: a name and what it means.
+fn of_texts(column: &Element, elements: &[Element]) -> bool {
+    column.children.iter().all(|&child| {
+        let child = elements.get(child as usize);
+        child.is_some_and(|child| matches!(child.kind, ElementKind::Text(_)))
+    })
 }

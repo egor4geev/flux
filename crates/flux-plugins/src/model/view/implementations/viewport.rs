@@ -7,14 +7,19 @@ use crate::model::view::TreeState;
 
 pub(crate) const DEFAULT_PAGE_ROWS: usize = 20;
 
+/// How tall a row as tall as its texts is, about: two lines.
+const WRAPPED_ROW: f32 = 48.;
+
 /// Counts the rows to advance on the UI thread, leaving one row of overlap.
 pub(crate) fn page_rows(height: f32, tree: &TreeState) -> usize {
     if height <= 0. {
         return DEFAULT_PAGE_ROWS;
     }
-    ((height / tree.row_height()) as usize)
-        .saturating_sub(1)
-        .max(1)
+    let row = match tree.wrapped {
+        true => WRAPPED_ROW,
+        false => tree.row_height(),
+    };
+    ((height / row) as usize).saturating_sub(1).max(1)
 }
 
 /// Chooses the next field on the UI thread for a nonempty focus order.

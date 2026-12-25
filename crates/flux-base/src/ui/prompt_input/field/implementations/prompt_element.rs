@@ -10,9 +10,7 @@ use gpui::{
 use crate::model::prompt_input::field::{Geometry, Look, Row, Stretches, char_to_byte, drawn};
 use crate::motion;
 use crate::theme::{self, Theme, UiColors};
-use crate::ui::prompt_input::field::{
-    LINE_HEIGHT, PromptElement, PromptLayout, PromptPrepaint, ShapedLine, TEXT_SIZE,
-};
+use crate::ui::prompt_input::field::{PromptElement, PromptLayout, PromptPrepaint, ShapedLine};
 
 const CURSOR_WIDTH: f32 = 2.;
 
@@ -194,6 +192,7 @@ fn shape(
 fn count_rows(
     text: &Rope,
     styled: Option<&Stretches>,
+    font_size: Pixels,
     wrap_width: Pixels,
     ui: &UiColors,
     window: &mut Window,
@@ -207,7 +206,7 @@ fn count_rows(
         let wrapped = text_system
             .shape_text(
                 display.to_string().into(),
-                px(TEXT_SIZE),
+                font_size,
                 &runs,
                 Some(wrap_width),
                 None,
@@ -253,24 +252,30 @@ impl Element for PromptElement {
         _id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
         window: &mut Window,
-        _cx: &mut App,
+        cx: &mut App,
     ) -> (LayoutId, ()) {
         let mut style = Style::default();
         style.size.width = relative(1.).into();
         let now = Instant::now();
         let input = self.input.clone();
+        if self.input.read(cx).page {
+            style.size.height = relative(1.).into();
+            return (window.request_layout(style, [], cx), ());
+        }
         let layout = window.request_measured_layout(style, move |known, available, window, cx| {
             let width = known.width.or(match available.width {
                 AvailableSpace::Definite(width) => Some(width),
                 _ => None,
             });
-            let (text, styled, max_rows, glide) = {
+            let (text, styled, max_rows, glide, font_size, line_height) = {
                 let input = input.read(cx);
                 (
                     input.document.text().clone(),
                     input.styled.clone(),
                     input.max_rows,
                     input.height_glide,
+                    input.text_size(),
+                    input.line_height(),
                 )
             };
             let ui = Theme::ui(cx);
@@ -278,13 +283,14 @@ impl Element for PromptElement {
                 Some(width) => count_rows(
                     &text,
                     styled.as_deref(),
+                    font_size,
                     width - px(CURSOR_WIDTH),
                     &ui,
                     window,
                 ),
                 None => text.len_lines(),
             };
-            let height = px(LINE_HEIGHT) * rows.clamp(1, max_rows) as f32;
+            let height = line_height * rows.clamp(1, max_rows) as f32;
             Size {
                 width: width.unwrap_or(px(0.)),
                 height: glide.map_or(height, |(from, since)| {
@@ -315,7 +321,7 @@ impl Element for PromptElement {
         let line_height = input.line_height();
         let mut scroll_y = input.scroll_y;
         let autoscroll = input.autoscroll;
-        let font_size = px(TEXT_SIZE);
+        let font_size = input.text_size();
         let wrap_width = (bounds.size.width - px(CURSOR_WIDTH)).max(px(1.));
 
         let (lines, geometry) = shape(

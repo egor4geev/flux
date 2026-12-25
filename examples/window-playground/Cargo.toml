@@ -1,0 +1,25 @@
+[package]
+name = "flux-window-playground"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Plugin windows made of the parts Flux's own windows are made of: the manual check of the plugin API 0.12."
+
+[lib]
+crate-type = ["cdylib"]
+doctest = false
+
+[dependencies]
+flux-plugin-api = { path = "../../crates/flux-plugin-api" }
+
+# Plugins are small: Flux compiles the component when it loads it.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+
+# A plugin is a project of its own: `cargo build --release --target wasm32-wasip2`, or installed as
+# a plugin under development, Flux builds it.
+[workspace]

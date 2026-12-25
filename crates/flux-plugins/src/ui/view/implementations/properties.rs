@@ -115,9 +115,7 @@ impl PluginView {
             let value = if spans.iter().all(|span| span.text.trim().is_empty()) {
                 div().text_color(ui.dim).child("—").into_any_element()
             } else {
-                // One line, cut with "…" by `measure_properties`, as a properties panel's: a value
-                // cut by `line_clamp` breaks off mid-word, and gpui 0.2.2 panics on Cyrillic when the
-                // clamp gets an ellipsis.
+                // One line, cut with "…" by `measure_properties`, as a properties panel's.
                 div()
                     .min_w_0()
                     .overflow_hidden()

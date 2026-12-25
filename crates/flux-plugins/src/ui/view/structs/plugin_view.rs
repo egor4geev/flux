@@ -3,13 +3,13 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Instant;
 
-use flux_plugin::api::ui::{Span, Style, View};
+use flux_plugin::api::ui::{Span, View};
 use gpui::{Bounds, Entity, FocusHandle, Pixels, ScrollHandle, SharedString, Subscription};
 
 use crate::base::components as ui;
 use crate::conversation::Conversation;
 use crate::gallery::Gallery;
-use crate::model::view::TreeState;
+use crate::model::view::{Styles, TreeState};
 use crate::ui::view::{Chrome, Field, Markdown};
 
 pub struct PluginView {
@@ -20,7 +20,13 @@ pub struct PluginView {
     /// The plugin's last view; the rows of its trees live in [`Self::trees`].
     pub(in crate::ui::view) view: Option<View>,
     /// The looks of its elements by their index in the view (API 0.12).
-    pub(in crate::ui::view) styles: HashMap<usize, Style>,
+    pub(in crate::ui::view) styles: Styles,
+    /// The toolbar that stands in the window's header (its index).
+    pub(in crate::ui::view) header: Option<usize>,
+    /// The places of the segments of each control, by its id: the pill slides between them.
+    pub(in crate::ui::view) segments: HashMap<String, Rc<ui::Segments>>,
+    /// Hears the shortcuts of the view's buttons, once a view has any.
+    pub(in crate::ui::view) shortcuts: Option<Subscription>,
     pub(in crate::ui::view) width: ui::RightIslandWidth,
     pub(in crate::ui::view) visible: bool,
     pub(in crate::ui::view) focus_handle: FocusHandle,
@@ -50,6 +56,10 @@ pub struct PluginView {
     pub(in crate::ui::view) toggled: HashMap<String, bool>,
     /// Elements with a tree inside (by index in the view): they take the height left.
     pub(in crate::ui::view) holds_tree: Vec<bool>,
+    /// Elements on a page that scrolls (by index): they are as tall as their content.
+    pub(in crate::ui::view) on_page: Vec<bool>,
+    /// Which elements stand over the landscape (`over_landscape`): a setup's step.
+    pub(in crate::ui::view) in_setup: Vec<bool>,
     /// Which elements have a tree of cards inside them: a row of them scrolls sideways.
     pub(in crate::ui::view) holds_cards: Vec<bool>,
     /// The width of each properties list's labels column (by element id), measured when the view

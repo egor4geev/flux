@@ -9,8 +9,8 @@ use futures::channel::oneshot;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Context, CursorStyle, DismissEvent, Entity, EventEmitter,
-    FocusHandle, Focusable, FontWeight, MouseButton, Pixels, Render, SharedString, Window, canvas,
-    div, point, px,
+    FocusHandle, Focusable, MouseButton, Pixels, Render, SharedString, Window, canvas, div, point,
+    px,
 };
 
 use crate::base::components::{self as ui, CheckState};
@@ -19,7 +19,8 @@ use crate::base::icons::{IconName, icon};
 use crate::base::input::TextInput;
 use crate::base::motion::{self, TransitionExt as _};
 use crate::base::prompt_input::PromptInput;
-use crate::base::theme::{self, Theme, UiColors};
+use crate::base::sheet::{self, Sheet, SheetButton, SheetTone};
+use crate::base::theme::{Theme, UiColors};
 use crate::editor::{self, Editor};
 use crate::i18n::tr;
 use crate::ui::form::ChooseOption;
@@ -27,11 +28,6 @@ use crate::ui::form::{
     ANSWERED, Confirm, Dismiss, Field, FocusNext, FocusPrevious, FormDialog, Input, NewLine,
     OpenChoice, OpenMenu, RE_ASK_GRACE, ToggleFocused,
 };
-
-const WIDTH: f32 = 520.;
-
-/// The column of the labels on the left of the fields.
-const LABEL_WIDTH: f32 = 140.;
 
 /// A field of several lines: about five lines of text.
 const MULTILINE_HEIGHT: f32 = 100.;
@@ -408,13 +404,7 @@ impl Focusable for FormDialog {
 // --- Drawing ---
 
 impl FormDialog {
-    fn render_field(
-        &self,
-        index: usize,
-        labels: bool,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn render_field(&self, index: usize, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let ui = Theme::ui(cx);
         let field = &self.fields[index];
         let enabled = self.enabled(index);
@@ -487,51 +477,58 @@ impl FormDialog {
                     .child(field.label.clone())
                     .into_any_element()
             }
-            Input::Note(text) => div()
-                .text_size(px(theme::TEXT_SM))
-                .text_color(ui.text_muted)
-                .child(text.clone())
-                .into_any_element(),
+            Input::Note(text) => sheet::note(text.clone(), &[], ui).into_any_element(),
         };
-        // A disabled field: dimmed, and the mouse doesn't reach it. Its checkbox flipped, it dims
-        // and comes back with a fade.
-        let control = div()
-            .relative()
-            .flex_1()
-            .min_w_0()
-            .child(control)
-            .when(!enabled, |control| {
-                control.child(div().absolute().inset_0().occlude())
-            })
-            .with_transition(
-                ("plugin-form-dim", index),
-                if enabled { 1. } else { DISABLED_OPACITY },
-                motion::FADE,
-                |control, opacity| control.opacity(opacity),
-            );
         let label = match &field.input {
             Input::Text(_) | Input::Multiline(_) | Input::Lines(_) | Input::Choice { .. } => {
                 field.label.clone()
             }
             Input::Toggle { .. } | Input::Note(_) => SharedString::default(),
         };
-        let multiline = matches!(field.input, Input::Multiline(_) | Input::Lines(_));
+        // A disabled field: dimmed, and the mouse doesn't reach it. Its checkbox flipped, it dims
+        // and comes back with a fade.
         div()
-            .flex()
-            .gap_3()
-            .when(!multiline, |row| row.items_center())
-            .when(labels, |row| {
-                row.child(
-                    div()
-                        .flex_none()
-                        .w(px(LABEL_WIDTH))
-                        .when(multiline, |label| label.pt(px(6.)))
-                        .text_color(if enabled { ui.text_muted } else { ui.dim })
-                        .child(label),
-                )
+            .id(("plugin-form-field", index))
+            .relative()
+            .w_full()
+            .child(sheet::field(label, control, None, ui))
+            .when(!enabled, |field| {
+                field.child(div().absolute().inset_0().occlude())
             })
-            .child(control)
+            .with_transition(
+                ("plugin-form-dim", index),
+                if enabled { 1. } else { DISABLED_OPACITY },
+                motion::FADE,
+                |field, opacity| field.opacity(opacity),
+            )
             .into_any_element()
+    }
+
+    /// What is wrong with the answer. Asked again with an error, the dialog grows to it and it
+    /// slides in (another one too).
+    fn render_error(&self, ui: UiColors) -> impl IntoElement + use<> {
+        motion::glide_height(
+            "plugin-form-error",
+            div().children(self.error.clone().map(|error| {
+                motion::Appear::slide(0., -6.).apply(
+                    error.clone(),
+                    div()
+                        .pt_3()
+                        .flex()
+                        .items_start()
+                        .gap_2()
+                        .line_height(px(18.))
+                        .text_color(ui.error)
+                        .child(
+                            div()
+                                .flex_none()
+                                .pt(px(2.))
+                                .child(icon(IconName::Error, ui.error).size(px(14.))),
+                        )
+                        .child(div().flex_1().min_w_0().child(error)),
+                )
+            })),
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -592,23 +589,36 @@ impl Render for FormDialog {
                 this.focus_field(0, true, window, cx)
             });
         }
-        // The label column shows when a field to its right has a label.
-        let labels = self.fields.iter().any(|field| {
-            !field.label.is_empty()
-                && matches!(
-                    field.input,
-                    Input::Text(_) | Input::Multiline(_) | Input::Lines(_) | Input::Choice { .. }
-                )
-        });
         let fields: Vec<AnyElement> = (0..self.fields.len())
-            .map(|index| self.render_field(index, labels, window, cx))
+            .map(|index| self.render_field(index, window, cx))
             .collect();
-        let glyph = match self.level {
-            DialogLevel::Info => None,
-            DialogLevel::Warning => Some((IconName::Warning, ui.warning)),
-            DialogLevel::Critical => Some((IconName::Error, ui.error)),
+        let (glyph, tone) = match self.level {
+            DialogLevel::Info => (IconName::Puzzle, SheetTone::Action),
+            DialogLevel::Warning => (IconName::Warning, SheetTone::Question),
+            DialogLevel::Critical => (IconName::Error, SheetTone::Error),
         };
-        ui::popover(ui)
+        let long = self
+            .fields
+            .iter()
+            .any(|field| matches!(field.input, Input::Multiline(_) | Input::Lines(_)));
+        Sheet::new(glyph, self.title.clone())
+            .tone(tone)
+            .width(if long { sheet::MIDDLE } else { sheet::WIDTH })
+            .children(self.message.clone().map(|message| sheet::text(message, ui)))
+            .child(
+                div()
+                    .child(div().flex().flex_col().gap_3().children(fields))
+                    .child(self.render_error(ui)),
+            )
+            .cancel(
+                tr("Cancel"),
+                cx.listener(|this, _: &ClickEvent, _, cx| this.dismiss(cx)),
+            )
+            .button(SheetButton::main(
+                self.confirm.clone(),
+                cx.listener(|this, _: &ClickEvent, window, cx| this.confirm(&Confirm, window, cx)),
+            ))
+            .draw(window, cx)
             .key_context("PluginForm")
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::confirm))
@@ -620,91 +630,6 @@ impl Render for FormDialog {
             .on_action(cx.listener(Self::toggle_focused))
             .on_action(cx.listener(Self::open_focused_choice))
             .on_action(cx.listener(Self::choose))
-            .w(px(WIDTH))
-            .max_w(gpui::relative(0.9))
-            .p_5()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .font_family(theme::ui_font())
-            .text_size(px(theme::TEXT_MD))
-            .text_color(ui.foreground)
-            .child(
-                div()
-                    .flex()
-                    .gap_3()
-                    .children(glyph.map(|(glyph, color)| {
-                        div()
-                            .flex_none()
-                            .pt(px(1.))
-                            .child(icon(glyph, color).size(px(20.)))
-                    }))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(self.title.clone()),
-                            )
-                            .children(
-                                self.message
-                                    .clone()
-                                    .map(|message| div().text_color(ui.text_muted).child(message)),
-                            ),
-                    ),
-            )
-            .when(!fields.is_empty(), |dialog| {
-                dialog.child(div().flex().flex_col().gap_2p5().children(fields))
-            })
-            // Asked again with an error, the dialog grows to it and it slides in (another one too);
-            // the wrapper's margin takes back the gap before it while there is none.
-            .child(div().mt(px(-12.)).child(motion::glide_height(
-                "plugin-form-error",
-                div().children(self.error.clone().map(|error| {
-                    motion::Appear::slide(0., -6.).apply(
-                        error.clone(),
-                        div()
-                            .pt_3()
-                            .flex()
-                            .items_start()
-                            .gap_2()
-                            .text_color(ui.error)
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .pt(px(2.))
-                                    .child(icon(IconName::Error, ui.error).size(px(14.))),
-                            )
-                            .child(div().flex_1().min_w_0().child(error)),
-                    )
-                })),
-            )))
-            .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap_2()
-                    .pt_1()
-                    .child(
-                        ui::text_button("plugin-form-cancel", tr("Cancel"), false, ui)
-                            .h(px(28.))
-                            .px(px(14.))
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.dismiss(cx))),
-                    )
-                    .child(
-                        ui::primary_button("plugin-form-confirm", self.confirm.clone(), true, ui)
-                            .h(px(28.))
-                            .px(px(14.))
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                                this.confirm(&Confirm, window, cx)
-                            })),
-                    ),
-            )
             .child(ContextMenu::slot(
                 "plugin-form-menu",
                 self.menu.as_ref().map(|open| (&open.menu, open.position)),

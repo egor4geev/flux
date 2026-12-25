@@ -2,8 +2,8 @@
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, ClickEvent, Context, Div, FontWeight, Hsla, MouseButton, SharedString, Window, div,
-    px, svg,
+    AnyElement, ClickEvent, Context, Div, FontWeight, Hsla, MouseButton, SharedString, Svg, Window,
+    div, px, svg,
 };
 
 use crate::base::components as ui;
@@ -22,8 +22,11 @@ const WORKPLACE: f32 = 960.;
 
 impl PluginDialog {
     /// The window's surface with its head; the view goes under it.
-    pub(in crate::ui::dialog) fn framed(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    pub(in crate::ui::dialog) fn framed(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let ui = Theme::ui(cx);
+        let tools = self
+            .view
+            .update(cx, |view, cx| view.header_tools(window, cx));
         let title = self.view.read(cx).title();
         let room = f32::from(window.viewport_size().width) - 2. * MARGIN;
         let tallest = ui::dialog_height(f32::MAX, window);
@@ -31,6 +34,18 @@ impl PluginDialog {
             .tooltip(ui::tooltip(tr("Close"), Some("⎋".into())))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.dismiss(cx)))
             .into_any_element();
+        let ends = div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(3.))
+            .children(tools.after)
+            .child(close)
+            .into_any_element();
+        let starts = |icon: Svg| {
+            let beside = div().flex_none().flex().items_center();
+            beside.gap(px(6.)).children(tools.before).child(icon)
+        };
         let surface = ui::window(ui)
             // Clicks on the window stay on it.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
@@ -43,9 +58,9 @@ impl PluginDialog {
                     dialog.h(px(tallest))
                 })
                 .child(sheet::head(
-                    mark(icon, ui.accent_text, sheet::MARK),
+                    starts(mark(icon, ui.accent_text, sheet::MARK)),
                     &title,
-                    Some(close),
+                    Some(ends),
                 )),
             DialogFrame::Window {
                 width,
@@ -55,14 +70,26 @@ impl PluginDialog {
                 .w(px(width.min(room)))
                 .h(px(height.min(tallest)))
                 .child(match *width >= WORKPLACE {
-                    true => low_head(icon, title, close, ui),
-                    false => titled_head(icon, title, close, ui),
+                    true => low_head(
+                        starts(mark(icon, ui.text_muted, 17.)),
+                        title,
+                        tools.beside,
+                        ends,
+                        ui,
+                    ),
+                    false => titled_head(
+                        starts(mark(icon, ui.accent_text, 22.)),
+                        title,
+                        tools.beside,
+                        ends,
+                        ui,
+                    ),
                 }),
         }
     }
 }
 
-fn mark(icon: &SharedString, color: Hsla, size: f32) -> impl IntoElement {
+fn mark(icon: &SharedString, color: Hsla, size: f32) -> Svg {
     svg()
         .flex_none()
         .path(icon.clone())
@@ -71,7 +98,13 @@ fn mark(icon: &SharedString, color: Hsla, size: f32) -> impl IntoElement {
 }
 
 /// The head of Settings and of the log.
-fn low_head(icon: &SharedString, title: SharedString, close: AnyElement, ui: UiColors) -> Div {
+fn low_head(
+    mark: Div,
+    title: SharedString,
+    beside: Vec<AnyElement>,
+    ends: AnyElement,
+    ui: UiColors,
+) -> Div {
     div()
         .flex_none()
         .h(px(46.))
@@ -84,21 +117,28 @@ fn low_head(icon: &SharedString, title: SharedString, close: AnyElement, ui: UiC
         .rounded_t(px(ui::RADIUS_XL - 1.))
         .border_b_1()
         .border_color(ui.divider)
-        .child(mark(icon, ui.text_muted, 17.))
+        .child(mark)
         .child(
             div()
-                .flex_1()
                 .min_w_0()
                 .truncate()
                 .text_size(px(14.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(title),
         )
-        .child(close)
+        .children(beside)
+        .child(div().flex_1())
+        .child(ends)
 }
 
 /// The title of a dialog, larger, and whose window it is: Flux's own have no such word.
-fn titled_head(icon: &SharedString, title: SharedString, close: AnyElement, ui: UiColors) -> Div {
+fn titled_head(
+    mark: Div,
+    title: SharedString,
+    beside: Vec<AnyElement>,
+    ends: AnyElement,
+    ui: UiColors,
+) -> Div {
     div()
         .flex_none()
         .min_h(px(58.))
@@ -111,7 +151,7 @@ fn titled_head(icon: &SharedString, title: SharedString, close: AnyElement, ui: 
         .gap(px(10.))
         .border_b_1()
         .border_color(ui.divider)
-        .child(mark(icon, ui.accent_text, 22.))
+        .child(mark)
         .child(
             div()
                 .min_w_0()
@@ -133,6 +173,7 @@ fn titled_head(icon: &SharedString, title: SharedString, close: AnyElement, ui: 
                 .text_color(ui.text_muted)
                 .child(tr("Plugin")),
         )
+        .children(beside)
         .child(div().flex_1())
-        .child(close)
+        .child(ends)
 }

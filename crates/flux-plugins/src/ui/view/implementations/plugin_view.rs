@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use flux_plugin::api::events::{UiEvent, UiInput};
-use flux_plugin::api::ui::{ConversationSpec, ElementKind, GallerySpec, View};
+use flux_plugin::api::ui::{ConversationSpec, Element, ElementKind, GallerySpec, Look, View};
 
 use gpui::prelude::*;
 use gpui::{
@@ -19,20 +19,19 @@ use crate::conversation::{Conversation, ConversationEvent};
 use crate::gallery::{Gallery, GalleryEvent};
 use crate::model::view::{
     DEFAULT_PAGE_ROWS, TWO_LINE_HEIGHT, TreeMove, TreeState, another_screen, card_columns,
-    holds_cards, holds_tree, in_sight, page_rows, sync_tree,
+    header_toolbar, holds_cards, holds_tree, in_sight, on_scrolled_page, over_landscape, page_rows,
+    sync_tree,
 };
 use crate::ui::view::{
     Activate, CONTENT_INSET, CONTEXT, Chrome, Collapse, DraggedEdge, Expand, Find, FindNext,
-    FindPrevious, FocusNextField, FocusPreviousField, Markdown, PluginView, PluginViewEvent,
-    ROW_INSET, RunRowAction, SETTINGS_ROW_GAP, SelectFirst, SelectLast, SelectNext, SelectNextPage,
-    SelectPrevious, SelectPreviousPage, TEXT_SIZE, record_area, resize_handle,
+    FindPrevious, FocusNextField, FocusPreviousField, Markdown, PART_INSET, PluginView,
+    PluginViewEvent, ROW_INSET, RunRowAction, SETTINGS_ROW_GAP, SelectFirst, SelectLast,
+    SelectNext, SelectNextPage, SelectPrevious, SelectPreviousPage, TEXT_SIZE, record_area,
+    resize_handle,
 };
 
 /// A tab's content keeps this far from the editor island's edges.
 const TAB_PADDING: f32 = GAP;
-
-/// A dialog's content lines up with its title: the frame's padding less the elements' inset.
-const DIALOG_PADDING: f32 = 20. - CONTENT_INSET;
 
 /// How long after a click its `activated` counts as the reason of the plugin's `editors.open`.
 const CLICK_OPEN_WINDOW: Duration = Duration::from_secs(2);
@@ -115,6 +114,9 @@ impl PluginView {
             chrome,
             view: None,
             styles: HashMap::new(),
+            header: None,
+            segments: HashMap::new(),
+            shortcuts: None,
             width,
             visible: false,
             focus_handle: cx.focus_handle(),
@@ -129,6 +131,8 @@ impl PluginView {
             holds_gallery: false,
             toggled: HashMap::new(),
             holds_tree: Vec::new(),
+            on_page: Vec::new(),
+            in_setup: Vec::new(),
             holds_cards: Vec::new(),
             label_widths: HashMap::new(),
             property_texts: HashMap::new(),
@@ -167,6 +171,10 @@ impl PluginView {
     /// Esc in a text field: the plugin's `cancelled` in a tool window or a tab (API 0.5); in a
     /// window over the app, a Settings block or an older plugin's window, Flux's own Esc.
     pub(in crate::ui::view) fn cancel_field(&mut self, id: &str, cx: &mut Context<Self>) {
+        // Over the app Esc first empties a search, then closes the window.
+        if !self.chrome.hears_cancel() && self.clear_search(id, cx) {
+            return;
+        }
         if !self.hears_cancel || !self.chrome.hears_cancel() {
             cx.propagate();
             return;
@@ -199,6 +207,9 @@ impl PluginView {
             let (list, _) = element.split_once('/')?;
             drawn.get(list).copied()
         })?;
+        if self.in_header(element) {
+            return Some(bounds);
+        }
         let area = self.content_bounds.get()?;
         in_sight(bounds, area).then_some(bounds)
     }
@@ -253,19 +264,28 @@ impl PluginView {
                     ElementKind::Header(spec) => Some(spec.title.clone().into()),
                     _ => None,
                 });
+        self.place_parts(&view.elements);
         // Each tree's place among the view's trees: a board's column.
         let mut column = 0;
         let mut present = HashSet::new();
         let mut first_tree = None;
-        for element in &mut view.elements {
+        for (index, element) in view.elements.iter_mut().enumerate() {
+            let look = self.look(index);
             present.insert(element.id.clone());
+            if look == Some(Look::Segments) {
+                self.segments.entry(element.id.clone()).or_default();
+            }
             match &mut element.kind {
-                ElementKind::TextField(spec) => self.sync_field(&element.id, spec, cx),
+                ElementKind::TextField(spec) => {
+                    let look = look.or(self.in_setup(index).then_some(Look::Landscape));
+                    self.sync_field(&element.id, spec, look, cx)
+                }
                 ElementKind::Tree(spec) => {
                     sync_tree(
                         &mut self.trees,
                         &element.id,
                         spec,
+                        look,
                         arrivals,
                         &columns,
                         column,
@@ -291,22 +311,14 @@ impl PluginView {
                     .is_some_and(|(list, _)| present.contains(list))
         });
         self.fields.retain(|id, _| present.contains(id));
-        if self.chrome == Chrome::Dialog {
-            let came = self.fields.keys().any(|id| !fields_before.contains(id));
-            let lost = self
-                .focused_field
-                .as_ref()
-                .is_some_and(|id| !self.fields.contains_key(id));
-            if lost || (came && self.focused_field.is_none()) {
-                self.refocus = true;
-            }
-        }
+        self.refocus_changed_fields(&fields_before);
         self.trees.retain(|id, _| present.contains(id));
         self.markdown.retain(|id, _| present.contains(id));
         self.conversations.retain(|id, _| present.contains(id));
         self.conversation_fields
             .retain(|id, _| present.contains(id));
         self.galleries.retain(|id, _| present.contains(id));
+        self.segments.retain(|id, _| present.contains(id));
         if !self
             .active_tree
             .as_ref()
@@ -314,7 +326,7 @@ impl PluginView {
         {
             self.active_tree = first_tree;
         }
-        self.holds_tree = holds_tree(&view.elements);
+        self.holds_tree = holds_tree(&view.elements, &self.styles);
         self.holds_cards = holds_cards(&view.elements);
         self.view = Some(view);
         cx.notify();
@@ -348,10 +360,6 @@ impl PluginView {
         cx.notify();
     }
 
-    pub fn contains_focus(&self, window: &Window, cx: &App) -> bool {
-        self.focus_handle.contains_focused(window, cx)
-    }
-
     pub(in crate::ui::view) fn emit(&self, element: &str, event: UiEvent, cx: &mut Context<Self>) {
         cx.emit(PluginViewEvent::Input(UiInput {
             window: self.window.to_string(),
@@ -363,6 +371,29 @@ impl PluginView {
     /// Whether the plugin has given the view its content.
     pub fn has_view(&self) -> bool {
         self.view.is_some()
+    }
+
+    /// A dialog whose fields changed puts the focus on one of them again.
+    fn refocus_changed_fields(&mut self, before: &HashSet<String>) {
+        if self.chrome != Chrome::Dialog {
+            return;
+        }
+        let came = self.fields.keys().any(|id| !before.contains(id));
+        let focused = self.focused_field.as_ref();
+        let lost = focused.is_some_and(|id| !self.fields.contains_key(id));
+        if lost || (came && self.focused_field.is_none()) {
+            self.refocus = true;
+        }
+    }
+
+    /// Which of the view's elements stand on a page, belong to a setup's step, go to the header.
+    fn place_parts(&mut self, elements: &[Element]) {
+        self.on_page = on_scrolled_page(elements, &self.styles);
+        self.in_setup = over_landscape(elements, &self.styles);
+        self.header = match self.chrome {
+            Chrome::Tab | Chrome::Settings => None,
+            _ => header_toolbar(elements, &self.styles),
+        };
     }
 
     /// The view's content keeps its own height (a dialog, a Settings block — API 0.5) rather
@@ -394,6 +425,8 @@ impl PluginView {
     pub(in crate::ui::view) fn row_inset(&self) -> f32 {
         match self.chrome {
             Chrome::Settings => 0.,
+            // The rows of a window's side line up with the search over them.
+            Chrome::Window => PART_INSET,
             _ => ROW_INSET,
         }
     }
@@ -541,13 +574,18 @@ impl PluginView {
             return;
         }
         let current = tree.selected_index();
-        let index = to(current, tree.visible.len()).min(tree.visible.len() - 1);
+        let index = to(current, tree.visible.len());
+        // Over a heading, on to the next row that can be chosen.
+        let forward = current.is_none_or(|current| index >= current);
+        let Some(index) = tree.selectable(index, forward) else {
+            return;
+        };
         let strategy = match current {
             Some(current) if index < current => ScrollStrategy::Top,
             _ => ScrollStrategy::Bottom,
         };
         let selected = tree.select(index);
-        tree.scroll.scroll_to_item(index, strategy);
+        tree.reveal(index, strategy);
         if let Some(key) = selected {
             self.emit(&id, UiEvent::Selected(key), cx);
         }
@@ -558,7 +596,11 @@ impl PluginView {
         let Some(tree) = self.active_tree.as_ref().and_then(|id| self.trees.get(id)) else {
             return DEFAULT_PAGE_ROWS;
         };
-        let height = f32::from(tree.scroll.0.borrow().base_handle.bounds().size.height);
+        let height = match tree.wrapped {
+            true => tree.list.viewport_bounds().size.height,
+            false => tree.scroll.0.borrow().base_handle.bounds().size.height,
+        };
+        let height = f32::from(height);
         page_rows(height, tree)
     }
 
@@ -572,7 +614,7 @@ impl PluginView {
                 self.emit(&id, UiEvent::Expanded((key, expanded)), cx)
             }
             TreeMove::Selected(index, key) => {
-                tree.scroll.scroll_to_item(index, ScrollStrategy::Bottom);
+                tree.reveal(index, ScrollStrategy::Bottom);
                 self.emit(&id, UiEvent::Selected(key), cx)
             }
             TreeMove::None => return,
@@ -590,7 +632,7 @@ impl PluginView {
                 self.emit(&id, UiEvent::Expanded((key, expanded)), cx)
             }
             TreeMove::Selected(index, key) => {
-                tree.scroll.scroll_to_item(index, ScrollStrategy::Top);
+                tree.reveal(index, ScrollStrategy::Top);
                 self.emit(&id, UiEvent::Selected(key), cx)
             }
             TreeMove::None => return,
@@ -707,6 +749,9 @@ impl Render for PluginView {
         self.measure_properties(window, cx);
         let shown = self.screen_shown(window);
         let content = self.render_content(shown, window, cx);
+        // A dialog, a large window and a tab have heads of their own.
+        let header = matches!(self.chrome, Chrome::Island | Chrome::Left)
+            .then(|| self.render_header(window, cx));
         // A dialog's next screen (a sign-in's next step): its first field takes the keyboard; when
         // the field that had it went and none came, the view does — the keys (Esc, ⇥) keep working.
         if self.refocus && self.visible {
@@ -797,8 +842,7 @@ impl Render for PluginView {
                             cx.notify();
                         }),
                     )
-                    .child(self.render_header(window, cx))
-                    .child(ui::divider(ui).mx(px(GAP)))
+                    .children(header)
                     .child(
                         div()
                             .flex_1()
@@ -815,25 +859,21 @@ impl Render for PluginView {
                     )),
                 // The left island: its header, like the tree's; the island's edge isn't dragged
                 // here (the tree's and the commit window's are).
-                Chrome::Left => frame
-                    .child(self.render_header(window, cx))
-                    .child(ui::divider(ui).mx(px(GAP)))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_h_0()
-                            .flex()
-                            .flex_col()
-                            .on_children_prepainted(record_area(&self.content_bounds))
-                            .child(content),
-                    ),
+                Chrome::Left => frame.children(header).child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        .on_children_prepainted(record_area(&self.content_bounds))
+                        .child(content),
+                ),
                 // A dialog: its frame has the title; the content lines up with it.
                 Chrome::Dialog => frame.child(
                     div()
                         .w_full()
                         .min_h_0()
                         .flex_shrink()
-                        .px(px(DIALOG_PADDING))
                         .flex()
                         .flex_col()
                         .on_children_prepainted(record_area(&self.content_bounds))
