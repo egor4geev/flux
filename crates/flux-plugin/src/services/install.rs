@@ -92,9 +92,9 @@ fn install_unpacked(entry: &PluginEntry, unpacked: &Path) -> Result<PluginEntry,
 }
 
 /// Removes an installed plugin's folder and its secrets (best effort: the plugin is gone either
-/// way); its data (`paths::data_dir`) stays, as
-/// JetBrains IDEs keep a removed plugin's settings. A plugin under development is only unlinked by
-/// the caller; a bundled one can't be removed.
+/// way); its data (`paths::data_dir`) stays, as JetBrains IDEs keep a removed plugin's settings, and
+/// so do the secrets of a plugin whose data can't be read without them (`keep-secrets`). A plugin
+/// under development is only unlinked by the caller; a bundled one can't be removed.
 pub fn uninstall(entry: &PluginEntry) -> Result<(), String> {
     match entry.source {
         PluginSource::Bundled => Err("A bundled plugin can't be removed, only turned off".into()),
@@ -110,7 +110,9 @@ pub fn uninstall(entry: &PluginEntry) -> Result<(), String> {
                 return Err(format!("{} isn't in the plugins folder", dir.display()));
             }
             std::fs::remove_dir_all(&dir).map_err(|err| format!("{}: {err}", dir.display()))?;
-            let _ = crate::secrets::delete_all(&crate::secrets::service(entry.id()));
+            if !entry.manifest.keep_secrets {
+                let _ = crate::secrets::delete_all(&crate::secrets::service(entry.id()));
+            }
             // Its own programs (API 0.5) are kept apart from its folder.
             crate::helper_programs::remove_all(entry.id());
             Ok(())
@@ -348,6 +350,24 @@ mod tests {
             // Its secrets go with it.
             assert_eq!(crate::secrets::get(&service, "token").unwrap(), None);
         }
+    }
+
+    #[test]
+    fn the_secrets_the_data_needs_outlive_the_plugin() {
+        let folder = plugin_folder("test.keeps", "1.0.0");
+        let manifest = std::fs::read_to_string(folder.join(MANIFEST))
+            .unwrap()
+            .replace("api = \"0.2\"", "api = \"0.12\"\nkeep-secrets = true");
+        std::fs::write(folder.join(MANIFEST), manifest).unwrap();
+        let archive = temp_dir("archives").join("keeps.tar.gz");
+        pack(&folder, &archive, false);
+        let entry = install(inspect(&archive).unwrap()).unwrap();
+        let service = crate::secrets::service("test.keeps");
+        crate::secrets::set(&service, "key", "x").unwrap();
+        uninstall(&entry).unwrap();
+        let kept = crate::secrets::get(&service, "key").unwrap();
+        assert_eq!(kept.as_deref(), Some("x"));
+        crate::secrets::delete_all(&service).unwrap();
     }
 
     #[test]

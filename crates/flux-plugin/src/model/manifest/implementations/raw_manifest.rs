@@ -83,8 +83,7 @@ impl RawManifest {
         for icons in &self.icon_themes {
             check_relative("icon-themes", &icons.file)?;
         }
-        let mut claude_actions = self.claude_actions;
-        claude_actions.extend(self.agent_actions);
+        let claude_actions = [self.claude_actions, self.agent_actions].concat();
         Ok(Manifest {
             id: self.id,
             name: self.name,
@@ -113,6 +112,7 @@ impl RawManifest {
             claude_actions,
             task_source: self.task_source,
             triggers: self.triggers,
+            keep_secrets: self.keep_secrets,
         })
     }
 }

@@ -257,6 +257,7 @@ default = "Hello!"
 | `icon` | — | A monochrome SVG in the folder, for the manager. |
 | `wasm` | — | The component, relative to the folder. A plugin without it has no code: it starts at once and only declares. |
 | `task-source` | `false` | API 0.6: the plugin gives the user's tasks to other plugins and runs its Claude actions on them for them ([Tasks between plugins](#tasks-between-plugins)); the install question says so. |
+| `keep-secrets` | `false` | API 0.12: the plugin's secrets stay when it is uninstalled, as its data does — for a key the data is encrypted with ([Secrets, timers and the system](#secrets-timers-and-the-system)). |
 
 ### Permissions
 
@@ -925,6 +926,9 @@ The user has the same without plugins: **Save Context…**, **Load Context…** 
 `secrets` keeps tokens and passwords apart from the plugin's files: Flux keeps them encrypted in a
 file only the user can read (`~/Library/Application Support/flux/secrets.bin`); only this plugin
 reads them, and they go when it is uninstalled. Keep a sign-in's tokens there, not in `storage`.
+A plugin's data stays when it is uninstalled; if the data can't be read without a secret — a key it
+is encrypted with — say `keep-secrets = true` at the top of the manifest (API 0.12), and the secrets
+stay with it.
 
 ```rust
 secrets::set("token", &token)?;
@@ -1152,6 +1156,10 @@ field and brings the chat forward; it is never sent, the user does that. Both ne
 
 **A question that stays.** `always-ask = true` on a tool with `write = true`: the user can't turn
 its question off, and automations aren't offered it.
+
+**Data that needs its key.** `keep-secrets = true` at the top of the manifest: when the plugin is
+uninstalled, its secrets stay with its data, so an encrypted notebook opens again after a new
+install.
 
 [`examples/window-playground`](../examples/window-playground) has all of it in three windows: a
 place to work in, a notebook, a list on the left.

@@ -308,8 +308,8 @@ fn check_api_09(raw: &RawManifest) -> Result<(), ManifestError> {
     Ok(())
 }
 
-/// The keys of API 0.12: `location = "window"` with its `width` and `height`, and `always-ask` on
-/// `[[tools]]` need `api = "0.12"` or later.
+/// The keys of API 0.12: `location = "window"` with its `width` and `height`, `always-ask` on
+/// `[[tools]]` and `keep-secrets` need `api = "0.12"` or later.
 fn check_api_12(raw: &RawManifest) -> Result<(), ManifestError> {
     let error = |message: String| Err(ManifestError(message));
     let needs = |what: &str| {
@@ -353,6 +353,9 @@ fn check_api_12(raw: &RawManifest) -> Result<(), ManifestError> {
                 tool.name
             ));
         }
+    }
+    if raw.keep_secrets && !new {
+        return needs("keep-secrets");
     }
     Ok(())
 }
@@ -696,6 +699,25 @@ always-ask = true
         assert!(!manifest.has_settings_page());
         let may_be_off = NOTES.replace("always-ask = true\n", "");
         assert!(Manifest::parse(&may_be_off).unwrap().has_settings_page());
+    }
+
+    #[test]
+    fn secrets_that_outlive_the_plugin_need_api_12() {
+        let error = NOTES
+            .replace("wasm = ", "keep-secrets = true\nwasm = ")
+            .split("[[tool-windows]]")
+            .next()
+            .map(|text| {
+                assert!(Manifest::parse(text).unwrap().keep_secrets);
+                Manifest::parse(&text.replace("0.12", "0.11"))
+                    .unwrap_err()
+                    .0
+            });
+        assert_eq!(
+            error.as_deref(),
+            Some("keep-secrets needs api = \"0.12\" or later")
+        );
+        assert!(!Manifest::parse(NOTES).unwrap().keep_secrets);
     }
 
     #[test]
