@@ -8,22 +8,26 @@ use flux_flow::{
     SandboxProfile,
 };
 use flux_plugin::automation::AutomationTarget;
-use gpui::{Bounds, Entity, FocusHandle, Pixels, ScrollHandle, Subscription, Task};
+use gpui::{Bounds, Entity, FocusHandle, Pixels, ScrollHandle, Size, Subscription, Task};
 
 use crate::ui::editor::{
     CanvasInteraction, CanvasNotice, CatalogCacheEntry, ConditionCombinator, ConditionRuleEditor,
-    InspectorTab, LeftTab, PanelGlide, ParamEditorField, PausePolicyChoice, PulseRightView,
-    PulseTab, UndoHistory,
+    InspectorTab, LeftTab, PanelGlide, ParamEditorField, PausePolicyChoice, PulseTab, UndoHistory,
 };
 use crate::view::ai_builder::AiBuilderMode;
 use crate::view::builder_chat::{self, BuilderChat};
 use crate::view::geometry::{CanvasCamera, Pt, Rect, WireCubic};
 use crate::view::{inspector, list_menu, targets};
+use flux_base::components::Segments;
 use flux_base::input::TextInput;
+use flux_base::input_dialog::InputDialog;
 use flux_base::prompt_input::PromptInput;
 
 /// The plugins' targets by plugin id (plugin API 0.9).
 type TargetsByPlugin = HashMap<String, Vec<AutomationTarget>>;
+
+/// The names of the fields a plugin's tool can't do without, by the plugin and the tool.
+type RequiredFields = HashMap<(String, String), Vec<String>>;
 
 /// Per-window Automations UI observing the app-wide [`FlowsModel`].
 ///
@@ -49,14 +53,31 @@ pub struct FlowsView {
     pub(in crate::ui) undo_histories: HashMap<FlowId, UndoHistory>,
     /// The menu of the right button over a row of «My automations».
     pub(in crate::ui) list_menu: Option<list_menu::ListMenu>,
+    /// The question for a flow's new name, while it is open.
+    pub(in crate::ui) rename_dialog: Option<(Entity<InputDialog>, Subscription)>,
     pub(in crate::ui::editor) canvas_notice: Option<CanvasNotice>,
     // Canvas camera, single-gesture interaction, and hit caches.
     pub(in crate::ui) camera: CanvasCamera,
     pub(in crate::ui::editor) needs_fit: bool,
+    /// The whole flow is in sight since it was last fitted: it stays so when the canvas changes
+    /// its size, until the user moves or zooms it.
+    pub(in crate::ui) auto_fit: bool,
+    /// The canvas was fitted or moved for the open right island: the flow takes the room back as
+    /// that closes.
+    pub(in crate::ui::editor) fit_beside_right: bool,
+    /// The canvas' size and the right island's openness at the last frame.
+    pub(in crate::ui::editor) seen_canvas: Size<Pixels>,
+    pub(in crate::ui::editor) seen_right: f32,
+    /// The frames left for the canvas to settle after the right island moved.
+    pub(in crate::ui::editor) right_settling: u8,
+    /// The block to bring into sight once the canvas has its final size.
+    pub(in crate::ui::editor) reveal: Option<NodeId>,
     pub(in crate::ui) interaction: Option<CanvasInteraction>,
     pub(in crate::ui) hovered_edge: Option<EdgeId>,
     pub(in crate::ui) hovered_wire_actions_rect: Rc<RefCell<Option<(EdgeId, Rect)>>>,
     pub(in crate::ui) viewport_bounds: Rc<Cell<Bounds<Pixels>>>,
+    /// The whole window's area, all the islands in it.
+    pub(in crate::ui) root_bounds: Rc<Cell<Bounds<Pixels>>>,
     pub(in crate::ui) measured_heights: Rc<RefCell<HashMap<NodeId, f32>>>,
     pub(in crate::ui) wire_hit_cache: Rc<RefCell<Vec<(EdgeId, WireCubic)>>>,
     pub(in crate::ui) node_hit_rects: Rc<RefCell<Vec<Rect>>>,
@@ -71,10 +92,24 @@ pub struct FlowsView {
     pub(in crate::ui) leaving_inspector_node: Option<NodeId>,
     pub(in crate::ui) pulse_open: bool,
     pub(in crate::ui) pulse_tab: PulseTab,
-    pub(in crate::ui) pulse_right_view: PulseRightView,
+    /// The height the Pulse was dragged to.
+    pub(in crate::ui) pulse_height: Option<f32>,
+    pub(in crate::ui) pulse_resizing: bool,
+    /// The run open in the Pulse, its steps under it.
+    pub(in crate::ui) open_run: Option<RunId>,
+    /// The list of what to fix in the flow, under the header.
+    pub(in crate::ui) issues_open: bool,
+    /// The required fields of the plugins' tools, by the generation of the plugins they are of.
+    pub(in crate::ui::editor) required_fields: RefCell<(u64, RequiredFields)>,
+    pub(in crate::ui) left_segments: Rc<Segments>,
+    pub(in crate::ui) inspector_segments: Rc<Segments>,
+    pub(in crate::ui) builder_segments: Rc<Segments>,
+    pub(in crate::ui) pulse_segments: Rc<Segments>,
     pub(in crate::ui::editor) left_glide: PanelGlide,
     pub(in crate::ui::editor) pulse_glide: PanelGlide,
-    pub(in crate::ui::editor) inspector_glide: PanelGlide,
+    pub(in crate::ui::editor) right_glide: PanelGlide,
+    /// The right island last held the builder's chat: what it shows while it slides out.
+    pub(in crate::ui) right_is_builder: bool,
     pub(in crate::ui) highlighted_run: Option<RunId>,
     pub(in crate::ui) picker_open: bool,
     pub(in crate::ui) picker_insert_edge: Option<EdgeId>,
@@ -92,8 +127,10 @@ pub struct FlowsView {
     /// Before a chat's first message: edit the open workflow or make a new one.
     pub(in crate::ui) ai_builder_mode: AiBuilderMode,
     /// The first message, in the panel's empty state.
-    pub(in crate::ui) ai_builder_input: Entity<TextInput>,
+    pub(in crate::ui) ai_builder_input: Entity<PromptInput>,
     pub(in crate::ui) ai_builder_error: Option<String>,
+    /// The agent chosen for the next chat; `None` — the default one.
+    pub(in crate::ui) builder_agent: Option<String>,
     /// One builder chat per workflow while Flux runs.
     pub(in crate::ui) builder_chats: HashMap<FlowId, BuilderChat>,
     /// The chat of a new workflow before its first version created it.
@@ -102,7 +139,6 @@ pub struct FlowsView {
     pub(in crate::ui) step_chat: Option<builder_chat::StepChat>,
     /// The panel shows `builder_new` (until the user selects a workflow).
     pub(in crate::ui) builder_show_new: bool,
-    pub(in crate::ui::editor) builder_glide: PanelGlide,
     pub(in crate::ui::editor) needs_canvas_focus: bool,
     pub(in crate::ui::editor) catalog_cache: RefCell<Option<CatalogCacheEntry>>,
     // Shared & per-node Inspector inputs (bound strictly to `selected_node` / Flow Settings).
@@ -182,7 +218,7 @@ pub struct FlowsView {
     pub(in crate::ui) fluxop_secondary_input: Entity<TextInput>,
     pub(in crate::ui) fluxop_bool_flag: bool,
     // Inline draft editors per pending approval id + their normalized initial text.
-    pub(in crate::ui) draft_edits: HashMap<String, Entity<TextInput>>,
+    pub(in crate::ui) draft_edits: HashMap<String, Entity<PromptInput>>,
     pub(in crate::ui::editor) draft_initial_texts: HashMap<String, String>,
     pub(in crate::ui::editor) _subs: Vec<Subscription>,
 }

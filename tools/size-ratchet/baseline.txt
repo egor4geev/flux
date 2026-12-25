@@ -124,7 +124,7 @@ fn	112	crates/flux-flows/src/model/ai_builder/implementations/validation.rs	test
 fn	256	crates/flux-flows/src/model/catalog/implementations/blocks.rs	collect_block_catalog
 fn	241	crates/flux-flows/src/model/catalog/implementations/catalog_template.rs	CatalogTemplate::instantiate
 fn	207	crates/flux-flows/src/model/geometry/implementations/layout.rs	auto_layout_flow
-file	1609	crates/flux-flows/src/model/service/implementations/flows_model.rs
+file	1557	crates/flux-flows/src/model/service/implementations/flows_model.rs
 fn	154	crates/flux-flows/src/model/service/implementations/flows_model.rs	FlowsModel::on_flow_session_event
 fn	255	crates/flux-flows/src/model/service/implementations/flows_model.rs	FlowsModel::on_trace_event
 fn	221	crates/flux-flows/src/model/service/implementations/flows_model.rs	FlowsModel::start_agent_run
@@ -133,52 +133,13 @@ fn	160	crates/flux-flows/src/model/templates/implementations/creation.rs	build_t
 fn	174	crates/flux-flows/src/model/templates/implementations/creation.rs	build_tracker_summon
 fn	112	crates/flux-flows/src/services/host/implementations/flow_agent_runner.rs	<FlowAgentRunner as AgentRunner>::run
 fn	105	crates/flux-flows/src/services/host/implementations/flow_flux_ops.rs	tests::flow_flux_ops_creates_checks_and_cleans_up_worktree_safely
-fn	139	crates/flux-flows/src/ui/builder_chat/implementations/flows_view.rs	FlowsView::start_builder_chat
-file	2354	crates/flux-flows/src/ui/canvas/implementations/flows_view.rs
-fn	142	crates/flux-flows/src/ui/canvas/implementations/flows_view.rs	FlowsView::on_view_mouse_move
-fn	469	crates/flux-flows/src/ui/canvas/implementations/flows_view.rs	FlowsView::render_canvas_stage
-fn	186	crates/flux-flows/src/ui/canvas/implementations/flows_view.rs	FlowsView::render_empty_canvas_card
-fn	480	crates/flux-flows/src/ui/canvas/implementations/flows_view.rs	FlowsView::render_node_card
-fn	265	crates/flux-flows/src/ui/canvas/implementations/flows_view.rs	FlowsView::render_node_chips
-fn	129	crates/flux-flows/src/ui/canvas/implementations/flows_view.rs	FlowsView::render_quota_node_widget
-fn	205	crates/flux-flows/src/ui/canvas/implementations/scene.rs	paint_canvas_scene
-file	3260	crates/flux-flows/src/ui/editor/implementations/flows_view.rs
-fn	283	crates/flux-flows/src/ui/editor/implementations/flows_view.rs	<FlowsView as Render>::render
-fn	260	crates/flux-flows/src/ui/editor/implementations/flows_view.rs	FlowsView::build_updated_flow
-fn	203	crates/flux-flows/src/ui/editor/implementations/flows_view.rs	FlowsView::load_selected_node_into_inspector
-fn	241	crates/flux-flows/src/ui/editor/implementations/flows_view.rs	FlowsView::new
-fn	120	crates/flux-flows/src/ui/editor/implementations/flows_view.rs	FlowsView::resolve_trace
-file	3074	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs
-fn	426	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_agent_inspector
-fn	102	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_approval_trust_section
-fn	179	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_flow_settings_body
-fn	190	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_flux_op_inspector
-fn	275	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_guard_inspector
-fn	125	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_model_effort
-fn	176	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_node_data_tab
-fn	129	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_node_settings_tab
-fn	121	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_plugin_action_inspector
-fn	296	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_project_groups_section
-fn	142	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_quota_inspector
-fn	164	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_timer_trigger_inspector
-fn	172	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_trigger_inspector
-file	3167	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs
-fn	170	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_approvals_list
-fn	223	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_block_picker
-fn	123	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_blocks_catalog_body
-fn	289	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_bottom_dock
-fn	192	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_builder_empty_state
-fn	123	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_builder_panel
-fn	189	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_floating_approval_toast
-fn	276	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_flows_list_body
-fn	113	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_left_overlay
-fn	103	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_left_quota_footer
-fn	230	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_pulse_sheet
-fn	137	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_pulse_split_body
-fn	187	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_queue_digest_list
-fn	157	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_runs_list
-fn	189	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_top_right_hud
-fn	202	crates/flux-flows/src/ui/targets/implementations/flows_view.rs	FlowsView::render_target_picker
+fn	137	crates/flux-flows/src/ui/builder_chat/implementations/flows_view.rs	FlowsView::start_builder_chat
+fn	118	crates/flux-flows/src/ui/canvas/implementations/interactions.rs	FlowsView::on_view_mouse_move
+fn	231	crates/flux-flows/src/ui/editor/implementations/flows_view.rs	FlowsView::new
+fn	203	crates/flux-flows/src/ui/editor/implementations/form_loading.rs	FlowsView::load_selected_node_into_inspector
+fn	260	crates/flux-flows/src/ui/editor/implementations/form_saving.rs	FlowsView::build_updated_flow
+fn	120	crates/flux-flows/src/ui/editor/implementations/rendering.rs	<FlowsView as Render>::render
+fn	120	crates/flux-flows/src/ui/editor/implementations/run_trace.rs	FlowsView::resolve_trace
 file	1427	crates/flux-git-store/src/model/store/implementations/git_store.rs
 fn	105	crates/flux-git-ui/src/ui/stash/implementations/stash_panel.rs	<StashPanel as Render>::render
 fn	114	crates/flux-git/src/services/log/implementations/query.rs	tests::the_log_shows_every_branch_and_filters

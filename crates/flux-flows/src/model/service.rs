@@ -34,6 +34,7 @@ mod structs {
 /// Methods, trait implementations and free functions.
 mod implementations {
     pub(super) mod approvals;
+    mod dry_runs;
     pub(super) mod flows_model;
     mod global_flows;
     pub(super) mod host;

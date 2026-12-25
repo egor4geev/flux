@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc::Sender;
 
 use flux_plugin::automation::{self as plugin_auto, AutomationCall, AutomationReply};
@@ -69,7 +69,7 @@ pub fn init(cx: &mut App) {
             snapshot: FlowsModel::empty_snapshot(),
             recent_runs: Vec::new(),
             dry_runs: HashMap::new(),
-            dry_run_busy: HashSet::new(),
+            dry_run_busy: HashMap::new(),
             live_traces: HashMap::new(),
             run_io_cache: VecDeque::new(),
             last_error: None,

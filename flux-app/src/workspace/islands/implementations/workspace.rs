@@ -333,7 +333,7 @@ impl Workspace {
         look: IslandLook,
         window: &mut Window,
     ) -> (Option<AnyElement>, Option<AnyElement>) {
-        let IslandLook { ui, style, gap, .. } = look;
+        let IslandLook { gap, .. } = look;
         let flows_visibility = self.flows_visibility();
         let switching_flows = self.flows_transition.is_some_and(|(since, _)| {
             crate::base::motion::running(since, crate::base::motion::FADE)
@@ -360,11 +360,8 @@ impl Workspace {
             }
         });
         let flows_island = (self.flows_open || switching_flows).then(|| {
-            let layer = ui::island(ui, style)
-                .absolute()
-                .inset_0()
-                .overflow_hidden()
-                .children(self.flows_view.clone());
+            // The view brings its own islands.
+            let layer = div().absolute().inset_0().children(self.flows_view.clone());
             let layer = crate::base::motion::Appear::fade()
                 .scale(0.985)
                 .style(layer, flows_visibility);

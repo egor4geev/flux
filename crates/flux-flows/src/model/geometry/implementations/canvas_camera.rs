@@ -1,14 +1,14 @@
 use crate::model::geometry::{CanvasCamera, Pt, Rect, ViewportInsets};
 
-pub(crate) const ZOOM_MIN: f32 = 0.35;
+pub(crate) const ZOOM_MIN: f32 = 0.30;
 
 pub(crate) const ZOOM_MAX: f32 = 1.75;
 
 pub(crate) const ZOOM_STEP: f32 = 1.12;
 
-pub(crate) const FIT_MAX_ZOOM: f32 = 0.98;
+pub(crate) const FIT_MAX_ZOOM: f32 = 1.0;
 
-pub(crate) const FIT_MIN_ZOOM: f32 = 0.40;
+pub(crate) const FIT_MIN_ZOOM: f32 = 0.30;
 
 impl Default for CanvasCamera {
     fn default() -> Self {
@@ -51,6 +51,24 @@ impl CanvasCamera {
         self.pan_x = anchor_screen.x - (anchor_screen.x - self.pan_x) * ratio;
         self.pan_y = anchor_screen.y - (anchor_screen.y - self.pan_y) * ratio;
         self.zoom = clamped;
+    }
+
+    /// How far to move the picture so that `block`, in screen pixels, is inside a canvas of this
+    /// size with some air around it. A block larger than the canvas shows its beginning.
+    pub fn shift_into(self, block: Rect, width: f32, height: f32) -> Pt {
+        let axis = |start: f32, end: f32, room: f32| {
+            if start < 12. || end - start > room - 24. {
+                if start == 24. { 0. } else { 24. - start }
+            } else if end > room - 12. {
+                room - 24. - end
+            } else {
+                0.
+            }
+        };
+        Pt::new(
+            axis(block.min_x, block.max_x, width),
+            axis(block.min_y, block.max_y, height),
+        )
     }
 
     /// Centers and scales `content` inside `(viewport_w, viewport_h)` respecting open panels.
@@ -124,5 +142,17 @@ mod tests {
         assert!(screen.max_x <= 1400.0 - insets.right + 1.0);
         assert!(screen.min_y >= insets.top - 1.0);
         assert!(screen.max_y <= 820.0 - insets.bottom + 1.0);
+    }
+
+    #[test]
+    fn a_block_out_of_sight_is_brought_in_by_the_least_move() {
+        let camera = CanvasCamera::default();
+        let shift =
+            |x: f32, y: f32| camera.shift_into(Rect::from_xywh(x, y, 200., 100.), 600., 400.);
+        assert_eq!(shift(50., 50.), Pt::new(0., 0.));
+        assert_eq!(shift(500., 50.), Pt::new(-124., 0.));
+        assert_eq!(shift(-80., -10.), Pt::new(104., 34.));
+        let huge = camera.shift_into(Rect::from_xywh(-300., 50., 900., 100.), 600., 400.);
+        assert_eq!(huge, Pt::new(324., 0.));
     }
 }

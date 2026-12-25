@@ -18,6 +18,8 @@ mod structs {
 /// Methods, trait implementations and free functions.
 mod implementations {
     pub(super) mod flows_view;
+    mod panels;
+    mod zone_overlay;
 }
 
 pub(in crate::ui) use crate::model::groups::zone_title_size;

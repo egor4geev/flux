@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 #[cfg(feature = "scenario")]
 use flux_agent::AgentId;
@@ -10,9 +10,9 @@ use flux_agent::{ImageAttachment, ModeRole, SessionStartOptions, UserInput, find
 #[cfg(feature = "scenario")]
 use flux_flow::TriggerEvent;
 use flux_flow::{
-    AgentRunRequest, AgentRunResult, ApprovalResolution, ApprovalSummary, DryRunOptions,
-    DryRunReport, EngineSnapshot, Flow, FlowEngine, FlowId, FlowNotification, FlowService, NodeId,
-    ProjectGroup, RegionVerdict, RunId, RunIoSnapshot, RunLogEntry, RunStatus, TraceEvent,
+    AgentRunRequest, AgentRunResult, ApprovalResolution, ApprovalSummary, DryRunReport,
+    EngineSnapshot, Flow, FlowEngine, FlowId, FlowNotification, FlowService, NodeId, ProjectGroup,
+    RegionVerdict, RunId, RunIoSnapshot, RunLogEntry, RunStatus, TraceEvent,
 };
 use flux_plugin::api::events::Event as PluginEvent;
 use flux_plugin::automation::{
@@ -37,7 +37,6 @@ use crate::model::service::{
     sync_plugin_subscriptions, to_flow_event, to_plugin_approval, watcher_replay_events,
 };
 use crate::services::runs;
-use crate::templates::synthetic_event_for_flow;
 use flux_agents::ReadyAgents;
 use flux_agents::session::{AgentSession, FlowSessionPolicy, SessionEvent};
 use flux_base::i18n::{tr, trf};
@@ -116,10 +115,6 @@ impl FlowsModel {
 
     pub fn last_dry_run(&self, flow_id: &FlowId) -> Option<&DryRunReport> {
         self.dry_runs.get(flow_id)
-    }
-
-    pub fn is_dry_run_busy(&self, flow_id: &FlowId) -> bool {
-        self.dry_run_busy.contains(flow_id)
     }
 
     pub(crate) fn live_trace(&self, flow_id: &FlowId) -> Option<&LiveFlowTrace> {
@@ -313,53 +308,6 @@ impl FlowsModel {
             let _ = this.update(cx, |this, cx| {
                 this.snapshot = snapshot;
                 plugin_auto::broadcast(AutomationEvent::Changed);
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    pub fn run_dry_run(&mut self, flow_id: FlowId, sample_text: String, cx: &mut Context<Self>) {
-        let Some(service) = &self.service else {
-            return;
-        };
-        let Some(flow) = self
-            .snapshot
-            .flows
-            .iter()
-            .find(|f| f.id == flow_id)
-            .cloned()
-        else {
-            return;
-        };
-        if !self.dry_run_busy.insert(flow_id.clone()) {
-            return;
-        }
-        let now_unix = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs());
-        let event = synthetic_event_for_flow(&flow, &sample_text, now_unix);
-        let (tx, rx) = std::sync::mpsc::channel();
-        service.post_dry_run(flow_id.clone(), event, DryRunOptions::default(), tx);
-        cx.notify();
-
-        let wait = cx.background_spawn(async move { rx.recv().ok() });
-        cx.spawn(async move |this, cx| {
-            let outcome = wait.await;
-            let _ = this.update(cx, |this, cx| {
-                this.dry_run_busy.remove(&flow_id);
-                match outcome {
-                    Some(Ok(report)) => {
-                        this.last_error = None;
-                        this.dry_runs.insert(flow_id, report);
-                    }
-                    Some(Err(err)) => {
-                        this.last_error = Some(err);
-                    }
-                    None => {
-                        this.last_error = Some(tr("Dry run aborted.").to_string());
-                    }
-                }
                 cx.notify();
             });
         })

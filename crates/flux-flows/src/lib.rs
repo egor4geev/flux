@@ -7,14 +7,16 @@
 /// What the automations domain exposes to the workspace: window hooks.
 pub mod api;
 /// The service and decisions without a window: the flows model, model classes, run summaries, templates, the AI
-/// builder, the block catalog, editor logic, canvas geometry, groups, zones, host commands, mirrors and plugin targets.
+/// builder, the block catalog, editor logic, canvas geometry, groups, zones, host commands, mirrors, plugin targets, issues of a flow and the lines of the flows' list.
 mod model {
     pub(crate) mod ai_builder;
     pub(crate) mod catalog;
     pub(crate) mod editor;
+    pub(crate) mod flow_list;
     pub(crate) mod geometry;
     pub(crate) mod groups;
     pub(crate) mod host;
+    pub(crate) mod issues;
     pub(crate) mod model_classes;
     pub(crate) mod service;
     pub(crate) mod summary;
@@ -66,18 +68,9 @@ pub(crate) mod host {
     };
 }
 
-/// Full-bleed visual Automations workspace on GPUI (ADR-045, Parts 3a & 3b — Viewing & Editing).
-///
-/// Composition matching the approved design spec (`zen-studio.html`, `Design System.md`):
-/// - Full-bleed interactive node canvas (`canvas_view.rs`, `geometry.rs`) with pan/zoom/pinch,
-///   node dragging, port-to-port wire drawing with cycle protection, mid-wire `+` insert and `×`
-///   disconnect on hover, and auto-layout ("Align").
-/// - Unified block catalog (`catalog.rs`) powering drag-and-drop / click-to-add from the left
-///   sidebar "Blocks" tab and the centered `+ Block` / mid-wire `+` block picker modal.
-/// - Right slide-in Inspector (`inspector.rs`) bound strictly to the selected node with full
-///   editors for Fast AI Router branches, Quiet Hours & `Guard.condition` rules, `FluxOp::Notify`,
-///   plugin tool/trigger JSON-schema parameters, live Data (I/O), and Duplicate / Delete actions.
-/// - Per-flow Undo/Redo (`⌘Z` / `⇧⌘Z`), grounded bottom Pulse ("Пульт"), and floating dock.
+/// The Automations window (⇧⌘2): the list of the flows or of the blocks on the left, the canvas with
+/// its header and dock in the middle, the settings of what is selected or the builder's chat on the
+/// right, the Pulse with the runs, the drafts and the queue below.
 pub mod view {
     #[cfg(feature = "scenario")]
     pub use super::model::editor::now_unix_secs;
