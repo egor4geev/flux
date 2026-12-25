@@ -2,6 +2,9 @@
 
 pub(in crate::ui::view) const ROW_INSET: f32 = 6.;
 
+/// Around the words of a button that opens a menu and has no frame.
+pub(in crate::ui::view) const MENU_PADDING: f32 = 8.;
+
 pub(in crate::ui::view) const CHEVRON_WIDTH: f32 = 16.;
 
 pub(in crate::ui::view) const CHEVRON_SIZE: f32 = 12.;

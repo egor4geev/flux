@@ -6,7 +6,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, Context, div, px};
 
 use crate::base::theme::{self, Theme};
-use crate::ui::view::{Chrome, Parent, PluginView, TEXT_SIZE, styled, tone_color};
+use crate::ui::view::{Chrome, Parent, PluginView, TEXT_SIZE, status_dot, styled, tone_color};
 
 impl PluginView {
     pub(in crate::ui::view) fn render_text(
@@ -62,13 +62,7 @@ impl PluginView {
         let before = match look {
             Some(Look::Status) => {
                 let tone = spans.first().map_or(Tone::Muted, |span| span.tone);
-                Some(
-                    div()
-                        .flex_none()
-                        .size(px(7.))
-                        .rounded_full()
-                        .bg(tone_color(tone, ui)),
-                )
+                Some(status_dot(tone_color(tone, ui)))
             }
             _ => self.style_icon(index, 14., ui.text_muted, ui),
         };

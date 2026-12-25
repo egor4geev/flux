@@ -47,7 +47,7 @@ impl PluginView {
                 .children(
                     buttons
                         .iter()
-                        .map(|(id, spec)| self.render_chip(id, spec, ui, cx)),
+                        .map(|(id, spec)| self.render_chip(id, spec, false, ui, cx)),
                 )
                 .into_any_element(),
             _ => div()
@@ -109,11 +109,13 @@ impl PluginView {
             .into_any_element()
     }
 
-    /// A small filter; an icon alone — a button beside them.
-    fn render_chip(
+    /// A small filter; an icon alone — a button beside them. One that stands alone (a button of
+    /// `Look::Chips`) is `framed`, as the buttons of its strip.
+    pub(in crate::ui::view) fn render_chip(
         &self,
         id: &str,
         spec: &ButtonSpec,
+        framed: bool,
         ui: UiColors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -123,6 +125,16 @@ impl PluginView {
             .h(px(25.))
             .px(px(if spec.label.is_some() { 9. } else { 6. }))
             .rounded(px(ui::RADIUS_SM))
+            .when(framed, |chip| {
+                let border = match on {
+                    true => UiColors::tint(ui.accent, 0.32),
+                    false => ui.input_border,
+                };
+                chip.h(px(ui::ICON_BUTTON_SIZE))
+                    .border_1()
+                    .border_color(border)
+                    .bg(ui.input_background)
+            })
             .map(|chip| match on {
                 true => chip.bg(ui.accent_soft).font_weight(FontWeight::MEDIUM),
                 false => chip.hover(move |style| style.bg(ui.hover).text_color(ui.foreground)),

@@ -72,6 +72,7 @@ mod implementations {
     pub(super) mod sizes;
     pub(super) mod styling;
     mod texts;
+    mod tickets;
     pub(super) mod viewport;
     mod walk;
     pub(super) mod wrapped_rows;
@@ -92,19 +93,19 @@ use implementations::bindings::{CONTEXT, FIELD_CONTEXT, LINES_CONTEXT};
 use implementations::containers::BLOCK_GAP;
 use implementations::controls::{
     count_pill, empty_state, fitting_tags, indent_guides, mention_mark, resize_handle,
-    selection_colors, tag_badge, text_button_with_icon,
+    selection_colors, status_dot, tag_badge, text_button_with_icon,
 };
 use implementations::measurement::{cut_spans, cut_to};
-use implementations::parts::is_whole;
+use implementations::parts::{PAGE_SIDE, is_whole};
 use implementations::rows::ROW_GROUP;
 use implementations::sizes::{
-    CHEVRON_SIZE, CHEVRON_WIDTH, CONTENT_INSET, DIALOG_PADDING, PART_INSET, ROW_INSET,
-    SETTINGS_ROW_GAP, TEXT_SIZE,
+    CHEVRON_SIZE, CHEVRON_WIDTH, CONTENT_INSET, DIALOG_PADDING, MENU_PADDING, PART_INSET,
+    ROW_INSET, SETTINGS_ROW_GAP, TEXT_SIZE,
 };
 use implementations::styling::styled;
 pub(crate) use implementations::styling::tone_color;
 use implementations::viewport::{own_axis_only, record_area};
-use implementations::wrapped_rows::heading;
+use implementations::wrapped_rows::{heading, quiet, small, tag_color};
 use structs::dragged_edge::DraggedEdge;
 use structs::field::Field;
 pub(crate) use structs::header_tools::HeaderTools;

@@ -180,13 +180,9 @@ impl PluginView {
     pub(in crate::ui::view) fn rows_look(&self, tree: &TreeState) -> RowsLook {
         // A card's line of tags has the list's width less the insets — as of the last frame;
         // before the first one every tag is drawn (and clipped).
-        let list = match tree.wrapped {
-            true => tree.list.viewport_bounds(),
-            false => tree.scroll.0.borrow().base_handle.bounds(),
-        };
-        let width = f32::from(list.size.width);
+        let width = f32::from(tree.scroll.0.borrow().base_handle.bounds().size.width);
         RowsLook {
-            height: (!tree.wrapped).then(|| tree.row_height()),
+            height: tree.row_height(),
             actions: tree.has_actions,
             tags_width: (width > 0.).then_some(width - 2. * (ROW_INSET + CARD_PADDING_X + 1.)),
         }
@@ -699,7 +695,8 @@ impl PluginView {
 
     /// A row of a tree of cards (a board's column): the icon, the label and the badge, the
     /// subtitle under them (two lines at most), the detail — on a card of a fixed height, with a gap
-    /// under it. Selection, hover and clicks are those of a list row.
+    /// under it. Selection, hover and clicks are those of a list row. A board of API 0.12 draws its
+    /// cards as tickets ([`Self::render_ticket`]).
     #[allow(clippy::too_many_arguments)]
     pub(in crate::ui::view) fn render_tree_card(
         &self,
@@ -761,15 +758,10 @@ impl PluginView {
                     .clone()
                     .map(|badge| ui::badge(single_line(&badge), ui.text_muted)),
             );
-        // A card as tall as its texts shows more of them.
-        let lines = if look.height.is_some() { 2 } else { 4 };
         // The id lets the hover's backdrop fade.
         let card = div()
             .id("plugin-tree-card")
-            .map(|card| match look.height {
-                Some(_) => card.size_full(),
-                None => card.w_full(),
-            })
+            .size_full()
             .overflow_hidden()
             .flex()
             .flex_col()
@@ -779,7 +771,7 @@ impl PluginView {
             .border_1()
             .text_size(px(TEXT_SIZE))
             .child(first_line)
-            .children(card_subtitle(row, lines, selected, ui))
+            .children(card_subtitle(row, selected, ui))
             // One line of tags: the ones that fit, then "+N" for the rest.
             .when(!row.tags.is_empty(), |card| {
                 let shown = fitting_tags(&row.tags, look.tags_width, window);
@@ -841,7 +833,7 @@ impl PluginView {
             .on_children_prepainted(self.record_row(tree_id, &row.key))
             .id(("plugin-tree-row", index))
             .group(ROW_GROUP)
-            .when_some(look.height, |row, height| row.h(px(height)))
+            .h(px(look.height))
             .w_full()
             .px(px(ROW_INSET))
             .pb(px(CARD_GAP))
@@ -878,15 +870,15 @@ fn unread_pill(row: &TreeRow, ui: UiColors) -> Option<Div> {
         .map(|badge| pill.child(single_line(badge)))
 }
 
-/// The name of a card's task, `lines` lines at most.
-fn card_subtitle(row: &TreeRow, lines: usize, selected: bool, ui: UiColors) -> Option<Div> {
+/// The name of a card's task, two lines at most.
+fn card_subtitle(row: &TreeRow, selected: bool, ui: UiColors) -> Option<Div> {
     let subtitle = row.subtitle.as_ref()?;
     let name = div()
         .flex_none()
         .mt(px(4.))
         .min_w_0()
         .line_height(px(CARD_SUBTITLE_LINE))
-        .line_clamp(lines)
+        .line_clamp(2)
         .text_ellipsis()
         .text_color(ui.foreground)
         .child(styled(subtitle, ui, selected, false));

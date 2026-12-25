@@ -21,6 +21,9 @@ use crate::ui::view::{
 /// A multi-line field grows with its text up to this many rows, then scrolls.
 const MAX_FIELD_ROWS: usize = 6;
 
+/// So many of the last typed texts are remembered until the plugin answers.
+const HEARD: usize = 64;
+
 impl PluginView {
     pub(in crate::ui::view) fn sync_field(
         &mut self,
@@ -41,6 +44,9 @@ impl PluginView {
         if let Some(field) = self.fields.get_mut(id) {
             if field.plugin_text != spec.text {
                 field.plugin_text = spec.text.clone();
+                if answers_typing(&mut field.heard, &spec.text) {
+                    return;
+                }
                 field.echo = Some(spec.text.clone());
                 field.input.set_text(&spec.text, cx);
             }
@@ -92,6 +98,7 @@ impl PluginView {
                 secret: spec.secret,
                 plugin_text: spec.text.clone(),
                 echo: Some(spec.text.clone()),
+                heard: Vec::new(),
                 _subscription: subscription,
             },
         );
@@ -105,6 +112,10 @@ impl PluginView {
         if field.echo.take().is_some_and(|echo| echo == text) {
             return;
         }
+        if field.heard.len() == HEARD {
+            field.heard.remove(0);
+        }
+        field.heard.push(text.clone());
         self.emit(element, UiEvent::Changed(text), cx);
     }
 
@@ -318,5 +329,38 @@ impl PluginView {
             .child(input.clone());
         let ring = ElementId::Name(format!("plugin-lines-focus-{id}").into());
         ui::focus_field(field, ring, focused, ui).into_any_element()
+    }
+}
+
+/// The plugin's `text` is one the user typed a moment ago (it draws its view for each letter, while
+/// the next ones come): nothing to put into the field. An empty one empties it — a message is sent.
+fn answers_typing(heard: &mut Vec<String>, text: &str) -> bool {
+    match heard.iter().position(|typed| typed == text) {
+        Some(at) if !text.is_empty() => {
+            heard.drain(..=at);
+            true
+        }
+        _ => {
+            heard.clear();
+            false
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::answers_typing;
+
+    #[test]
+    fn a_late_answer_leaves_what_is_typed() {
+        let mut heard = ["f", "fl", "flu"].map(String::from).to_vec();
+        assert!(answers_typing(&mut heard, "f"));
+        assert!(answers_typing(&mut heard, "flu"));
+        assert!(heard.is_empty());
+        // The plugin's own text, and the empty one after a message is sent.
+        heard.push("flu".into());
+        assert!(!answers_typing(&mut heard, "other"));
+        let mut heard = ["", "a"].map(String::from).to_vec();
+        assert!(!answers_typing(&mut heard, ""));
     }
 }

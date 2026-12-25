@@ -91,10 +91,9 @@ impl PluginView {
             self.focus_handle.is_focused(window) && self.active_tree.as_deref() == Some(tree_id);
         let motion = self.row_motion(tree, index, visible, window);
         if tree.cards {
-            let look = self.rows_look(tree);
-            return Some(self.render_tree_card(
-                tree_id, index, visible, row, selected, motion, focused, look, window, ui, cx,
-            ));
+            return Some(
+                self.render_ticket(tree_id, index, row, selected, focused, motion, window, cx),
+            );
         }
         let content = match (visible.has_children, &row.subtitle) {
             (true, _) => self.file_row(tree_id, index, row, motion, ui, cx),
@@ -320,6 +319,10 @@ pub(in crate::ui::view) fn heading(
     index: usize,
     ui: UiColors,
 ) -> AnyElement {
+    let mut name = quiet(row);
+    for span in &mut name {
+        span.bold = true;
+    }
     div()
         .w_full()
         .pt(px(if index == 0 { 4. } else { 11. }))
@@ -335,8 +338,7 @@ pub(in crate::ui::view) fn heading(
             div()
                 .min_w_0()
                 .truncate()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(styled(&quiet(row), ui, false, true)),
+                .child(styled(&name, ui, false, true)),
         )
         .child(
             row.badge
@@ -347,7 +349,7 @@ pub(in crate::ui::view) fn heading(
 }
 
 /// The row's label in the color of a small text, unless the plugin colored it.
-fn quiet(row: &TreeRow) -> Vec<flux_plugin::api::ui::Span> {
+pub(in crate::ui::view) fn quiet(row: &TreeRow) -> Vec<flux_plugin::api::ui::Span> {
     let mut spans = row.label.clone();
     for span in &mut spans {
         if span.tone == Tone::Normal {
@@ -370,11 +372,11 @@ fn name_lines(name: gpui::StyledText, ui: UiColors) -> Div {
         .child(name)
 }
 
-fn small(color: gpui::Hsla) -> Div {
+pub(in crate::ui::view) fn small(color: gpui::Hsla) -> Div {
     div().flex_none().text_size(px(SMALL)).text_color(color)
 }
 
-fn tag_color(tag: &BadgeSpec, ui: UiColors) -> gpui::Hsla {
+pub(in crate::ui::view) fn tag_color(tag: &BadgeSpec, ui: UiColors) -> gpui::Hsla {
     match tag.tone {
         Tone::Normal => ui.text_muted,
         tone => tone_color(tone, ui),

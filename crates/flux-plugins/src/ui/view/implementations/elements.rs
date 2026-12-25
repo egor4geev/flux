@@ -306,7 +306,14 @@ impl PluginView {
             },
             Look::Segments if parent == Parent::Strip => div().flex_1().min_w_0().flex().flex_col(),
             Look::Segments if row => div().flex_none(),
-            Look::Segments => inset(line()).items_start(),
+            // Another section of the page begins with it.
+            Look::Segments => line()
+                .items_start()
+                .when(parent.insets(), |block| block.px(px(self.content_inset())))
+                .when(!self.is_first(index), |block| block.pt(px(8.)).pb(px(4.))),
+            Look::Chips if row && matches!(element.kind, ElementKind::Button(_)) => {
+                div().flex_none()
+            }
             Look::Chips if row => div().flex_1().min_w_0(),
             Look::Chips => inset(line()),
             Look::Bar | Look::Footer if matches!(element.kind, ElementKind::Row) => inset(line()),
@@ -386,7 +393,8 @@ impl PluginView {
                     | ElementKind::Badge(_)
                     | ElementKind::Row
             )
-            && !(matches!(element.kind, ElementKind::Row) && self.holds_whole(element));
+            && !(matches!(element.kind, ElementKind::Row)
+                && (self.holds_whole(element) || (self.has_cards(index) && self.to_the_edges())));
         // A flex column: the element stretches across (percentages inside a plain block
         // resolve to nothing); buttons and checkboxes keep their own width.
         let keeps_width = matches!(
@@ -411,6 +419,18 @@ impl PluginView {
             true => block.flex_1().min_h_0(),
             false => block.flex_none(),
         }
+    }
+
+    /// The view has strips, sides or a page: they go to the edges of a tab.
+    pub(in crate::ui::view) fn to_the_edges(&self) -> bool {
+        self.view.as_ref().is_some_and(|view| {
+            self.look(0).is_some_and(is_whole)
+                || self.has_strips(&view.elements)
+                || view
+                    .elements
+                    .first()
+                    .is_some_and(|root| self.holds_whole(root))
+        })
     }
 
     /// Sides or a page stand in it: they go to its edges.

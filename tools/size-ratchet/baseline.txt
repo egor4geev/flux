@@ -190,8 +190,7 @@ fn	154	crates/flux-plugins/src/ui/conversation/view/implementations/conversation
 fn	124	crates/flux-plugins/src/ui/conversation/view/implementations/pictures.rs	render_picture
 fn	147	crates/flux-plugins/src/ui/manager/implementations/contributions.rs	contribution_sections
 fn	167	crates/flux-plugins/src/ui/view/implementations/plugin_view.rs	<PluginView as Render>::render
-fn	106	crates/flux-plugins/src/ui/view/implementations/properties.rs	PluginView::render_properties
-fn	150	crates/flux-plugins/src/ui/view/implementations/rows.rs	PluginView::render_tree_card
+fn	145	crates/flux-plugins/src/ui/view/implementations/rows.rs	PluginView::render_tree_card
 fn	186	crates/flux-plugins/src/ui/view/implementations/rows.rs	PluginView::render_tree_row
 fn	196	crates/flux-plugins/src/ui/view/implementations/rows.rs	PluginView::render_two_line_row
 fn	198	crates/flux-syntax/src/model/injection/implementations/injector.rs	Injector::inject

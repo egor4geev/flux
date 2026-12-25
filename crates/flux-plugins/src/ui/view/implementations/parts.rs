@@ -15,7 +15,7 @@ use crate::ui::view::{BLOCK_GAP, Chrome, DIALOG_PADDING, Parent, Place, PluginVi
 /// A page's distances: from its edges and between its blocks.
 const PAGE_TOP: f32 = 24.;
 
-const PAGE_SIDE: f32 = 26.;
+pub(in crate::ui::view) const PAGE_SIDE: f32 = 26.;
 
 const PAGE_BOTTOM: f32 = 34.;
 
@@ -138,6 +138,8 @@ impl PluginView {
             .iter()
             .map(|&child| self.render_element(walk, child as usize, Parent::Column, window, cx))
             .collect();
+        let under_line =
+            place == Place::Window && !head.is_empty() && self.starts_with_words(elements, body);
         let foot: Vec<AnyElement> = foot
             .iter()
             .map(|&child| self.render_foot(walk, child as usize, place, window, cx))
@@ -153,6 +155,8 @@ impl PluginView {
             .flex_col()
             .when(!ends_itself, |body| body.gap(px(BLOCK_GAP)).pb_3())
             .when(place == Place::Dialog, |body| body.px(px(DIALOG_PADDING)))
+            // Words right under the line of a strip keep away from it.
+            .when(under_line, |body| body.pt(px(9.)))
             .map(|body| match (natural, fills) {
                 (true, _) => body
                     .flex_shrink()
@@ -174,6 +178,19 @@ impl PluginView {
             .children(head)
             .child(body)
             .children(foot)
+    }
+
+    /// The first of `body` is a text or a line of them, neither a board nor sides.
+    fn starts_with_words(&self, elements: &[Element], body: &[u32]) -> bool {
+        let Some(&first) = body.first() else {
+            return false;
+        };
+        let first = first as usize;
+        elements.get(first).is_some_and(|element| {
+            matches!(element.kind, ElementKind::Text(_) | ElementKind::Row)
+                && !self.has_cards(first)
+                && !self.holds_whole(element)
+        })
     }
 
     /// A strip under the header: a search, a choice, a toolbar.
@@ -370,9 +387,10 @@ impl PluginView {
                         // is as narrow as a letter once a text in it wraps.
                         div().w_full().max_w(px(width)).mx_auto().child(
                             div()
-                                .w_full()
                                 .flex()
                                 .flex_col()
+                                // Narrower than the limit, a block doesn't stretch.
+                                .items_center()
                                 .gap(px(7.))
                                 .children(
                                     self.style_icon(index, 25., ui.text_soft, ui).map(|icon| {

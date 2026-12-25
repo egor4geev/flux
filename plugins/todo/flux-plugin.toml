@@ -19,11 +19,12 @@ id = "refresh"
 title = "Refresh TODO"
 category = "TODO"
 
-# No default key: JetBrains IDEs have none for TODO (⌘6 is Problems there).
+# No default key: ⌘6 is Problems.
 [[tool-windows]]
 id = "todo"
 title = "TODO"
 icon = "icons/todo.svg"
+location = "left"
 
 [[settings]]
 key = "patterns"

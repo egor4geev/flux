@@ -1118,9 +1118,12 @@ builders of `view` make them, and Flux draws them as in its own windows, in ever
 | `search_field`, `name_field`, `paper` | A search with ×; a page's title and its text to edit, without frames. |
 
 - `Element::look`, `icon` and `width` set the same on any element: an icon before a text or over a
-  `middle`, the width of a side, a field or a board's column. A look that the element's kind
+  `middle`, the width of a side, a field, a board's column or an avatar (a small one first in a row
+  stands at the first line of the words beside it). A look that the element's kind
   doesn't have is ignored.
-- `Button::look` — `Look::Quiet` (no frame), `Danger`, `Link`, `Menu` (⌄ after the label).
+- `Button::look` — `Look::Quiet` (no frame), `Danger`, `Link`, `Menu` (⌄ after the label;
+  with `primary()` it names what the window shows), `Chips` (a filter that stands alone in a strip).
+  `Look::Status` on a `menu_badge` — a neutral button with the state's dot.
   `Button::keys("cmd-n")` — a shortcut that presses the button while the window has the keyboard;
   the tooltip tells it.
 - The first toolbar of a window, when it has only icon buttons, `Look::Menu` buttons, a status or a
@@ -1130,9 +1133,13 @@ builders of `view` make them, and Flux draws them as in its own windows, in ever
   label is its key, small, the tags at the right, the subtitle its name, two lines at most; one
   without is a text after its tag, the `detail` at the right. The top rows with children are
   headings with their count; a top row with an icon (a file) stays a row that folds.
-  `Look::Headings` gives only the headings.
+  `Look::Headings` gives only the headings. On a tree of `cards()` it makes a board's tickets: the
+  key and the avatar, the subtitle — four lines at most, — the tags and the detail under it; the
+  row's action shows under the pointer.
 - In a search field ↓ goes to the list, ↵ opens the chosen row (or comes as `submitted`), Esc and
   × clear it.
+- A plugin may give a field's text back in every view: one the user typed a moment ago doesn't
+  replace the letters typed since. An empty text empties the field.
 
 **Large windows** — `location = "window"` in `[[tool-windows]]`, with `width` and `height`: over
 the app, as Settings. `ui::show` opens it, but doesn't take the place of a window the user is in.

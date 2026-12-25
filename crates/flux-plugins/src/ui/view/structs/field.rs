@@ -15,5 +15,8 @@ pub(in crate::ui::view) struct Field {
     pub(in crate::ui::view) plugin_text: String,
     /// The text the view itself put into the field: its `Changed` is not the user's.
     pub(in crate::ui::view) echo: Option<String>,
+    /// What the user typed, as the plugin heard it since its last text: a view with one of these
+    /// answers the typing, late, and doesn't replace it.
+    pub(in crate::ui::view) heard: Vec<String>,
     pub(in crate::ui::view) _subscription: Subscription,
 }

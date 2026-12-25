@@ -11,7 +11,8 @@ use crate::base::params;
 use crate::base::theme::{self, Theme, UiColors};
 use crate::model::view::single_line;
 use crate::ui::view::{
-    Parent, PluginView, TEXT_SIZE, count_pill, text_button_with_icon, tone_color,
+    MENU_PADDING, Parent, PluginView, TEXT_SIZE, count_pill, status_dot, text_button_with_icon,
+    tone_color,
 };
 
 impl PluginView {
@@ -23,15 +24,18 @@ impl PluginView {
 
     /// A badge (API 0.3): a colored label; with `menu` it is a dropdown — a button of a toolbar's
     /// height with the label and a chevron (a status with its transitions, the board to show),
-    /// and a click is `clicked`.
+    /// and a click is `clicked`. As a `Look::Status` (API 0.12) the dropdown stays neutral, a dot of
+    /// the tone before its label.
     pub(in crate::ui::view) fn render_badge(
         &self,
+        index: usize,
         id: &str,
         spec: &BadgeSpec,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let ui = Theme::ui(cx);
-        let neutral = matches!(spec.tone, Tone::Normal | Tone::Muted);
+        let state = self.look(index) == Some(Look::Status);
+        let neutral = state || matches!(spec.tone, Tone::Normal | Tone::Muted);
         let color = match spec.tone {
             // A neutral badge is muted, as the tree's badges.
             Tone::Normal | Tone::Muted => ui.text_muted,
@@ -77,6 +81,7 @@ impl PluginView {
             .cursor_pointer()
             .hover(move |style| style.bg(hover))
             .active(motion::press)
+            .when(state, |badge| badge.child(status_dot(color)))
             .child(div().min_w_0().truncate().child(single_line(&spec.text)))
             .child(
                 icon(
@@ -90,7 +95,7 @@ impl PluginView {
     }
 
     /// A button without a label, with one, the accent one; its looks (API 0.12): without a frame,
-    /// for what can't be undone, a link, one that opens a menu.
+    /// for what can't be undone, a link, one that opens a menu, a filter of its own.
     pub(in crate::ui::view) fn render_button(
         &self,
         index: usize,
@@ -100,6 +105,9 @@ impl PluginView {
     ) -> AnyElement {
         let ui = Theme::ui(cx);
         let look = self.look(index);
+        if look == Some(Look::Chips) {
+            return self.render_chip(id, spec, true, ui, cx);
+        }
         let keys = self.shortcut_label(index);
         let element_id = ElementId::Name(format!("plugin-button-{id}").into());
         // At work after its press (API 0.5): the spinner in place of the icon, the label stays,
@@ -239,9 +247,18 @@ fn looking_button(
             .items_center()
             .gap(px(5.))
             .children(glyph(ui.accent_text)),
+        // The primary one names what the window shows: a board, a list.
         Some(Look::Menu) => ui::quiet_button(id, SharedString::default(), ui)
-            .px(px(8.))
+            // The frame's own empty label is before the gap.
+            .pl(px(MENU_PADDING - 5.))
+            .pr(px(MENU_PADDING))
             .gap(px(5.))
+            .when(spec.primary, |button| {
+                button
+                    .text_size(px(TEXT_SIZE))
+                    .text_color(ui.foreground)
+                    .font_weight(FontWeight::SEMIBOLD)
+            })
             .children(glyph(ui.text_muted))
             .child(div().min_w_0().truncate().child(label))
             .child(icon(IconName::ChevronDown, ui.text_muted).size(px(12.))),

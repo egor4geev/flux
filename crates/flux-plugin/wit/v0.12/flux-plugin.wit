@@ -1334,7 +1334,8 @@ interface ui {
         chosen-card,
         /// A row of buttons: one choice out of a few, the `primary` one is made.
         segments,
-        /// A row of buttons: small filters, the `primary` ones are on; wraps.
+        /// A row of buttons: small filters, the `primary` ones are on; wraps. A button: a filter that
+        /// stands alone in a strip.
         chips,
         /// A column of buttons: the window's sections, the `primary` one is open.
         navigation,
@@ -1349,7 +1350,8 @@ interface ui {
         danger,
         /// A button as a link in a text.
         link,
-        /// A button that opens a menu: ⌄ after its label.
+        /// A button that opens a menu: ⌄ after its label. The `primary` one names what the window
+        /// shows: a board, a list.
         menu,
         /// A text field: a search — a magnifier, × and Esc clear it, ↓ goes to the list under it,
         /// ↵ opens the row chosen there, or comes as `submitted`.
@@ -1364,11 +1366,14 @@ interface ui {
         heading,
         /// A text: an explanation, small and muted.
         note,
-        /// A text: a state — a dot of its first span's tone before it.
+        /// A text: a state — a dot of its first span's tone before it. A badge with `menu`: the same
+        /// as a neutral button.
         status,
         /// A tree: every row is as tall as its texts need. A row with a subtitle: the label is its
         /// key, small, the tags at the right, the subtitle its name — two lines at most. One
-        /// without: a text after its tags. The top rows with children are as in `headings`.
+        /// without: a text after its tags. The top rows with children are as in `headings`. A tree
+        /// of cards: the tickets of a board — the key and the avatar, the subtitle (four lines at
+        /// most), then the tags and the detail; the row's action under the pointer.
         wrapped,
         /// A tree: the top rows with children are headings with their count; one with an icon (a
         /// file) stays a row that folds.

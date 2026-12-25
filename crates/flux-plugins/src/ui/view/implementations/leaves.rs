@@ -71,8 +71,10 @@ impl PluginView {
                     ui,
                 ))
                 .into_any_element(),
-            ElementKind::Badge(spec) => self.render_badge(id, spec, cx),
-            ElementKind::Properties(properties) => self.render_properties(id, properties, cx),
+            ElementKind::Badge(spec) => self.render_badge(index, id, spec, cx),
+            ElementKind::Properties(properties) => {
+                self.render_properties(id, properties, parent, cx)
+            }
             _ => self.render_media(element, index, window, cx),
         }
     }
@@ -93,7 +95,7 @@ impl PluginView {
                 .flex()
                 .child(crate::conversation::render_avatar(
                     spec,
-                    HEADER_AVATAR,
+                    self.style_width(index).unwrap_or(HEADER_AVATAR),
                     &self.plugin,
                     cx.entity_id(),
                     window,

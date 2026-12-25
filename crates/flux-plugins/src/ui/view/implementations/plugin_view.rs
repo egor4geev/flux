@@ -670,7 +670,7 @@ impl PluginView {
     }
 
     /// A click on a row: selects it; a row without children opens with the first click, a row
-    /// with children expands or collapses with a double click.
+    /// with children expands or collapses with a double click — a file over its places with one.
     pub(in crate::ui::view) fn click_row(
         &mut self,
         tree_id: &str,
@@ -689,7 +689,11 @@ impl PluginView {
         };
         let key = tree.rows[visible.row].key.clone();
         let selected = tree.select(index);
-        let toggled = (click_count >= 2 && visible.has_children).then(|| {
+        let folds = match tree.wrapped {
+            true => click_count == 1,
+            false => click_count >= 2,
+        };
+        let toggled = (folds && visible.has_children).then(|| {
             let expanded = tree.toggle(visible.row);
             tree.user_toggled(key.clone(), expanded);
             expanded
@@ -894,7 +898,7 @@ impl Render for PluginView {
                     div()
                         .flex_1()
                         .min_h_0()
-                        .when(self.chrome == Chrome::Tab, |tab| {
+                        .when(self.chrome == Chrome::Tab && !self.to_the_edges(), |tab| {
                             tab.pt(px(TAB_PADDING)).px(px(TAB_PADDING))
                         })
                         .flex()

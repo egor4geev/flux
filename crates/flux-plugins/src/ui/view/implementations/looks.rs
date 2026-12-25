@@ -68,7 +68,7 @@ impl PluginView {
     }
 }
 
-/// A width a plugin gives stays within these.
-const MIN_WIDTH: f32 = 40.;
+/// A width a plugin gives stays within these (the least — a small avatar's).
+const MIN_WIDTH: f32 = 16.;
 
 const MAX_WIDTH: f32 = 1200.;
