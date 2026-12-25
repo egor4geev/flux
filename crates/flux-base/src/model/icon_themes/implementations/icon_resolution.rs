@@ -157,7 +157,11 @@ pub(crate) mod tests {
                 "go" => ("go", ui.cyan),
                 "sh" | "bash" | "zsh" | "fish" | "ksh" => ("shell", ui.green),
                 "swift" => ("swift", ui.orange),
-                "c" | "h" | "cc" | "cpp" | "cxx" | "hpp" | "hh" | "m" | "mm" => ("c", ui.indigo),
+                "c" | "m" | "mm" => ("c", ui.indigo),
+                "cc" | "cpp" | "cxx" | "c++" | "ixx" | "cppm" => ("cpp", ui.indigo),
+                "h" | "hpp" | "hh" | "hxx" | "h++" | "ipp" | "inl" | "tpp" | "txx" => {
+                    ("header", ui.indigo)
+                }
                 "html" | "htm" | "xhtml" => ("html", ui.orange),
                 "css" | "scss" | "sass" | "less" => ("css", ui.violet),
                 "lock" => ("lock", ui.dim),

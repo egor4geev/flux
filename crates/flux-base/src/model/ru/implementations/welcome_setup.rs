@@ -26,6 +26,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ),
     ("Highlighting", "Подсветка"),
     ("JavaScript · TypeScript", "JavaScript · TypeScript"),
+    ("C · C++", "C · C++"),
     ("Come with Flux", "Встроены во Flux"),
     (
         "Themes, file icons and tools are in the Marketplace: Settings → Plugins.",

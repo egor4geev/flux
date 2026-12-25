@@ -68,4 +68,31 @@ impl Fixture {
         assert!(status.success());
         archive
     }
+
+    /// A zip at `relative` with `entries` (path, contents), written without execute bits so tests
+    /// verify the installer marks the binary executable.
+    #[cfg(unix)]
+    pub(in crate::services::install) fn zip(
+        &self,
+        relative: &str,
+        entries: &[(&str, &str)],
+    ) -> PathBuf {
+        let source = tempfile::tempdir().unwrap();
+        for (path, contents) in entries {
+            let file = source.path().join(path);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(&file, contents).unwrap();
+        }
+        let archive = self.root.path().join(relative);
+        fs::create_dir_all(archive.parent().unwrap()).unwrap();
+        let status = Command::new("zip")
+            .arg("-qr")
+            .arg(&archive)
+            .arg(".")
+            .current_dir(source.path())
+            .status()
+            .unwrap();
+        assert!(status.success());
+        archive
+    }
 }

@@ -21,9 +21,21 @@ pub fn git_binary() -> Option<&'static Path> {
             ]
             .into_iter()
             .map(PathBuf::from);
-            from_path.chain(known).find(|path| path.is_file())
+            find_git_in(
+                from_path.chain(known),
+                flux_platform::process::is_macos_dev_tool_stub,
+            )
         })
         .as_deref()
+}
+
+fn find_git_in(
+    candidates: impl IntoIterator<Item = PathBuf>,
+    is_stub: impl Fn(&Path) -> bool,
+) -> Option<PathBuf> {
+    candidates
+        .into_iter()
+        .find(|path| path.is_file() && !is_stub(path))
 }
 
 /// Windows: `git.exe` on the `PATH` (by `PATHEXT`), otherwise in Git for Windows' own folder
@@ -37,4 +49,35 @@ fn windows_git() -> Option<PathBuf> {
             .map(|dir| dir.join("Git").join("cmd").join("git.exe"))
             .find(|git| git.is_file())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn skips_stub_git_when_developer_tools_are_missing() {
+        let dir = std::env::temp_dir().join(format!("flux-git-stub-{}", std::process::id()));
+        let stub_dir = dir.join("usr-bin");
+        let brew_dir = dir.join("brew-bin");
+        std::fs::create_dir_all(&stub_dir).unwrap();
+        std::fs::create_dir_all(&brew_dir).unwrap();
+        let stub_git = stub_dir.join("git");
+        let brew_git = brew_dir.join("git");
+        std::fs::write(&stub_git, "").unwrap();
+        std::fs::write(&brew_git, "").unwrap();
+
+        let no_tools =
+            |p: &Path| flux_platform::process::is_dev_tool_stub_in(p, &stub_dir, || false);
+        assert_eq!(find_git_in([stub_git.clone()], no_tools), None);
+        assert_eq!(
+            find_git_in([stub_git.clone(), brew_git.clone()], no_tools),
+            Some(brew_git)
+        );
+        let with_tools =
+            |p: &Path| flux_platform::process::is_dev_tool_stub_in(p, &stub_dir, || true);
+        assert_eq!(find_git_in([stub_git.clone()], with_tools), Some(stub_git));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }

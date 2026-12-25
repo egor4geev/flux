@@ -33,6 +33,7 @@ pub(in crate::welcome::ui::languages) const ORDER: &[&str] = &[
     "flux.rust",
     "flux.python",
     "flux.go",
+    "flux.cpp",
     "flux.markdown",
     "flux.toml",
     "flux.yaml",
@@ -219,7 +220,11 @@ impl LanguagesStep {
             .map(|entry| {
                 let manifest = entry.parse_manifest().ok();
                 Language {
-                    name: entry.translate(lang_code(), &entry.name).to_string().into(),
+                    name: if entry.id == "flux.cpp" {
+                        tr("C · C++").into()
+                    } else {
+                        entry.translate(lang_code(), &entry.name).to_string().into()
+                    },
                     server: manifest
                         .as_ref()
                         .is_some_and(|manifest| !manifest.language_servers.is_empty()),

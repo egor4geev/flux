@@ -113,4 +113,51 @@ mod tests {
         // Without a fence language and without a fallback: no highlighting.
         assert!(matches!(&blocks[1], Block::Code(c) if c.highlights.is_empty()));
     }
+
+    #[test]
+    fn c_and_cpp_fences_resolve_including_c_plus_plus() {
+        use flux_syntax::{GrammarSource, LanguageConfig, Precedence};
+        let lang = |name: &str, extensions: &[&str], aliases: &[&str]| LanguageConfig {
+            name: name.into(),
+            display_name: name.to_uppercase(),
+            extensions: extensions.iter().map(|s| s.to_string()).collect(),
+            file_names: Vec::new(),
+            file_patterns: Vec::new(),
+            aliases: aliases.iter().map(|s| s.to_string()).collect(),
+            grammar: GrammarSource::Builtin("json".into()),
+            highlights: String::new(),
+            injections: String::new(),
+            precedence: Precedence::LastPattern,
+        };
+        flux_syntax::register(
+            "test.cpp-fences",
+            vec![
+                lang("c", &["c"], &[]),
+                lang(
+                    "cpp",
+                    &["cpp", "cc", "cxx", "c++", "hpp", "h"],
+                    &["c++", "cc", "cxx", "hpp", "h"],
+                ),
+            ],
+        );
+        let parsed_lang = |fence: &str| {
+            let blocks = parse(&format!("```{fence}\nint x = 1;\n```"));
+            let Block::Code(code) = &blocks[0] else {
+                panic!()
+            };
+            code.language
+                .as_deref()
+                .and_then(fence_language)
+                .map(|l| l.name().to_string())
+        };
+        assert_eq!(parsed_lang("c").as_deref(), Some("c"));
+        assert_eq!(parsed_lang("cpp").as_deref(), Some("cpp"));
+        assert_eq!(parsed_lang("c++").as_deref(), Some("cpp"));
+        assert_eq!(parsed_lang("C++").as_deref(), Some("cpp"));
+        assert_eq!(parsed_lang("cc").as_deref(), Some("cpp"));
+        assert_eq!(parsed_lang("cxx").as_deref(), Some("cpp"));
+        assert_eq!(parsed_lang("hpp").as_deref(), Some("cpp"));
+        assert_eq!(parsed_lang("h").as_deref(), Some("cpp"));
+        flux_syntax::unregister("test.cpp-fences");
+    }
 }

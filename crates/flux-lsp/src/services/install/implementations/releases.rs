@@ -96,13 +96,20 @@ pub(in crate::services::install) fn node_archive(version: &str, os: &str, arch: 
     format!("node-{version}-{os}-{arch}.{extension}")
 }
 
-/// The Windows asset of a release whose macOS one is named for the Rust target
-/// (`ruff-{arch}-apple-darwin.tar.gz`, `rust-analyzer-{arch}-apple-darwin.gz`): the same name for
-/// `pc-windows-msvc`, as a `.zip` — how these projects publish for Windows. Other names are
-/// unknown: Flux can't install such a server on Windows.
+/// The Windows asset of a release whose macOS one follows a known naming convention:
+/// - Rust target triples (`ruff-{arch}-apple-darwin.tar.gz`, `rust-analyzer-{arch}-apple-darwin.gz`)
+///   become `{stem}-pc-windows-msvc.zip`;
+/// - `-mac-` archives (`clangd-mac-{tag}.zip`) become `-windows-` (`clangd-windows-{tag}.zip`).
+///
+/// Other names are unknown: Flux can't install such a server on Windows.
 pub(in crate::services::install) fn windows_asset(asset: &str) -> Option<String> {
-    let (stem, _) = asset.split_once("-apple-darwin")?;
-    Some(format!("{stem}-pc-windows-msvc.zip"))
+    if let Some((stem, _)) = asset.split_once("-apple-darwin") {
+        return Some(format!("{stem}-pc-windows-msvc.zip"));
+    }
+    if let Some((prefix, suffix)) = asset.split_once("-mac-") {
+        return Some(format!("{prefix}-windows-{suffix}"));
+    }
+    None
 }
 
 #[cfg(test)]
