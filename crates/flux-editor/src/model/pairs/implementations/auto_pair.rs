@@ -292,10 +292,7 @@ fn can_open_quote(
             return false;
         }
     }
-    if !can_open_after(text, pos) || inside_comment(text, pos, syntax) {
-        return false;
-    }
-    true
+    can_open_after(text, pos) && !inside_comment(text, pos, syntax)
 }
 
 fn is_string_prefix(text: &Rope, pos: usize, quote: char, language: Option<&str>) -> bool {
