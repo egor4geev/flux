@@ -12,10 +12,13 @@ use crate::{AgentStore, CliState};
 pub fn init(cx: &mut App) {
     let hub = cx.new(AgentHub::new);
     cx.set_global(GlobalHub(hub.clone()));
-    cx.observe_new(move |_: &mut AgentStore, _, cx: &mut Context<AgentStore>| {
-        let store = cx.entity();
-        hub.update(cx, |hub, cx| hub.follow(store, cx));
-    })
+    cx.observe_new(
+        move |store: &mut AgentStore, _, cx: &mut Context<AgentStore>| {
+            let sessions = store.sessions().to_vec();
+            let store = cx.entity();
+            hub.update(cx, |hub, cx| hub.follow(store, &sessions, cx));
+        },
+    )
     .detach();
 }
 

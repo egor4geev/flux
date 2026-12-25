@@ -35,4 +35,6 @@ pub struct Session {
     pub(in crate::model::session) streaming_tools: Vec<EntryId>,
     /// Background / subagent task ID -> tool call ID (`task_id` lookup for `stop_task`).
     pub(in crate::model::session) task_tools: HashMap<String, String>,
+    /// The last entry of the saved conversation read in ([`Session::turn_start`]).
+    pub(in crate::model::session) history_end: Option<EntryId>,
 }

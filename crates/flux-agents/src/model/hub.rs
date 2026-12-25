@@ -35,6 +35,7 @@ mod implementations {
     pub(super) mod availability;
     pub(super) mod dispatch;
     pub(super) mod events;
+    mod following;
     mod global_hub;
     pub(super) mod host;
     pub(super) mod new_session;

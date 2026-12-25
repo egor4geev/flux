@@ -33,10 +33,7 @@ pub(in crate::model::hub) fn turn_summary(model: &Session, is_error: bool) -> Op
     let EntryKind::TurnEnd(summary) = &entries[end].kind else {
         return None;
     };
-    let start = entries[..end]
-        .iter()
-        .rposition(|entry| matches!(entry.kind, EntryKind::TurnEnd(_)))
-        .map_or(0, |index| index + 1);
+    let start = model.turn_start(end);
     let turn = entries
         .iter()
         .filter(|entry| matches!(entry.kind, EntryKind::TurnEnd(_)))

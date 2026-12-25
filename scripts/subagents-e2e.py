@@ -117,8 +117,36 @@ def exercise(base, parent, child, case):
                    and e["output"]["queue_len"] == 1 for e in events)
 
 
+def new_window(base, agent):
+    """A plugin's new chat in a project no window has: the answer and the turn's end reach it."""
+    env, project = profile(base, agent, agent)
+    other = base / "other"
+    other.mkdir()
+    # Told as it is said: no Flux tools, no subagents.
+    del env["FLUX_FAKE_DELEGATION"]
+    env["FLUX_HUB_LOG"] = str(base / "hub.log")
+    (base / "events").touch()
+    run(base, env, project, f"wait:2500 hub:new:{other}:hello wait:4000 hub:send:1:again wait:2500")
+    heard = (base / "hub.log").read_text().splitlines()
+    answers = [line for line in heard if "\tText {" in line and "done: true" in line]
+    ends = [line for line in heard if "\tTurnEnded {" in line]
+    assert len(answers) >= 2 and len(ends) == 2, "\n".join(heard)
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="flux-mailbox-") as directory:
+        for agent in AGENTS:
+            name = f"{agent}-new-window"
+            if len(sys.argv) > 1 and not any(word in name for word in sys.argv[1:]):
+                continue
+            base = Path(directory).resolve() / name
+            try:
+                new_window(base, agent)
+            except Exception:
+                for file in ("stdout.log", "stderr.log"):
+                    print((base / file).read_text()[-2500:], file=sys.stderr)
+                raise
+            print("PASS", name, flush=True)
         for i, parent in enumerate(AGENTS):
             for child in AGENTS:
                 cases = ["review"]

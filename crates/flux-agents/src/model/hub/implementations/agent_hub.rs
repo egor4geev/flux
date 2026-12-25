@@ -13,13 +13,13 @@ use gpui::{App, AppContext, Context, Entity, EntityId, Task};
 
 use crate::console::SessionRef;
 use crate::model::hub::{
-    AgentHub, FollowedStore, Found, PostedText, Watched, agent_display_name,
-    agents_list_from_stores, broadcast_agents_changed, collect_generated_images,
-    completed_generations, exit_error, flux_answer, global, group_steps, last_message_at,
-    last_text, mode_role, no_session, open_project_store, projects, region_state, region_state_for,
-    relative, remote_context, remote_limits, remote_mode, remote_request, seconds,
-    session_model_name, start_new, steps_event, tell_default_agent, text_event, text_of,
-    transcript_items, turn_end, turn_summary, unloaded_session,
+    AgentHub, Found, PostedText, Watched, agent_display_name, agents_list_from_stores,
+    broadcast_agents_changed, collect_generated_images, completed_generations, exit_error,
+    flux_answer, global, group_steps, last_message_at, last_text, mode_role, no_session,
+    open_project_store, projects, region_state, region_state_for, relative, remote_context,
+    remote_limits, remote_mode, remote_request, seconds, session_model_name, start_new,
+    steps_event, tell_default_agent, text_event, text_of, transcript_items, turn_end, turn_summary,
+    unloaded_session,
 };
 use crate::services::hub::{self, post};
 use crate::session::{AgentSession, SessionEvent};
@@ -81,45 +81,6 @@ impl AgentHub {
 
     // --- Following the windows ---
 
-    /// A window's store, made just now (nothing in it yet).
-    pub(in crate::model::hub) fn follow(
-        &mut self,
-        store: Entity<AgentStore>,
-        cx: &mut Context<Self>,
-    ) {
-        let id = store.entity_id();
-        let subscriptions = [
-            cx.subscribe(&store, Self::on_store_event),
-            // The window closed: its sessions end with it and leave the plugins' list.
-            cx.observe_release(&store, move |hub, _, cx| hub.store_gone(id, cx)),
-        ];
-        self.stores.push(FollowedStore {
-            store: store.downgrade(),
-            _subscriptions: subscriptions,
-        });
-    }
-
-    fn store_gone(&mut self, id: EntityId, cx: &mut Context<Self>) {
-        self.stores
-            .retain(|followed| followed.store.entity_id() != id);
-        self.sessions.retain(|_, watched| watched.store != id);
-        let gone: Vec<String> = self
-            .posted
-            .iter()
-            .filter(|(_, (store, _))| *store == id)
-            .map(|(session, _)| session.clone())
-            .collect();
-        for session in gone {
-            self.posted.remove(&session);
-            post(RemoteEvent::SessionGone(session));
-        }
-        for (store, _, _, reply) in self.pending_new.extract_if(.., |(store, ..)| *store == id) {
-            let _ = store;
-            let _ = reply.send(RemoteReply::Failed("The window closed".into()));
-        }
-        cx.notify();
-    }
-
     pub(in crate::model::hub) fn live_stores(&self) -> Vec<Entity<AgentStore>> {
         self.stores
             .iter()
@@ -127,7 +88,7 @@ impl AgentHub {
             .collect()
     }
 
-    fn on_store_event(
+    pub(in crate::model::hub) fn on_store_event(
         &mut self,
         store: Entity<AgentStore>,
         event: &AgentStoreEvent,
@@ -152,7 +113,12 @@ impl AgentHub {
 
     /// Follows a session of a window: what it had so far isn't news.
     /// Automated flow sessions are excluded so remote bots never see or mutate them.
-    fn watch(&mut self, session: &Entity<AgentSession>, store: EntityId, cx: &mut Context<Self>) {
+    pub(in crate::model::hub) fn watch(
+        &mut self,
+        session: &Entity<AgentSession>,
+        store: EntityId,
+        cx: &mut Context<Self>,
+    ) {
         if session.read(cx).is_flow() || self.sessions.contains_key(&session.entity_id()) {
             return;
         }
