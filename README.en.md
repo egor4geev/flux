@@ -23,11 +23,11 @@ The **Agents console** shows who's working, who's done and who needs an answer. 
 
 Flux groups changes by session. Open Claude's edits, compare them with your code and pick the lines you want to commit. Run the tests in the built-in terminal.
 
-**Try it on your own project.** Connect Claude or Gemini in **Settings → Agents**, open a project and send this in the chat.
+**Try it on your own project.** Connect Claude, Gemini or ChatGPT in **Settings → Agents**, open a project and send this in the chat.
 
 > Review the latest commit. What could it break? Find the tests that cover those cases and tell me what's missing. Don't change anything yet.
 
-The [0.9.0 beta](https://github.com/egor4geev/flux/releases) also lets you connect **ChatGPT** through the Codex CLI, give it tasks and generate images right in the chat. To try it, select the **Beta** channel in **Settings → Updates**.
+**ChatGPT** works through the Codex CLI: give it tasks and generate images right in the chat. New features come to the **Beta** channel first. You can choose it in **Settings → Updates**.
 
 ## Describe a routine. Flux turns it into a workflow.
 
