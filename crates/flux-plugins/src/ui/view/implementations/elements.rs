@@ -421,8 +421,11 @@ impl PluginView {
         }
     }
 
-    /// The view has strips, sides or a page: they go to the edges of a tab.
+    /// The view has a chat's feed, strips, sides or a page: they go to the edges of a tab.
     pub(in crate::ui::view) fn to_the_edges(&self) -> bool {
+        if !self.conversations.is_empty() {
+            return true;
+        }
         self.view.as_ref().is_some_and(|view| {
             self.look(0).is_some_and(is_whole)
                 || self.has_strips(&view.elements)

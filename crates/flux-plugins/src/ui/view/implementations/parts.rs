@@ -29,6 +29,8 @@ const PAGE_WIDTH: f32 = 760.;
 
 const MIDDLE_WIDTH: f32 = 400.;
 
+const MIDDLE_SIDE: f32 = 20.;
+
 /// A field at the right of a setting.
 const FIELD_WIDTH: f32 = 220.;
 
@@ -134,10 +136,7 @@ impl PluginView {
                 ElementKind::Tree(_) | ElementKind::Conversation(_) | ElementKind::Gallery(_)
             )
         }) || body.iter().any(whole);
-        let blocks: Vec<AnyElement> = body
-            .iter()
-            .map(|&child| self.render_element(walk, child as usize, Parent::Column, window, cx))
-            .collect();
+        let blocks = self.render_body(walk, body, window, cx);
         let under_line =
             place == Place::Window && !head.is_empty() && self.starts_with_words(elements, body);
         let foot: Vec<AnyElement> = foot
@@ -191,6 +190,40 @@ impl PluginView {
                 && !self.has_cards(first)
                 && !self.holds_whole(element)
         })
+    }
+
+    /// What is between the strips. A group right after a conversation stands over its field, in
+    /// the feed's column: a question an agent asks about the chat.
+    fn render_body(
+        &self,
+        walk: &mut Walk,
+        body: &[u32],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let elements = walk.elements;
+        let mut blocks = Vec::new();
+        for (at, &child) in body.iter().enumerate() {
+            let index = child as usize;
+            let over = (self.look(index) == Some(Look::Group))
+                .then(|| at.checked_sub(1).and_then(|before| body.get(before)))
+                .flatten()
+                .and_then(|&before| elements.get(before as usize))
+                .and_then(|before| self.conversations.get(&before.id));
+            let Some((conversation, _)) = over else {
+                blocks.push(self.render_element(walk, index, Parent::Column, window, cx));
+                continue;
+            };
+            let conversation = conversation.clone();
+            let Some(element) = walk.enter(index) else {
+                continue;
+            };
+            let children = self.render_children(walk, element, Parent::Block, window, cx);
+            walk.leave();
+            // This view is drawn before the conversation's: the card is there for its frame.
+            conversation.update(cx, |conversation, _| conversation.set_over_field(children));
+        }
+        blocks
     }
 
     /// A strip under the header: a search, a choice, a toolbar.
@@ -331,6 +364,12 @@ impl PluginView {
     ) -> AnyElement {
         let ui = Theme::ui(cx);
         let width = self.style_width(index).unwrap_or(MIDDLE_WIDTH);
+        // Never wider than the room: over it the limit leaves the centering without a width.
+        let room = self
+            .content_bounds
+            .get()
+            .map(|room| f32::from(room.size.width));
+        let width = room.map_or(width, |room| width.min((room - 2. * MIDDLE_SIDE).max(80.)));
         let blocks: Vec<AnyElement> = element
             .children
             .iter()
@@ -375,7 +414,7 @@ impl PluginView {
                 div()
                     .relative()
                     .size_full()
-                    .p(px(20.))
+                    .p(px(MIDDLE_SIDE))
                     .flex()
                     .flex_col()
                     .map(|room| match under_strips {
@@ -385,7 +424,7 @@ impl PluginView {
                     .child(
                         // The limit is on a block in a column: in a row, or on the flex itself, all of it
                         // is as narrow as a letter once a text in it wraps.
-                        div().w_full().max_w(px(width)).mx_auto().child(
+                        middle_column(width, room.is_some()).child(
                             div()
                                 .flex()
                                 .flex_col()
@@ -572,6 +611,14 @@ impl PluginView {
                     .iter()
                     .any(|&child| self.look(child as usize) == Some(Look::ChosenCard))
             })
+    }
+}
+
+/// As wide as `width`; before the room is `known`, not wider than it.
+fn middle_column(width: f32, known: bool) -> Div {
+    match known {
+        true => div().w(px(width)).mx_auto().flex().flex_col(),
+        false => div().w_full().max_w(px(width)).mx_auto(),
     }
 }
 

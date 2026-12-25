@@ -5,8 +5,8 @@ use flux_plugin::api::ui::{Tone, TreeRow, TreeSpec};
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, Context, Div, ElementId, FontWeight, MouseButton,
-    MouseDownEvent, Pixels, Window, div, px, relative, uniform_list,
+    AnyElement, App, Bounds, ClickEvent, Context, Div, ElementId, MouseButton, MouseDownEvent,
+    Pixels, Window, div, px, relative, uniform_list,
 };
 
 use crate::base::components::{self as ui, RADIUS_SM};
@@ -15,29 +15,20 @@ use crate::base::motion;
 use crate::base::theme::{self, Theme, UiColors};
 use crate::model::view::{
     CARD_DETAIL_LINE, CARD_GAP, CARD_LINE_HEIGHT, CARD_PADDING_Y, CARD_SUBTITLE_LINE,
-    CARD_TAGS_GAP, CARD_TAGS_LINE, ROW_ACTION_HEIGHT, ROW_HEIGHT, TAG_GAP, TWO_LINE_HEIGHT,
-    TreeState, Visible, single_line,
+    CARD_TAGS_GAP, CARD_TAGS_LINE, ROW_ACTION_HEIGHT, ROW_HEIGHT, TAG_GAP, TreeState, Visible,
+    single_line,
 };
 use crate::ui::view::{
-    CHEVRON_SIZE, CHEVRON_WIDTH, Chrome, PluginView, ROW_INSET, RowMotion, RowsLook,
-    SETTINGS_ROW_GAP, TEXT_SIZE, empty_state, fitting_tags, heading, indent_guides, mention_mark,
-    own_axis_only, selection_colors, styled, tag_badge, text_button_with_icon,
+    CHEVRON_SIZE, CHEVRON_WIDTH, PluginView, ROW_INSET, RowMotion, RowsLook, TEXT_SIZE,
+    empty_state, fitting_tags, heading, indent_guides, mention_mark, own_axis_only,
+    selection_colors, styled, tag_badge, text_button_with_icon,
 };
-
-/// A row of two lines (API 0.5, a list of chats): its avatar, its height with the gap under it.
-const TWO_LINE_AVATAR: f32 = 40.;
 
 /// An avatar in place of a list row's icon.
 const ROW_AVATAR: f32 = 18.;
 
-/// The "@" of a chat where the user is mentioned (API 0.5): beside a two-line row's unread count
-/// (as tall as it), and a smaller one in a list row or on a card.
-const MENTION_SIZE: f32 = 18.;
-
+/// The "@" of a chat where the user is mentioned (API 0.5), in a list row or on a card.
 const MENTION_SMALL: f32 = 15.;
-
-/// The text of a two-line row fades out under its buttons over this width.
-const ROW_ACTIONS_FADE: f32 = 24.;
 
 const ICON_GAP: f32 = 2.;
 
@@ -271,6 +262,18 @@ impl PluginView {
                         ui,
                     ),
                     (Some(label), None) => ui::text_button(id, label, false, ui),
+                    // The one thing to do with the row (Add).
+                    (None, Some(action_icon)) if action.primary => div()
+                        .id(id)
+                        .flex_none()
+                        .size(px(ROW_ACTION_HEIGHT))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(RADIUS_SM))
+                        .cursor_pointer()
+                        .hover(move |style| style.bg(ui.hover))
+                        .child(action_icon.render(ui.accent_text)),
                     (None, Some(action_icon)) => {
                         ui::icon_button_plugin(id, &action_icon, ui).size(px(ROW_ACTION_HEIGHT))
                     }
@@ -492,207 +495,6 @@ impl PluginView {
         motion.style(element).into_any_element()
     }
 
-    /// A row of two lines (API 0.5, a list of chats): the avatar (or the icon) on the left; the
-    /// label, its icons and the detail (a time) on the first line; the subtitle (the last message)
-    /// and the badge on the second — the accent one for unread, the muted one for a muted chat.
-    #[allow(clippy::too_many_arguments)]
-    pub(in crate::ui::view) fn render_two_line_row(
-        &self,
-        tree_id: &str,
-        index: usize,
-        row: &TreeRow,
-        selected: bool,
-        motion: RowMotion,
-        focused: bool,
-        window: &mut Window,
-        ui: UiColors,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        // No row of the list has a picture: the texts start at its edge.
-        let pictures = self.trees.get(tree_id).is_none_or(|tree| tree.has_pictures);
-        let picture = pictures.then(|| match &row.avatar {
-            Some(avatar) => crate::conversation::render_avatar(
-                avatar,
-                TWO_LINE_AVATAR,
-                &self.plugin,
-                cx.entity_id(),
-                window,
-                cx,
-            ),
-            None => div()
-                .flex_none()
-                .size(px(TWO_LINE_AVATAR))
-                .flex()
-                .items_center()
-                .justify_center()
-                .children(
-                    row.icon
-                        .as_deref()
-                        .and_then(|name| plugin_icon(&self.plugin, name, &ui))
-                        .map(|glyph| glyph.render(ui.text_muted)),
-                ),
-        });
-        let label_icons = row.label_icons.iter().filter_map(|name| {
-            plugin_icon(&self.plugin, name, &ui).map(|glyph| {
-                let color = if let Some(desc) = crate::base::agent_registry::descriptor(name, cx) {
-                    crate::base::icons::agent_brand_color(&desc, ui)
-                } else {
-                    match name.as_str() {
-                        "claude" => ui.claude,
-                        "agents" => ui.accent_text,
-                        _ => ui.dim,
-                    }
-                };
-                glyph.render(color).size(px(12.))
-            })
-        });
-        let body = div()
-            .id("plugin-tree-body")
-            .size_full()
-            .flex()
-            .items_center()
-            .gap(px(11.))
-            .px(px(10.))
-            .rounded(px(9.))
-            .children(picture)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(3.))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(styled(&row.label, ui, selected, true)),
-                            )
-                            .children(label_icons)
-                            // Tags after the name (API 0.5): a member's roles.
-                            .children(row.tags.iter().map(|tag| tag_badge(tag, ui).flex_none()))
-                            .child(div().flex_1())
-                            .children(row.detail.clone().map(|detail| {
-                                div()
-                                    .flex_none()
-                                    .text_size(px(theme::TEXT_XS))
-                                    .text_color(ui.dim)
-                                    .child(single_line(&detail))
-                            })),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_size(px(12.5))
-                                    .text_color(ui.text_muted)
-                                    .children(
-                                        row.subtitle
-                                            .as_ref()
-                                            .map(|subtitle| styled(subtitle, ui, selected, true)),
-                                    ),
-                            )
-                            // A mention as the messengers mark it: "@" next to the unread count.
-                            .when(row.mention, |line| {
-                                line.child(mention_mark(MENTION_SIZE, ui))
-                            })
-                            .children(unread_pill(row, ui)),
-                    ),
-            );
-        // A Settings block's row is a card (an account) with its buttons always there; elsewhere
-        // the buttons show at the row's end while it is selected or hovered, as a list row's.
-        let card = self.chrome == Chrome::Settings;
-        let body = body
-            .when(card, |body| {
-                body.px(px(12.))
-                    .rounded(px(ui::RADIUS_MD))
-                    .border_1()
-                    .border_color(ui.island_border)
-            })
-            .when(!row.actions.is_empty(), |body| {
-                let actions = self.render_row_actions(tree_id, row, ui, cx);
-                if card {
-                    return body.child(actions);
-                }
-                // Over the row's end on the row's own color, the text fading under them: a
-                // chat's buttons take no room from its title (a list of chats has several).
-                let tint = match (selected, focused) {
-                    (true, true) => ui.list_selected,
-                    (true, false) => ui.list_selected_inactive,
-                    (false, _) => ui.hover,
-                };
-                let color = ui.island.blend(tint);
-                body.relative().child(
-                    div()
-                        .id("plugin-row-actions")
-                        .absolute()
-                        .top_0()
-                        .bottom_0()
-                        .right_0()
-                        .flex()
-                        .when(!selected, |overlay| {
-                            overlay
-                                .opacity(0.)
-                                .group_hover(ROW_GROUP, |style| style.opacity(1.))
-                        })
-                        .child(
-                            div()
-                                .w(px(ROW_ACTIONS_FADE))
-                                .h_full()
-                                .bg(gpui::linear_gradient(
-                                    90.,
-                                    gpui::linear_color_stop(UiColors::tint(color, 0.), 0.),
-                                    gpui::linear_color_stop(color, 1.),
-                                )),
-                        )
-                        .child(
-                            div()
-                                .h_full()
-                                .pr(px(10.))
-                                .flex()
-                                .items_center()
-                                .rounded_r(px(9.))
-                                .bg(color)
-                                .child(actions),
-                        ),
-                )
-            });
-        let body = if selected {
-            selection_colors(body, &row.key, focused, false, ui).into_any_element()
-        } else {
-            body.group_hover(ROW_GROUP, move |style| style.bg(ui.hover))
-                .into_any_element()
-        };
-        let tree = tree_id.to_string();
-        let gap = if card { SETTINGS_ROW_GAP } else { 2. };
-        let element = div()
-            .on_children_prepainted(self.record_row(tree_id, &row.key))
-            .id(("plugin-tree-row", index))
-            .group(ROW_GROUP)
-            .h(px(TWO_LINE_HEIGHT - 2. + gap))
-            .w_full()
-            .px(px(self.row_inset()))
-            .pb(px(gap))
-            .whitespace_nowrap()
-            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                this.click_row(&tree, index, event.click_count(), window, cx)
-            }))
-            .child(body);
-        motion.style(element).into_any_element()
-    }
-
     /// A row of a tree of cards (a board's column): the icon, the label and the badge, the
     /// subtitle under them (two lines at most), the detail — on a card of a fixed height, with a gap
     /// under it. Selection, hover and clicks are those of a list row. A board of API 0.12 draws its
@@ -843,31 +645,6 @@ impl PluginView {
             .child(card);
         motion.style(element).into_any_element()
     }
-}
-
-/// How much is new in a chat: a pill at the end of a two-line row, on the accent while it notifies.
-fn unread_pill(row: &TreeRow, ui: UiColors) -> Option<Div> {
-    let (background, color) = match row.badge_tone {
-        Some(Tone::Accent) => (ui.accent, ui.on_accent),
-        Some(Tone::Muted) => (UiColors::tint(ui.foreground, 0.12), ui.text_muted),
-        _ => (UiColors::tint(ui.text_muted, 0.16), ui.text_muted),
-    };
-    let pill = div()
-        .flex_none()
-        .min_w(px(18.))
-        .h(px(18.))
-        .px(px(5.))
-        .rounded(px(9.))
-        .bg(background)
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_size(px(theme::TEXT_XS))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(color);
-    row.badge
-        .as_deref()
-        .map(|badge| pill.child(single_line(badge)))
 }
 
 /// The name of a card's task, two lines at most.

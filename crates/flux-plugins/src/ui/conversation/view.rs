@@ -76,14 +76,25 @@ mod structs {
 mod implementations {
     pub(super) mod attachments;
     pub(super) mod bindings;
+    pub(super) mod composer;
     pub(super) mod conversation;
+    mod feed;
+    mod feed_items;
     pub(super) mod file_access;
     pub(super) mod links;
     pub(super) mod measurement;
+    mod menus;
     pub(super) mod message_labels;
+    mod message_parts;
     pub(super) mod message_style;
+    pub(super) mod messages;
+    pub(super) mod metrics;
     pub(super) mod pictures;
     pub(super) mod quotes;
+    mod scrolling;
+    mod text_selection;
+    mod transcripts;
+    mod writing;
 }
 
 pub use enums::conversation_event::ConversationEvent;
@@ -94,20 +105,26 @@ pub(crate) use implementations::bindings::{
     CancelEdit, ClearSelection, CopySelection, FormatBold, FormatItalic, FormatLink,
     FormatMonospace, FormatSpoiler, FormatStrikethrough, SelectAllMessages, Send, ShowFieldMenu,
 };
-use implementations::conversation::{BUBBLE_PADDING_X, FILE_ICON};
-pub(super) use implementations::conversation::{
-    COLUMN_PADDING, COLUMN_WIDTH, LINE_HEIGHT, PHOTO_HEIGHT, PHOTO_WIDTH, VISIBLE_EVERY,
-};
+pub(super) use implementations::composer::FIELD_INSET;
 pub use implementations::file_access::{open_with_system, reveal_path};
 use implementations::links::link_dialog;
 pub(super) use implementations::links::rich_runs;
-pub(super) use implementations::measurement::TEXT_SIZE;
-use implementations::measurement::natural_width;
+use implementations::measurement::{foot_width, natural_width};
 use implementations::message_labels::{
-    day_divider, loading_pill, render_meta, render_notice, unread_divider,
+    META_SIZE, day_divider, loading_pill, render_meta, render_notice, unread_divider,
 };
 pub(super) use implementations::message_style::window_active;
-pub(super) use implementations::pictures::PICTURE_RADIUS;
+pub(super) use implementations::messages::tool;
+use implementations::metrics::{
+    ALBUM_GAP, AVATAR_GAP, AVATAR_SIZE, BUBBLE_MIN_WIDTH, BUBBLE_PADDING_BOTTOM,
+    BUBBLE_PADDING_TOP, BUBBLE_PADDING_X, BUBBLE_RADIUS, BUBBLE_SHARE, BUBBLE_WIDTH,
+    CHIP_THUMBNAIL, DRAFT_DELAY, FEED_END, FILE_ICON, LOAD_AHEAD, MESSAGE_GAP, META_HEIGHT,
+    NARROW_COLUMN, NARROW_SHARE, REVEAL_MARK, RUN_GAP, STICKER_SIZE, TAIL_RADIUS,
+};
+pub(super) use implementations::metrics::{
+    COLUMN_PADDING, COLUMN_WIDTH, LINE_HEIGHT, PHOTO_HEIGHT, PHOTO_WIDTH, TEXT_SIZE, VISIBLE_EVERY,
+};
+pub(super) use implementations::pictures::{PICTURE_RADIUS, picture_pill};
 pub use implementations::pictures::{render_avatar, render_picture};
 use implementations::quotes::{field_bar, quote_block, quote_lines};
 use structs::code::Code;

@@ -10,9 +10,9 @@ use crate::model::view::single_line;
 use crate::ui::view::{CONTENT_INSET, PluginView, styled};
 
 /// A `header` element's (API 0.5): a chat's over its feed, a profile's large one.
-const HEADER_ELEMENT_AVATAR: f32 = 34.;
+const HEADER_ELEMENT_AVATAR: f32 = 32.;
 
-const PROFILE_AVATAR: f32 = 72.;
+const PROFILE_AVATAR: f32 = 64.;
 
 impl PluginView {
     /// A picture (API 0.5): as wide as the column lets it, up to its own size; a click is
@@ -58,7 +58,7 @@ impl PluginView {
     }
 
     /// A header (API 0.5): the avatar, the title and the line under it — a chat's over its feed;
-    /// `large`, a profile's top: the large avatar over the centered title and line. The whole of
+    /// `large`, a profile's top: the large avatar beside the title and the line. The whole of
     /// it is a button (`clicked`), lit while the mouse is over it.
     pub(in crate::ui::view) fn render_header_element(
         &self,
@@ -87,11 +87,7 @@ impl PluginView {
             .max_w_full()
             .truncate()
             .font_weight(FontWeight::SEMIBOLD)
-            .text_size(px(if spec.large {
-                theme::TEXT_LG
-            } else {
-                theme::TEXT_MD
-            }))
+            .text_size(px(if spec.large { 17. } else { 13.5 }))
             .text_color(ui.foreground)
             .child(single_line(&spec.title));
         let subtitle = (!spec.subtitle.is_empty()).then(|| {
@@ -117,15 +113,21 @@ impl PluginView {
         match spec.large {
             true => header
                 .flex()
-                .flex_col()
                 .items_center()
-                .gap(px(4.))
-                .px(px(12.))
-                .pt(px(12.))
-                .pb(px(10.))
-                .children(avatar.map(|avatar| avatar.mb(px(6.))))
-                .child(title)
-                .children(subtitle)
+                .gap(px(14.))
+                .px(px(8.))
+                .py(px(4.))
+                .children(avatar)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .child(title)
+                        .children(subtitle),
+                )
                 .into_any_element(),
             false => header
                 .flex()

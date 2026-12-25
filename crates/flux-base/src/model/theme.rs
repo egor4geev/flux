@@ -48,7 +48,7 @@ mod implementations {
 
 pub use implementations::accent::system_accent;
 pub use implementations::accent::system_accent_may_have_changed;
-pub use implementations::avatar_colors::avatar_color;
+pub use implementations::avatar_colors::{person_color, person_fill};
 pub use implementations::code_colors::MONO;
 pub use implementations::code_colors::code_color_sets;
 pub use implementations::palettes::NATIVE_DARK;

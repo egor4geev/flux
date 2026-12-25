@@ -6,7 +6,7 @@ use crate::ui::conversation::poll::Verdict;
 
 /// A poll's width in its bubble (up to the bubble's own): its rows and bars read best not too
 /// wide, as in the messengers.
-pub(in crate::ui::conversation) const WIDTH: f32 = 300.;
+pub(in crate::ui::conversation) const WIDTH: f32 = 330.;
 
 pub(in crate::ui::conversation::poll) fn verdict(option: &PollOption, quiz: bool) -> Verdict {
     match (option.correct, option.chosen) {

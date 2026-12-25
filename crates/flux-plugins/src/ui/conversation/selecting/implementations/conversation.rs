@@ -6,21 +6,19 @@ use gpui::{
 };
 
 use crate::base::components as ui;
-use crate::base::icons::{IconName, icon};
+use crate::base::icons::{IconName, icon, plugin_icon};
 use crate::base::theme::{self, UiColors};
 use crate::i18n::{tr, trf};
 use crate::ui::conversation::selecting::{Selecting, copied_text, selectable};
-use crate::ui::conversation::view::{
-    COLUMN_PADDING, COLUMN_WIDTH, Conversation, local_seconds, message_text,
-};
+use crate::ui::conversation::view::{Conversation, local_seconds, message_text};
 
 /// Room for the circle at a row's left edge while selecting: the circle and the gap after it.
 pub(in crate::ui::conversation) const CHECK_SPACE: f32 = 30.;
 
 const CHECK_SIZE: f32 = 20.;
 
-/// The selection's bar: as tall as the field with one line.
-const BAR_HEIGHT: f32 = 46.;
+/// The selection's bar.
+const BAR_HEIGHT: f32 = 50.;
 
 impl Conversation {
     /// The message menu's "Select": selecting starts with the message; the keyboard goes to the
@@ -195,8 +193,8 @@ impl Conversation {
             .into_any_element()
     }
 
-    /// The bar in place of the field while selecting: "Selected: 3", the plugin's actions, Copy,
-    /// ×.
+    /// The bar in place of the field while selecting: "Selected: 3", Copy, the plugin's actions
+    /// (the one that deletes is red), Cancel.
     pub(in crate::ui::conversation) fn render_selection_bar(
         &self,
         ui: UiColors,
@@ -208,11 +206,17 @@ impl Conversation {
             .map_or(0, |selecting| selecting.chosen.len());
         let actions = self.spec.selection_actions.iter().map(|action| {
             let label = action.label.clone().unwrap_or_else(|| action.id.clone());
-            let element_id = SharedString::from(format!("fg-selection-{}", action.id));
-            let button = if action.primary {
-                ui::primary_button(element_id, label, true, ui)
-            } else {
-                ui::text_button(element_id, label, false, ui)
+            let key = SharedString::from(format!("fg-selection-{}", action.id));
+            let danger = action.icon.as_deref() == Some("trash");
+            let glyph = (action.icon.as_deref())
+                .filter(|_| !danger)
+                .and_then(|name| plugin_icon(&self.plugin, name, &ui));
+            let button = match glyph {
+                Some(glyph) => ui::text_button(key, "", false, ui)
+                    .gap(px(6.))
+                    .child(glyph.render(ui.text_soft))
+                    .child(label),
+                None => ui::text_button(key, label, danger, ui),
             };
             let action = action.id.clone();
             button.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -220,49 +224,36 @@ impl Conversation {
             }))
         });
         div()
+            .id("fg-selection-bar")
             .w_full()
+            .flex_none()
+            .min_h(px(BAR_HEIGHT))
+            .px(px(16.))
+            .py(px(10.))
             .flex()
-            .justify_center()
-            .px(px(COLUMN_PADDING))
-            .pb(px(12.))
-            .pt(px(6.))
+            .flex_wrap()
+            .items_center()
+            .gap(px(8.))
+            .border_t_1()
+            .border_color(ui.divider)
             .child(
                 div()
-                    .id("fg-selection-bar")
-                    .w_full()
-                    .max_w(px(COLUMN_WIDTH))
-                    .h(px(BAR_HEIGHT))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .pl(px(14.))
-                    .pr(px(8.))
-                    .rounded(px(11.))
-                    .bg(ui.input_background)
-                    .border_1()
-                    .border_color(ui.input_border)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(px(theme::TEXT_SM))
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(trf("Selected: {0}", &[&count])),
-                    )
-                    .children(actions)
-                    .child(
-                        ui::text_button("fg-selection-copy", tr("Copy"), false, ui).on_click(
-                            cx.listener(|this, _: &ClickEvent, _, cx| this.copy_selected(cx)),
-                        ),
-                    )
-                    .child(
-                        ui::icon_button("fg-selection-close", IconName::Close, ui)
-                            .tooltip(ui::tooltip(tr("Cancel"), Some("Esc".into())))
-                            .on_click(
-                                cx.listener(|this, _: &ClickEvent, _, cx| this.end_selecting(cx)),
-                            ),
-                    ),
+                    .flex_1()
+                    .min_w(px(110.))
+                    .truncate()
+                    .text_size(px(theme::TEXT_MD))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(trf("Selected: {0}", &[&count])),
+            )
+            .child(
+                ui::text_button("fg-selection-copy", tr("Copy"), false, ui)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy_selected(cx))),
+            )
+            .children(actions)
+            .child(
+                ui::quiet_button("fg-selection-close", tr("Cancel"), ui)
+                    .tooltip(ui::tooltip(tr("Cancel"), Some("Esc".into())))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.end_selecting(cx))),
             )
             .into_any_element()
     }

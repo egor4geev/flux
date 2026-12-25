@@ -3,10 +3,10 @@ use flux_plugin::api::ui::ReplyKeyboard;
 /// A button's height, and the gap between buttons and rows.
 pub(in crate::ui::conversation::keyboard) const BUTTON_HEIGHT: f32 = 30.;
 
-pub(in crate::ui::conversation::keyboard) const GAP: f32 = 4.;
+pub(in crate::ui::conversation::keyboard) const GAP: f32 = 5.;
 
 /// Room on either side of a button's text (its mark sits in the right one).
-pub(in crate::ui::conversation::keyboard) const BUTTON_PADDING_X: f32 = 14.;
+pub(in crate::ui::conversation::keyboard) const BUTTON_PADDING_X: f32 = 9.;
 
 /// The widths of a row of `count` buttons across `width`: even shares, [`GAP`] between them.
 pub(in crate::ui::conversation) fn row_widths(count: usize, width: f32) -> Vec<f32> {
@@ -15,25 +15,6 @@ pub(in crate::ui::conversation) fn row_widths(count: usize, width: f32) -> Vec<f
     }
     let share = ((width - GAP * (count - 1) as f32) / count as f32).max(0.);
     vec![share; count]
-}
-
-/// The width a keyboard asks of its bubble, its buttons' texts measured (`texts`, by rows): the
-/// widest row with each of its buttons as wide as the row's widest text needs.
-pub(in crate::ui::conversation) fn needed_width(texts: &[Vec<f32>]) -> f32 {
-    texts
-        .iter()
-        .filter(|row| !row.is_empty())
-        .map(|row| {
-            let widest = row.iter().copied().fold(0., f32::max) + 2. * BUTTON_PADDING_X;
-            widest * row.len() as f32 + GAP * (row.len() - 1) as f32
-        })
-        .fold(0., f32::max)
-}
-
-/// The height the buttons take under a bubble, the gap over them included: the avatar beside
-/// the message stands this much higher, by the bubble's foot.
-pub(in crate::ui::conversation) fn height(rows: usize) -> f32 {
-    rows as f32 * (BUTTON_HEIGHT + GAP)
 }
 
 /// What the field shows of the bot's keyboard (`open`: the user's ⌨): (its rows over the field,
@@ -68,25 +49,12 @@ mod tests {
         assert!(row_widths(0, 300.).is_empty());
         assert_eq!(row_widths(1, 300.), vec![300.]);
         // Two buttons: one gap between them.
-        assert_eq!(row_widths(2, 300.), vec![148., 148.]);
+        assert_eq!(row_widths(2, 300.), vec![147.5, 147.5]);
         let three = row_widths(3, 300.);
         assert_eq!(three.len(), 3);
         assert!((three.iter().sum::<f32>() + 2. * GAP - 300.).abs() < 0.01);
         // Never below nothing, however narrow.
         assert_eq!(row_widths(4, 4.), vec![0.; 4]);
-    }
-
-    #[test]
-    fn a_keyboard_asks_for_its_widest_row() {
-        assert_eq!(needed_width(&[]), 0.);
-        assert_eq!(needed_width(&[Vec::new()]), 0.);
-        // One button: its text and the padding.
-        assert_eq!(needed_width(&[vec![60.]]), 60. + 2. * BUTTON_PADDING_X);
-        // A row of two takes twice its widest button and a gap; the widest row wins.
-        let two = 2. * (80. + 2. * BUTTON_PADDING_X) + GAP;
-        assert_eq!(needed_width(&[vec![60.], vec![30., 80.]]), two);
-        assert_eq!(height(0), 0.);
-        assert_eq!(height(2), 2. * (BUTTON_HEIGHT + GAP));
     }
 
     fn keyboard(rows: Vec<Vec<&str>>, placeholder: Option<&str>) -> ReplyKeyboard {

@@ -161,7 +161,7 @@ fn near(one: Hsla, other: Hsla) -> bool {
 }
 
 /// `share` of one color, the rest of the other, in sRGB.
-fn mix(one: Rgba, other: Rgba, share: f32) -> Hsla {
+pub(in crate::model::theme) fn mix(one: Rgba, other: Rgba, share: f32) -> Hsla {
     let part = |one: f32, other: f32| one * share + other * (1. - share);
     Hsla::from(Rgba {
         r: part(one.r, other.r),

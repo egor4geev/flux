@@ -193,10 +193,15 @@ impl PluginView {
         if !self.visible {
             return None;
         }
-        // A conversation's field (part 5).
+        // A conversation's field (part 5) or the field's leading action.
         if let Some(field) = element
-            .strip_suffix("/field")
-            .and_then(|conversation| self.conversation_fields.get(conversation))
+            .rsplit_once('/')
+            .filter(|(_, part)| matches!(*part, "field" | "action"))
+            .and_then(|(conversation, _)| self.conversation_fields.get(conversation))
+            .map(|(field, action)| match element.ends_with("/action") {
+                true if action.get().is_some() => action,
+                _ => field,
+            })
         {
             let bounds = field.get()?;
             let area = self.content_bounds.get()?;
@@ -507,8 +512,9 @@ impl PluginView {
             conversation.set_title(title);
             conversation
         });
-        self.conversation_fields
-            .insert(id.to_string(), conversation.read(cx).field_bounds());
+        let shown = conversation.read(cx);
+        let places = (shown.field_bounds(), shown.action_bounds());
+        self.conversation_fields.insert(id.to_string(), places);
         let element = id.to_string();
         let subscription = cx.subscribe(
             &conversation,
@@ -752,6 +758,7 @@ impl Render for PluginView {
             .map(|(id, _)| id.clone());
         self.measure_properties(window, cx);
         let shown = self.screen_shown(window);
+        let padded = self.chrome == Chrome::Tab && !self.to_the_edges();
         let content = self.render_content(shown, window, cx);
         // A dialog, a large window and a tab have heads of their own.
         let header = matches!(self.chrome, Chrome::Island | Chrome::Left)
@@ -898,9 +905,7 @@ impl Render for PluginView {
                     div()
                         .flex_1()
                         .min_h_0()
-                        .when(self.chrome == Chrome::Tab && !self.to_the_edges(), |tab| {
-                            tab.pt(px(TAB_PADDING)).px(px(TAB_PADDING))
-                        })
+                        .when(padded, |tab| tab.pt(px(TAB_PADDING)).px(px(TAB_PADDING)))
                         .flex()
                         .flex_col()
                         .on_children_prepainted(record_area(&self.content_bounds))

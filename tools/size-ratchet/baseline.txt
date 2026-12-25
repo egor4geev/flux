@@ -175,24 +175,12 @@ fn	186	crates/flux-plugins/src/model/conversation/view/implementations/formattin
 file	2198	crates/flux-plugins/src/model/store/implementations/plugin_store.rs
 fn	241	crates/flux-plugins/src/model/store/implementations/plugin_store.rs	PluginStore::handle_store_call
 fn	121	crates/flux-plugins/src/model/tools/implementations/tool_list.rs	list
-fn	190	crates/flux-plugins/src/ui/conversation/media/implementations/conversation.rs	Conversation::render_playing_bar
-fn	197	crates/flux-plugins/src/ui/conversation/media/implementations/media_state.rs	Media::render_video
-fn	183	crates/flux-plugins/src/ui/conversation/media/implementations/media_state.rs	Media::render_voice
-fn	104	crates/flux-plugins/src/ui/conversation/pinned/implementations/conversation.rs	Conversation::render_pinned_bar
-fn	133	crates/flux-plugins/src/ui/conversation/poll/implementations/conversation.rs	Conversation::render_poll
-file	3034	crates/flux-plugins/src/ui/conversation/view/implementations/conversation.rs
-fn	167	crates/flux-plugins/src/ui/conversation/view/implementations/conversation.rs	<Conversation as Render>::render
-fn	129	crates/flux-plugins/src/ui/conversation/view/implementations/conversation.rs	Conversation::apply
-fn	343	crates/flux-plugins/src/ui/conversation/view/implementations/conversation.rs	Conversation::render_composer
-fn	112	crates/flux-plugins/src/ui/conversation/view/implementations/conversation.rs	Conversation::render_item
-fn	351	crates/flux-plugins/src/ui/conversation/view/implementations/conversation.rs	Conversation::render_message
-fn	154	crates/flux-plugins/src/ui/conversation/view/implementations/conversation.rs	Conversation::render_transcript_button
-fn	124	crates/flux-plugins/src/ui/conversation/view/implementations/pictures.rs	render_picture
+fn	112	crates/flux-plugins/src/ui/conversation/view/implementations/feed_items.rs	Conversation::render_item
+fn	110	crates/flux-plugins/src/ui/conversation/view/implementations/pictures.rs	render_picture
 fn	147	crates/flux-plugins/src/ui/manager/implementations/contributions.rs	contribution_sections
-fn	167	crates/flux-plugins/src/ui/view/implementations/plugin_view.rs	<PluginView as Render>::render
+fn	166	crates/flux-plugins/src/ui/view/implementations/plugin_view.rs	<PluginView as Render>::render
 fn	145	crates/flux-plugins/src/ui/view/implementations/rows.rs	PluginView::render_tree_card
 fn	186	crates/flux-plugins/src/ui/view/implementations/rows.rs	PluginView::render_tree_row
-fn	196	crates/flux-plugins/src/ui/view/implementations/rows.rs	PluginView::render_two_line_row
 fn	198	crates/flux-syntax/src/model/injection/implementations/injector.rs	Injector::inject
 fn	153	crates/flux-syntax/src/model/standard.rs	configs
 fn	125	crates/flux-syntax/tests/bench.rs	bench

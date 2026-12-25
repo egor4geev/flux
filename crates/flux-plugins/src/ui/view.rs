@@ -73,6 +73,7 @@ mod implementations {
     pub(super) mod styling;
     mod texts;
     mod tickets;
+    mod two_line_rows;
     pub(super) mod viewport;
     mod walk;
     pub(super) mod wrapped_rows;

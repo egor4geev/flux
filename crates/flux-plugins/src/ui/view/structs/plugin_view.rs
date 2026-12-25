@@ -12,6 +12,9 @@ use crate::gallery::Gallery;
 use crate::model::view::{Styles, TreeState};
 use crate::ui::view::{Chrome, Field, Markdown};
 
+/// Where something was drawn last; none — not yet.
+type LastPlace = Rc<std::cell::Cell<Option<Bounds<Pixels>>>>;
+
 pub struct PluginView {
     pub(in crate::ui::view) plugin: SharedString,
     pub(in crate::ui::view) window: SharedString,
@@ -44,9 +47,9 @@ pub struct PluginView {
     /// is a view of its own, its events passed on as the window's.
     pub(in crate::ui::view) conversations: HashMap<String, (Entity<Conversation>, Subscription)>,
     /// Where each conversation's field was drawn last (part 5): a picker the plugin opens under
-    /// `<conversation>/field` stands above it.
-    pub(in crate::ui::view) conversation_fields:
-        HashMap<String, Rc<std::cell::Cell<Option<Bounds<Pixels>>>>>,
+    /// `<conversation>/field` stands above it, one under `<conversation>/action` — above the
+    /// field's leading action.
+    pub(in crate::ui::view) conversation_fields: HashMap<String, (LastPlace, LastPlace)>,
     /// Galleries by element id (API 0.5): views of their own, drawing only the squares on screen.
     pub(in crate::ui::view) galleries: HashMap<String, (Entity<Gallery>, Subscription)>,
     /// The view has a gallery: in a dialog, the dialog is as tall as it may be and the gallery

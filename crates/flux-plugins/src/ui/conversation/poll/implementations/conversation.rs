@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use flux_plugin::api::events::UiEvent;
 use flux_plugin::api::ui::{PollOption, PollSpec};
 use gpui::prelude::*;
-use gpui::{AnyElement, ClickEvent, Context, FontWeight, MouseButton, SharedString, div, px};
+use gpui::{AnyElement, ClickEvent, Context, MouseButton, SharedString, div, px};
 
 use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
@@ -13,7 +13,7 @@ use crate::ui::conversation::poll::{click, render_result, styled};
 use crate::ui::conversation::view::{Conversation, LINE_HEIGHT, TEXT_SIZE};
 
 /// The radio or the checkbox before an option.
-const MARK: f32 = 18.;
+const MARK: f32 = 15.;
 
 impl Conversation {
     /// The poll `spec`, the part `part` of the message `message`.
@@ -42,67 +42,24 @@ impl Conversation {
                 }
             })
             .collect::<Vec<_>>();
-        let vote = (voting && spec.multiple && !checked.is_empty()).then(|| {
-            let message = message.to_string();
-            div()
-                .id(("fg-poll-vote", part))
-                .flex_none()
-                .px(px(10.))
-                .py(px(2.))
-                .rounded(px(ui::RADIUS_SM))
-                .bg(ui.accent)
-                .text_color(ui.on_accent)
-                .text_size(px(theme::TEXT_SM))
-                .font_weight(FontWeight::MEDIUM)
-                .cursor_pointer()
-                .child(tr("Vote"))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    let key = (message.clone(), part);
-                    let Some(chosen) = this.polls.checked.remove(&key) else {
-                        return;
-                    };
-                    this.relayout(&message);
-                    let chosen = chosen.into_iter().collect();
-                    this.emit(
-                        UiEvent::PollVoted((message.clone(), part as u32, chosen)),
-                        cx,
-                    );
-                    cx.notify();
-                }))
-        });
         let explained = self.polls.explained.contains(&key);
-        let bulb = spec
-            .explanation
-            .as_ref()
-            .filter(|_| spec.answered)
-            .map(|_| {
-                let message = message.to_string();
-                ui::toggle_button(("fg-poll-bulb", part), IconName::Bulb, explained, ui)
-                    .tooltip(ui::tooltip(tr("Explanation"), None))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        let key = (message.clone(), part);
-                        if !this.polls.explained.remove(&key) {
-                            this.polls.explained.insert(key);
-                        }
-                        this.relayout(&message);
-                        cx.notify();
-                    }))
-            });
         let explanation = spec
             .explanation
             .as_ref()
             .filter(|_| spec.answered && explained)
             .map(|spans| {
                 div()
-                    .pl(px(8.))
+                    .pl(px(9.))
                     .border_l_2()
                     .border_color(ui.warning)
                     .text_size(px(theme::TEXT_SM))
                     .text_color(ui.text_muted)
                     .child(styled(spans, false, ui))
             });
+        let vote = (voting && spec.multiple && !checked.is_empty())
+            .then(|| self.render_vote(message, part, ui, cx));
+        let bulb = (spec.answered && spec.explanation.is_some())
+            .then(|| self.render_bulb(message, part, explained, ui, cx));
         div()
             .w_full()
             .flex()
@@ -125,7 +82,7 @@ impl Conversation {
                     .mt(px(4.))
                     .flex()
                     .flex_col()
-                    .gap(px(if voting { 0. } else { 6. }))
+                    .gap(px(if voting { 0. } else { 9. }))
                     .children(options),
             )
             .child(
@@ -148,6 +105,57 @@ impl Conversation {
                     .children(bulb),
             )
             .children(explanation)
+            .into_any_element()
+    }
+
+    /// "Vote" under a poll of several answers, once one is checked.
+    fn render_vote(
+        &self,
+        message: &str,
+        part: usize,
+        ui: UiColors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let message = message.to_string();
+        ui::primary_button(("fg-poll-vote", part), tr("Vote"), true, ui)
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                let key = (message.clone(), part);
+                let Some(chosen) = this.polls.checked.remove(&key) else {
+                    return;
+                };
+                this.relayout(&message);
+                let chosen = chosen.into_iter().collect();
+                this.emit(
+                    UiEvent::PollVoted((message.clone(), part as u32, chosen)),
+                    cx,
+                );
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
+    /// The bulb of an answered quiz: shows and hides the explanation.
+    fn render_bulb(
+        &self,
+        message: &str,
+        part: usize,
+        explained: bool,
+        ui: UiColors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let message = message.to_string();
+        ui::toggle_button(("fg-poll-bulb", part), IconName::Bulb, explained, ui)
+            .tooltip(ui::tooltip(tr("Explanation"), None))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                let key = (message.clone(), part);
+                if !this.polls.explained.remove(&key) {
+                    this.polls.explained.insert(key);
+                }
+                this.relayout(&message);
+                cx.notify();
+            }))
             .into_any_element()
     }
 
@@ -183,18 +191,19 @@ impl Conversation {
                 if on {
                     mark.bg(ui.accent)
                         .border_color(ui.accent)
-                        .child(icon(IconName::Check, ui.on_accent).size(px(12.)))
+                        .child(icon(IconName::Check, ui.on_accent).size(px(11.)))
                 } else {
-                    mark.border_color(ui.dim)
+                    mark.border_color(ui.text_muted)
                 }
             });
         div()
             .id(SharedString::from(format!("fg-poll-{part}-{index}")))
             .flex()
             .items_center()
-            .gap(px(10.))
-            .mx(px(-6.))
-            .px(px(6.))
+            .gap(px(9.))
+            .min_h(px(32.))
+            .mx(px(-7.))
+            .px(px(7.))
             .py(px(5.))
             .rounded(px(ui::RADIUS_SM))
             .cursor_pointer()

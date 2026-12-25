@@ -5,7 +5,7 @@ use flux_plugin::api::ui::{Look, Span, Tone};
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, div, px};
 
-use crate::base::theme::{self, Theme};
+use crate::base::theme::{self, Theme, UiColors};
 use crate::ui::view::{Chrome, Parent, PluginView, TEXT_SIZE, status_dot, styled, tone_color};
 
 impl PluginView {
@@ -33,12 +33,17 @@ impl PluginView {
             _ => (TEXT_SIZE, 19.),
         };
         let quiet = matches!(look, Some(Look::Heading | Look::Note)) || parent == Parent::Foot;
+        // A note that warns stands out as a block of its own.
+        let warns = look == Some(Look::Note)
+            && parent != Parent::Middle
+            && spans.first().map(|span| span.tone) == Some(Tone::Warning);
         let strong = matches!(look, Some(Look::Title | Look::Heading));
         let spans: Vec<Span> = spans
             .iter()
             .map(|span| Span {
                 bold: span.bold || strong,
                 tone: match span.tone {
+                    Tone::Warning if warns => Tone::Normal,
                     Tone::Normal if quiet => Tone::Muted,
                     tone => tone,
                 },
@@ -64,8 +69,12 @@ impl PluginView {
                 let tone = spans.first().map_or(Tone::Muted, |span| span.tone);
                 Some(status_dot(tone_color(tone, ui)))
             }
+            _ if warns => self.style_icon(index, 14., ui.warning, ui),
             _ => self.style_icon(index, 14., ui.text_muted, ui),
         };
+        if warns {
+            return warning_block(before, text, ui).into_any_element();
+        }
         match before {
             None => text.into_any_element(),
             Some(mark) => {
@@ -85,4 +94,22 @@ impl PluginView {
             }
         }
     }
+}
+
+/// What needs attention: the words on amber, their icon before them.
+fn warning_block(mark: Option<gpui::Div>, text: gpui::Div, ui: UiColors) -> gpui::Div {
+    div()
+        .w_full()
+        .min_w_0()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .px(px(10.))
+        .py(px(7.))
+        .mb(px(7.))
+        .rounded(px(8.))
+        .bg(ui.editor.blend(UiColors::tint(ui.warning, 0.11)))
+        .text_color(ui.text_soft)
+        .children(mark)
+        .child(text.flex_1().whitespace_normal())
 }

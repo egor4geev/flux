@@ -43,6 +43,14 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     // The reactions (part 5): the hover bar's ☺, the row's ⌄.
     ("Add Reaction", "Добавить реакцию"),
     ("All Reactions", "Все реакции"),
+    // The bubble's and the field's own words.
+    ("Couldn’t send", "Не удалось отправить"),
+    ("About the Ad", "О рекламе"),
+    ("Edit Message", "Изменить сообщение"),
+    (
+        "Send · Right-Click for Options",
+        "Отправить · правый клик — параметры",
+    ),
 ];
 
 pub(super) const PLURALS: &[(&str, [&str; 3])] = &[];

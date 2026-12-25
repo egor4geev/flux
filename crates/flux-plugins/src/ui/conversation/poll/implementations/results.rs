@@ -8,10 +8,10 @@ use crate::ui::conversation::poll::{Verdict, verdict};
 use crate::ui::conversation::view::{LINE_HEIGHT, TEXT_SIZE, rich_runs};
 
 /// The share on an answered option's left: "100%".
-const SHARE: f32 = 38.;
+const SHARE: f32 = 36.;
 
 /// The bar under an answered option's text.
-const BAR: f32 = 3.;
+const BAR: f32 = 4.;
 
 /// An option of an answered poll: its share, the text and its mark, the bar under the text.
 pub(in crate::ui::conversation::poll) fn render_result(
@@ -29,7 +29,7 @@ pub(in crate::ui::conversation::poll) fn render_result(
     div()
         .id(("fg-poll-result", index))
         .flex()
-        .gap(px(6.))
+        .gap(px(9.))
         .child(
             div()
                 .flex_none()
@@ -45,7 +45,7 @@ pub(in crate::ui::conversation::poll) fn render_result(
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .gap(px(3.))
+                .gap(px(4.))
                 .child(
                     div()
                         .flex()
@@ -61,14 +61,19 @@ pub(in crate::ui::conversation::poll) fn render_result(
                         .children(mark.map(|mark| mark.size(px(14.)).flex_none())),
                 )
                 .child(
-                    div().w_full().h(px(BAR)).child(
-                        div()
-                            .h_full()
-                            .min_w(px(BAR))
-                            .w(relative(f32::from(option.percent.min(100)) / 100.))
-                            .rounded(px(BAR / 2.))
-                            .bg(verdict.color(ui)),
-                    ),
+                    div()
+                        .w_full()
+                        .h(px(BAR))
+                        .rounded(px(BAR / 2.))
+                        .bg(UiColors::tint(ui.foreground, 0.08))
+                        .child(
+                            div()
+                                .h_full()
+                                .min_w(px(BAR))
+                                .w(relative(f32::from(option.percent.min(100)) / 100.))
+                                .rounded(px(BAR / 2.))
+                                .bg(verdict.color(ui)),
+                        ),
                 ),
         )
         .into_any_element()
