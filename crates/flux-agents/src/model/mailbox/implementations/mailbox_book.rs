@@ -182,6 +182,13 @@ impl MailboxBook {
         true
     }
 
+    /// Takes out the envelopes waiting for `session_id` that it has no need of.
+    pub fn discard(&mut self, session_id: &str, needless: impl Fn(&Envelope) -> bool) -> bool {
+        self.entries
+            .get_mut(session_id)
+            .is_some_and(|state| state.discard(needless))
+    }
+
     /// Removes all mailbox state for a deleted session.
     pub fn remove(&mut self, session_id: &str) -> bool {
         self.entries.remove(session_id).is_some()
@@ -243,6 +250,7 @@ mod tests {
             from_session_id: from.into(),
             from_label: label.into(),
             body: body.into(),
+            answer: None,
             created_at: SystemTime::UNIX_EPOCH,
             kind,
         }

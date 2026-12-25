@@ -7,6 +7,7 @@ use crate::api::AgentStoreEvent;
 use crate::history::SessionPlace;
 use crate::model::mailbox::{
     EnqueueOutcome, Envelope, MailboxAction, MailboxState, PauseReason, TargetAvailability,
+    already_read,
 };
 use crate::model::store::AgentStore;
 use crate::session::{AgentSession, SessionEvent, SubagentPolicy};
@@ -117,6 +118,47 @@ impl AgentStore {
     /// Active pause reason for `session_id`'s mailbox, if paused.
     pub fn mailbox_pause_reason(&self, session_id: &str) -> Option<PauseReason> {
         self.mailboxes.pause_reason(session_id)
+    }
+
+    /// The parent has read `texts`, messages of its subagent `child`: an answer among them that
+    /// still waits for the parent's turn to end isn't sent again.
+    pub fn answer_read(
+        &mut self,
+        parent: &str,
+        child: &str,
+        texts: &[String],
+        cx: &mut Context<Self>,
+    ) {
+        let read = |letter: &Envelope| {
+            letter.from_session_id == child
+                && letter
+                    .answer
+                    .as_ref()
+                    .is_some_and(|answer| texts.iter().any(|text| text.trim() == answer))
+        };
+        if self.mailboxes.discard(parent, read) {
+            cx.emit(AgentStoreEvent::Changed);
+            cx.notify();
+        }
+    }
+
+    /// Drops the answers `session_id` has found by itself while they waited, with a command or in a
+    /// file: each would only start a turn about what is already done.
+    fn drop_known_answers(&mut self, session_id: &str, cx: &mut Context<Self>) {
+        let Some(session) = self.mailbox_session(session_id, cx) else {
+            return;
+        };
+        let entries = &session.read(cx).model().entries;
+        let known = |letter: &Envelope| {
+            letter
+                .answer
+                .as_ref()
+                .is_some_and(|answer| already_read(entries, answer))
+        };
+        if self.mailboxes.discard(session_id, known) {
+            cx.emit(AgentStoreEvent::Changed);
+            cx.notify();
+        }
     }
 
     /// Empties queued envelopes for `session_id`.
@@ -274,6 +316,9 @@ impl AgentStore {
             return false;
         }
         let availability = self.mailbox_availability(session_id, cx);
+        if availability == TargetAvailability::ReadyNow {
+            self.drop_known_answers(session_id, cx);
+        }
         let Some(action) = self.mailboxes.poll_delivery(session_id, availability) else {
             return false;
         };

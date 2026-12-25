@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Exercise Flux MCP and mailbox delivery in disposable headless profiles.
 
-Run after building with cargo build -p flux-app --features scenario.
+Run after building with cargo build -p flux-app --features scenario. Words as arguments leave only
+the runs with one of them in the name: `subagents-e2e.py read-test claude-claude`.
 """
 import json
 import os
@@ -13,6 +14,8 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 AGENTS = {"claude": "claude", "gemini": "acp", "chatgpt": "codex"}
+# The parent reads the answer with Flux's tool, gets it from a command, stops the child by itself.
+LEARNED = ("read-test", "command-test", "recall-test")
 
 
 def profile(base, parent, child, theme="Night", lang="en", scale=1, cleanup="keep"):
@@ -71,6 +74,8 @@ def exercise(base, parent, child, case):
         steps += "wait:850 hub:sessions hub:interrupt:2 wait:3500 hub:transcript:1:8 hub:transcript:2:8"
     elif case == "limit-test":
         steps += "wait:5500 hub:transcript:1:30"
+    elif case in LEARNED:
+        steps += "wait:3500 hub:sessions hub:transcript:1:10 hub:transcript:2:10"
     else:
         steps += "wait:3900 hub:sessions hub:send:1:private-note wait:1300 hub:transcript:1:10"
     events = run(base, env, project, steps)
@@ -93,6 +98,13 @@ def exercise(base, parent, child, case):
         # The child finished successfully while its parent's mailbox was paused.
         assert "Reviewed the changes. All checks passed." in log
         assert not replies, replies
+    elif case in LEARNED:
+        # The parent knows the outcome already: a letter would only start one more turn.
+        assert "The report is taken." in log
+        assert not replies, replies
+        read = [e["output"] for e in events if e.get("tool") == "read_agent_messages"]
+        assert ("All checks passed." in json.dumps(read)) == (case == "read-test"), read
+        assert case == "recall-test" or "All checks passed." in log, log
     elif case == "limit-test":
         assert len(followups) == 9 and len(replies) == 10, prompts
         assert all(p.endswith(f"Check item {i}.") for i, p in enumerate(followups, 1))
@@ -111,9 +123,14 @@ def main():
             for child in AGENTS:
                 cases = ["review"]
                 if child == list(AGENTS)[(i + 1) % len(AGENTS)]:
-                    cases.extend(["stop-test", "limit-test"])
+                    cases.extend(["stop-test", "limit-test", "read-test", "recall-test"])
+                    # Only the fake Claude runs commands of its own.
+                    if parent == "claude":
+                        cases.append("command-test")
                 for case in cases:
                     name = f"{parent}-{child}-{case}"
+                    if len(sys.argv) > 1 and not any(word in name for word in sys.argv[1:]):
+                        continue
                     base = Path(directory).resolve() / name
                     try:
                         exercise(base, parent, child, case)

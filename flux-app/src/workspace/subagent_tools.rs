@@ -100,7 +100,15 @@ pub(super) fn call(
                         return Err("Expected limit from 1 to 100.".into());
                     }
                     let offset = number(input, "offset", 0)?;
-                    json!(tools::messages(child.read(cx).model(), offset, limit))
+                    let messages = tools::messages(child.read(cx).model(), offset, limit);
+                    let texts: Vec<String> = messages
+                        .iter()
+                        .filter_map(|message| message["text"].as_str().map(str::to_owned))
+                        .collect();
+                    workspace.claude.update(cx, |store, cx| {
+                        store.answer_read(&id, &key, &texts, cx);
+                    });
+                    json!(messages)
                 }
                 "interrupt_agent" => {
                     if pending(&workspace.claude, &child, cx) {
@@ -148,6 +156,7 @@ fn envelope(parent: &AgentSession, body: &str, kind: EnvelopeKind) -> Result<Env
             .clone()
             .filter(|title| !title.trim().is_empty())
             .unwrap_or_else(|| parent.descriptor().name.clone()),
+        answer: None,
         created_at: SystemTime::now(),
         body: body.into(),
         kind,
@@ -275,6 +284,7 @@ fn cancel(store: &Entity<AgentStore>, child: &Entity<AgentSession>, error: Strin
         from_session_id: id.clone(),
         from_label: child.read(cx).title().to_string(),
         body: error.clone(),
+        answer: None,
         created_at: SystemTime::now(),
         kind: EnvelopeKind::SubagentReply,
     };

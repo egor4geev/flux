@@ -406,6 +406,9 @@ class AcpServer:
 
             if os.environ.get("FLUX_FAKE_DELEGATION"):
                 reply_text = delegation(text, lambda frame: self.mcp_rpc(sid, frame), sess["cwd"])
+                if cancel_ev.is_set():
+                    self.send_result(req_id, {"stopReason": "cancelled"})
+                    return
             elif "edit-file" in text:
                 target = os.path.join(sess["cwd"], "hello.txt")
                 old_full = ""

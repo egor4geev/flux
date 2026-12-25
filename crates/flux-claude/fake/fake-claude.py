@@ -456,10 +456,21 @@ class Host:
         if self.interrupted.is_set():
             self.finish_interrupted()
             return
+        if isinstance(text, tuple):
+            text, output = text
+            self.ran_command(message["uuid"], output)
         self.write({"type": "assistant", "message": {"id": message["uuid"], "role": "assistant",
                     "model": "fake", "content": [{"type": "text", "text": text}]}, "parent_tool_use_id": None})
         self.write({"type": "result", "subtype": "success", "is_error": False, "result": text,
                     "duration_ms": 50, "num_turns": 1, "total_cost_usd": 0, "terminal_reason": "completed"})
+
+    def ran_command(self, uuid, output):
+        """A finished command of the turn, with its output."""
+        call = {"type": "tool_use", "id": "toolu_" + uuid, "name": "Bash", "input": {"command": "wait-for-agent"}}
+        result = {"type": "tool_result", "tool_use_id": call["id"], "content": output, "is_error": False}
+        self.write({"type": "assistant", "message": {"id": "msg_" + uuid, "role": "assistant", "model": "fake",
+                    "content": [call]}, "parent_tool_use_id": None})
+        self.write({"type": "user", "message": {"role": "user", "content": [result]}, "parent_tool_use_id": None})
 
     def take_context(self, uuid):
         """A message of context only: what the CLI 2.1.287 writes for it — no turn."""

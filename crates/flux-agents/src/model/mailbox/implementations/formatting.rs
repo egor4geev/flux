@@ -60,12 +60,8 @@ pub fn extract_turn_reply(
     let turn = recent_turn_entries(&model.entries);
     let assistant_text = collect_assistant_text(turn);
     let (turn_end_error, errors) = collect_turn_errors(turn);
-    let was_interrupted = interrupted
-        || turn
-            .iter()
-            .any(|entry| matches!(entry.kind, EntryKind::Notice(Notice::Interrupted)));
 
-    if was_interrupted {
+    if interrupted || turn_was_interrupted(model) {
         return format_interrupted_reply(agent, &assistant_text);
     }
 
@@ -86,6 +82,28 @@ pub fn extract_turn_reply(
     } else {
         format!("{agent} completed the turn without a text response.")
     }
+}
+
+/// Whether the most recent turn was cut short, by the agent's own record.
+pub(crate) fn turn_was_interrupted(model: &Session) -> bool {
+    recent_turn_entries(&model.entries)
+        .iter()
+        .any(|entry| matches!(entry.kind, EntryKind::Notice(Notice::Interrupted)))
+}
+
+/// The last message of the most recent turn, when `reply` is the turn's own text: a note about an
+/// error, a stop or a crash in front of it must reach the parent in any case.
+pub(crate) fn plain_answer(model: &Session, reply: &str) -> Option<String> {
+    let turn = recent_turn_entries(&model.entries);
+    if reply != collect_assistant_text(turn) {
+        return None;
+    }
+    turn.iter().rev().find_map(|entry| match &entry.kind {
+        EntryKind::Text { text, .. } => Some(text.trim())
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned),
+        _ => None,
+    })
 }
 
 fn recent_turn_entries(entries: &[Entry]) -> &[Entry] {
@@ -245,6 +263,7 @@ mod tests {
             from_session_id: "p-1".into(),
             from_label: "Coordinator".into(),
             body: "Check parser tests".into(),
+            answer: None,
             created_at: SystemTime::UNIX_EPOCH,
             kind: EnvelopeKind::ParentTask,
         };
@@ -257,6 +276,7 @@ mod tests {
             from_session_id: "p-1".into(),
             from_label: "Coordinator".into(),
             body: "Also check Windows CI".into(),
+            answer: None,
             created_at: SystemTime::UNIX_EPOCH,
             kind: EnvelopeKind::ParentFollowUp,
         };
@@ -269,6 +289,7 @@ mod tests {
             from_session_id: "c-7".into(),
             from_label: "Test Runner".into(),
             body: "All 42 tests passed.".into(),
+            answer: None,
             created_at: SystemTime::UNIX_EPOCH,
             kind: EnvelopeKind::SubagentReply,
         };
@@ -443,6 +464,34 @@ mod tests {
             extract_turn_reply(&partial_interrupt, false, true, "Gemini"),
             "[Interrupted before completion]\n\nPartial findings so far."
         );
+    }
+
+    #[test]
+    fn only_a_turn_that_ended_well_has_an_answer_to_compare() {
+        let task = UserInput {
+            text: "Check the parser".into(),
+            ..UserInput::default()
+        };
+        let mut session = new_session();
+        session.push_user(None, &task);
+        for text in ["Reading the code.", "All 42 tests passed.\n"] {
+            session.apply_event(AgentEvent::TextCommit {
+                text: text.into(),
+                parent: None,
+            });
+        }
+        let reply = extract_turn_reply(&session, false, false, "Claude");
+        assert!(!turn_was_interrupted(&session));
+        assert_eq!(
+            plain_answer(&session, &reply).as_deref(),
+            Some("All 42 tests passed.")
+        );
+
+        // The parent has to learn about a stop, whatever it has read before.
+        session.apply_event(AgentEvent::Interrupted);
+        let reply = extract_turn_reply(&session, false, false, "Claude");
+        assert!(turn_was_interrupted(&session));
+        assert_eq!(plain_answer(&session, &reply), None);
     }
 
     #[test]
