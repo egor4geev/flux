@@ -94,8 +94,8 @@ pub use ui::{
 pub mod params {
     pub use super::model::params::{Choice, Control, Extra, Param, Query, same};
     pub use super::ui::params::{
-        FocusNext, FocusPrevious, Item, Line, ParamList, ParamRow, Section, by_keys, card, column,
-        grid, keyboard, lead_to, link, marked, note, place, reset_button,
+        FocusNext, FocusPrevious, Item, Line, ParamControl, ParamList, ParamRow, Section, by_keys,
+        card, column, grid, keyboard, lead_to, link, marked, note, place, reset_button,
     };
 }
 

@@ -2,8 +2,11 @@ use gpui::prelude::*;
 use gpui::{AnyElement, App, FontWeight, IntoElement, SharedString, Window, div, px};
 
 use crate::theme::Theme;
-use crate::ui::params::implementations::param_row::{hint, row};
+use crate::ui::params::implementations::param_row::{PADDING, hint, level_row, row};
 use crate::ui::params::{Corners, Line, Place};
+
+/// How wide the icon before a name is.
+const ICON: f32 = 14.;
 
 impl Line {
     pub fn new(label: impl Into<SharedString>) -> Self {
@@ -14,6 +17,7 @@ impl Line {
             before: None,
             beside: None,
             control: None,
+            level: false,
             place: None,
             corners: Corners::ALL,
         }
@@ -32,8 +36,13 @@ impl Line {
     }
 
     /// Before the name: an icon.
-    pub fn icon(mut self, icon: impl IntoElement) -> Self {
-        self.before = Some(icon.into_any_element());
+    pub fn icon(self, icon: impl IntoElement) -> Self {
+        self.tile(icon, ICON)
+    }
+
+    /// Before the name: a picture bigger than an icon, `width` wide.
+    pub fn tile(mut self, tile: impl IntoElement, width: f32) -> Self {
+        self.before = Some((tile.into_any_element(), width));
         self
     }
 
@@ -46,6 +55,12 @@ impl Line {
     /// At the right: buttons.
     pub fn control(mut self, control: impl IntoElement) -> Self {
         self.control = Some(control.into_any_element());
+        self
+    }
+
+    /// The control never goes under the text: for a small window made for such rows.
+    pub fn level(mut self) -> Self {
+        self.level = true;
         self
     }
 
@@ -79,13 +94,16 @@ impl RenderOnce for Line {
             id,
             corners: self.corners,
         });
-        row(text, self.control, false, window)
-            .children(place)
-            .when_some(self.before, |row, before| {
-                row.pl(px(42.)).child(
+        let row = match self.level {
+            true => level_row(text, self.control),
+            false => row(text, self.control, false, window),
+        };
+        row.children(place)
+            .when_some(self.before, |row, (before, width)| {
+                row.pl(px(PADDING + width + PADDING)).child(
                     div()
                         .absolute()
-                        .left(px(14.))
+                        .left(px(PADDING))
                         .top_0()
                         .bottom_0()
                         .flex()

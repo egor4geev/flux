@@ -14,7 +14,7 @@ pub(in crate::welcome::ui::tour) fn task_action(tour: Tour) -> Box<dyn Action> {
         Tour::Search => Box::new(file_finder::Toggle),
         Tour::Code => Box::new(code_actions::ShowContextActions),
         Tour::Git => Box::new(git::Commit),
-        Tour::Claude => Box::new(agents::ToggleClaude),
+        Tour::Agents => Box::new(agents::ToggleClaude),
         Tour::Windows => Box::new(file_tree::ToggleOpen),
     }
 }

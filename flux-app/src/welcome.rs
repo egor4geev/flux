@@ -1,10 +1,11 @@
-//! The welcome guide (part 10.7): a window of its own, slide after slide. First the setup — the
-//! interface language ([`intro`]), the look ([`appearance`]), the languages one writes in
-//! ([`languages`]), coding agents ([`agents`]) — then five slides about working in Flux, each with a
-//! picture Flux draws itself in the chosen theme and a live task: press the keys, and the picture
-//! does what Flux would ([`tour`], [`scenes`]); the keys to remember ([`shortcuts`]); and "All set"
-//! with the projects to open ([`finish`]). The dots at the bottom group the slides by chapter: Setup,
-//! Tour, Start. Every choice applies at once, to the guide itself as well.
+//! The welcome guide (part 10.7, the look of 0.10.0): a window of its own under a landscape, slide
+//! after slide. First the setup — the interface language ([`intro`]), the look ([`appearance`]), what a
+//! project opens with ([`opening`]), the languages one writes in ([`languages`]), coding agents
+//! ([`agents`]) — then five slides about working in Flux, each with a small picture of it and a live
+//! task: press the keys, and the picture shows what Flux would do ([`tour`], [`pictures`]); the keys to
+//! remember ([`shortcuts`]); and "All set" with the projects to open ([`finish`]). The bar at the bottom
+//! has a dot per slide of the chapter — Setup, Tour, Start. Every choice applies at once, to the guide
+//! itself as well.
 //!
 //! The guide opens by itself on the first launch (no `settings.json` yet): alone when Flux starts
 //! from the Dock — the start screen comes when it closes — or over the project's window a moment
@@ -17,17 +18,18 @@
 //!
 //! [`intro`]: ui::intro
 //! [`appearance`]: ui::appearance
+//! [`opening`]: ui::opening
 //! [`languages`]: ui::languages
 //! [`agents`]: ui::agents
 //! [`tour`]: ui::tour
-//! [`scenes`]: ui::scenes
+//! [`pictures`]: ui::pictures
 //! [`shortcuts`]: ui::shortcuts
 //! [`finish`]: ui::finish
 //! [`whats_new`]: ui::whats_new
 
 /// The guide's action with a field: a tour slide's live task.
 pub(crate) mod actions;
-/// Views and elements: the guide's window and view, its slides and the tour's pictures.
+/// Views and elements: the guide's window and view, its slides and the small pictures of Flux.
 mod ui {
     pub(crate) mod agents;
     pub(crate) mod appearance;
@@ -35,8 +37,8 @@ mod ui {
     pub(crate) mod guide;
     pub(crate) mod intro;
     pub(crate) mod languages;
-    pub(crate) mod scenes;
-    pub(crate) mod scenes_vcs;
+    pub(crate) mod opening;
+    pub(crate) mod pictures;
     pub(crate) mod shortcuts;
     pub(crate) mod tour;
     pub(crate) mod whats_new;

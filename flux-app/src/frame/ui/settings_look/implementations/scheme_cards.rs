@@ -1,16 +1,19 @@
 //! The cards of the color schemes: each is the window in the scheme's own colors with the landscape.
 
 use gpui::prelude::*;
-use gpui::{AnyElement, ClickEvent, Context, Div, Hsla, Window, div, px};
+use gpui::{
+    AnyElement, ClickEvent, Context, Div, Hsla, IntoElement, Render, SharedString, Window, div, px,
+};
 
 use crate::base::components as ui;
+use crate::base::contributions::Contributions;
 use crate::base::icons::{IconName, icon};
 use crate::base::landscape::LandscapeCards;
 use crate::base::settings::{self, LandscapeScene};
 use crate::base::theme::{self, Appearance, Scheme, Theme, UiColors};
 use crate::frame::ui::settings_look::implementations::appearance_params::scheme_of;
 use crate::frame::ui::settings_look::implementations::choice_cards::tick;
-use crate::frame::ui::settings_look::{AppearanceView, CARD_RADIUS, choice_card};
+use crate::frame::ui::settings_look::{CARD_RADIUS, SchemeCards, choice_card};
 use crate::i18n::tr;
 
 /// The plugin with Native and the old pair of Flux: it is always there.
@@ -24,32 +27,60 @@ const UNAVAILABLE: f32 = 0.45;
 /// Narrower, the window has two cards in a row.
 const NARROW: f32 = 900.;
 
-impl AppearanceView {
-    pub(in crate::frame::ui::settings_look) fn render_schemes(
-        &self,
-        window: &Window,
+impl SchemeCards {
+    /// The cards of Settings: as many in a row as the window has room for.
+    pub(in crate::frame::ui::settings_look) fn new(
+        window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
-        let schemes = theme::schemes(cx);
-        let chosen_theme = theme::chosen(cx);
-        // The mode that is chosen: the one a card tries for a moment is another matter.
-        let mode = theme::by_name(&chosen_theme, cx)
-            .map_or(theme::system_appearance(cx), |theme| theme.appearance);
-        let chosen = scheme_of(&schemes, &chosen_theme).map(|scheme| scheme.name.clone());
-        let columns = if window.viewport_size().width < px(NARROW) {
-            2
-        } else {
-            4
-        };
-        let cards: Vec<AnyElement> = schemes
-            .iter()
-            .enumerate()
-            .map(|(index, scheme)| {
-                let chosen = Some(&scheme.name) == chosen.as_ref();
-                self.scheme_card(index, scheme, chosen, mode, cx)
-            })
-            .collect();
-        div().grid().grid_cols(columns).gap(px(10.)).children(cards)
+    ) -> Self {
+        let pictures = cx.new(LandscapeCards::new);
+        let subscriptions = vec![
+            // Themes come and go with their plugins.
+            cx.observe_global::<Contributions>(|_, cx| cx.notify()),
+            cx.observe_global::<Theme>(|_, cx| cx.notify()),
+            cx.observe(&pictures, |_, _, cx| cx.notify()),
+            // The mouse may leave with another window over this one: no one says it left the card.
+            cx.observe_window_activation(window, |this, window, cx| {
+                if !window.is_window_active() {
+                    this.try_theme(None, cx);
+                }
+            }),
+        ];
+        Self {
+            columns: None,
+            height: PICTURE,
+            pictures,
+            tried: None,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    /// The cards of a narrow window: always `columns` in a row, with pictures of this `height`.
+    pub(crate) fn small(
+        columns: u16,
+        height: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self {
+            columns: Some(columns),
+            height,
+            ..Self::new(window, cx)
+        }
+    }
+
+    /// Shows the theme over the whole window, or the chosen one again.
+    fn try_theme(&mut self, theme: Option<SharedString>, cx: &mut Context<Self>) {
+        if self.tried == theme {
+            return;
+        }
+        theme::preview(theme.as_ref().map(AsRef::as_ref), cx);
+        self.tried = theme;
+    }
+
+    /// The cards went out of sight: nothing is tried any more.
+    pub(crate) fn left(&mut self, cx: &mut Context<Self>) {
+        self.try_theme(None, cx);
     }
 
     fn scheme_card(
@@ -98,7 +129,7 @@ impl AppearanceView {
         let card = choice_card(
             ("scheme", index),
             picture,
-            PICTURE,
+            self.height,
             name.clone(),
             Some(mark),
             chosen,
@@ -217,5 +248,27 @@ impl AppearanceView {
                     .child(list)
                     .child(page),
             )
+    }
+}
+
+impl Render for SchemeCards {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let schemes = theme::schemes(cx);
+        let chosen_theme = theme::chosen(cx);
+        // The mode that is chosen: the one a card tries for a moment is another matter.
+        let mode = theme::by_name(&chosen_theme, cx)
+            .map_or(theme::system_appearance(cx), |theme| theme.appearance);
+        let chosen = scheme_of(&schemes, &chosen_theme).map(|scheme| scheme.name.clone());
+        let narrow = window.viewport_size().width < px(NARROW);
+        let columns = self.columns.unwrap_or(if narrow { 2 } else { 4 });
+        let cards: Vec<AnyElement> = schemes
+            .iter()
+            .enumerate()
+            .map(|(index, scheme)| {
+                let chosen = Some(&scheme.name) == chosen.as_ref();
+                self.scheme_card(index, scheme, chosen, mode, cx)
+            })
+            .collect();
+        div().grid().grid_cols(columns).gap(px(10.)).children(cards)
     }
 }

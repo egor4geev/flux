@@ -1,4 +1,4 @@
-//! "All set" (the guide's last slide): Open Folder…, the start screen, and the recent projects —
+//! "All set" (the guide's last slide): Open Folder…, a new project, the start page, and the recent projects —
 //! Flux's own and those other IDEs on this Mac remember, so the first project is a click away.
 //!
 //! Other IDEs keep their recent projects in their settings folders under
@@ -12,7 +12,6 @@
 /// The structs, one per file.
 mod structs {
     pub(super) mod offered_projects;
-    pub(super) mod project;
 }
 /// The code: loading the offered projects, the slide, opening a project, reading the recent
 /// projects of Flux and other IDEs.
@@ -23,8 +22,8 @@ mod implementations {
     pub(super) mod slide;
 }
 
-use implementations::project_opening::{open_folder, open_project, open_start_window};
+pub use implementations::project_opening::open_folder;
+use implementations::project_opening::{new_project, open_project, start_screen};
 use implementations::recent_projects::recent_projects;
 pub use implementations::slide::render;
 pub use structs::offered_projects::Finish;
-pub use structs::project::Project;

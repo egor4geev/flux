@@ -6,10 +6,6 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Try It", "Попробовать"),
     ("Release Notes", "Заметки к релизу"),
     ("Show after updates", "Показывать после обновлений"),
-    (
-        "There are no notes for this version yet.",
-        "К этой версии заметок пока нет.",
-    ),
     // The release's date: «15 October 2026» → «15 октября 2026».
     ("{0} January {1}", "{0} января {1}"),
     ("{0} February {1}", "{0} февраля {1}"),
@@ -23,6 +19,26 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("{0} October {1}", "{0} октября {1}"),
     ("{0} November {1}", "{0} ноября {1}"),
     ("{0} December {1}", "{0} декабря {1}"),
+    (
+        "What Should a Project Open With?",
+        "С чего открывать проект?",
+    ),
+    ("What Has Changed", "Что изменилось"),
+    (
+        "A chat opens in the middle. Files stay in tabs.",
+        "В центре откроется чат. Файлы останутся во вкладках.",
+    ),
+    ("Compact interface", "Компактный интерфейс"),
+    (
+        "Smaller icons and less space between the rows.",
+        "Меньше значки и расстояние между строками.",
+    ),
+    ("No Notes Yet", "Заметок пока нет"),
+    (
+        "They haven’t been added to this version.",
+        "К этой версии их ещё не добавили.",
+    ),
+    ("Save and Open {0}", "Сохранить и открыть {0}"),
 ];
 
 pub(super) const PLURALS: &[(&str, [&str; 3])] = &[];

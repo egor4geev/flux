@@ -53,7 +53,14 @@ impl Workspace {
     /// The mark in the title bar, the command: the start page comes over the window, or goes back
     /// to what was under it.
     fn toggle_home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.leave_home(window, cx) || self.nothing_open() {
+        if !self.leave_home(window, cx) {
+            self.show_home(window, cx);
+        }
+    }
+
+    /// The start page comes over the window, unless it is there already.
+    pub(crate) fn show_home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.home_shown() {
             return;
         }
         self.home.open = true;
@@ -65,7 +72,7 @@ impl Workspace {
     }
 
     /// The start page goes and what it covered comes back, with the keyboard. `true` — it was open.
-    pub(super) fn leave_home(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn leave_home(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !std::mem::take(&mut self.home.open) {
             return false;
         }

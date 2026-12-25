@@ -1,23 +1,19 @@
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, IntoElement, Render, SharedString, Window, div,
-    px,
-};
+use gpui::{AnyElement, App, ClickEvent, Context, Entity, IntoElement, Render, Window, div, px};
 
 use crate::base::components as ui;
 use crate::base::contributions::Contributions;
 use crate::base::icons::IconName;
-use crate::base::landscape::LandscapeCards;
 use crate::base::params::{Param, ParamList, Section, column, link, place, reset_button};
 use crate::base::settings::Accent;
-use crate::base::theme::{self, Theme};
+use crate::base::theme::Theme;
 use crate::frame::ui::settings_look::implementations::accent::{
     own_color, sample, swatches, typed_color,
 };
 use crate::frame::ui::settings_look::implementations::appearance_params::SCHEME;
-use crate::frame::ui::settings_look::{AppearanceView, appearance_params, miniature};
+use crate::frame::ui::settings_look::{AppearanceView, SchemeCards, appearance_params, miniature};
 use crate::i18n::tr;
 use crate::plugins::PluginStore;
 
@@ -29,47 +25,26 @@ impl AppearanceView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let pictures = cx.new(LandscapeCards::new);
+        let schemes = cx.new(|cx| SchemeCards::new(window, cx));
         let subscriptions = vec![
             // Themes come and go with their plugins; the tools of the strips too.
             cx.observe_global::<Contributions>(|_, cx| cx.notify()),
             cx.observe_global::<Theme>(|_, cx| cx.notify()),
             cx.observe(&plugins, |_, _, cx| cx.notify()),
-            cx.observe(&pictures, |_, _, cx| cx.notify()),
-            // The mouse may leave with another window over this one: no one says it left the card.
-            cx.observe_window_activation(window, |this, window, cx| {
-                if !window.is_window_active() {
-                    this.try_theme(None, cx);
-                }
-            }),
         ];
         Self {
             more_themes: Rc::new(more_themes),
             to_own_color: Rc::new(to_own_color),
             plugins,
-            pictures,
-            tried: None,
+            schemes,
             own_color: false,
             _subscriptions: subscriptions,
         }
     }
 
-    /// Shows the theme over the whole window, or the chosen one again.
-    pub(in crate::frame::ui::settings_look) fn try_theme(
-        &mut self,
-        theme: Option<SharedString>,
-        cx: &mut Context<Self>,
-    ) {
-        if self.tried == theme {
-            return;
-        }
-        theme::preview(theme.as_ref().map(AsRef::as_ref), cx);
-        self.tried = theme;
-    }
-
     /// The page went out of sight: nothing is tried any more.
     pub(in crate::frame::ui) fn left(&mut self, cx: &mut Context<Self>) {
-        self.try_theme(None, cx);
+        self.schemes.update(cx, |cards, cx| cards.left(cx));
     }
 
     /// The section with the schemes. While the mode is the system's, `param` is none: the cards choose
@@ -77,7 +52,6 @@ impl AppearanceView {
     fn render_scheme(
         &self,
         param: Option<Param>,
-        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let ui = Theme::ui(cx);
@@ -97,7 +71,7 @@ impl AppearanceView {
             div()
                 .relative()
                 .child(place(SCHEME))
-                .child(self.render_schemes(window, cx)),
+                .child(self.schemes.clone()),
         )
     }
 
@@ -163,7 +137,7 @@ impl Render for AppearanceView {
                 );
             }
         }
-        let scheme = self.render_scheme(scheme.into_iter().next(), window, cx);
+        let scheme = self.render_scheme(scheme.into_iter().next(), cx);
         column()
             .child(miniature(self.plugins.read(cx), window, cx))
             .child(ParamList::new(first))

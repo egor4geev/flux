@@ -213,7 +213,6 @@ fn	468	flux-app/src/app/services/scenario/implementations/flows_steps.rs	flows_s
 fn	176	flux-app/src/app/services/scenario/implementations/hub_steps.rs	hub_step
 fn	176	flux-app/src/app/services/scenario/implementations/steps.rs	run_step
 fn	103	flux-app/src/app/ui/update_notes/implementations/release_notes.rs	ReleaseNotes::render_footer
-fn	196	flux-app/src/frame/ui/appearance_settings/implementations/previews.rs	style_preview
 fn	162	flux-app/src/frame/ui/notifications_panel/implementations/notifications_panel.rs	<NotificationsPanel as Render>::render
 fn	224	flux-app/src/frame/ui/notifications_panel/implementations/notifications_panel.rs	NotificationsPanel::render_entry
 fn	211	flux-app/src/main.rs	main
@@ -221,14 +220,6 @@ file	1826	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs
 fn	163	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	<FileTreePanel as Render>::render
 fn	148	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	FileTreePanel::render_row
 fn	105	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	FileTreePanel::secondary_click
-fn	125	flux-app/src/welcome/ui/agents/implementations/agent_step.rs	<AgentStep as Render>::render
-fn	341	flux-app/src/welcome/ui/agents/implementations/agent_step.rs	AgentStep::render_agent_card
-fn	118	flux-app/src/welcome/ui/appearance/implementations/theme_cards.rs	theme_card
-fn	105	flux-app/src/welcome/ui/finish/implementations/slide.rs	render
-fn	140	flux-app/src/welcome/ui/guide/implementations/welcome_guide.rs	<WelcomeGuide as Render>::render
-fn	127	flux-app/src/welcome/ui/languages/implementations/languages_step.rs	LanguagesStep::render_tile
-fn	239	flux-app/src/welcome/ui/scenes_vcs/implementations/agent_show.rs	chat_island
-fn	134	flux-app/src/welcome/ui/scenes_vcs/implementations/commit_window.rs	commit_window
 fn	158	flux-app/src/workspace.rs	Workspace::new
 fn	105	flux-app/src/workspace/chat_tabs.rs	Workspace::render_claude_tab
 fn	132	flux-app/src/workspace/plugin_agent_sessions.rs	new_session

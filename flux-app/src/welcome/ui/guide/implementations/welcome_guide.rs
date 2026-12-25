@@ -1,34 +1,33 @@
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Div, FocusHandle, Focusable, FontWeight, Render,
-    SharedString, Window, WindowHandle, div, px,
+    App, Context, FocusHandle, Focusable, Render, ScrollHandle, Window, WindowHandle, div, point,
+    px,
 };
 
 use crate::base::components as ui;
-use crate::base::icons::{IconName, icon};
-use crate::base::motion::{self, TransitionExt as _};
+use crate::base::landscape::LandscapeCards;
 use crate::base::notifications::Notification;
+use crate::base::params::{by_keys, keyboard};
+use crate::base::settings::Settings;
 use crate::base::theme::{self, Theme, UiColors};
+use crate::frame::settings_look::SchemeCards;
 use crate::frame::title_bar;
 use crate::i18n::tr;
 use crate::welcome::actions::TryTask;
 #[cfg(target_os = "macos")]
 use crate::welcome::ui::guide::appkit;
 use crate::welcome::ui::guide::{
-    Chapter, Close, CloseWindow, HEIGHT, Mode, Next, OpenGuide, Previous, SLIDES, Slide, Start,
-    Tour, WelcomeGuide, cta_button, free_room, ghost_button, reduce_motion, window_size,
-    window_title,
+    Close, CloseWindow, Mode, Next, OpenGuide, Previous, SLIDES, Slide, Start, Tour, WelcomeGuide,
+    free_room, reduce_motion, window_size, window_title,
 };
-use crate::welcome::ui::{
-    agents, appearance, finish, intro, languages, shortcuts, tour, whats_new,
-};
+use crate::welcome::ui::{agents, finish, languages, tour, whats_new};
 use crate::workspace::{self, Workspace};
 
 /// The guide's key context: its own keys, the live tasks' keys.
 pub const CONTEXT: &str = "WelcomeGuide";
 
-/// The bar at the bottom: Back, the dots, Skip and Next.
-pub const BAR_HEIGHT: f32 = 56.;
+/// The schemes on the Appearance slide: in a row, with pictures of this height.
+const SCHEMES: (u16, f32) = (5, 62.);
 
 impl WelcomeGuide {
     pub(in crate::welcome::ui::guide) fn new(
@@ -40,11 +39,15 @@ impl WelcomeGuide {
         let focus_handle = cx.focus_handle();
         window.focus(&focus_handle);
         let languages = cx.new(|cx| languages::LanguagesStep::new(window, cx));
-        let claude = cx.new(|cx| agents::AgentStep::new(window, cx));
+        let agents = cx.new(|cx| agents::AgentStep::new(window, cx));
+        let (columns, height) = SCHEMES;
+        let schemes = cx.new(|cx| SchemeCards::small(columns, height, window, cx));
+        let landscapes = cx.new(LandscapeCards::new);
         // The theme, the look and the language change from this window and others: it redraws.
         let subscriptions = vec![
             cx.observe_global::<Theme>(|_, cx| cx.notify()),
-            cx.observe_global::<crate::base::settings::Settings>(|_, cx| cx.notify()),
+            cx.observe_global::<Settings>(|_, cx| cx.notify()),
+            cx.observe(&landscapes, |_, _, cx| cx.notify()),
         ];
         // The red button closes the guide as Esc does: the start screen if nothing else is open.
         let this = cx.weak_entity();
@@ -58,23 +61,24 @@ impl WelcomeGuide {
             slide: Slide::Welcome,
             direction: 1.,
             moving: false,
-            leaving: None,
+            page: ScrollHandle::new(),
+            schemes,
+            landscapes,
             languages,
-            claude,
+            agents,
             tasks: tour::Tasks::default(),
             finish: finish::Finish::load(cx),
-            notes: None,
+            news: whats_new::News::load(cx),
             first_launch,
             reference: false,
             left: false,
-            sized_for: window.ui_scale(),
+            sized_for: (start.mode(), window.ui_scale()),
             title: window_title(start).into(),
             _subscriptions: subscriptions,
         };
         guide.go(start, window, cx);
         // The first slide is there with the window.
         guide.moving = false;
-        guide.leaving = None;
         guide
     }
 
@@ -82,20 +86,15 @@ impl WelcomeGuide {
     pub fn go(&mut self, start: Start, window: &mut Window, cx: &mut Context<Self>) {
         match start {
             Start::Slide(slide) => {
-                let from_notes = self.mode == Mode::WhatsNew;
                 self.mode = Mode::Guide;
                 self.reference = false;
                 self.show(slide, window, cx);
-                if from_notes {
-                    // What showed was the notes, not a slide: nothing to fade out.
-                    self.leaving = None;
-                }
             }
             Start::WhatsNew => {
                 self.mode = Mode::WhatsNew;
-                self.notes = whats_new::Notes::current();
+                self.news = whats_new::News::load(cx);
                 self.moving = false;
-                self.leaving = None;
+                self.page.set_offset(point(px(0.), px(0.)));
                 window.focus(&self.focus_handle);
                 cx.notify();
             }
@@ -114,11 +113,10 @@ impl WelcomeGuide {
                 -1.
             };
             self.moving = !reduce_motion();
-            self.leaving = self.moving.then(|| motion::Leaving::new(self.slide));
             self.slide = slide;
-        }
-        if let Slide::Tour(tour) = slide {
-            self.tasks.shown(tour);
+            self.page.set_offset(point(px(0.), px(0.)));
+            // The mouse may have been over a scheme's card: nothing says it left.
+            self.schemes.update(cx, |cards, cx| cards.left(cx));
         }
         window.focus(&self.focus_handle);
         // The render asks for the transition's frames (`request_animation_frame` works only while
@@ -127,9 +125,13 @@ impl WelcomeGuide {
     }
 
     /// Continue: the next slide (the chosen languages start installing on the way); after the last
-    /// one — and in What's New — the guide closes.
-    fn next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.mode == Mode::WhatsNew || self.reference {
+    /// one the guide closes.
+    pub(in crate::welcome::ui::guide) fn next(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.reference {
             return self.close(window, cx);
         }
         if self.slide == Slide::Languages {
@@ -142,7 +144,20 @@ impl WelcomeGuide {
         }
     }
 
-    fn previous(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// ↵ and →: the main button of what the window shows.
+    fn forward(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match (self.mode, self.slide) {
+            (Mode::WhatsNew, _) => whats_new::save(self, window, cx),
+            (Mode::Guide, Slide::Finish) => finish::open_folder(window, cx),
+            (Mode::Guide, _) => self.next(window, cx),
+        }
+    }
+
+    pub(in crate::welcome::ui::guide) fn previous(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.mode == Mode::WhatsNew || self.reference {
             return;
         }
@@ -151,16 +166,19 @@ impl WelcomeGuide {
         }
     }
 
-    /// Skip: the next chapter's first slide (Setup → the tour, the tour → "All set").
-    fn skip(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(chapter) = self.slide.chapter().next() {
-            self.show(chapter.first_slide(), window, cx);
-        }
+    /// Skip: straight to "All set".
+    pub(in crate::welcome::ui::guide) fn skip(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.show(Slide::Finish, window, cx);
     }
 
-    /// Closes the guide (Esc, ⌘W, "All set"'s buttons, Continue in What's New). Alone on the
+    /// Closes the guide (Esc, ⌘W, "All set"'s buttons, Later in What's New). Alone on the
     /// first launch, it leaves the start screen behind.
     pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.schemes.update(cx, |cards, cx| cards.left(cx));
         self.leave(cx);
         window.remove_window();
     }
@@ -201,10 +219,14 @@ impl WelcomeGuide {
             .ok();
     }
 
-    /// The guide's own keys (↵, ← →, Esc) are its: the focus is on the guide itself, not on
-    /// something on a slide that takes keys (a terminal) — then the key goes on to that.
+    /// The way forward has the keyboard: the focus is on the guide itself, or the mouse chose
+    /// something last — not Tab. Otherwise the key goes on to the control that has the focus.
+    pub(in crate::welcome::ui) fn leads(&self, window: &Window) -> bool {
+        self.focus_handle.is_focused(window) || !by_keys()
+    }
+
     fn has_keys(&self, window: &Window, cx: &mut Context<Self>) -> bool {
-        let own = self.focus_handle.is_focused(window);
+        let own = self.leads(window);
         if !own {
             cx.propagate();
         }
@@ -218,16 +240,16 @@ impl WelcomeGuide {
         }
     }
 
-    /// The interface scale changed while the guide is open: the window takes the guide's size at
-    /// the new scale (within the screen), around the same middle.
-    fn follow_scale(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let scale = window.ui_scale();
-        if (scale - self.sized_for).abs() < 0.001 {
+    /// The window shows something else, or the interface scale changed while it is open: it takes the
+    /// new size (within the screen), around the same middle.
+    fn follow_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (mode, scale) = (self.mode, window.ui_scale());
+        if self.sized_for.0 == mode && (scale - self.sized_for.1).abs() < 0.001 {
             return;
         }
-        self.sized_for = scale;
+        self.sized_for = (mode, scale);
         let display = window.display(cx).map(|display| display.id());
-        let size = window_size(scale, free_room(display, cx).size);
+        let size = window_size(mode, scale, free_room(display, cx).size);
         let title = self.title.clone();
         // From a task of its own, outside any update of the app: AppKit resizes the window at once
         // and tells gpui, which then updates the window (as gpui's own `Window::resize` does).
@@ -257,205 +279,6 @@ impl WelcomeGuide {
             window.set_window_title(title);
         }
     }
-
-    /// The content of `slide` (What's New in its mode).
-    fn render_slide(
-        &mut self,
-        slide: Slide,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        if self.mode == Mode::WhatsNew {
-            return whats_new::render(self, window, cx);
-        }
-        match slide {
-            Slide::Welcome => intro::render(self, window, cx),
-            Slide::Appearance => appearance::render(self, window, cx),
-            Slide::Languages => self.languages.clone().into_any_element(),
-            Slide::Claude => self.claude.clone().into_any_element(),
-            Slide::Tour(tour) => tour::render(tour, self, window, cx),
-            Slide::Shortcuts => shortcuts::render(self, window, cx),
-            Slide::Finish => finish::render(self, window, cx),
-        }
-    }
-
-    /// The label of the main button at the bottom: Get Started, Continue, or what the slide says
-    /// (Install 4 and Continue); none on "All set" (its own buttons lead on).
-    fn next_label(&self, cx: &App) -> Option<SharedString> {
-        match self.slide {
-            Slide::Welcome => Some(tr("Get Started").into()),
-            Slide::Languages => Some(
-                self.languages
-                    .read(cx)
-                    .next_label()
-                    .unwrap_or_else(|| tr("Continue").into()),
-            ),
-            Slide::Finish => None,
-            _ => Some(tr("Continue").into()),
-        }
-    }
-
-    /// The dots at the bottom, grouped by chapter, with the chapters' names: the current chapter
-    /// bright, the current slide's dot long, the slides passed tinted. A dot shows its slide, a
-    /// chapter's name its first slide.
-    fn render_dots(&self, ui: UiColors, cx: &mut Context<Self>) -> impl IntoElement {
-        let current = self.slide.index();
-        div()
-            .flex()
-            .items_center()
-            .gap_1()
-            .children(Chapter::ALL.into_iter().map(|chapter| {
-                let here = self.slide.chapter() == chapter;
-                let dots = SLIDES
-                    .into_iter()
-                    .enumerate()
-                    .filter(|(_, slide)| slide.chapter() == chapter)
-                    .map(|(index, slide)| {
-                        let on = index == current;
-                        let rest = if index < current {
-                            UiColors::tint(ui.accent, 0.55)
-                        } else {
-                            UiColors::tint(ui.text_muted, 0.35)
-                        };
-                        let accent = ui.accent;
-                        // A dot's own room is larger than the dot: easy to hit.
-                        div()
-                            .id(SharedString::from(format!("welcome-dot-{}", slide.id())))
-                            .h(px(16.))
-                            .flex()
-                            .items_center()
-                            .px(px(2.))
-                            .cursor_pointer()
-                            .group("welcome-dot")
-                            .child(
-                                div()
-                                    .h(px(7.))
-                                    .rounded(px(4.))
-                                    .when(!on, |dot| {
-                                        dot.group_hover("welcome-dot", move |style| {
-                                            style.bg(UiColors::tint(ui.accent, 0.8))
-                                        })
-                                    })
-                                    // The current slide's dot is long and bright: the next
-                                    // one grows as this one shrinks back.
-                                    .with_transition(
-                                        "welcome-dot-pill",
-                                        if on { 1. } else { 0. },
-                                        motion::SMOOTH,
-                                        move |dot, on| {
-                                            dot.w(px(motion::lerp(7., 22., on)))
-                                                .bg(motion::mix(rest, accent, on))
-                                        },
-                                    ),
-                            )
-                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                                this.show(slide, window, cx)
-                            }))
-                    });
-                div()
-                    .flex()
-                    .items_center()
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("welcome-chapter-{chapter:?}")))
-                            .ml_2p5()
-                            .mr_1()
-                            .px_1()
-                            .rounded(px(ui::RADIUS_XS))
-                            .cursor_pointer()
-                            .text_size(px(theme::TEXT_XS + 0.5))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(if here { ui.foreground } else { ui.dim })
-                            .hover(move |style| style.text_color(ui.foreground))
-                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                                this.show(chapter.first_slide(), window, cx)
-                            }))
-                            .child(chapter.title()),
-                    )
-                    .children(dots)
-            }))
-    }
-
-    /// The bar of the keys opened as a reference sheet (Help → Keyboard Shortcuts): the whole
-    /// guide on the left, Close on the right.
-    fn render_reference_bar(&self, ui: UiColors, cx: &mut Context<Self>) -> Div {
-        div()
-            .absolute()
-            .left_0()
-            .right_0()
-            .bottom_0()
-            .h(px(BAR_HEIGHT))
-            .px_4()
-            .flex()
-            .items_center()
-            .justify_between()
-            .child(
-                ghost_button(
-                    "welcome-whole-guide",
-                    Some(IconName::Logo),
-                    tr("Welcome Guide"),
-                    ui,
-                )
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                    this.show(Slide::Welcome, window, cx)
-                })),
-            )
-            .child(
-                cta_button("welcome-close", tr("Close"), None, ui).on_click(
-                    cx.listener(|this, _: &ClickEvent, window, cx| this.close(window, cx)),
-                ),
-            )
-    }
-
-    /// The bar on the frame under the slide: Back, the dots, Skip and the main button.
-    fn render_bar(&self, ui: UiColors, cx: &mut Context<Self>) -> AnyElement {
-        if self.reference {
-            return self.render_reference_bar(ui, cx).into_any_element();
-        }
-        let first = self.slide.index() == 0;
-        let skip = match self.slide.chapter() {
-            Chapter::Setup => Some(tr("Skip Setup")),
-            Chapter::Tour => Some(tr("Skip Tour")),
-            Chapter::Start => None,
-        };
-        let back = (!first).then(|| {
-            ghost_button("welcome-back", Some(IconName::ArrowLeft), tr("Back"), ui)
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.previous(window, cx)))
-        });
-        let next = self.next_label(cx).map(|label| {
-            cta_button("welcome-next", label, Some(IconName::ArrowRight), ui)
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.next(window, cx)))
-        });
-        div()
-            .absolute()
-            .left_0()
-            .right_0()
-            .bottom_0()
-            .h(px(BAR_HEIGHT))
-            .px_4()
-            .flex()
-            .items_center()
-            .child(
-                // Both sides take the same room: the dots stay in the middle of the window.
-                div().flex_1().flex().items_center().children(back),
-            )
-            .child(self.render_dots(ui, cx))
-            .child(
-                div()
-                    .flex_1()
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .gap_2()
-                    .children(skip.map(|label| {
-                        ghost_button("welcome-skip", None, label, ui).on_click(
-                            cx.listener(|this, _: &ClickEvent, window, cx| this.skip(window, cx)),
-                        )
-                    }))
-                    .children(next),
-            )
-            .into_any_element()
-    }
 }
 
 impl Focusable for WelcomeGuide {
@@ -467,76 +290,24 @@ impl Focusable for WelcomeGuide {
 impl Render for WelcomeGuide {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::ui(cx);
-        let style = ui::style(cx);
-        let flat = style == crate::base::settings::UiStyle::Flat;
-        self.follow_scale(window, cx);
+        // The title first: the window to resize is found by it.
         self.follow_title(window);
-        if self.tasks.animating() {
-            window.request_animation_frame();
-        }
-        let content = self.render_slide(self.slide, window, cx);
-        let gap = ui::island_gap(style);
-        // A window the screen made smaller than the guide scrolls its slide instead of squeezing it.
-        let bar = match self.mode {
-            Mode::Guide => BAR_HEIGHT,
-            Mode::WhatsNew => gap,
+        self.follow_size(window, cx);
+        let content = match self.mode {
+            Mode::Guide => self.render_guide(window, cx),
+            Mode::WhatsNew => whats_new::render(self, window, cx),
         };
-        let room = window.viewport_size().height - px(ui::TITLE_BAR_HEIGHT) - px(bar);
-        let height = room.max(px(HEIGHT - ui::TITLE_BAR_HEIGHT - bar));
-        // A slide comes in from the side it is on, fading in — keyed by the slide, it plays the
-        // first frame the slide shows. Painted only: the slide is laid out in its place, and takes
-        // the mouse there, from the start.
-        let page = div().relative().w_full().h(height).child(content);
-        let page = if self.moving {
-            let id = SharedString::from(format!("welcome-page-{}", self.slide.id()));
-            motion::Appear::slide(motion::SLIDE * self.direction, 0.).apply(id, page)
-        } else {
-            page.into_any_element()
-        };
-        // The slide that left fades out where it was, drifting the other way, taking no input.
-        if self.leaving.as_ref().is_some_and(motion::Leaving::done) {
-            self.leaving = None;
-        }
-        let left = self
-            .leaving
-            .as_ref()
-            .map(|leaving| (leaving.value, leaving.progress(window)));
-        let left = left.map(|(slide, progress)| {
-            let content = self.render_slide(slide, window, cx);
-            let page = div()
-                .id(SharedString::from(format!("welcome-left-{}", slide.id())))
-                .absolute()
-                .top_0()
-                .left_0()
-                .w_full()
-                .h(height)
-                .child(content);
-            let shift = -motion::SLIDE * self.direction * progress;
-            motion::inert(
-                motion::leaving_style(page, progress, (0.5, 0.5))
-                    .transform_translate(px(shift), px(0.)),
-            )
-        });
-        let slide = div()
-            .id("welcome-slide")
-            .size_full()
-            .overflow_y_scroll()
-            .children(left)
-            .child(page);
-        let title = self.title();
-        let os = title_bar::os();
-        let window_buttons = title_bar::render_window_buttons(
-            title_bar::window_buttons(os, window.is_fullscreen(), false, false),
-            ui,
-        );
-        div()
+        keyboard(div(), self.page.clone())
             .key_context(CONTEXT)
             .track_focus(&self.focus_handle)
-            // ↵, ← → and Esc belong to the guide only while it has the focus itself: typed into
-            // something on a slide (the sign-in's terminal), they go on to it.
+            // The mouse chooses and leaves the focus where it was: on the way forward. What takes
+            // the keyboard for itself (a menu, the sign-in's terminal) asks for it.
+            .capture_any_mouse_down(|_, window, _| window.prevent_default())
+            // ↵, ← → and Esc belong to the guide while nothing on a slide has them: a control Tab
+            // has led to, the sign-in's terminal.
             .on_action(cx.listener(|this, _: &Next, window, cx| {
                 if this.has_keys(window, cx) {
-                    this.next(window, cx)
+                    this.forward(window, cx)
                 }
             }))
             .on_action(cx.listener(|this, _: &Previous, window, cx| {
@@ -544,65 +315,39 @@ impl Render for WelcomeGuide {
                     this.previous(window, cx)
                 }
             }))
-            .on_action(cx.listener(|this, _: &Close, window, cx| {
-                if this.has_keys(window, cx) {
-                    this.close(window, cx)
-                }
-            }))
+            .on_action(cx.listener(|this, _: &Close, window, cx| this.close(window, cx)))
             .on_action(cx.listener(|this, _: &CloseWindow, window, cx| this.close(window, cx)))
             .on_action(cx.listener(|this, action: &TryTask, _, cx| this.try_task(action.0, cx)))
             .size_full()
             .relative()
-            .bg(ui.frame)
+            .flex()
+            .flex_col()
+            .bg(ui.editor)
             .font_family(theme::ui_font())
             .text_size(px(theme::TEXT_MD))
             .text_color(ui.foreground)
-            .when(!flat, |root| root.child(ui::frame_glow(ui)))
-            .child(
-                // On Windows (part 10.9) the title bar is the guide's caption, with minimize and
-                // close at its right end: the guide can't be resized.
-                title_bar::caption(
-                    os,
-                    div()
-                        .h(px(ui::TITLE_BAR_HEIGHT))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .gap_2()
-                        .text_size(px(theme::TEXT_SM + 0.5))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(ui.text_muted)
-                        .child(icon(IconName::Logo, ui.accent_text).size(px(13.)))
-                        .child(title),
-                )
-                .when_some(window_buttons, |bar, buttons| {
-                    bar.relative()
-                        .child(div().absolute().top_0().right_0().h_full().child(buttons))
-                }),
-            )
-            .child(
-                ui::island(ui, style)
-                    .absolute()
-                    .top(px(ui::TITLE_BAR_HEIGHT))
-                    .left(px(gap))
-                    .right(px(gap))
-                    // What's New draws its own bar inside the island.
-                    .bottom(px(match self.mode {
-                        Mode::Guide => BAR_HEIGHT,
-                        Mode::WhatsNew => gap,
-                    }))
-                    .overflow_hidden()
-                    // Flat: the panel between lines, as the main window's panels are.
-                    .when(flat, |island| {
-                        island
-                            .border_t_1()
-                            .border_b_1()
-                            .border_color(ui.island_border)
-                    })
-                    .child(slide),
-            )
-            .when(self.mode == Mode::Guide, |root| {
-                root.child(self.render_bar(ui, cx))
-            })
+            .child(content)
+            .children(render_caption(window, ui))
     }
+}
+
+/// On Windows (part 10.9) the top of the window is its caption, with minimize and close at the right
+/// end: the guide can't be resized. On macOS the system draws the lights over the landscape.
+fn render_caption(window: &Window, ui: UiColors) -> Option<impl IntoElement + use<>> {
+    let os = title_bar::os();
+    let buttons = title_bar::render_window_buttons(
+        title_bar::window_buttons(os, window.is_fullscreen(), false, false),
+        ui,
+    )?;
+    Some(
+        title_bar::caption(os, div())
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .h(px(ui::TITLE_BAR_HEIGHT))
+            .flex()
+            .justify_end()
+            .child(buttons),
+    )
 }

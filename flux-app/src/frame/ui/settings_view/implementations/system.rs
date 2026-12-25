@@ -31,7 +31,7 @@ pub(super) fn page() -> Page {
 
 fn params(cx: &App) -> Vec<Param> {
     let mut params = projects(cx);
-    params.push(language(cx));
+    params.push(language_param(cx));
     params.push(
         Param::switch(
             "welcome.whats_new",
@@ -92,7 +92,8 @@ fn projects(cx: &App) -> Vec<Param> {
     ]
 }
 
-fn language(cx: &App) -> Param {
+/// The language of the interface, here and in the first run.
+pub(crate) fn language_param(cx: &App) -> Param {
     let system = i18n::lang_name(i18n::system_lang());
     let languages = vec![
         Choice::new(LanguageChoice::System.key(), tr("System")).detail(trf("Now: {0}", &[&system])),
