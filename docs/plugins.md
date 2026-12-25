@@ -1374,7 +1374,10 @@ title in the plugin from `agents::default()` instead.
   Flux renders a selector with «Default (<agent>)» (stored as `""`) plus every registered agent by
   its id (`"claude"`, `"gemini"`, …).
 - `[[agent-actions]]` (API 0.7; `[[claude-actions]]` remains an alias) adds an action to every
-  session in the Agents console regardless of agent; Flux delivers `Event::AgentAction((session, id))`.
+  session in the Agents console regardless of agent; Flux delivers `Event::AgentAction((session, id))`
+  to the instances that watch (`agent-remote`). From API 0.12 the permission `agent` is enough: Flux
+  opens the chosen session's chat, and the event names it as `agent::open_chats` does — for
+  `agent::add_to_draft`; nothing else of the session is given.
 - `[[tools]]` (including `write = true` confirmation cards via `tools::confirm`) work across every
   agent that supports Flux MCP tools (both Claude Code and Gemini/ACP, without double-prompting).
   Each `write = true` tool gets a confirmation toggle in Settings → `<Plugin>` → **Agent tools**

@@ -355,23 +355,27 @@ impl PluginView {
                     .size_full()
                     .p(px(20.))
                     .flex()
-                    .justify_center()
+                    .flex_col()
                     .map(|room| match under_strips {
-                        true => room.items_start().pt(px(40.)),
-                        false => room.items_center(),
+                        true => room.pt(px(40.)),
+                        false => room.justify_center(),
                     })
                     .child(
-                        div()
-                            .w_full()
-                            .max_w(px(width))
-                            .flex()
-                            .flex_col()
-                            .gap(px(7.))
-                            .children(
-                                self.style_icon(index, 25., ui.text_soft, ui)
-                                    .map(|icon| div().w_full().flex().justify_center().child(icon)),
-                            )
-                            .children(blocks),
+                        // The limit is on a block in a column: in a row, or on the flex itself, all of it
+                        // is as narrow as a letter once a text in it wraps.
+                        div().w_full().max_w(px(width)).mx_auto().child(
+                            div()
+                                .w_full()
+                                .flex()
+                                .flex_col()
+                                .gap(px(7.))
+                                .children(
+                                    self.style_icon(index, 25., ui.text_soft, ui).map(|icon| {
+                                        div().w_full().flex().justify_center().child(icon)
+                                    }),
+                                )
+                                .children(blocks),
+                        ),
                     ),
             )
             .into_any_element()

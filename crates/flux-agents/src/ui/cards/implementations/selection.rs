@@ -283,7 +283,10 @@ fn plugin_buttons(
         .children(edit)
         .child(reject)
         .children(card.hint.clone().map(|hint| {
+            // On a line of its own: beside the buttons, in a row that wraps, a sentence is as wide
+            // as a letter.
             div()
+                .w_full()
                 .min_w_0()
                 .text_size(px(theme::TEXT_SM))
                 .text_color(ui.text_muted)

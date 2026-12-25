@@ -187,12 +187,15 @@ fn check_api_07(raw: &RawManifest) -> Result<(), ManifestError> {
     if !raw.agent_actions.is_empty() && !new {
         return needs("[[agent-actions]]");
     }
+    // From 0.12 the permission to open chats is enough: the plugin gets the chosen chat alone.
+    let opens_chats =
+        api_at_least(&raw.api, 0, 12) && (raw.permissions.agent || raw.permissions.claude);
     if !raw.agent_actions.is_empty()
-        && !(raw.permissions.agent_remote || raw.permissions.claude_remote)
+        && !(raw.permissions.agent_remote || raw.permissions.claude_remote || opens_chats)
     {
         return error(
-            "[[agent-actions]]: the choice comes to the plugin through agent-remote — add \
-             agent-remote = true to [permissions]"
+            "[[agent-actions]]: the choice comes to the plugin through agent-remote (or, from API \
+             0.12, agent) — add it to [permissions]"
                 .into(),
         );
     }
@@ -555,6 +558,32 @@ icon = "send"
         );
         let no_permission = REMOTE.replace("claude-remote = true\n", "");
         assert!(error(&no_permission).contains("claude-remote = true"));
+    }
+
+    #[test]
+    fn agent_actions_need_only_agent_from_api_12() {
+        let manifest = |api: &str, permission: &str| {
+            Manifest::parse(&format!(
+                r#"
+id = "test.notes"
+name = "Notes"
+version = "0.1.0"
+api = "{api}"
+wasm = "plugin.wasm"
+
+[permissions]
+{permission} = true
+
+[[agent-actions]]
+id = "suggest"
+title = "Suggest a Note"
+"#
+            ))
+        };
+        assert!(manifest("0.12", "agent").is_ok());
+        assert!(manifest("0.12", "agent-remote").is_ok());
+        assert!(manifest("0.12", "server").is_err());
+        assert!(manifest("0.11", "agent").is_err());
     }
 
     #[test]

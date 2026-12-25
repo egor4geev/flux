@@ -1,10 +1,13 @@
 //! `agent.open-chats` and `agent.add-to-draft` (plugin API 0.12): the chats open in the window, by
 //! their titles only, and a text for the field of one of them. Nothing is sent: the person reads the
-//! text in the field, edits it and sends it.
+//! text in the field, edits it and sends it. The plugins' actions at a session of the console, for the
+//! plugins that know no more of the sessions than that.
 
 use flux_plugin::api::agent::OpenChat;
+use flux_plugin::api::events::Event;
 use gpui::{Context, Entity, EntityId, WeakEntity, Window};
 
+use crate::agents::api::SessionRef;
 use crate::agents::chat::AgentChat;
 use crate::workspace::Workspace;
 
@@ -63,4 +66,33 @@ pub(crate) fn add_to_draft(
     workspace.open_claude_session(&session, window, cx);
     found.update(cx, |chat, cx| chat.add_to_draft(text, window, cx));
     Ok(())
+}
+
+/// A plugin's `[[agent-actions]]` chosen at a session. A plugin with `agent-remote` has heard it by
+/// watching the sessions; one with `agent` alone gets the session's chat, opened: the event names it
+/// as `open-chats` does, and nothing else of the session is given.
+pub(crate) fn run_action(
+    workspace: &mut Workspace,
+    session: &SessionRef,
+    plugin: &str,
+    action: &str,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) {
+    let watches = workspace
+        .plugins
+        .read(cx)
+        .plugins()
+        .iter()
+        .find(|one| one.id() == plugin)
+        .is_none_or(|one| one.entry.manifest.permissions.claude_remote);
+    if watches {
+        return;
+    }
+    let Some(session) = workspace.live_session_of(session, window, cx) else {
+        return;
+    };
+    let chat = workspace.open_claude_session(&session, window, cx);
+    let event = Event::AgentAction((chat_id(&chat), action.to_string()));
+    workspace.plugins.read(cx).send_to(plugin, event);
 }

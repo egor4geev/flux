@@ -289,13 +289,17 @@ impl AgentConsole {
     }
 
     fn plugin_action(&mut self, action: &PluginAction, _: &mut Window, cx: &mut Context<Self>) {
-        let id = self
-            .selected_row(cx)
-            .and_then(|row| row.item)
-            .and_then(|item| session_id(&item, cx));
-        if let Some(id) = id {
+        let Some(item) = self.selected_row(cx).and_then(|row| row.item) else {
+            return;
+        };
+        if let Some(id) = session_id(&item, cx) {
             crate::hub::run_action(&action.plugin, id, action.action.clone());
         }
+        cx.emit(AgentConsoleEvent::PluginAction {
+            session: item,
+            plugin: action.plugin.clone(),
+            action: action.action.clone(),
+        });
     }
 
     /// The actions the window's running plugins add at a session (API 0.6): their titles in the

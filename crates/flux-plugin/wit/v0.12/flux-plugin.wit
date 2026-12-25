@@ -3100,7 +3100,9 @@ interface events {
         /// The screen lock, sleep or power changed (0.6+, `agent-remote.watch`).
         system-changed(system-event),
         /// The user chose the plugin's action at a session in the pult (0.7, `[[agent-actions]]`):
-        /// (the session, the action's id) — to the plugin's watching instances.
+        /// (the session, the action's id) — to the plugin's watching instances. A plugin with the
+        /// permission `agent` and without `agent-remote` (0.12) gets it in the window it was chosen
+        /// in, and the session's chat, opened: its id as `agent.open-chats` has it.
         agent-action(tuple<string, string>),
         /// Another plugin asks for tasks (0.6, `task-source = true`): answer with `tasks.respond`;
         /// a `run` — with `tasks.started`.
