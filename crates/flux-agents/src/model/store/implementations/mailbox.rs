@@ -255,6 +255,11 @@ impl AgentStore {
                     cx.emit(AgentStoreEvent::Changed);
                 }
             }
+            SessionEvent::TurnFinished { .. }
+                if session.read(cx).owes_parent_before_user_turn() =>
+            {
+                Self::reply_to_parent(session, false, cx)
+            }
             SessionEvent::Idle => {
                 let should_reply = was_busy && session.read(cx).has_pending_parent_reply();
                 let has_queued = session_id
@@ -284,26 +289,30 @@ impl AgentStore {
                     });
                 });
             }
-            SessionEvent::Exited | SessionEvent::Unsent(_) => {
-                if !session.read(cx).has_pending_parent_reply() {
-                    return;
-                }
-                let store = cx.entity().downgrade();
-                let session = session.downgrade();
-                cx.defer(move |cx| {
-                    let reply = session
-                        .update(cx, |s, _| s.take_parent_reply(true))
-                        .ok()
-                        .flatten();
-                    if let Some((parent_id, envelope)) = reply {
-                        let _ = store.update(cx, |store, cx| {
-                            let _ = store.enqueue_mailbox(&parent_id, envelope, cx);
-                        });
-                    }
-                });
+            SessionEvent::Exited | SessionEvent::Unsent(_)
+                if session.read(cx).has_pending_parent_reply() =>
+            {
+                Self::reply_to_parent(session, true, cx)
             }
             _ => {}
         }
+    }
+
+    /// Sends `session`'s answer to its parent once the event at hand is over.
+    fn reply_to_parent(session: &Entity<AgentSession>, is_error: bool, cx: &mut Context<Self>) {
+        let store = cx.entity().downgrade();
+        let session = session.downgrade();
+        cx.defer(move |cx| {
+            let reply = session
+                .update(cx, |s, _| s.take_parent_reply(is_error))
+                .ok()
+                .flatten();
+            if let Some((parent_id, envelope)) = reply {
+                let _ = store.update(cx, |store, cx| {
+                    let _ = store.enqueue_mailbox(&parent_id, envelope, cx);
+                });
+            }
+        });
     }
 
     /// Pumps the next queued envelope for `session_id` if the session is ready and not paused.

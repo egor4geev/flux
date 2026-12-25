@@ -74,10 +74,12 @@ def exercise(base, parent, child, case):
         steps += "wait:850 hub:sessions hub:interrupt:2 wait:3500 hub:transcript:1:8 hub:transcript:2:8"
     elif case == "limit-test":
         steps += "wait:5500 hub:transcript:1:30"
+    elif case == "note-test":
+        steps += "wait:1700 hub:sessions hub:send:1:private-note wait:4300 hub:transcript:1:10"
     elif case in LEARNED:
         steps += "wait:3500 hub:sessions hub:transcript:1:10 hub:transcript:2:10"
     else:
-        steps += "wait:3900 hub:sessions hub:send:1:private-note wait:1300 hub:transcript:1:10"
+        steps += "wait:4600 hub:sessions hub:send:1:private-note wait:1300 hub:transcript:1:10"
     events = run(base, env, project, steps)
     prompts = [e["prompt"] for e in events if "prompt" in e]
     replies = [p for p in prompts if p.startswith("[Reply from subagent")]
@@ -108,6 +110,12 @@ def exercise(base, parent, child, case):
     elif case == "limit-test":
         assert len(followups) == 9 and len(replies) == 10, prompts
         assert all(p.endswith(f"Check item {i}.") for i, p in enumerate(followups, 1))
+    elif case == "note-test":
+        # The user wrote into the child's chat during the parent's task: its answer is still owed.
+        assert "state: Working" in log and "HUB send:1:private-note Done" in log
+        assert len(followups) == 1 and len(replies) == 2, prompts
+        assert "Reviewed the changes." in replies[0] and "Follow-up completed." in replies[1], replies
+        assert not any("Private response." in r for r in replies), replies
     else:
         assert len(followups) == 1 and len(replies) == 2, prompts
         assert "Private response." in log and not any("Private response." in r for r in replies)
@@ -151,7 +159,7 @@ def main():
             for child in AGENTS:
                 cases = ["review"]
                 if child == list(AGENTS)[(i + 1) % len(AGENTS)]:
-                    cases.extend(["stop-test", "limit-test", "read-test", "recall-test"])
+                    cases.extend(["stop-test", "limit-test", "read-test", "recall-test", "note-test"])
                     # Only the fake Claude runs commands of its own.
                     if parent == "claude":
                         cases.append("command-test")

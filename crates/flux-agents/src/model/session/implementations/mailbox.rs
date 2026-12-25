@@ -6,7 +6,7 @@ use gpui::Context;
 use crate::api::{CallEnd, SessionEvent};
 use crate::model::mailbox::{
     Envelope, EnvelopeKind, TurnInitiator, extract_turn_reply, plain_answer,
-    should_reply_to_parent, turn_was_interrupted,
+    should_reply_to_parent, turn_was_interrupted, user_turn_follows,
 };
 use crate::model::session::{AgentPrompt, AgentSession, HistoryState, InterruptedBy};
 
@@ -39,6 +39,20 @@ impl AgentSession {
     /// True while a parent-initiated turn still owes an automatic reply on completion or exit.
     pub(crate) fn has_pending_parent_reply(&self) -> bool {
         self.pending_parent_reply
+    }
+
+    /// The parent's turn is over, and what the user wrote during it waits for a turn of its own: no
+    /// idle comes between the two, and that turn's answer isn't for the parent.
+    pub(crate) fn owes_parent_before_user_turn(&self) -> bool {
+        self.pending_parent_reply && user_turn_follows(&self.model, self.interrupted_by.is_some())
+    }
+
+    /// The parent's message is on its way to the agent, or its turn runs.
+    fn works_for_parent(&self) -> bool {
+        self.pending_parent_reply
+            && (self.model.is_working()
+                || !self.history.inputs.is_empty()
+                || !self.region_wait.inputs.is_empty())
     }
 
     /// Delivers a mailbox [`Envelope`] into this session, recording its [`TurnInitiator`] so
@@ -117,10 +131,14 @@ impl AgentSession {
         Some((parent_id, envelope))
     }
 
+    /// The user writes into the chat. A turn of their own stays between them and the agent; written
+    /// during the parent's turn, the message takes nothing from the parent: its answer is still owed.
     pub(in crate::model::session) fn note_user_send(&mut self, cx: &mut Context<Self>) {
-        self.turn_initiator = TurnInitiator::User;
-        self.pending_parent_reply = false;
-        self.interrupted_by = None;
+        if !self.works_for_parent() {
+            self.turn_initiator = TurnInitiator::User;
+            self.pending_parent_reply = false;
+            self.interrupted_by = None;
+        }
         cx.emit(SessionEvent::UserSent);
     }
 }

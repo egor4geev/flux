@@ -51,12 +51,14 @@ def turn(text, rpc, cwd):
     agent = os.environ["FLUX_FAKE_CHILD"]
     if "[Task from parent agent " in text:
         call("spawn_agent", agent=agent, mode="read_only", title="Forbidden", prompt="Denied")
-        time.sleep(1.2)
+        # Slowly: long enough for the user to write into the chat meanwhile.
+        time.sleep(3 if "slowly" in text else 1.2)
         return REPORT if "Write a report." in text else "Reviewed the changes. All checks passed."
     if any(case in text for case in ("read-test", "command-test", "recall-test")):
         return learn(text, agent, call)
     worktree = "isolate" in text
-    child = call("spawn_agent", agent=agent, title="Review", prompt="Check the changes.",
+    task = "Check the changes slowly." if "note-test" in text else "Check the changes."
+    child = call("spawn_agent", agent=agent, title="Review", prompt=task,
                  mode="edit" if worktree or "permissions" in text else "read_only", use_worktree=worktree)
     sid = child["session_id"]
     call("list_subagents")

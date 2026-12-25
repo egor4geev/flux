@@ -243,6 +243,8 @@ class Host:
                 if log:
                     with open(log, "a") as file:
                         file.write(json.dumps(message, ensure_ascii=False) + "\n")
+                if self.delegates():
+                    self.lifecycle(message, "queued")
                 with self.turn_ready:
                     self.turns.append(message)
                     self.turn_ready.notify_all()
@@ -437,10 +439,20 @@ class Host:
                 self.take_context(message.get("uuid"))
                 continue
             self.interrupted.clear()
-            if os.environ.get("FLUX_FAKE_DELEGATION") and os.environ.get("FLUX_FAKE_CLAUDE") == "a_text":
+            if self.delegates():
+                self.lifecycle(message, "started")
                 self.delegation_turn(message)
+                self.lifecycle(message, "completed")
             else:
                 self.play_turn(message.get("uuid"))
+
+    @staticmethod
+    def delegates():
+        return bool(os.environ.get("FLUX_FAKE_DELEGATION")) and os.environ.get("FLUX_FAKE_CLAUDE") == "a_text"
+
+    def lifecycle(self, message, state):
+        """As the CLI: a message sent during a turn waits `queued`, and no `idle` comes before its own turn."""
+        self.write({"type": "command_lifecycle", "command_uuid": message.get("uuid"), "state": state})
 
     def delegation_turn(self, message):
         def rpc(frame):

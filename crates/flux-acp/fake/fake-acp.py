@@ -176,6 +176,8 @@ class AcpServer:
         self.mcp_procs: dict[str, subprocess.Popen] = {}
         self.cancel_events: dict[str, threading.Event] = {}
         self.active_prompts: dict[str, list[tuple[int, threading.Event]]] = {}
+        # A delegated turn steered on its way: its prompt -> the prompt it ends under, and what that one said.
+        self.taken_over: dict[int, tuple[int, str]] = {}
 
     def send(self, msg: dict) -> None:
         line = json.dumps(msg, ensure_ascii=False) + "\n"
@@ -322,6 +324,11 @@ class AcpServer:
         if in_flight:
             prev_id, prev_steer = in_flight.pop(0)
             self.send_result(prev_id, {"stopReason": "end_turn"})
+            if os.environ.get("FLUX_FAKE_DELEGATION"):
+                # The turn goes on, then answers the new prompt and ends under it (PROTOCOL.md §4.3).
+                self.taken_over[prev_id] = (req_id, text)
+                in_flight.append((req_id, prev_steer))
+                return
             prev_steer.set()
             time.sleep(0.05)
             self.send_update(sid, {
@@ -686,6 +693,12 @@ class AcpServer:
             sess["history"].append({"kind": "assistant", "text": reply_text})
             sess["updatedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
             save_session(sess)
+            while req_id in self.taken_over:
+                req_id, steered = self.taken_over.pop(req_id)
+                self.send_update(sid, {
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": {"type": "text", "text": f"\n\nSTEERED: {steered}"},
+                })
             self.send_result(req_id, {
                 "stopReason": "end_turn",
                 "usage": {"inputTokens": 100, "outputTokens": 20, "totalTokens": 120},

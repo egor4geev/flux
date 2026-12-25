@@ -36,7 +36,9 @@ pub(crate) use implementations::already_read::already_read;
 pub use implementations::formatting::{
     extract_turn_reply, format_envelope_prompt, should_reply_to_parent,
 };
-pub(crate) use implementations::formatting::{plain_answer, turn_was_interrupted};
+pub(crate) use implementations::formatting::{
+    plain_answer, turn_was_interrupted, user_turn_follows,
+};
 pub use structs::envelope::Envelope;
 pub use structs::mailbox_book::MailboxBook;
 pub use structs::mailbox_state::MailboxState;
