@@ -12,6 +12,7 @@ mod implementations {
     pub(super) mod editor;
     pub(super) mod editor_keys;
     mod sights;
+    mod soft_wrap;
     pub(super) mod typing;
 }
 
