@@ -59,6 +59,11 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.tiny-skia-path]
 opt-level = 3
+# The shots of the scenario mode: without optimizations one takes more than a second to encode.
+[profile.dev.package."png@0.18.1"]
+opt-level = 3
+[profile.dev.package.fdeflate]
+opt-level = 3
 
 # Parsing and queries in tree-sitter are C code; without optimizations a debug build parses several
 # times slower. Only these crates are optimized.

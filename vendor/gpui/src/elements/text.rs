@@ -1,9 +1,10 @@
 use crate::{
     ActiveTooltip, AnyView, App, Bounds, DispatchPhase, Element, ElementId, Font, GlobalElementId,
-    HighlightStyle, Hitbox, HitboxBehavior, InspectorElementId, IntoElement, LayoutId,
+    HighlightStyle, Hitbox, HitboxBehavior, InspectorElementId, IntoElement, LayoutId, LineWrapper,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, SharedString, Size, TextOverflow,
-    TextRun, TextStyle, TooltipId, WhiteSpace, Window, WrappedLine, WrappedLineLayout, px,
-    register_tooltip_mouse_handlers, set_tooltip_on_window,
+    TextRun, TextStyle, TooltipId, WhiteSpace, Window, WrapBoundary, WrappedLine,
+    WrappedLineLayout, px, register_tooltip_mouse_handlers, set_tooltip_on_window,
+    update_runs_after_truncation,
 };
 use anyhow::Context as _;
 use smallvec::SmallVec;
@@ -358,6 +359,20 @@ impl TextSource {
         // starts from the text's own runs.
         let mut runs = self.runs.clone();
         let text = match (truncate_width, &self.truncation_suffix) {
+            // Flux patch: a text of several lines is cut where the last of them ends.
+            (Some(_), Some(suffix))
+                if let (Some(wrap_width), Some(max_lines @ 2..)) =
+                    (wrap_width, self.line_clamp) =>
+            {
+                self.clamp(
+                    max_lines,
+                    wrap_width,
+                    suffix,
+                    &mut line_wrapper,
+                    &mut runs,
+                    window,
+                )
+            }
             (Some(truncate_width), Some(suffix)) => {
                 line_wrapper.truncate_line(self.text.clone(), truncate_width, suffix, &mut runs)
             }
@@ -381,6 +396,72 @@ impl TextSource {
             size.width = size.width.max(line_size.width).ceil();
         }
         Some((lines, len, size))
+    }
+
+    /// Flux patch: the text of at most `max_lines` lines of `wrap_width`. One that goes on keeps the
+    /// whole words of the last line and ends with `suffix`, as `line-clamp` of CSS; `runs` are cut
+    /// with it.
+    fn clamp(
+        &self,
+        max_lines: usize,
+        wrap_width: Pixels,
+        suffix: &str,
+        line_wrapper: &mut LineWrapper,
+        runs: &mut Vec<TextRun>,
+        window: &mut Window,
+    ) -> SharedString {
+        // More than the lines may hold isn't shaped.
+        let text = line_wrapper.truncate_line(
+            self.text.clone(),
+            wrap_width * (max_lines + 1),
+            suffix,
+            runs,
+        );
+        let Some(lines) = window
+            .text_system()
+            .shape_text(text.clone(), self.font_size, runs, Some(wrap_width), None)
+            .log_err()
+        else {
+            return text;
+        };
+        let suffix_width = line_wrapper.width_of(suffix);
+        // The rows left and where the line begins in the text.
+        let mut rows_left = max_lines;
+        let mut line_start = 0;
+        for (ix, line) in lines.iter().enumerate() {
+            let boundaries = line.wrap_boundaries();
+            let rows = boundaries.len() + 1;
+            if rows < rows_left || (rows == rows_left && ix + 1 == lines.len()) {
+                rows_left -= rows;
+                line_start += line.len() + 1;
+                continue;
+            }
+            // The last row in sight is in this line, and the text goes on after it.
+            let layout = &line.unwrapped_layout;
+            let glyph =
+                |boundary: &WrapBoundary| &layout.runs[boundary.run_ix].glyphs[boundary.glyph_ix];
+            let (row_start, row_x) = match rows_left {
+                0 | 1 => (0, px(0.)),
+                row => {
+                    let first = glyph(&boundaries[row - 2]);
+                    (first.index, first.position.x)
+                }
+            };
+            let row_end = boundaries
+                .get(rows_left.saturating_sub(1))
+                .map_or(line.len(), |boundary| glyph(boundary).index);
+            let row = &text[line_start + row_start..line_start + row_end];
+            let mut kept = row_start + row.trim_end().len();
+            let room = row_x + wrap_width - suffix_width;
+            if layout.x_for_index(kept) > room {
+                kept = layout.index_for_x(room).unwrap_or(kept).clamp(row_start, kept);
+            }
+            let shown = text[..line_start + kept].trim_end();
+            let clamped = SharedString::from(format!("{shown}{suffix}"));
+            update_runs_after_truncation(&clamped, suffix, runs);
+            return clamped;
+        }
+        text
     }
 }
 
@@ -1087,6 +1168,46 @@ mod tests {
                 assert_eq!(inner.wrap_width, Some(px(40.)));
                 assert!(Arc::ptr_eq(&inner.lines[0].layout, &before));
             }
+            window.invalidator.set_phase(DrawPhase::None);
+        });
+    }
+
+    #[gpui::test]
+    fn a_text_of_several_lines_ends_with_the_suffix_on_the_last_one(cx: &mut TestAppContext) {
+        let cx = cx.add_empty_window();
+        cx.update(|window, cx| {
+            window.invalidator.set_phase(DrawPhase::Prepaint);
+            let clamped = |text: &str, width: f32, window: &mut Window, cx: &mut App| {
+                let style = TextStyleRefinement {
+                    line_clamp: Some(2),
+                    text_overflow: Some(TextOverflow::Truncate("…".into())),
+                    ..Default::default()
+                };
+                let layout = measured(&text.to_string().into(), px(width), Some(style), window, cx);
+                let inner = layout.0.borrow();
+                let inner = inner.as_ref().unwrap();
+                let rows: usize = inner
+                    .lines
+                    .iter()
+                    .map(|line| line.wrap_boundaries().len() + 1)
+                    .sum();
+                let shown: Vec<String> = inner.lines.iter().map(|line| line.text.to_string()).collect();
+                (rows, shown.join("\n"))
+            };
+            let words = "Проверить контраст второстепенного текста на светлых и тёмных схемах";
+            let whole = clamped(words, 2000., window, cx);
+            assert_eq!(whole, (1, words.to_string()), "it fits: nothing is cut");
+
+            for width in [60., 90., 150., 200., 240.] {
+                let (rows, shown) = clamped(words, width, window, cx);
+                assert!(rows <= 2, "{width}: {rows} rows");
+                assert!(shown.ends_with('…'), "{width}: {shown}");
+                let kept = shown.trim_end_matches('…');
+                assert!(words.starts_with(kept) && kept.len() < words.len(), "{width}: {shown}");
+            }
+            // The rest is behind a line break.
+            let (rows, shown) = clamped("one\ntwo\nthree", 2000., window, cx);
+            assert_eq!((rows, shown.as_str()), (2, "one\ntwo…"));
             window.invalidator.set_phase(DrawPhase::None);
         });
     }
