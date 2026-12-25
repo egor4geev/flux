@@ -231,7 +231,6 @@ fn	126	crates/flux-plugins/src/ui/form/implementations/form_dialog.rs	<FormDialo
 fn	125	crates/flux-plugins/src/ui/form/implementations/form_dialog.rs	FormDialog::render_field
 fn	147	crates/flux-plugins/src/ui/manager/implementations/contributions.rs	contribution_sections
 fn	104	crates/flux-plugins/src/ui/view/implementations/elements.rs	PluginView::render_content
-fn	306	crates/flux-plugins/src/ui/view/implementations/elements.rs	PluginView::render_element
 fn	169	crates/flux-plugins/src/ui/view/implementations/plugin_view.rs	<PluginView as Render>::render
 fn	108	crates/flux-plugins/src/ui/view/implementations/properties.rs	PluginView::render_properties
 fn	158	crates/flux-plugins/src/ui/view/implementations/rows.rs	PluginView::render_tree_card

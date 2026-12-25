@@ -40,19 +40,23 @@ mod structs {
     pub(super) mod plugin_view;
     pub(super) mod row_motion;
     pub(super) mod rows_look;
+    pub(super) mod walk;
 }
 /// Methods, trait implementations and free functions.
 mod implementations {
     pub(super) mod bindings;
     mod buttons;
     mod chrome;
+    mod containers;
     pub(super) mod controls;
     mod dragged_edge;
     mod elements;
     mod field_input;
     mod fields;
+    mod leaves;
     mod looks;
     pub(super) mod measurement;
+    mod pictures;
     pub(super) mod plugin_view;
     mod properties;
     mod row_motion;
@@ -60,6 +64,7 @@ mod implementations {
     pub(super) mod sizes;
     pub(super) mod styling;
     pub(super) mod viewport;
+    mod walk;
 }
 
 pub use enums::chrome::Chrome;
@@ -90,3 +95,4 @@ use structs::markdown::Markdown;
 pub use structs::plugin_view::PluginView;
 use structs::row_motion::RowMotion;
 use structs::rows_look::RowsLook;
+use structs::walk::Walk;

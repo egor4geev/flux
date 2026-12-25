@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use flux_plugin::api::events::{UiEvent, UiInput};
-use flux_plugin::api::ui::{ConversationSpec, ElementKind, GallerySpec, TextFieldSpec, View};
+use flux_plugin::api::ui::{ConversationSpec, ElementKind, GallerySpec, View};
 
 use gpui::prelude::*;
 use gpui::{
@@ -13,26 +13,20 @@ use gpui::{
 };
 
 use crate::base::components::{self as ui, GAP};
-use crate::base::input::{InputEvent, TextInput};
-use crate::base::prompt_input::{PromptInput, PromptInputEvent};
 use crate::base::theme::{self, Theme};
 use crate::base::{markdown, motion};
 use crate::conversation::{Conversation, ConversationEvent};
 use crate::gallery::{Gallery, GalleryEvent};
 use crate::model::view::{
     DEFAULT_PAGE_ROWS, TWO_LINE_HEIGHT, TreeMove, TreeState, another_screen, card_columns,
-    holds_cards, holds_tree, in_sight, next_field, page_rows, sync_tree,
+    holds_cards, holds_tree, in_sight, page_rows, sync_tree,
 };
 use crate::ui::view::{
-    Activate, CONTENT_INSET, CONTEXT, Chrome, Collapse, DraggedEdge, Expand, Field, FieldInput,
-    Find, FindNext, FindPrevious, FocusNextField, FocusPreviousField, Markdown, PluginView,
-    PluginViewEvent, ROW_INSET, RunRowAction, SETTINGS_ROW_GAP, SelectFirst, SelectLast,
-    SelectNext, SelectNextPage, SelectPrevious, SelectPreviousPage, TEXT_SIZE, record_area,
-    resize_handle,
+    Activate, CONTENT_INSET, CONTEXT, Chrome, Collapse, DraggedEdge, Expand, Find, FindNext,
+    FindPrevious, FocusNextField, FocusPreviousField, Markdown, PluginView, PluginViewEvent,
+    ROW_INSET, RunRowAction, SETTINGS_ROW_GAP, SelectFirst, SelectLast, SelectNext, SelectNextPage,
+    SelectPrevious, SelectPreviousPage, TEXT_SIZE, record_area, resize_handle,
 };
-
-/// A multi-line field grows with its text up to this many rows, then scrolls.
-const MAX_FIELD_ROWS: usize = 6;
 
 /// A tab's content keeps this far from the editor island's edges.
 const TAB_PADDING: f32 = GAP;
@@ -366,119 +360,6 @@ impl PluginView {
         }));
     }
 
-    // --- Fields ---
-
-    fn sync_field(&mut self, id: &str, spec: &TextFieldSpec, cx: &mut Context<Self>) {
-        // A field that became multi-line (or single-line), or a password (or plain), is made
-        // anew.
-        if self.fields.get(id).is_some_and(|field| {
-            field.input.multiline() != spec.multiline || field.secret != spec.secret
-        }) {
-            self.fields.remove(id);
-        }
-        if let Some(field) = self.fields.get_mut(id) {
-            if field.plugin_text != spec.text {
-                field.plugin_text = spec.text.clone();
-                field.echo = Some(spec.text.clone());
-                field.input.set_text(&spec.text, cx);
-            }
-            return;
-        }
-        let placeholder: SharedString = spec.placeholder.clone().unwrap_or_default().into();
-        let element = id.to_string();
-        let (input, subscription) = if spec.multiline {
-            let input = cx.new(|cx| PromptInput::new(placeholder, cx).max_rows(MAX_FIELD_ROWS));
-            input.update(cx, |input, cx| input.set_text(&spec.text, cx));
-            let subscription = cx.subscribe(&input, move |this, input, event, cx| {
-                if matches!(event, PromptInputEvent::Changed) {
-                    let text = input.read(cx).text();
-                    this.field_changed(&element, text, cx);
-                }
-            });
-            (FieldInput::Lines(input), subscription)
-        } else {
-            let (code, secret) = (spec.code, spec.secret);
-            let input = cx.new(|cx| {
-                let input = TextInput::new(placeholder, cx);
-                let input = if code { input.code() } else { input };
-                if secret { input.masked() } else { input }
-            });
-            input.update(cx, |input, cx| input.set_text(&spec.text, cx));
-            let subscription = cx.subscribe(&input, move |this, input, _: &InputEvent, cx| {
-                let text = input.read(cx).text();
-                this.field_changed(&element, text, cx);
-            });
-            (FieldInput::Line(input), subscription)
-        };
-        self.fields.insert(
-            id.to_string(),
-            Field {
-                input,
-                secret: spec.secret,
-                plugin_text: spec.text.clone(),
-                echo: Some(spec.text.clone()),
-                _subscription: subscription,
-            },
-        );
-    }
-
-    /// The text of a field changed: the plugin hears it, unless the view itself put it there.
-    fn field_changed(&mut self, element: &str, text: String, cx: &mut Context<Self>) {
-        let Some(field) = self.fields.get_mut(element) else {
-            return;
-        };
-        if field.echo.take().is_some_and(|echo| echo == text) {
-            return;
-        }
-        self.emit(element, UiEvent::Changed(text), cx);
-    }
-
-    pub(in crate::ui::view) fn submit_field(&mut self, id: &str, cx: &mut Context<Self>) {
-        if let Some(field) = self.fields.get(id) {
-            let text = field.input.text(cx);
-            self.emit(id, UiEvent::Submitted(text), cx);
-        }
-    }
-
-    /// ⇥ (⇧⇥ — `forward` false): the next (previous) text field of the view, in the order of
-    /// the elements, takes the keyboard; from outside the fields — the first (the last).
-    pub fn focus_field_step(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let order = self.field_order(cx);
-        if order.is_empty() {
-            return;
-        }
-        let current = order
-            .iter()
-            .position(|handle| handle.contains_focused(window, cx));
-        let next = next_field(current, forward, order.len());
-        window.focus(&order[next]);
-        cx.notify();
-    }
-
-    /// The text fields' focus handles in the order of the view's elements.
-    fn field_order(&self, cx: &App) -> Vec<FocusHandle> {
-        let Some(view) = &self.view else {
-            return Vec::new();
-        };
-        view.elements
-            .iter()
-            .filter_map(|element| self.fields.get(&element.id))
-            .map(|field| field.input.focus_handle(cx))
-            .collect()
-    }
-
-    /// The view's first text field takes the keyboard (a dialog that opens, API 0.5); false when
-    /// the view has none.
-    pub fn focus_first_field(&self, window: &mut Window, cx: &App) -> bool {
-        match self.field_order(cx).first() {
-            Some(handle) => {
-                window.focus(handle);
-                true
-            }
-            None => false,
-        }
-    }
-
     /// Whether the plugin has given the view its content.
     pub fn has_view(&self) -> bool {
         self.view.is_some()
@@ -525,17 +406,6 @@ impl PluginView {
             TWO_LINE_HEIGHT - 2. + SETTINGS_ROW_GAP
         } else {
             tree.row_height()
-        }
-    }
-
-    /// ↵ in a multi-line field: a line break at the caret.
-    pub(in crate::ui::view) fn new_line(&mut self, id: &str, cx: &mut Context<Self>) {
-        if let Some(Field {
-            input: FieldInput::Lines(input),
-            ..
-        }) = self.fields.get(id)
-        {
-            input.update(cx, |input, cx| input.insert("\n", cx));
         }
     }
 
