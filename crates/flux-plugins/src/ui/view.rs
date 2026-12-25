@@ -44,12 +44,18 @@ mod structs {
 /// Methods, trait implementations and free functions.
 mod implementations {
     pub(super) mod bindings;
+    mod buttons;
     pub(super) mod controls;
     mod dragged_edge;
+    mod elements;
     mod field_input;
+    mod fields;
     pub(super) mod measurement;
     pub(super) mod plugin_view;
+    mod properties;
     mod row_motion;
+    mod rows;
+    pub(super) mod sizes;
     pub(super) mod styling;
     pub(super) mod viewport;
 }
@@ -70,7 +76,9 @@ use implementations::controls::{
     selection_colors, tag_badge, text_button_with_icon,
 };
 use implementations::measurement::{cut_spans, cut_to};
-use implementations::plugin_view::CHEVRON_WIDTH;
+use implementations::sizes::{
+    CHEVRON_SIZE, CHEVRON_WIDTH, CONTENT_INSET, ROW_INSET, SETTINGS_ROW_GAP, TEXT_SIZE,
+};
 use implementations::styling::styled;
 pub(crate) use implementations::styling::tone_color;
 use implementations::viewport::{own_axis_only, record_area};
