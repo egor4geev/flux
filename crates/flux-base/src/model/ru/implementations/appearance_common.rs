@@ -2,7 +2,7 @@
 //! The skeleton's table: agents don't edit it — a string of their own goes into their table.
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
-    ("Appearance", "Внешний вид"),
+    ("Appearance", "Оформление"),
     ("Theme", "Тема"),
     ("File Icons", "Значки файлов"),
     ("Language", "Язык"),

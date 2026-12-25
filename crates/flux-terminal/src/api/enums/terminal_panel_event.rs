@@ -17,6 +17,9 @@ pub enum TerminalPanelEvent {
         group: Entity<TerminalGroup>,
         index: usize,
     },
+    /// A double click on a tab or Rename… in its menu: the window asks for the name and gives it to
+    /// [`TerminalGroup::rename`].
+    Rename(Entity<TerminalGroup>),
     /// A new terminal's shell didn't start: the reason (also shown in the panel).
     ShellFailed(SharedString),
 }

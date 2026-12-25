@@ -1,0 +1,133 @@
+# Graphite Light — neutral graphite with a light blue accent. One of the palettes of Flux (`flux.graphite`):
+# the light and the dark theme of a palette go together, and every palette has the same tokens.
+# Tokens: `docs/themes.md`.
+name = "Graphite Light"
+appearance = "light"
+
+[ui]
+# Surfaces
+frame = "#e4e5e5eb"
+frame_glow = "#5b80a614"
+island = "#f5f5f4c4"
+editor = "#fdfdfc"
+island_border = "#2627281a"
+sheen = "#ffffff00"
+elevated = "#ffffff"
+elevated_border = "#26272824"
+shadow = "#00000055"
+backdrop = "#15203442"
+divider = "#2627281a"
+# Text
+foreground = "#262728"
+text_soft = "#545455"
+text_muted = "#66686a"
+dim = "#7e8081"
+text_disabled = "#a6a7a8"
+# Interaction
+accent = "#5b80a6"
+accent_text = "#476586"
+accent_soft = "#5b80a626"
+on_accent = "#ffffff"
+hover = "#2627280f"
+pressed = "#2627281a"
+list_selected = "#5b80a62e"
+list_selected_inactive = "#5b80a61c"
+input_background = "#fdfdfc"
+input_border = "#26272824"
+focus_border = "#5b80a6b2"
+focus_ring = "#5b80a62e"
+drop_target = "#5b80a626"
+keycap = "#2627280f"
+keycap_border = "#2627281f"
+# States
+success = "#237851"
+warning = "#995c0e"
+error = "#b93e49"
+info = "#4a6fa6"
+modified = "#995c0e"
+# Editor
+current_line = "#2627280f"
+selection = "#5b80a638"
+cursor = "#5b80a6"
+match_text = "#476586"
+search_match = "#f0b40047"
+search_match_active = "#f09a008f"
+# Version control: names in the tree, the tabs, the commit window
+vcs_modified = "#4a6fa6"
+vcs_added = "#237851"
+vcs_deleted = "#747678"
+vcs_renamed = "#2b7974"
+vcs_untracked = "#976241"
+vcs_conflict = "#b93e49"
+# Diffs: gutter markers, blocks, changed words; the merge tool
+diff_added = "#237851"
+diff_modified = "#547cb8"
+diff_deleted = "#b93e49"
+diff_added_bg = "#23785121"
+diff_modified_bg = "#547cb81c"
+diff_deleted_bg = "#b93e4921"
+diff_added_word = "#23785145"
+diff_modified_word = "#547cb845"
+diff_deleted_word = "#b93e4940"
+diff_conflict = "#b93e49"
+diff_conflict_bg = "#b93e491c"
+diff_conflict_word = "#b93e4947"
+diff_resolved_bg = "#74767814"
+# Git history
+graph_lanes = ["#547cb8", "#237851", "#856bb8", "#b6754a", "#468ca9", "#b86187", "#995c0e", "#338f86"]
+blame_recent = "#5b80a62e"
+# Shades: meaning, not decoration (file types, categories, counters)
+blue = "#547cb8"
+indigo = "#676fbc"
+violet = "#856bb8"
+pink = "#b86187"
+red = "#b93e49"
+orange = "#b6754a"
+amber = "#995c0e"
+lime = "#768c4c"
+green = "#237851"
+teal = "#338f86"
+cyan = "#468ca9"
+folder = "#5b80a6"
+# Claude's own orange: its avatar in the chat
+claude = "#c96442"
+
+[syntax]
+attribute = "#215fa0"
+boolean = "#955027"
+comment = { color = "#747577", italic = true }
+constant = "#955027"
+constructor = "#96590e"
+# Code inside `${…}` and f-strings is not a string.
+embedded = "#262728"
+escape = "#955027"
+function = "#215fa0"
+keyword = "#9d3778"
+label = "#96590e"
+number = "#955027"
+operator = "#262728"
+property = "#262728"
+punctuation = "#262728"
+"punctuation.special" = "#9d3778"
+string = "#3a702e"
+"string.escape" = "#955027"
+"string.special" = "#237851"
+tag = "#9d3778"
+"text.literal" = "#955027"
+"text.reference" = "#3a702e"
+"text.title" = { color = "#215fa0", bold = true }
+"text.uri" = "#3a702e"
+type = "#96590e"
+"type.builtin" = "#96590e"
+variable = "#262728"
+"variable.builtin" = "#9d3778"
+"variable.parameter" = "#262728"
+
+[terminal]
+foreground = "#262728"
+background = "#fdfdfc"
+cursor = "#5b80a6"
+ansi = [
+    "#262728", "#b93e49", "#237851", "#995c0e", "#4f76b0", "#8168b3", "#2e817b", "#66686a",
+    "#747577", "#c0515b", "#398662", "#a36c26", "#6387bc", "#9078be", "#43918a", "#7e8081",
+]

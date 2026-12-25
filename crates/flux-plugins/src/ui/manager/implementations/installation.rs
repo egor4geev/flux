@@ -70,7 +70,7 @@ async fn install_path(
         Ok(candidate) => candidate,
         Err(reason) => {
             Dialog::warning(tr("Can't install the plugin"))
-                .message(reason)
+                .message(not_a_plugin(reason))
                 .primary(tr("OK"))
                 .show_async(cx)
                 .await;
@@ -112,6 +112,20 @@ async fn install_path(
                     .ok();
             }
         }
+    }
+}
+
+/// What `flux-plugin` says of a folder or an archive that is no plugin, in the user's language; its other errors
+/// name a file or a line and stay as they are.
+fn not_a_plugin(reason: String) -> SharedString {
+    match reason.as_str() {
+        "The folder has no flux-plugin.toml" => tr("The folder has no flux-plugin.toml").into(),
+        "The archive has no flux-plugin.toml" => tr("The archive has no flux-plugin.toml").into(),
+        "Not a plugin: pick a folder with flux-plugin.toml, or a .zip or .tar.gz archive" => {
+            tr("Not a plugin: pick a folder with flux-plugin.toml, or a .zip or .tar.gz archive")
+                .into()
+        }
+        _ => reason.into(),
     }
 }
 

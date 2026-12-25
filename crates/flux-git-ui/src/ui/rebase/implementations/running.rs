@@ -3,11 +3,12 @@
 use flux_git::{GitError, Outcome, RepoState};
 use gpui::{App, Entity, Window};
 
-use crate::model::rebase::{Ended, Rewrite, short};
+use crate::model::rebase::{Ended, Rewrite};
 use crate::services::rebase::ended;
+use crate::ui::conflicts::rebase_paused;
 use crate::{self as git, GitEvent, GitStore};
 use flux_base::dialog::Dialog;
-use flux_base::i18n::{tr, trf, trn};
+use flux_base::i18n::{tr, trn};
 use flux_base::notifications::Notification;
 
 // --- Reading and running ---
@@ -102,52 +103,12 @@ fn report(
 ) {
     let ended = match result {
         Ok(ended) => ended,
-        Err(error) => {
-            let title = match kind {
-                Rewrite::Reword => tr("Couldn't edit the commit message"),
-                _ => tr("Rebase failed"),
-            };
-            return notify_error(git, title, &error, cx);
-        }
+        Err(error) => return failed(git, repo, kind, &error, cx),
     };
-    if ended.outcome == Outcome::Conflicts {
-        let rebasing = ended.operation.state == RepoState::Rebasing;
-        if ended.conflicts {
-            git.update(cx, |git, cx| git.report(GitEvent::ShowConflicts, cx));
-            let mut notification = Notification::warning(if rebasing {
-                tr("Rebase stopped on conflicts")
-            } else {
-                tr("Local changes came back with conflicts")
-            });
-            notification = notification.body(if rebasing {
-                tr("Resolve the conflicts, then continue the rebase.")
-            } else {
-                tr("Resolve the conflicts of the changes stashed around the rebase.")
-            });
-            notification = notification.action(tr("Resolve…"), git::ResolveConflicts);
-            if rebasing {
-                notification =
-                    notification.action(tr("Abort Rebase"), git::AbortRepoOperation { repo });
-            }
-            return notify(git, notification, cx);
-        }
-        if rebasing {
-            // Stopped at an `edit`.
-            let at = ended
-                .operation
-                .stopped_at
-                .as_deref()
-                .map(short)
-                .unwrap_or_default()
-                .to_string();
-            let notification = Notification::info(trf("Stopped at {0} for editing", &[&at]))
-                .body(tr(
-                    "Amend the commit as you need, then continue the rebase.",
-                ))
-                .action(tr("Continue Rebase"), git::ContinueRepoOperation { repo })
-                .action(tr("Abort Rebase"), git::AbortRepoOperation { repo });
-            return notify(git, notification, cx);
-        }
+    match ended.outcome {
+        Outcome::Conflicts => return stopped_on_conflicts(git, repo, ended.rebasing, cx),
+        Outcome::Paused(pause) => return rebase_paused(git, repo, pause, cx),
+        _ => {}
     }
     let title = match kind {
         Rewrite::Interactive { count } => trn(count, "Rebased {n} commit", "Rebased {n} commits"),
@@ -163,4 +124,43 @@ fn report(
         Rewrite::Drop { count } => trn(count, "Dropped {n} commit", "Dropped {n} commits"),
     };
     notify(git, Notification::success(title), cx);
+}
+
+/// The rewrite failed; a rebase that is still there waits after it.
+fn failed(git: &Entity<GitStore>, repo: usize, kind: Rewrite, error: &GitError, cx: &mut App) {
+    if git.read(cx).operation(repo).state == RepoState::Rebasing {
+        let notification = Notification::error(tr("The rebase stopped"))
+            .body(error.to_string())
+            .action(tr("Continue Rebase"), git::ContinueRepoOperation { repo })
+            .action(tr("Abort Rebase"), git::AbortRepoOperation { repo });
+        return notify(git, notification, cx);
+    }
+    let title = match kind {
+        Rewrite::Reword => tr("Couldn't edit the commit message"),
+        _ => tr("Rebase failed"),
+    };
+    notify_error(git, title, error, cx)
+}
+
+/// Conflicts: of a commit of the rebase, or (it is over) of the local changes stashed around it.
+fn stopped_on_conflicts(git: &Entity<GitStore>, repo: usize, rebasing: bool, cx: &mut App) {
+    git.update(cx, |git, cx| git.report(GitEvent::ShowConflicts, cx));
+    let (title, body) = match rebasing {
+        true => (
+            tr("Rebase stopped on conflicts"),
+            tr("Resolve the conflicts, then continue the rebase."),
+        ),
+        false => (
+            tr("Local changes came back with conflicts"),
+            tr("Resolve the conflicts of the changes stashed around the rebase."),
+        ),
+    };
+    let mut notification = Notification::warning(title)
+        .body(body)
+        .action(tr("Resolve…"), git::ResolveConflicts);
+    if rebasing {
+        let abort = git::AbortRepoOperation { repo };
+        notification = notification.action(tr("Abort Rebase"), abort);
+    }
+    notify(git, notification, cx);
 }

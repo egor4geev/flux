@@ -1,8 +1,44 @@
 use flux_plugin::api::ui::RichSpan;
-use gpui::{FontStyle, FontWeight, StrikethroughStyle, TextRun, UnderlineStyle, font, px};
+use gpui::{
+    Context, Focusable, FontStyle, FontWeight, StrikethroughStyle, TextRun, UnderlineStyle,
+    WeakEntity, Window, font, px,
+};
 
+use crate::base::icons::IconName;
+use crate::base::input_dialog::InputDialog;
+use crate::base::prompt_input::PromptInput;
 use crate::base::theme::{self, UiColors};
-use crate::model::conversation::view::record_ranges;
+use crate::i18n::tr;
+use crate::model::conversation::view::{link_marks, record_ranges};
+
+/// Asks for the address of a link; the selection of the field (or the address itself) becomes `[text](address)`.
+pub(in crate::ui::conversation) fn link_dialog(
+    input: WeakEntity<PromptInput>,
+    selected: std::ops::Range<usize>,
+    window: &mut Window,
+    cx: &mut Context<InputDialog>,
+) -> InputDialog {
+    let filled = |text: &str, _: &[bool], _: &gpui::App| {
+        if text.is_empty() {
+            Err(tr("Enter an address").into())
+        } else {
+            Ok(())
+        }
+    };
+    InputDialog::new(IconName::Globe, tr("Link"), tr("Address"), window, cx)
+        .placeholder("https://", cx)
+        .confirm_label(tr("Insert"))
+        .validate(filled, cx)
+        .on_confirm(move |address, _, window, cx| {
+            input
+                .update(cx, |input, cx| {
+                    let edit = link_marks(&input.text(), selected, &address);
+                    input.replace_selecting(edit.range, &edit.text, edit.selected, cx);
+                    window.focus(&input.focus_handle(cx));
+                })
+                .ok();
+        })
+}
 
 /// The text runs of rich spans: the text, its runs, the highlights (matches), the links and the
 /// spoilers (byte ranges).
@@ -31,7 +67,7 @@ pub(in crate::ui::conversation) fn rich_runs(
         let mut run_font = font(if span.code {
             theme::code_font()
         } else {
-            theme::UI_FONT
+            theme::ui_font()
         });
         if span.bold {
             run_font.weight = FontWeight::SEMIBOLD;

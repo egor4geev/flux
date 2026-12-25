@@ -17,6 +17,9 @@ pub const LANE_WIDTH: f32 = 14.;
 /// The width the scrollbar takes at the right edge of the text area: the text and its soft wraps
 /// end before it.
 pub fn lane_width(editor: &Editor) -> Pixels {
+    if editor.no_scrollbar {
+        return px(0.);
+    }
     match kind(editor) {
         Kind::Document => px(LANE_WIDTH),
         Kind::Field => px(0.),
@@ -37,6 +40,9 @@ pub fn render(
     window: &mut Window,
     cx: &mut Context<Editor>,
 ) -> Option<AnyElement> {
+    if editor.no_scrollbar {
+        return None;
+    }
     // A host's decorations (the diff viewer's blocks) are the element's for this one frame: the text
     // takes them before the lane is laid out.
     let blocks = editor
@@ -47,7 +53,10 @@ pub fn render(
         editor: cx.entity(),
         blocks,
     };
-    let widget = problems_widget(editor, window, cx);
+    let widget = match editor.is_hosted() {
+        true => Vec::new(),
+        false => problems_widget(editor, window, cx),
+    };
     let tooltip = marks_tooltip(editor, window, cx);
     Some(
         div()

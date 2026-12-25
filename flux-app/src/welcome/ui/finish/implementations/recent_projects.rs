@@ -3,12 +3,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use crate::project::popup::head_branch;
 use crate::project::recent;
-use crate::welcome::ui::finish::Project;
 
 /// How many recent projects the slide offers.
-const MAX_SHOWN: usize = 5;
+const MAX_SHOWN: usize = 3;
 
 /// The settings folders of the editors whose recent folders are their `storage.json`'s Open Recent
 /// menu.
@@ -22,9 +20,9 @@ const XML_IDE_VENDOR: (&str, &str) = ("Google", "AndroidStudio");
 
 // --- Recent projects ---
 
-/// Flux's recent projects, then the other IDEs' ones not among them, newest first, with their
-/// branches: up to [`MAX_SHOWN`].
-pub(in crate::welcome::ui::finish) fn recent_projects() -> Vec<Project> {
+/// Flux's recent projects, then the other IDEs' ones not among them, newest first: up to
+/// [`MAX_SHOWN`].
+pub(in crate::welcome::ui::finish) fn recent_projects() -> Vec<PathBuf> {
     let mut seen = HashSet::new();
     let own = recent::stored().unwrap_or_default();
     let others = other_ides_dir().map_or_else(Vec::new, |dir| other_projects(&dir));
@@ -37,10 +35,6 @@ pub(in crate::welcome::ui::finish) fn recent_projects() -> Vec<Project> {
             )
         })
         .take(MAX_SHOWN)
-        .map(|path| Project {
-            branch: head_branch(&path),
-            path,
-        })
         .collect()
 }
 

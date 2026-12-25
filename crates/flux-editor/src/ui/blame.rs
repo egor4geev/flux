@@ -1,12 +1,11 @@
-//! Annotations (part E of stage 6.3), as JetBrains' "Annotate with Git Blame": a column left of the
-//! line numbers with the date and the author of the last change of every line, its background
-//! brighter for newer commits. A run of lines from one commit is labelled once. Hovering shows the
-//! commit (hash, author, date, the whole message), a click shows it in the Git window's log, the
-//! right button opens the gutter's menu (Copy Revision Number, Show Diff, Show in Git Log, Close
-//! Annotations; on a gutter without annotations — Annotate with Git Blame).
+//! Annotations: a column left of the line numbers with the day and the surname of the last change of
+//! every line, the warmer the newer it is. A run of lines from one commit is labelled once; lines that
+//! aren't committed say so. Hovering shows the commit (author, date, hash, the whole message); a click,
+//! as the right button, opens its menu (Copy Revision Number, Show Diff, Show in Git Log, File History,
+//! Close Annotations; on a gutter without annotations — Annotate with Git Blame).
 //!
 //! ⌥⌘A (`git::Annotate`) turns them on and off for the active file. git annotates the editor's text
-//! (`--contents`): unsaved lines are "not committed yet" and have no label. While the user types,
+//! (`--contents`): unsaved lines are not committed. While the user types,
 //! the labels follow their lines through the edit and are read again a moment after the last
 //! keystroke; after a commit or a checkout (HEAD moved) — right away.
 //!

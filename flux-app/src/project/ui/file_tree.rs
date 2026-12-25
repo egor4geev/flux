@@ -38,7 +38,9 @@ mod structs {
 mod implementations {
     pub(super) mod file_transfer;
     pub(super) mod file_tree_panel;
+    mod header;
     pub(super) mod key_bindings;
+    pub(super) mod opening;
     mod reflow;
     pub(super) mod row_layout;
 }
@@ -51,15 +53,16 @@ pub(crate) use implementations::key_bindings::ToggleOpen;
 pub(crate) use implementations::key_bindings::init;
 use implementations::key_bindings::{
     Cancel, CancelEdit, Collapse, CollapseAll, ConfirmEdit, Copy, Cut, Duplicate, Expand,
-    OpenKeepFocus, Paste, Rename, RevealInFinder, SelectFirst, SelectLast, SelectNext,
-    SelectNextPage, SelectPrevious, SelectPreviousPage, ShowContextMenu,
+    OpenKeepFocus, OpenLeft, OpenRight, Paste, Rename, RevealInFinder, SelectFirst, SelectLast,
+    SelectNext, SelectNextPage, SelectPrevious, SelectPreviousPage, ShowContextMenu,
 };
 use implementations::key_bindings::{
     CopyPath, CopyRelativePath, MoveToTrash, NewFile, NewFolder, Open,
 };
+use implementations::opening::first_entries;
 use implementations::row_layout::{
-    MUTED_ICON_ALPHA, ROW_GROUP, ROW_HEIGHT, drop_overlay, edit_field, folder_icon_turning,
-    reflow_style, row_body, row_shell,
+    MUTED_ICON_ALPHA, ROW_GROUP, drop_overlay, edit_field, folder_icon_turning, reflow_style,
+    row_body, row_shell,
 };
 use structs::edit::Edit;
 pub(crate) use structs::file_tree_panel::FileTreePanel;

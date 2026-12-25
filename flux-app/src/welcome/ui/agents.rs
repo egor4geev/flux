@@ -1,4 +1,4 @@
-//! Agents setup (the welcome guide's fourth slide, mockups `02` / `02b`): probes every registered
+//! Agents setup (the welcome guide's fifth slide): probes every registered
 //! coding agent (Google Gemini, Claude Code, …), lets the user sign in or install inside an inline
 //! terminal, pick the default agent, and preview how Flux's interface buttons adapt to the chosen
 //! agent's name.
@@ -8,7 +8,7 @@ mod structs {
     pub(super) mod agent_step;
     pub(super) mod inline_terminal;
 }
-/// The code: the slide's methods and view, the inline terminal's keys, the sign-in dot, the Flux
+/// The code: the slide's methods and its view, the inline terminal's keys, the sign-in dot, the Flux
 /// windows the slide refreshes.
 mod implementations {
     mod agent_step;

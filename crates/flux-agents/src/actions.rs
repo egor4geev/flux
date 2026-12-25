@@ -56,24 +56,20 @@ pub struct ShowExitDetails {
 #[action(namespace = claude, no_json)]
 pub struct NewSessionWithAgent(pub String);
 
-/// The model picker's choice; `None` — the account's default.
+/// The chat goes to a folder of the console; `None` — out of its folder, to "Now".
 #[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = claude_composer, no_json)]
-pub struct ChooseModel {
-    pub value: Option<SharedString>,
-}
+#[action(namespace = claude, no_json)]
+pub struct MoveChatToFolder(pub Option<String>);
 
+/// Closes the tabs of the other chats: their sessions stay in the console.
 #[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = claude_composer, no_json)]
-pub struct ChooseEffort {
-    pub effort: SharedString,
-}
+#[action(namespace = claude, no_json)]
+pub struct CloseOtherChats;
 
+/// The chat's session comes into sight and gets selected in the console.
 #[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = claude_composer, no_json)]
-pub struct ChooseMode {
-    pub mode: SharedString,
-}
+#[action(namespace = claude, no_json)]
+pub struct ShowInConsole;
 
 /// Switches a pre-start draft session to another registered agent (`"claude"`, `"gemini"`, …).
 #[derive(Clone, PartialEq, Debug, Action)]

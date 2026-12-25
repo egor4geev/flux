@@ -24,5 +24,7 @@ pub(crate) use implementations::operation_in_progress::mergeable;
 pub use implementations::operation_in_progress::opened_from_dialog;
 pub(crate) use implementations::operation_in_progress::remaining_after;
 pub(crate) use implementations::operation_in_progress::side_changes;
-pub(crate) use implementations::operation_in_progress::side_names;
+pub(crate) use implementations::operation_in_progress::{
+    accept_labels, next_step, resolved_note, whole_note,
+};
 pub(crate) use structs::from_dialog::FromDialog;

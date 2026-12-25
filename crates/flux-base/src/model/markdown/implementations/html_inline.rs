@@ -29,7 +29,7 @@ impl HtmlInline {
                     spans.push(Span::plain("\u{2009}"));
                 }
                 spans.push(Span {
-                    text: format!("\u{2009}{}\u{2009}", decode_entities(key.trim())),
+                    text: decode_entities(key.trim()),
                     style: SpanStyle { kbd: true, ..style },
                     target: None,
                 });

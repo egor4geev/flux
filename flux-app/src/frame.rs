@@ -15,6 +15,7 @@ mod ui {
     pub(crate) mod appearance_settings;
     pub(crate) mod launchpad;
     pub(crate) mod notifications_panel;
+    pub(crate) mod settings_look;
     pub(crate) mod settings_view;
     pub(crate) mod start_screen;
     pub(crate) mod title_bar;
@@ -28,10 +29,21 @@ mod services {
 pub(crate) use model::editor_menu;
 pub(crate) use ui::{appearance_settings, launchpad, notifications_panel, start_screen, title_bar};
 
+/// The details of the pages about the look that the first run shows too.
+pub(crate) mod settings_look {
+    pub(crate) use super::ui::settings_look::{
+        SchemeCards, appearance_params, interface_params, landscape_param, opening_params,
+        small_scene_cards,
+    };
+}
+
 /// Settings sections, overlay, actions and key bindings.
 pub(crate) mod settings_view {
     pub(crate) use super::model::settings_view::Section;
+    #[cfg(feature = "scenario")]
+    pub(crate) use super::ui::settings_view::invented_state;
     pub(crate) use super::ui::settings_view::{
-        About, SettingsView, Toggle, init, is_open, open, open_plugin, toggle,
+        About, SettingsView, Toggle, in_order, init, is_open, language_param, open, open_at,
+        open_plugin, toggle,
     };
 }

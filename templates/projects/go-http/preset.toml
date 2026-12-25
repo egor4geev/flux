@@ -1,0 +1,10 @@
+id = "go-http"
+group = "services"
+title = "Go · HTTP Service"
+brief = "net/http · a handler’s test"
+description = "A service with a /health route and a test, on Go’s standard library. Needs Go 1.22+."
+badge = "Go"
+hue = "cyan"
+identifier = "go"
+entry = "main.go"
+steps = ["go test ./...", "go run ."]

@@ -4,8 +4,8 @@ use std::sync::Arc;
 use flux_plugin::catalog::{Category, IndexEntry};
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, AnyWindowHandle, App, ClickEvent, Context, Div, FontWeight, Hsla, Render,
-    SharedString, Stateful, Window, div, px,
+    AnyElement, AnyWindowHandle, App, ClickEvent, Context, Div, FontWeight, Hsla, IntoElement,
+    Render, SharedString, Window, div, px,
 };
 
 use crate::base::icons::{self, IconName, icon};
@@ -14,18 +14,18 @@ use crate::base::theme::{self, Theme, UiColors};
 use crate::base::{components as ui, settings};
 use crate::i18n::{lang_code, tr, trn};
 use crate::plugins::catalog;
-use crate::welcome::ui::guide::heading;
+use crate::welcome::ui::guide::{by_tab, heading};
 use crate::welcome::ui::languages::{
-    Catalog, EVERYWHERE, Language, LanguagesStep, found_on_this_mac, icon_tile, is_program,
+    Catalog, EVERYWHERE, Language, LanguagesStep, TileState, found_on_this_mac, is_program,
     preselected, search_dirs, shade,
 };
 
-/// A tile: three fit in a row of the slide, their lines unclipped in Russian too.
-const TILE_WIDTH: f32 = 294.;
+const TILE_HEIGHT: f32 = 50.;
 
-const TILE_HEIGHT: f32 = 54.;
+/// The tiles in a row, and how many stand there while the catalog is read.
+const COLUMNS: u16 = 3;
 
-const TILE_GAP: f32 = 10.;
+const LOADING: usize = 9;
 
 /// The languages in the order of the slide, the most common first; the catalog's other languages
 /// follow them by name.
@@ -33,6 +33,7 @@ pub(in crate::welcome::ui::languages) const ORDER: &[&str] = &[
     "flux.rust",
     "flux.python",
     "flux.go",
+    "flux.cpp",
     "flux.markdown",
     "flux.toml",
     "flux.yaml",
@@ -44,9 +45,6 @@ pub(in crate::welcome::ui::languages) const ORDER: &[&str] = &[
     "flux.sql",
     "flux.makefile",
 ];
-
-/// Where the built-in JavaScript and TypeScript go among them.
-const BUILT_IN_AT: usize = 3;
 
 impl LanguagesStep {
     pub fn new(_window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -222,7 +220,11 @@ impl LanguagesStep {
             .map(|entry| {
                 let manifest = entry.parse_manifest().ok();
                 Language {
-                    name: entry.translate(lang_code(), &entry.name).to_string().into(),
+                    name: if entry.id == "flux.cpp" {
+                        tr("C · C++").into()
+                    } else {
+                        entry.translate(lang_code(), &entry.name).to_string().into()
+                    },
                     server: manifest
                         .as_ref()
                         .is_some_and(|manifest| !manifest.language_servers.is_empty()),
@@ -259,210 +261,197 @@ impl LanguagesStep {
         window.refresh();
     }
 
-    fn render_tile(
-        &self,
-        index: usize,
-        language: &Language,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let ui = Theme::ui(cx);
-        let id = language.entry.id.clone();
-        let installed = self
-            .installed
-            .as_ref()
-            .is_some_and(|installed| installed.contains(&id));
-        let progress = catalog::progress(&id, cx);
-        let failed = self.failed.get(&id).cloned();
-        let chosen = self.chosen.contains(&id);
-        let shade = shade(language.color.as_deref(), ui);
-        let (subtitle, subtitle_color): (SharedString, Hsla) = match (&progress, &failed) {
-            _ if installed && self.done.contains(&id) => (tr("Ready to use").into(), ui.success),
-            _ if installed => (tr("Already installed").into(), ui.dim),
-            (Some(progress), _) if progress.installing() => (tr("Installing…").into(), ui.dim),
-            (Some(progress), _) => (progress.label().into(), ui.dim),
-            (None, Some(_)) => (tr("Couldn't install").into(), ui.error),
-            _ if self.found.as_ref().is_some_and(|found| found.contains(&id)) => {
+    /// How the language of a tile is.
+    fn state(&self, language: &Language, cx: &App) -> TileState {
+        let id = &language.entry.id;
+        let installed = self.installed.as_ref();
+        if installed.is_some_and(|installed| installed.contains(id)) {
+            return TileState::Installed;
+        }
+        if let Some(progress) = catalog::progress(id, cx) {
+            return TileState::Installing(progress);
+        }
+        if self.failed.contains_key(id) {
+            return TileState::Failed;
+        }
+        TileState::Offered(self.chosen.contains(id))
+    }
+
+    /// What is said under the language's name.
+    fn note(&self, language: &Language, state: &TileState, ui: UiColors) -> (SharedString, Hsla) {
+        let id = &language.entry.id;
+        let found = self.found.as_ref();
+        match state {
+            TileState::Installed if self.done.contains(id) => {
+                (tr("Ready to use").into(), ui.success)
+            }
+            TileState::Installed => (tr("Already installed").into(), ui.text_muted),
+            TileState::Installing(progress) if progress.installing() => {
+                (tr("Installing…").into(), ui.text_muted)
+            }
+            TileState::Installing(progress) => (progress.label().into(), ui.text_muted),
+            TileState::Failed => (tr("Couldn't install").into(), ui.error),
+            TileState::Offered(_) if found.is_some_and(|found| found.contains(id)) => {
                 (tr("Found on this Mac").into(), ui.success)
             }
-            _ if EVERYWHERE.contains(&id.as_str()) => (tr("In every project").into(), ui.dim),
-            _ if language.server => (tr("Highlighting, errors, completion").into(), ui.dim),
-            _ => (tr("Highlighting").into(), ui.dim),
-        };
-        let trailing: AnyElement = if installed {
-            icon(IconName::CheckCircle, ui.success)
-                .size(px(16.))
-                .into_any_element()
-        } else if progress.is_some() {
-            div().into_any_element()
-        } else if failed.is_some() {
-            div()
-                .text_size(px(theme::TEXT_SM))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(ui.accent_text)
-                .child(tr("Retry"))
-                .into_any_element()
-        } else {
-            ui::checkbox(
-                SharedString::from(format!("welcome-language-check-{id}")),
-                ui::CheckState::from_bool(chosen),
+            TileState::Offered(_) if EVERYWHERE.contains(&id.as_str()) => {
+                (tr("In every project").into(), ui.text_muted)
+            }
+            TileState::Offered(_) if language.server => {
+                (tr("Highlighting, errors, completion").into(), ui.text_muted)
+            }
+            TileState::Offered(_) => (tr("Highlighting").into(), ui.text_muted),
+        }
+    }
+
+    /// A language: a click checks it, or installs it anew after a failure.
+    fn render_tile(&self, index: usize, language: &Language, cx: &mut Context<Self>) -> AnyElement {
+        let ui = Theme::ui(cx);
+        let state = self.state(language, cx);
+        let (note, color) = self.note(language, &state, ui);
+        let id = language.entry.id.clone();
+        let bar = match &state {
+            TileState::Installing(progress) => Some(progress_bar(
+                match progress.fraction() {
+                    Some(done) if !progress.installing() => Progress::Fraction(done),
+                    _ => Progress::Indeterminate,
+                },
                 ui,
-            )
-            .into_any_element()
+            )),
+            _ => None,
         };
-        let selectable = !installed && progress.is_none();
-        let highlighted = selectable && chosen && failed.is_none();
+        let mark = match &state {
+            TileState::Installed => Some(
+                icon(IconName::Check, ui.text_muted)
+                    .size(px(15.))
+                    .into_any_element(),
+            ),
+            TileState::Installing(_) => None,
+            TileState::Failed => Some(
+                div()
+                    .flex_none()
+                    .text_size(px(theme::TEXT_SM))
+                    .text_color(ui.accent_text)
+                    .child(tr("Retry"))
+                    .into_any_element(),
+            ),
+            TileState::Offered(chosen) => {
+                let id = SharedString::from(format!("welcome-language-check-{id}"));
+                let check = ui::checkbox(id, ui::CheckState::from_bool(*chosen), ui);
+                Some(check.into_any_element())
+            }
+        };
+        let shade = shade(language.color.as_deref(), ui);
+        let picture = catalog::entry_icon(&language.entry, 19., shade);
+        let tile = tile(picture, language.name.clone(), note, color, bar, ui)
+            .children(mark)
+            .id(("welcome-language", index));
+        if !matches!(state, TileState::Failed | TileState::Offered(_)) {
+            return tile.into_any_element();
+        }
         let entry = (*language.entry).clone();
-        let tile_id = id.clone();
-        div()
-            .id(("welcome-language", index))
-            .relative()
-            .w(px(TILE_WIDTH))
-            .h(px(TILE_HEIGHT))
-            .px_3()
-            .flex()
-            .items_center()
-            .gap(px(11.))
-            .rounded(px(ui::RADIUS_LG))
-            .border_1()
-            .border_color(if highlighted {
-                UiColors::tint(ui.accent, 0.7)
-            } else {
-                ui.island_border
-            })
-            .bg(if highlighted {
-                ui.accent_soft
-            } else {
-                ui.hover
-            })
-            .when(selectable, |tile| {
-                tile.cursor_pointer()
-                    .hover(move |style| style.border_color(UiColors::tint(ui.accent, 0.5)))
-            })
-            .when(selectable, |tile| {
-                tile.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    if this.failed.contains_key(&tile_id) {
-                        this.install(entry.clone(), window.window_handle(), cx);
-                        this.recount(cx);
-                        cx.notify();
-                    } else {
-                        this.toggle(&tile_id, window, cx);
-                    }
-                }))
-            })
-            .child(icon_tile(
-                catalog::entry_icon(&language.entry, 17., shade),
-                shade,
-            ))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap_0p5()
-                    .child(
-                        div()
-                            .truncate()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(ui.foreground)
-                            .child(language.name.clone()),
-                    )
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(px(theme::TEXT_XS + 0.5))
-                            .text_color(subtitle_color)
-                            .child(subtitle),
-                    )
-                    .children(progress.map(|progress| {
-                        progress_bar(
-                            match progress.fraction() {
-                                Some(done) if !progress.installing() => Progress::Fraction(done),
-                                _ => Progress::Indeterminate,
-                            },
-                            ui,
-                        )
-                    })),
-            )
-            .child(trailing)
-    }
-
-    /// JavaScript and TypeScript: in Flux already, checked and locked.
-    fn render_built_in(&self, cx: &App) -> Div {
-        let ui = Theme::ui(cx);
-        let script = icons::file_icon("index.ts", &ui);
-        let shade = if script.multicolor {
-            ui.amber
-        } else {
-            script.color
-        };
-        div()
-            .w(px(TILE_WIDTH))
-            .h(px(TILE_HEIGHT))
-            .px_3()
-            .flex()
-            .items_center()
-            .gap(px(11.))
-            .rounded(px(ui::RADIUS_LG))
-            .border_1()
-            .border_color(ui.island_border)
-            .bg(ui.hover)
-            .child(icon_tile(script.render().into_any_element(), shade))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap_0p5()
-                    .child(
-                        div()
-                            .truncate()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(ui.foreground)
-                            .child(tr("JavaScript · TypeScript")),
-                    )
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(px(theme::TEXT_XS + 0.5))
-                            .text_color(ui.dim)
-                            .child(tr("Come with Flux")),
-                    ),
-            )
-            .child(
-                ui::checkbox("welcome-language-built-in", ui::CheckState::Checked, ui).opacity(0.5),
-            )
-    }
-
-    /// The catalog isn't there: being read, or it can't be reached.
-    fn render_no_catalog(&self, cx: &mut Context<Self>) -> Div {
-        let ui = Theme::ui(cx);
-        let failed = catalog::error(cx).is_some() && !catalog::is_loading(cx);
-        div()
-            .flex()
-            .items_center()
-            .gap_3()
-            .text_size(px(theme::TEXT_SM + 0.5))
-            .text_color(ui.text_muted)
-            .child(
-                icon(if failed { IconName::Warning } else { IconName::Download }, ui.dim)
-                    .size(px(14.)),
-            )
-            .child(div().child(if failed {
-                tr("The catalog can't be reached. Languages can be installed later: Settings → Plugins.")
-            } else {
-                tr("Reading the catalog…")
+        by_tab(tile, ui)
+            .cursor_pointer()
+            .hover(move |style| style.bg(ui.hover))
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                if this.failed.contains_key(&id) {
+                    this.install(entry.clone(), window.window_handle(), cx);
+                    this.recount(cx);
+                    cx.notify();
+                } else {
+                    this.toggle(&id, window, cx);
+                }
             }))
-            .when(failed, |row| {
-                row.child(ui::text_button("welcome-catalog-retry", tr("Retry"), false, ui).on_click(
-                    cx.listener(|_, _: &ClickEvent, _, cx| {
-                        catalog::fetch(cx).detach();
-                        cx.notify();
-                    }),
-                ))
-            })
+            .into_any_element()
     }
+
+    /// The tiles, or what stands in their place while there is no catalog.
+    fn render_catalog(&self, cx: &mut Context<Self>) -> AnyElement {
+        let ui = Theme::ui(cx);
+        let grid = div().grid().grid_cols(COLUMNS).gap(px(8.));
+        let Some(known) = &self.catalog else {
+            if catalog::error(cx).is_some() && !catalog::is_loading(cx) {
+                return render_unreachable(cx);
+            }
+            let waiting = (0..LOADING).map(|_| empty_tile(ui).child(ui::skeleton(150., ui)));
+            return grid.children(waiting).into_any_element();
+        };
+        let script = icons::file_icon("index.ts", &ui).render().size(px(19.));
+        let built_in = tile(
+            script.into_any_element(),
+            tr("JavaScript · TypeScript").into(),
+            tr("Come with Flux").into(),
+            ui.text_muted,
+            None::<Div>,
+            ui,
+        );
+        let tiles: Vec<AnyElement> = known
+            .languages
+            .iter()
+            .enumerate()
+            .map(|(index, language)| self.render_tile(index, language, cx))
+            .collect();
+        grid.child(built_in).children(tiles).into_any_element()
+    }
+}
+
+/// The frame of a tile.
+fn empty_tile(ui: UiColors) -> Div {
+    div()
+        .min_w_0()
+        .h(px(TILE_HEIGHT))
+        .px(px(11.))
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .rounded(px(ui::RADIUS_MD))
+        .border_1()
+        .border_color(ui.island_border)
+        .bg(ui.island)
+}
+
+/// A tile: the language's icon, its name, what is said about it, the bar of its install.
+fn tile(
+    picture: AnyElement,
+    name: SharedString,
+    note: SharedString,
+    color: Hsla,
+    bar: Option<impl IntoElement>,
+    ui: UiColors,
+) -> Div {
+    empty_tile(ui).child(picture).child(
+        div()
+            .flex_1()
+            .min_w_0()
+            .child(div().truncate().font_weight(FontWeight::MEDIUM).child(name))
+            .child(
+                div()
+                    .truncate()
+                    .text_size(px(theme::TEXT_XS + 0.5))
+                    .text_color(color)
+                    .child(note),
+            )
+            .children(bar),
+    )
+}
+
+/// The catalog can't be reached: the languages wait for Settings.
+fn render_unreachable(cx: &mut Context<LanguagesStep>) -> AnyElement {
+    let ui = Theme::ui(cx);
+    let retry = ui::text_button("welcome-catalog-retry", tr("Retry"), false, ui).on_click(
+        cx.listener(|_, _: &ClickEvent, _, cx| {
+            catalog::fetch(cx).detach();
+            cx.notify();
+        }),
+    );
+    ui::empty_state(
+        IconName::Globe,
+        tr("The Catalog Can’t Be Reached"),
+        tr("Languages can be installed later: Settings → Plugins."),
+        ui,
+    )
+    .child(by_tab(retry, ui).mt(px(6.)))
+    .into_any_element()
 }
 
 impl Render for LanguagesStep {
@@ -477,51 +466,20 @@ impl Render for LanguagesStep {
         if self.pending != pending {
             cx.defer_in(window, |_, window, _| window.refresh());
         }
-        let mut tiles: Vec<AnyElement> = Vec::new();
-        let languages = self
-            .catalog
-            .as_ref()
-            .map(|catalog| catalog.languages.iter().collect::<Vec<_>>())
-            .unwrap_or_default();
-        for (index, language) in languages.iter().enumerate() {
-            if index == BUILT_IN_AT {
-                tiles.push(self.render_built_in(cx).into_any_element());
-            }
-            tiles.push(self.render_tile(index, language, cx).into_any_element());
-        }
-        if languages.len() <= BUILT_IN_AT {
-            tiles.push(self.render_built_in(cx).into_any_element());
-        }
         div()
-            .id("welcome-languages")
-            .size_full()
-            .overflow_y_scroll()
-            .px(px(36.))
-            .pt(px(28.))
-            .pb(px(24.))
-            .flex()
-            .flex_col()
-            .gap(px(20.))
             .child(heading(
-                tr("Setup · Languages"),
                 tr("What Do You Write In?"),
                 tr(
                     "The languages found on this Mac are checked. Flux installs their plugins from the catalog; a language server comes by itself when you open the first file.",
                 ),
                 ui,
             ))
-            .child(div().flex().flex_wrap().gap(px(TILE_GAP)).children(tiles))
-            .when(self.catalog.is_none(), |slide| {
-                slide.child(self.render_no_catalog(cx))
-            })
+            .child(self.render_catalog(cx))
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap_1p5()
-                    .text_size(px(theme::TEXT_SM + 0.5))
-                    .text_color(ui.dim)
-                    .child(icon(IconName::Puzzle, ui.dim).size(px(13.)))
+                    .mt(px(12.))
+                    .text_size(px(theme::TEXT_SM))
+                    .text_color(ui.text_muted)
                     .child(tr(
                         "Themes, file icons and tools are in the Marketplace: Settings → Plugins.",
                     )),

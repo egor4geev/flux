@@ -9,6 +9,8 @@ actions!(
         SelectPrevious,
         SelectNextPage,
         SelectPreviousPage,
+        SelectFirst,
+        SelectLast,
         Confirm,
         Dismiss,
         /// The selected row removed, if the list can do it ([`PickerDelegate::delete`]): ⌘⌫ in the
@@ -29,6 +31,12 @@ pub fn init(cx: &mut App) {
             KeyBinding::new("pagedown", SelectNextPage, context),
             KeyBinding::new("pageup", SelectPreviousPage, context),
             KeyBinding::new("enter", Confirm, context),
+            KeyBinding::new("cmd-enter", Confirm, context),
+            KeyBinding::new("home", SelectFirst, context),
+            KeyBinding::new("end", SelectLast, context),
+            // The query field has these keys too; there the list takes them (⌘← ⌘→ move the caret).
+            KeyBinding::new("home", SelectFirst, Some("Picker > TextInput")),
+            KeyBinding::new("end", SelectLast, Some("Picker > TextInput")),
             KeyBinding::new("escape", Dismiss, context),
         ],
     );

@@ -1,18 +1,23 @@
 //! The TODO tool window, a plugin bundled into Flux (`flux.todo`): the TODO and FIXME comments of
-//! the project, as in JetBrains IDEs — grouped by file, with a jump to the place. The host searches
+//! the project in the island on the left — grouped by file, with a jump to the place. The host searches
 //! the project (`project.search`, the rules of Find in Files), so the plugin needs no permission to
 //! read files. The results follow saves, the settings and the project; while the window is hidden
-//! nothing is searched, and a stale result is refreshed when it shows again.
+//! nothing is searched, and a stale result is refreshed when it shows again; while a search runs over
+//! a result, the result stays.
+//!
+//! [`view`] draws it; [`model`] makes the items of what the search found.
 
 mod model;
+mod view;
+
+use std::collections::HashSet;
 
 use flux_plugin_api::host::project::{self, Query};
 use flux_plugin_api::host::{editors, ui};
-use flux_plugin_api::view::*;
 use flux_plugin_api::{
-    CommandContext, Event, Plugin, Position, Range, UiEvent, log, register_plugin,
+    CommandContext, Event, Plugin, Position, Range, UiEvent, log, notify, register_plugin, setting,
+    storage, system, trf,
 };
-use flux_plugin_api::{notify, setting, tr, trf};
 
 use model::File;
 
@@ -20,8 +25,10 @@ use model::File;
 const WINDOW: &str = "todo";
 /// More matches than this are not shown: the summary says so.
 const MAX_MATCHES: u32 = 5000;
+/// Storage: the window shows the current file's items, not the project's.
+const FILE_SCOPE: &str = "current-file";
 
-/// Which TODO items the window shows, as the tabs of the JetBrains TODO window.
+/// Which TODO items the window shows.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Scope {
     Project,
@@ -32,19 +39,32 @@ enum Scope {
 enum Scan {
     /// Not searched yet.
     None,
-    /// The search runs: the window shows a progress bar meanwhile.
-    Running,
     Done {
         files: Vec<File>,
         truncated: bool,
     },
-    /// Why there is nothing to show: no project, no patterns, an invalid pattern.
-    Failed(String),
+    /// There is nothing to show.
+    Failed(Problem),
 }
+
+/// Why there is nothing to show.
+enum Problem {
+    NoFolder,
+    NoPatterns,
+    /// The pattern at fault, when it is known, and what is wrong with it.
+    BadPattern(Option<String>, String),
+    /// The search itself failed.
+    Other(String),
+}
+
+/// How `flux-search` names a mistake in a pattern.
+const PARSE_ERROR: &str = "regex parse error: ";
 
 struct Todo {
     scope: Scope,
     scan: Scan,
+    /// A search runs, over the last result if there is one.
+    searching: bool,
     /// The result is out of date (a save, new settings): search again when the window shows.
     stale: bool,
     shown: bool,
@@ -56,19 +76,26 @@ struct Todo {
     generation: u32,
     /// Whether file rows start expanded.
     expanded: bool,
+    /// The files the user folded, by their rows' keys: with any, the header offers to expand all.
+    folded: HashSet<String>,
 }
 
 impl Plugin for Todo {
     fn new() -> Self {
         Todo {
-            scope: Scope::Project,
+            scope: match storage::get(FILE_SCOPE) {
+                Some(true) => Scope::CurrentFile,
+                _ => Scope::Project,
+            },
             scan: Scan::None,
+            searching: false,
             stale: true,
             shown: false,
             root: None,
             active: None,
             generation: 0,
             expanded: true,
+            folded: HashSet::new(),
         }
     }
 
@@ -128,19 +155,21 @@ impl Todo {
     /// Searches the project again.
     fn refresh(&mut self) {
         self.stale = false;
-        self.scan = Scan::Running;
+        self.searching = true;
         self.render();
         self.scan = self.search();
+        self.searching = false;
+        self.keep_folded();
         self.render();
     }
 
     fn search(&self) -> Scan {
         if self.root.is_none() {
-            return Scan::Failed(tr("Open a folder to see its TODO items"));
+            return Scan::Failed(Problem::NoFolder);
         }
         let patterns: Vec<String> = setting("patterns").unwrap_or_default();
         let Some(text) = model::pattern(&patterns) else {
-            return Scan::Failed(tr("No patterns: add them in Settings → TODO"));
+            return Scan::Failed(Problem::NoPatterns);
         };
         let query = Query {
             text,
@@ -174,12 +203,34 @@ impl Todo {
             Err(error) => {
                 log::warn(&format!("search failed: {error}"));
                 // flux-search names a mistake in a pattern this way; other errors are said as is.
-                Scan::Failed(match error.strip_prefix("regex parse error: ") {
-                    Some(reason) => trf("Invalid pattern: {0}", &[&reason]),
-                    None => error,
+                Scan::Failed(match error.strip_prefix(PARSE_ERROR) {
+                    Some(reason) => self.bad_pattern(&patterns, reason),
+                    None => Problem::Other(error),
                 })
             }
         }
+    }
+
+    /// Which of the patterns the search can't read: they are searched for as one expression, so each
+    /// is asked about alone (a mistake is told before any file is read).
+    fn bad_pattern(&self, patterns: &[String], reason: &str) -> Problem {
+        for pattern in patterns {
+            let Some(text) = model::pattern(std::slice::from_ref(pattern)) else {
+                continue;
+            };
+            let query = Query {
+                text,
+                case_sensitive: true,
+                whole_word: false,
+                regex: true,
+            };
+            if let Err(error) = project::search(&query, 1)
+                && let Some(reason) = error.strip_prefix(PARSE_ERROR)
+            {
+                return Problem::BadPattern(Some(pattern.trim().to_string()), reason.to_string());
+            }
+        }
+        Problem::BadPattern(None, reason.to_string())
     }
 
     fn on_ui(&mut self, element: &str, event: UiEvent) {
@@ -189,7 +240,11 @@ impl Todo {
             ("collapse-all", UiEvent::Clicked) => self.expand_all(false),
             ("scope-project", UiEvent::Clicked) => self.set_scope(Scope::Project),
             ("scope-file", UiEvent::Clicked) => self.set_scope(Scope::CurrentFile),
+            ("settings", UiEvent::Clicked) => system::open_settings(),
             (tree, UiEvent::Activated(key)) if tree.starts_with("items") => self.open(&key),
+            (tree, UiEvent::Expanded((key, expanded))) if tree.starts_with("items") => {
+                self.fold(key, !expanded)
+            }
             _ => {}
         }
     }
@@ -197,12 +252,41 @@ impl Todo {
     fn expand_all(&mut self, expanded: bool) {
         self.expanded = expanded;
         self.generation += 1;
+        self.folded.clear();
+        if !expanded && let Scan::Done { files, .. } = &self.scan {
+            self.folded
+                .extend(files.iter().map(|file| model::file_key(&file.path)));
+        }
         self.render();
+    }
+
+    /// The user folded a file, or unfolded it: the header's button follows.
+    fn fold(&mut self, key: String, folded: bool) {
+        let before = self.folded.is_empty();
+        match folded {
+            true => self.folded.insert(key),
+            false => self.folded.remove(&key),
+        };
+        if before != self.folded.is_empty() {
+            self.render();
+        }
+    }
+
+    /// Forgets the folded files the search doesn't find any more.
+    fn keep_folded(&mut self) {
+        if let Scan::Done { files, .. } = &self.scan {
+            let keys: HashSet<String> = files
+                .iter()
+                .map(|file| model::file_key(&file.path))
+                .collect();
+            self.folded.retain(|key| keys.contains(key));
+        }
     }
 
     fn set_scope(&mut self, scope: Scope) {
         if self.scope != scope {
             self.scope = scope;
+            storage::set(FILE_SCOPE, &(scope == Scope::CurrentFile));
             self.render();
         }
     }
@@ -239,136 +323,6 @@ impl Todo {
             }
             return;
         }
-    }
-
-    /// The files the scope shows, or why there are none.
-    fn visible(&self) -> Result<Vec<&File>, String> {
-        let Scan::Done { files, .. } = &self.scan else {
-            return Ok(Vec::new());
-        };
-        match self.scope {
-            Scope::Project => Ok(files.iter().collect()),
-            Scope::CurrentFile => {
-                let Some(active) = &self.active else {
-                    return Err(tr("No file is open"));
-                };
-                let Some(path) = self
-                    .root
-                    .as_deref()
-                    .and_then(|root| model::relative(root, active))
-                else {
-                    return Err(tr("The file is not in the project"));
-                };
-                Ok(files.iter().filter(|file| file.path == path).collect())
-            }
-        }
-    }
-
-    fn render(&self) {
-        let toolbar = toolbar(
-            "toolbar",
-            [
-                icon_button("refresh", "refresh", &tr("Refresh")),
-                icon_button("expand-all", "expand-all", &tr("Expand All")),
-                icon_button("collapse-all", "collapse-all", &tr("Collapse All")),
-            ],
-        );
-        let scope = |id: &str, label: &str, scope: Scope| {
-            let button = button(id, label);
-            if self.scope == scope {
-                button.primary().into()
-            } else {
-                button.into()
-            }
-        };
-        let mut summary = String::new();
-        let body = match &self.scan {
-            Scan::Running => column(
-                "searching",
-                [
-                    progress("progress", None),
-                    text("searching-text", [span(&tr("Searching…")).tone(Tone::Dim)]),
-                ],
-            ),
-            _ => {
-                let mut tree = Tree::new();
-                let visible = self.visible();
-                let empty = match (&self.scan, &visible) {
-                    (Scan::Failed(reason), _) | (_, Err(reason)) => reason.clone(),
-                    (Scan::None, _) => String::new(),
-                    (_, Ok(files)) => {
-                        for file in files {
-                            add_file(&mut tree, file, self.expanded);
-                        }
-                        let (items, count) = model::count(files.iter().copied());
-                        summary = trf("TODO: {0} · files: {1}", &[&items, &count]);
-                        if let Scan::Done {
-                            truncated: true, ..
-                        } = &self.scan
-                        {
-                            summary.push_str(" · ");
-                            summary.push_str(&trf("Showing the first {0}", &[&MAX_MATCHES]));
-                        }
-                        match self.scope {
-                            Scope::Project => tr("No TODO items"),
-                            Scope::CurrentFile => tr("No TODO items in this file"),
-                        }
-                    }
-                };
-                tree.empty_text(&empty)
-                    .into_element(&format!("items-{}", self.generation))
-            }
-        };
-        let mut elements = vec![
-            toolbar,
-            row(
-                "scope",
-                [
-                    scope("scope-project", &tr("Project"), Scope::Project),
-                    scope("scope-file", &tr("Current File"), Scope::CurrentFile),
-                ],
-            ),
-        ];
-        // On a line of its own: next to the scope buttons it doesn't fit a narrow island.
-        if !summary.is_empty() {
-            elements.push(text("summary", [span(&summary).tone(Tone::Dim)]));
-        }
-        elements.push(body);
-        let view = column("root", elements).into_view();
-        ui::set_view(WINDOW, &view);
-    }
-}
-
-/// A file's row and the rows of its items.
-fn add_file(tree: &mut Tree, file: &File, expanded: bool) {
-    let (name, folder) = model::split_path(&file.path);
-    let mut row = RowSpec::new(&model::file_key(&file.path), name)
-        .icon(&format!("file:{name}"))
-        .badge(&file.items.len().to_string());
-    if !folder.is_empty() {
-        row = row.detail(folder);
-    }
-    if expanded {
-        row = row.expanded();
-    }
-    let parent = tree.add(row);
-    for item in &file.items {
-        let label = model::pieces(item)
-            .into_iter()
-            .map(|(text, highlighted)| {
-                let piece = span(&text);
-                if highlighted {
-                    piece.highlight()
-                } else {
-                    piece
-                }
-            })
-            .collect();
-        tree.add_child(
-            parent,
-            RowSpec::spans(&model::item_key(&file.path, item), label)
-                .detail(&trf("line {0}", &[&(item.line + 1)])),
-        );
     }
 }
 

@@ -138,7 +138,7 @@ pub(in crate::model::store) fn stopped_view(name: &str, error: &str) -> View {
             Element {
                 id: "flux.stopped.title".into(),
                 kind: ElementKind::Text(vec![span(
-                    trf("Plugin «{0}» stopped", &[&name]),
+                    trf("Plugin “{0}” stopped", &[&name]),
                     Tone::Normal,
                     true,
                 )]),

@@ -62,7 +62,7 @@ use services::testing;
 pub use blame::{Blame, BlameCommit, blame};
 pub use blob::{BlobReader, is_binary};
 pub use branch::{
-    DeletedBranch, Ref, RefKind, Refs, check_branch_name, compare_commits, diff_changes,
+    DeletedBranch, MergeHow, Ref, RefKind, Refs, check_branch_name, compare_commits, diff_changes,
     diff_files, is_not_fully_merged, unmerged_commits,
 };
 pub use cli::{Cancel, GitError};
@@ -74,23 +74,23 @@ pub use diff::{Hunk, HunkKind, apply_hunks, diff_lines, diff_words};
 pub use history::{ResetMode, cherry_pick, create_tag, reset, revert};
 pub use ignore::add_to_gitignore;
 pub use log::{
-    CommitDetails, FileRevision, LogCommit, LogFilter, branches_containing, commit_details,
-    file_history, is_pushed, line_history, log,
+    CommitDetails, FileRevision, LineCounts, LogCommit, LogFilter, branches_containing,
+    commit_details, commit_line_counts, file_history, is_pushed, line_counts, line_history, log,
 };
 pub use merge3::{Chunk, ChunkKind, initial_result, merge3, resolve_simple};
 pub use model::{diff, merge3};
-pub use ops::{Blocked, Operation, Outcome, blocked_by, operation};
+pub use ops::{Blocked, Operation, Outcome, Pause, blocked_by, operation};
 pub use push::{
     CommitInfo, PushProgress, PushRequest, PushResult, Remote, commit_files, outgoing, remotes,
 };
 pub use rebase::{RebaseAction, RebaseEntry, interactive_rebase, rebase_plan, reword};
-pub use repo::{Repo, find_repos, repo_for};
+pub use repo::{Repo, create_repo, find_repos, repo_for};
 pub use rollback::{RollbackFile, rollback};
 pub use services::{
     blame, blob, branch, cli, commit, conflict, history, ignore, log, ops, push, rebase, repo,
     rollback, stash, status, sync, watch, worktree,
 };
-pub use stash::{Stash, StashRequest, stash_changes, stash_files, stashes};
+pub use stash::{Stash, StashRequest, stash_changes, stash_files, stash_line_counts, stashes};
 pub use status::{
     BranchState, ConflictKind, FileChange, FileStatus, RepoState, RepoStatus, StatusEntry,
     ignored_paths, status, untracked_dirs,

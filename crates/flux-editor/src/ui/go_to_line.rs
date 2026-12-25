@@ -1,7 +1,7 @@
 //! Go to line (cmd-l): "line" or "line:column", counting from one.
 //!
-//! A small popover with an input field. A line outside the document shows an error in the hint and
-//! the window stays open; a column past the end of the line puts the cursor at the end of the line.
+//! A form at the caret: a field and a note under it. A line outside the document shows an error in
+//! the note and the form stays open; a column past the end of the line puts the cursor at the end of the line.
 
 /// The structs, one per file.
 mod structs {

@@ -46,6 +46,11 @@ impl Workspace {
                 }
             }
             AgentConsoleEvent::Open(target) => self.open_session_ref(target, window, cx),
+            AgentConsoleEvent::PluginAction {
+                session,
+                plugin,
+                action,
+            } => super::plugin_chats::run_action(self, session, plugin, action, window, cx),
             AgentConsoleEvent::Show(target) => {
                 // A saved session resumes later ([`AgentStoreEvent::SessionAdded`]).
                 self.claude_keep_console_focus = matches!(target, SessionRef::Saved(_));
@@ -99,6 +104,7 @@ impl Workspace {
                     chat.update(cx, |chat, cx| chat.rollback_turn(turn, None, window, cx));
                 }
             }
+            AgentConsoleEvent::Hide => self.hide_console(window, cx),
             AgentConsoleEvent::Dismiss => self.focus_active(window, cx),
         }
     }

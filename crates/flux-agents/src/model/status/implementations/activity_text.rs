@@ -3,9 +3,9 @@ use std::time::Instant;
 use flux_agent::{EntryKind, PendingKind, Session, ToolCall, ToolState};
 
 use crate::model::status::{
-    Glance, GlanceState, Line, Phrase, Tone, clip, compact_elapsed, glance,
+    Glance, GlanceState, Line, Phrase, Tone, clip, compact_elapsed, glance, turn_stopped,
 };
-use crate::transcript::first_line;
+use crate::model::transcript::{first_line, tool_display_name};
 use flux_base::i18n::{tr, trf, trn};
 
 /// A command's text in a phrase, at most.
@@ -76,14 +76,18 @@ pub fn phrase_for(model: &Session, agent_name: &str, finished: Option<Instant>) 
                         }
                         _ => None,
                     });
-                let mut parts = vec![tr("Done").to_string()];
+                let (said, tone) = match turn_stopped(&model.entries) {
+                    true => (tr("Stopped"), Tone::Muted),
+                    false => (tr("Done"), Tone::Success),
+                };
+                let mut parts = vec![said.to_string()];
                 if files > 0 {
                     parts.push(trn(files, "{n} file", "{n} files"));
                 }
                 if let Some(dur) = dur {
                     parts.push(dur);
                 }
-                return phrase(parts.join(" · "), Tone::Success);
+                return phrase(parts.join(" · "), tone);
             }
             let worked = model
                 .entries
@@ -145,7 +149,7 @@ fn doing(model: &Session) -> String {
             ToolCall::WebSearch { .. } => tr("Searching the web").to_string(),
             ToolCall::WebFetch { url } => trf("Reading {0}", &[&host(url)]),
             ToolCall::Subagent { description, .. } => trf("Agent: {0}", &[description]),
-            _ => trf("Running {0}", &[&tool.name]),
+            _ => trf("Running {0}", &[&tool_display_name(&tool.name)]),
         };
     }
     match model.entries.last().map(|entry| &entry.kind) {
@@ -223,9 +227,8 @@ pub(crate) fn lines(glance: &Glance, finished: Option<Instant>) -> Vec<Line> {
             None => tr("Ready").to_string(),
         })),
         GlanceState::Starting => lines.push(Line::State(tr("Starting…").to_string())),
-        GlanceState::Stopped | GlanceState::Failed => {
-            lines.push(Line::State(tr("Stopped").to_string()))
-        }
+        GlanceState::Stopped => lines.push(Line::State(tr("Stopped").to_string())),
+        GlanceState::Failed => lines.push(Line::State(tr("Stopped with an error").to_string())),
         _ => {}
     }
     lines

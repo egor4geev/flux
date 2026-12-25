@@ -4,7 +4,7 @@
 use std::fs;
 
 use gpui::prelude::*;
-use gpui::{App, Context, Corner, Div, Window, point, px};
+use gpui::{Action, App, Context, Corner, Div, Window, point, px};
 
 use super::Workspace;
 use crate::base::notification_center::NotificationGroup;
@@ -82,6 +82,18 @@ pub(super) fn lsp_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
             None => store.restart_all(cx),
         });
     }))
+}
+
+impl Workspace {
+    /// What a language server tells. One that has stopped gets no card while the file in front
+    /// says so itself ([`stopped_strip`](crate::editor::lsp::stopped_strip)).
+    pub(super) fn on_server_notice(&mut self, notice: Notification, cx: &mut Context<Self>) {
+        let said = notice.offers(&[RestartStopped::name_for_type()])
+            && self
+                .active_editor()
+                .is_some_and(|editor| self.lsp.read(cx).stopped_server(&editor, cx).is_some());
+        self.notify(if said { notice.quiet() } else { notice }, cx)
+    }
 }
 
 fn toggle_servers_popup(

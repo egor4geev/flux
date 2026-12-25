@@ -8,4 +8,6 @@ pub struct LogSelection {
     pub commits: Vec<LogCommit>,
     /// A file's history: the file's path (relative) at the first selected commit.
     pub path: Option<String>,
+    /// Whether all of them are in the history of HEAD; `None` — it isn't known (a filtered log).
+    pub in_head: Option<bool>,
 }

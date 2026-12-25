@@ -127,6 +127,21 @@ pub(in crate::model::service) fn localize_notification(
     }
 }
 
+/// The Automations window shows it by itself — a draft to approve over the canvas, a pause in the
+/// header, the common stop above, the digest in the panel. What a flow tells the user and a
+/// failure always get their card.
+pub(in crate::model::service) fn shown_in_view(kind: FlowNoticeKind) -> bool {
+    match kind {
+        FlowNoticeKind::ApprovalNeeded
+        | FlowNoticeKind::QuotaPaused
+        | FlowNoticeKind::RegionBlocked
+        | FlowNoticeKind::ResourcePaused
+        | FlowNoticeKind::DigestReady
+        | FlowNoticeKind::KillSwitch => true,
+        FlowNoticeKind::FlowInfo | FlowNoticeKind::FlowError => false,
+    }
+}
+
 pub(in crate::model::service) fn map_notice_kind(kind: FlowNoticeKind) -> PluginNoticeKind {
     match kind {
         FlowNoticeKind::ApprovalNeeded => PluginNoticeKind::ApprovalNeeded,

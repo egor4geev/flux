@@ -1,19 +1,22 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use flux_platform::paths::tilde;
+use flux_agent::{AgentDescriptor, AgentFactory};
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, Context, Div, Focusable as _, FontWeight, Render, SharedString, Window, div, px,
+    AnyElement, ClickEvent, Context, Div, Focusable as _, Hsla, Render, SharedString, Stateful,
+    Window, div, px,
 };
 
-use crate::agents::{self, AgentRuntimeState, CliState, region_status};
-use crate::base::components::{self as ui, RADIUS_MD, RADIUS_SM};
+use crate::agents::{self, AgentRuntimeState, CliState};
+use crate::base::components::{self as ui, NoticeKind};
 use crate::base::icons::{self, IconName, icon};
-use crate::base::region_guard::{self, Verdict};
+use crate::base::params::{Line, card};
+use crate::base::region_guard;
 use crate::base::settings;
 use crate::base::theme::{self, Theme, UiColors};
-use crate::frame::start_screen::shorten_path;
+use crate::frame::settings_view;
 use crate::i18n::{tr, trf};
 use crate::terminal::TerminalView;
 use crate::terminal::actions::ClosePane;
@@ -21,13 +24,13 @@ use crate::terminal::api::{SpawnSpec, TerminalLink, TerminalViewEvent};
 use crate::welcome::ui::agents::{
     AgentStep, InlineTerminal, bind_keys, busy_dot, check_every_window,
 };
-use crate::welcome::ui::guide::{WelcomeGuide, heading};
+use crate::welcome::ui::guide::{WelcomeGuide, by_tab, heading};
 
-/// Height of the inline sign-in / install terminal drawn full-width below the agent cards.
-const TERMINAL_HEIGHT: f32 = 152.;
+/// The terminal of a sign-in or an install, under the agents.
+const TERMINAL_HEIGHT: f32 = 132.;
 
-/// Executable path max chars in card fact rows.
-const PATH_CHARS: usize = 24;
+/// The square with an agent's mark.
+const TILE: f32 = 30.;
 
 /// How often and how long sign-in is polled while the terminal runs.
 const SIGN_IN_POLL: Duration = Duration::from_secs(2);
@@ -304,347 +307,201 @@ impl AgentStep {
             }
         }));
     }
+}
 
-    fn render_agent_card(
+// --- The look ---
+
+/// What the row of an agent says about it: a word and its color.
+fn state_of(cli: &CliState, stopped: bool, ui: UiColors) -> (&'static str, Hsla) {
+    match cli {
+        _ if stopped => (tr("Stopped by the country check"), ui.error),
+        CliState::Ready { .. } => (tr("Agent connected"), ui.success),
+        CliState::SignedOut { .. } => (tr("Sign in required"), ui.warning),
+        CliState::Missing => (tr("Not installed"), ui.text_muted),
+        CliState::Checking => (tr("Checking…"), ui.text_muted),
+        CliState::NoGitBash => (tr("Needs Git for Windows"), ui.warning),
+        CliState::Failed(_) => (tr("Doesn't respond"), ui.error),
+    }
+}
+
+/// The line under the agent's name: its program and version, the account, the plan — or what to do.
+fn detail(agent: &AgentDescriptor, runtime: &AgentRuntimeState) -> String {
+    let program = &agent.cli_label;
+    match &runtime.cli {
+        CliState::Ready {
+            version, account, ..
+        } => {
+            let account = account.clone();
+            let account = account.unwrap_or_else(|| tr("Signed in").to_string());
+            let mut parts = vec![format!("{program} {version}"), account];
+            parts.extend(runtime.tier.clone());
+            parts.join(" · ")
+        }
+        CliState::SignedOut { version, .. } => match version {
+            Some(version) => format!("{program} {version} · {}", tr("not signed in")),
+            None => format!("{program} · {}", tr("not signed in")),
+        },
+        CliState::Missing => tr("Install in terminal, then sign in").to_string(),
+        // The agent's own words (English, technical) after the state in Flux's.
+        CliState::Failed(error) => error.clone(),
+        CliState::Checking | CliState::NoGitBash => program.clone(),
+    }
+}
+
+impl AgentStep {
+    /// How an agent is now; in a scenario — as its file with invented accounts says.
+    fn state(&self, id: &str) -> AgentRuntimeState {
+        #[cfg(feature = "scenario")]
+        if let Some(state) = settings_view::invented_state(id) {
+            return state;
+        }
+        self.states.get(id).cloned().unwrap_or_default()
+    }
+
+    fn render_agent(
         &self,
-        factory: &std::sync::Arc<dyn flux_agent::AgentFactory>,
+        factory: &Arc<dyn AgentFactory>,
         default_id: &str,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Line {
         let ui = Theme::ui(cx);
-        let desc = factory.descriptor();
-        let id = desc.id.as_str().to_string();
-        let runtime = self.states.get(&id).cloned().unwrap_or_default();
-        let is_default = id == default_id;
-        let is_ready = matches!(runtime.cli, CliState::Ready { .. });
-        let verdict = region_guard::verdict_for(&id, cx);
-
-        let (status_label, status_bg, status_fg) = match &runtime.cli {
-            CliState::Ready { .. } => (tr("Ready"), UiColors::tint(ui.success, 0.16), ui.success),
-            CliState::SignedOut { .. } => (
-                tr("Sign in required"),
-                UiColors::tint(ui.warning, 0.16),
-                ui.warning,
-            ),
-            CliState::Missing => (
-                tr("Not installed"),
-                UiColors::tint(ui.foreground, 0.08),
-                ui.text_muted,
-            ),
-            CliState::Checking => (tr("Checking…"), UiColors::tint(ui.foreground, 0.08), ui.dim),
-            CliState::Failed(_) | CliState::NoGitBash => {
-                (tr("Needs setup"), UiColors::tint(ui.error, 0.16), ui.error)
-            }
-        };
-
-        let subtitle: Option<String> = match (&runtime.tier, &runtime.cli) {
-            (Some(tier), CliState::Ready { .. }) => Some(tier.clone()),
-            _ => None,
-        };
-
-        let (found_dot, found_text, path_text) = match &runtime.cli {
-            CliState::Ready {
-                executable,
-                version,
-                ..
-            } => (
-                ui.success,
-                trf("Found: {0}", &[version]),
-                shorten_path(&tilde(executable), PATH_CHARS),
-            ),
-            CliState::SignedOut {
-                executable,
-                version,
-            } => (
-                ui.success,
-                match version {
-                    Some(v) => trf("Found: {0}", &[v]),
-                    None => tr("Installed").to_string(),
-                },
-                shorten_path(&tilde(executable), PATH_CHARS),
-            ),
-            CliState::Checking => (ui.dim, tr("Checking…").to_string(), String::new()),
-            CliState::Missing => (ui.dim, tr("Not installed").to_string(), String::new()),
-            CliState::NoGitBash => (
-                ui.warning,
-                tr("Needs Git for Windows").to_string(),
-                String::new(),
-            ),
-            // Flux's words first; the agent's own (English, technical) on the second line.
-            CliState::Failed(err) => (ui.error, tr("Doesn't respond").to_string(), err.clone()),
-        };
-
-        let (acct_dot, acct_text, acct_color) = match &runtime.cli {
-            CliState::Ready { account, .. } => (
-                ui.success,
-                trf(
-                    "Account: {0}",
-                    &[&account
-                        .clone()
-                        .unwrap_or_else(|| tr("Signed in").to_string())],
-                ),
-                ui.foreground,
-            ),
-            CliState::SignedOut { .. } => (
-                ui.warning,
-                tr("Account: not signed in").to_string(),
-                ui.warning,
-            ),
-            CliState::Missing => (
-                ui.dim,
-                tr("Install in terminal, then sign in").to_string(),
-                ui.dim,
-            ),
-            _ => (ui.dim, tr("Account: —").to_string(), ui.dim),
-        };
-
-        let dot = |color: gpui::Hsla| div().flex_none().size(px(6.)).rounded(px(3.)).bg(color);
-        let region_badge = match &verdict {
-            Verdict::Allowed(c) | Verdict::Blocked(c) => Some(
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .text_size(px(theme::TEXT_XS))
-                    .text_color(if verdict.blocks() { ui.error } else { ui.dim })
-                    .child(region_status::flag(&c.location.country, 11.))
-                    .child(c.location.country.clone()),
-            ),
-            _ => None,
-        };
-
-        let id_default = id.clone();
-        let id_action = id.clone();
-        let radio = div()
-            .id(SharedString::from(format!("welcome-default-{id}")))
+        let agent = factory.descriptor();
+        let id = agent.id.as_str();
+        let runtime = self.state(id);
+        let stopped = region_guard::verdict_for(id, cx).blocks();
+        let (label, color) = state_of(&runtime.cli, stopped, ui);
+        let state = div()
+            .flex_none()
             .flex()
             .items_center()
-            .gap_2()
-            .when(is_ready, |r| r.cursor_pointer())
-            .when(!is_ready, |r| r.opacity(0.5))
-            .child(
-                div()
-                    .size(px(14.))
-                    .rounded(px(7.))
-                    .border_1()
-                    .border_color(if is_default { ui.accent } else { ui.dim })
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .when(is_default, |r| {
-                        r.child(div().size(px(7.)).rounded(px(4.)).bg(ui.accent))
+            .gap(px(6.))
+            .whitespace_nowrap()
+            .text_size(px(theme::TEXT_SM))
+            .text_color(color)
+            .child(div().flex_none().size(px(6.)).rounded(px(3.)).bg(color))
+            .child(label);
+        let control = div()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .child(state)
+            .children(self.render_action(agent, &runtime.cli, id == default_id, cx));
+        Line::new(agent.full_name.clone())
+            .tile(icons::agent_avatar_tile(agent, TILE, 18., 9., ui), TILE)
+            .hint(SharedString::from(detail(agent, &runtime)))
+            .control(control)
+            .level()
+    }
+
+    /// What can be done with an agent the way it is now.
+    fn render_action(
+        &self,
+        agent: &AgentDescriptor,
+        cli: &CliState,
+        is_default: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let ui = Theme::ui(cx);
+        let agent_id = agent.id.as_str().to_string();
+        let button = |what: &str| SharedString::from(format!("welcome-{what}-{agent_id}"));
+        let ready = |button: Stateful<Div>| Some(by_tab(button, ui).into_any_element());
+        match cli {
+            CliState::Ready { .. } if is_default => {
+                Some(ui::tag(tr("Your default"), ui).into_any_element())
+            }
+            CliState::Ready { .. } => ready(
+                ui::quiet_button(button("default"), tr("Make Default"), ui).on_click(cx.listener(
+                    move |_, _: &ClickEvent, _, cx| {
+                        let id = agent_id.clone();
+                        settings::update_agents(cx, |agents| agents.default = Some(id));
+                        cx.defer(check_every_window);
+                        cx.notify();
+                    },
+                )),
+            ),
+            CliState::SignedOut { .. } => ready(
+                ui::primary_button(button("sign-in"), tr("Sign in in terminal"), true, ui)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.run_login(agent_id.clone(), window, cx);
+                    })),
+            ),
+            CliState::Missing if !agent.install_commands.is_empty() => ready(
+                ui::text_button(button("install"), tr("Install in terminal"), false, ui).on_click(
+                    cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.run_install(agent_id.clone(), window, cx);
                     }),
-            )
-            .child(
-                div()
-                    .text_size(px(theme::TEXT_SM))
-                    .text_color(if is_default {
-                        ui.foreground
-                    } else {
-                        ui.text_muted
-                    })
-                    .child(tr("Default agent")),
-            )
-            .when(is_ready, |r| {
-                r.on_click(cx.listener(move |_, _, _, cx| {
-                    let id = id_default.clone();
-                    settings::update_agents(cx, |a| a.default = Some(id));
-                    cx.defer(check_every_window);
-                    cx.notify();
-                }))
-            });
+                ),
+            ),
+            CliState::Failed(_) | CliState::NoGitBash => ready(
+                ui::text_button(button("retry"), tr("Check Again"), false, ui).on_click(
+                    cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.check_agent(&agent_id, cx);
+                    }),
+                ),
+            ),
+            CliState::Missing | CliState::Checking => None,
+        }
+    }
 
-        let action_btn: Option<AnyElement> = match &runtime.cli {
-            CliState::Ready { .. } => Some(
-                ui::text_button(
-                    SharedString::from(format!("welcome-switch-acct-{id}")),
-                    tr("Switch account"),
-                    false,
-                    ui,
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.run_login(id_action.clone(), window, cx);
-                }))
-                .into_any_element(),
-            ),
-            CliState::SignedOut { .. } => Some(
-                ui::primary_button(
-                    SharedString::from(format!("welcome-sign-in-{id}")),
-                    tr("Sign in in terminal"),
-                    true,
-                    ui,
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.run_login(id_action.clone(), window, cx);
-                }))
-                .into_any_element(),
-            ),
-            CliState::Missing if !desc.install_commands.is_empty() => Some(
-                ui::primary_button(
-                    SharedString::from(format!("welcome-install-{id}")),
-                    tr("Install in terminal"),
-                    true,
-                    ui,
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.run_install(id_action.clone(), window, cx);
-                }))
-                .into_any_element(),
-            ),
-            CliState::Failed(_) | CliState::NoGitBash => Some(
-                ui::text_button(
-                    SharedString::from(format!("welcome-retry-{id}")),
-                    tr("Check Again"),
-                    false,
-                    ui,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.check_agent(&id_action, cx);
-                }))
-                .into_any_element(),
-            ),
-            _ => None,
-        };
-
-        div()
+    /// The sign-in the country check has refused, and the way to try again.
+    fn render_refusal(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let (agent_id, refusal) = self.region_refusal.as_ref()?;
+        let ui = Theme::ui(cx);
+        let agent_id = agent_id.clone();
+        let again = ui::text_button("welcome-region-retry", tr("Check Again"), false, ui).on_click(
+            cx.listener(move |this, _: &ClickEvent, window, cx| {
+                this.region_refusal = None;
+                region_guard::check_again(cx);
+                this.run_login(agent_id.clone(), window, cx);
+            }),
+        );
+        let words = div()
             .flex_1()
-            .min_w(px(280.))
-            .p_4()
-            .rounded(px(ui::RADIUS_LG))
-            .bg(ui.hover)
-            .border_1()
-            .border_color(if is_default {
-                UiColors::tint(ui.accent, 0.5)
-            } else {
-                ui.island_border
-            })
+            .min_w_0()
             .flex()
             .flex_col()
-            .gap_3()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .child(icons::agent_avatar_tile(desc, 38., 18., 9., ui))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap_0p5()
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_wrap()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(
-                                        div()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(ui.foreground)
-                                            .child(desc.full_name.clone()),
-                                    )
-                                    .child(
-                                        div()
-                                            .px(px(7.))
-                                            .py(px(1.))
-                                            .rounded(px(RADIUS_SM))
-                                            .bg(status_bg)
-                                            .text_size(px(theme::TEXT_XS))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(status_fg)
-                                            .child(status_label),
-                                    ),
-                            )
-                            .children(subtitle.map(|subtitle| {
-                                div()
-                                    .truncate()
-                                    .text_size(px(theme::TEXT_SM))
-                                    .text_color(ui.dim)
-                                    .child(subtitle)
-                            })),
-                    ),
-            )
-            .child(
-                div()
-                    .px_3()
-                    .py_2p5()
-                    .rounded(px(RADIUS_MD))
-                    .bg(ui.input_background)
-                    .border_1()
-                    .border_color(ui.input_border)
-                    .flex()
-                    .flex_col()
-                    .gap_1p5()
-                    .text_size(px(theme::TEXT_SM))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .when(!path_text.is_empty(), |r| r.flex_shrink_0())
-                                    .when(path_text.is_empty(), |r| r.min_w_0())
-                                    .child(dot(found_dot))
-                                    .child(
-                                        div()
-                                            .when(path_text.is_empty(), |r| r.truncate())
-                                            .text_color(ui.foreground)
-                                            .child(found_text),
-                                    ),
-                            )
-                            .when(!path_text.is_empty(), |r| {
-                                r.child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .truncate()
-                                        .text_right()
-                                        .font_family(theme::code_font())
-                                        .text_size(px(theme::TEXT_XS))
-                                        .text_color(ui.dim)
-                                        .child(path_text),
-                                )
-                            }),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .min_w_0()
-                                    .child(dot(acct_dot))
-                                    .child(
-                                        div().truncate().text_color(acct_color).child(acct_text),
-                                    ),
-                            )
-                            .children(region_badge),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(radio)
-                    .children(action_btn),
-            )
+            .items_start()
+            .gap_2()
+            .child(refusal.reason())
+            .child(by_tab(again, ui));
+        Some(ui::notice_with(NoticeKind::Error, words, ui).mb(px(12.)))
+    }
+
+    /// How the buttons of Flux will read with the default agent; without any — where to connect one.
+    fn render_names(&self, agent: &AgentDescriptor, cx: &mut Context<Self>) -> Option<Div> {
+        let ui = Theme::ui(cx);
+        let asking = |state: &CliState| matches!(state, CliState::Checking);
+        let agents = crate::base::agent_registry::all_factories(cx);
+        let states = agents
+            .iter()
+            .map(|agent| self.state(agent.descriptor().id.as_str()).cli);
+        let states: Vec<CliState> = states.collect();
+        let ready = |state: &CliState| matches!(state, CliState::Ready { .. });
+        let row = div()
+            .mt(px(14.))
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(7.))
+            .text_size(px(theme::TEXT_SM))
+            .text_color(ui.text_muted);
+        if !states.iter().any(ready) {
+            // The answers are on their way: nothing to say yet.
+            if states.iter().any(asking) {
+                return None;
+            }
+            let again = ui::quiet_button("welcome-check-all", tr("Check Again"), ui)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.check_all(cx)));
+            let words = tr("No agent connected yet. You can connect one later: Settings → Agents.");
+            return Some(row.child(words).child(by_tab(again, ui)));
+        }
+        let names = [
+            trf("Explain with {0}", &[&agent.name]),
+            trf("Reply with {0}", &[&agent.name]),
+            trf("Discuss task with {0}", &[&agent.name]),
+        ];
+        let row = row.child(tr("Interface buttons will show:"));
+        Some(row.children(names.map(|name| ui::tag(name, ui))))
     }
 
     fn render_terminal(&self, terminal: &InlineTerminal, cx: &mut Context<Self>) -> Div {
@@ -699,124 +556,28 @@ impl Render for AgentStep {
             cx.defer_in(window, |this, window, cx| this.close_terminal(window, cx));
         }
         let ui = Theme::ui(cx);
-        let factories = crate::base::agent_registry::all_factories(cx);
-        let default_factory = crate::base::agent_registry::default_factory(cx);
-        let default_desc = default_factory.descriptor().clone();
-        let default_id = default_desc.id.as_str().to_string();
-        let any_ready = self
-            .states
-            .values()
-            .any(|s| matches!(s.cli, CliState::Ready { .. }));
-
-        let refusal_banner = self.region_refusal.as_ref().map(|(aid, refusal)| {
-            let aid = aid.clone();
-            div()
-                .px_3()
-                .py_2()
-                .rounded(px(RADIUS_MD))
-                .bg(UiColors::tint(ui.error, 0.12))
-                .border_1()
-                .border_color(UiColors::tint(ui.error, 0.35))
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap_3()
-                .text_size(px(theme::TEXT_SM))
-                .child(div().text_color(ui.foreground).child(refusal.reason()))
-                .child(
-                    ui::text_button("welcome-region-retry", tr("Check Again"), false, ui).on_click(
-                        cx.listener(move |this, _, window, cx| {
-                            this.region_refusal = None;
-                            region_guard::check_again(cx);
-                            this.run_login(aid.clone(), window, cx);
-                        }),
-                    ),
-                )
-        });
-
-        // Live preview bar showing how editor & plugin buttons will read with the chosen default.
-        let preview_chip = |label: String| {
-            div()
-                .px(px(9.))
-                .py(px(4.))
-                .rounded(px(RADIUS_SM))
-                .bg(ui.input_background)
-                .border_1()
-                .border_color(ui.input_border)
-                .flex()
-                .items_center()
-                .gap_1p5()
-                .text_size(px(theme::TEXT_XS + 0.5))
-                .text_color(ui.foreground)
-                .child(crate::base::icons::agent_brand_icon(&default_desc, 12., ui))
-                .child(label)
-        };
-        let preview_bar = div()
-            .px_4()
-            .py_3()
-            .rounded(px(RADIUS_MD))
-            .border_1()
-            .border_color(ui.island_border)
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .text_size(px(theme::TEXT_SM))
-            .text_color(ui.dim)
-            .when(any_ready, |bar| {
-                bar.child(tr("Interface buttons will show:"))
-                    .child(preview_chip(trf("Explain with {0}", &[&default_desc.name])))
-                    .child(preview_chip(trf("Reply with {0}", &[&default_desc.name])))
-                    .child(preview_chip(trf(
-                        "Discuss task with {0}",
-                        &[&default_desc.name],
-                    )))
-            })
-            .when(!any_ready, |bar| {
-                bar.child(tr(
-                    "No agent connected yet — you can connect one now or later in Settings → Agents.",
-                ))
-                .child(
-                    ui::text_button("welcome-check-all", tr("Check Again"), false, ui)
-                        .on_click(cx.listener(|this, _, _, cx| this.check_all(cx))),
-                )
-            });
-
+        let default = crate::base::agent_registry::default_factory(cx);
+        let default = default.descriptor();
+        let agents: Vec<Line> = settings_view::in_order(cx)
+            .iter()
+            .map(|factory| self.render_agent(factory, default.id.as_str(), cx))
+            .collect();
+        let terminal = self.terminal.as_ref();
+        let terminal = terminal.map(|terminal| self.render_terminal(terminal, cx));
         div()
-            .id("welcome-claude")
+            .id("welcome-agents")
             .on_action(
                 cx.listener(|this, _: &ClosePane, window, cx| this.close_terminal(window, cx)),
             )
-            .size_full()
-            .overflow_y_scroll()
-            .p(px(28.))
-            .flex()
-            .flex_col()
-            .gap_4()
             .child(heading(
-                tr("Setup · Agents"),
                 tr("Connect an agent for coding"),
-                tr("Flux works with local coding agents using your subscription or key. You can connect several and switch anytime — the default agent's name appears on editor and plugin buttons."),
+                tr("Flux works with local coding agents by your subscription or key. You can connect several and switch between them."),
                 ui,
             ))
-            .children(refusal_banner)
-            .child(
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_wrap()
-                    .gap_3()
-                    .children(
-                        factories
-                            .iter()
-                            .map(|f| self.render_agent_card(f, &default_id, cx)),
-                    ),
-            )
-            .children(
-                self.terminal
-                    .as_ref()
-                    .map(|terminal| self.render_terminal(terminal, cx)),
-            )
-            .child(preview_bar)
+            .children(self.render_refusal(cx))
+            // A block: in a column the rows shrink to their text once one of them wraps.
+            .child(card(agents, ui).block())
+            .children(terminal.map(|terminal| terminal.mt(px(12.))))
+            .children(self.render_names(default, cx))
     }
 }

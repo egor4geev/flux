@@ -1,6 +1,6 @@
-//! The keys of code actions and the editor's placeholder hooks.
+//! The keys of code actions.
 
-use gpui::{AnyElement, App, Context, Div, KeyBinding, Window, actions};
+use gpui::{App, Context, Div, KeyBinding, actions};
 
 use crate::Editor;
 
@@ -45,13 +45,4 @@ pub fn init(cx: &mut App) {
 /// popup lives and the edits of other files are applied.
 pub fn actions(root: Div, _editor: &Editor, _cx: &mut Context<Editor>) -> Div {
     root
-}
-
-/// The popup is the window's (a modal popup at the caret), not the editor's.
-pub fn render(
-    _editor: &Editor,
-    _window: &mut Window,
-    _cx: &mut Context<Editor>,
-) -> Option<AnyElement> {
-    None
 }

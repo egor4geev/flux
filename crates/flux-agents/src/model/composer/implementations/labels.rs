@@ -59,6 +59,19 @@ pub fn mode_role_label(role: ModeRole, fallback: &str) -> String {
     }
 }
 
+/// What a mode allows, in a line under its name in the picker; an agent's own mode says it itself.
+pub(crate) fn mode_detail(mode: &ModeOption) -> String {
+    match mode.role {
+        ModeRole::Default => tr("Confirm edits and commands by the agent's rules.").to_string(),
+        ModeRole::AcceptEdits => tr("Allow file edits in the project.").to_string(),
+        ModeRole::Plan => tr("Explore the project without editing it.").to_string(),
+        ModeRole::DontAsk => tr("Decline whatever isn't allowed in advance.").to_string(),
+        ModeRole::Auto => tr("Let the agent judge which actions are safe.").to_string(),
+        ModeRole::BypassPermissions => tr("Edits and commands without asking.").to_string(),
+        ModeRole::Custom => mode.description.clone(),
+    }
+}
+
 pub(crate) fn mode_label(available: &[ModeOption], id: &str) -> String {
     match available.iter().find(|mode| mode.id == id) {
         Some(mode) => mode_role_label(mode.role, &mode.name),
@@ -72,19 +85,6 @@ pub(crate) fn mode_role(available: &[ModeOption], id: &str) -> ModeRole {
         .find(|mode| mode.id == id)
         .map_or(ModeRole::Default, |mode| mode.role)
 }
-pub(crate) fn effort_label(effort: &EffortOption) -> String {
-    match effort.id.as_str() {
-        "low" => tr("Low effort").to_string(),
-        "medium" => tr("Medium effort").to_string(),
-        "high" => tr("High effort").to_string(),
-        "xhigh" => tr("Extra high effort").to_string(),
-        "max" => tr("Max effort").to_string(),
-        "ultra" => tr("Ultra effort").to_string(),
-        "persistent" => tr("Persistent effort").to_string(),
-        _ => effort_short(&effort.id, std::slice::from_ref(effort)),
-    }
-}
-
 /// The model of `models` a session runs, whose effort levels and Auto mode the field offers: the
 /// one `reported` names — a draft holds the settings' alias ("opus", "gemini-4-neon") — else the
 /// one it resolved to (a running Claude reports "claude-opus-5-5"; when several aliases resolve to
@@ -169,42 +169,60 @@ pub(crate) fn next_mode(available: &[ModeOption], current: &str, auto: bool) -> 
 }
 
 /// The modes the picker offers: the agent's own (Auto mode where the model has it) and Bypass
-/// permissions — Flux starts `claude` allowing it. "Don't ask" only while the session is in it
-/// (the CLI's settings can start one so).
+/// permissions — Flux starts `claude` allowing it — the last, apart from the others.
 pub(crate) fn menu_modes<'a>(
     available: &'a [ModeOption],
     current: &str,
     auto: bool,
 ) -> Vec<&'a ModeOption> {
-    available
+    let (bypass, mut modes): (Vec<_>, Vec<_>) = available
         .iter()
-        .filter(|mode| match mode.role {
-            ModeRole::Auto => auto || mode.id == current,
-            ModeRole::DontAsk => mode.id == current,
-            _ => true,
-        })
-        .collect()
+        .filter(|mode| mode.role != ModeRole::Auto || auto || mode.id == current)
+        .partition(|mode| mode.role == ModeRole::BypassPermissions);
+    modes.extend(bypass);
+    modes
+}
+
+/// A model as the field and its menu name it. The account's default is named after the model behind
+/// it: from "Default (Opus 5.5)" or from its description ("Opus 5.5 · Most capable").
+pub(crate) fn option_name(model: &ModelOption) -> String {
+    if model.id != "default" {
+        return model.display_name.clone();
+    }
+    let inside = model
+        .display_name
+        .split_once('(')
+        .and_then(|(_, rest)| rest.split_once(')'))
+        .map(|(name, _)| name.trim())
+        .filter(|name| !name.eq_ignore_ascii_case("recommended"));
+    let described = model.description.split(" · ").next().map(str::trim);
+    inside
+        .or(described)
+        .filter(|name| !name.is_empty() && name.chars().count() < 24)
+        .unwrap_or(&model.display_name)
+        .to_string()
 }
 
 /// Names the reported model for the footer on the UI thread.
 pub(crate) fn reported_model_name(models: &[ModelOption], id: &str) -> SharedString {
-    if let Some(info) = models
+    models
         .iter()
-        .find(|m| m.id == id || m.resolved.as_deref() == Some(id))
-    {
-        return if info.id == "default" {
-            info.description
-                .split(" · ")
-                .next()
-                .filter(|name| !name.is_empty() && name.len() < 24)
-                .map(str::to_string)
-                .unwrap_or_else(|| info.display_name.clone())
-                .into()
-        } else {
-            info.display_name.clone().into()
-        };
+        .find(|model| model.id == id || model.resolved.as_deref() == Some(id))
+        .map_or_else(|| model_label(id), option_name)
+        .into()
+}
+
+/// "Opus 5.5" → "Opus", "GPT-6.3-Astra" → "GPT-6.3": the version is in the menu.
+pub(crate) fn model_family(name: &str) -> &str {
+    if name.starts_with("GPT-") {
+        return name
+            .rsplit_once('-')
+            .map_or(name, |(family, _)| match family {
+                "GPT" => name,
+                family => family,
+            });
     }
-    model_label(id).into()
+    name.split_once(' ').map_or(name, |(family, _)| family)
 }
 
 #[cfg(test)]
@@ -214,15 +232,11 @@ mod tests {
 
     #[test]
     fn codex_effort_labels_use_the_ui_language_even_without_a_catalog() {
-        for (id, short, menu) in [
-            ("ultra", tr("Ultra"), tr("Ultra effort")),
-            ("persistent", tr("Persistent"), tr("Persistent effort")),
-        ] {
+        for (id, short) in [("ultra", tr("Ultra")), ("persistent", tr("Persistent"))] {
             let option = EffortOption {
                 id: id.into(),
                 name: "CLI label".into(),
             };
-            assert_eq!(effort_label(&option), menu);
             assert_eq!(effort_short(id, &[]), short);
             assert_eq!(effort_short(id, &[option]), short);
         }
@@ -230,7 +244,7 @@ mod tests {
             id: "custom".into(),
             name: "Custom level".into(),
         };
-        assert_eq!(effort_label(&custom), "Custom level");
+        assert_eq!(effort_short("custom", &[custom]), "Custom level");
     }
 
     #[test]
@@ -405,7 +419,7 @@ mod tests {
     }
 
     #[test]
-    fn the_picker_offers_auto_and_bypass_but_not_dont_ask() {
+    fn the_picker_offers_auto_where_the_model_has_it_and_bypass_last() {
         let modes = sample_modes();
         fn ids(list: Vec<&ModeOption>) -> Vec<&str> {
             list.into_iter().map(|m| m.id.as_str()).collect()
@@ -416,16 +430,22 @@ mod tests {
                 "default",
                 "acceptEdits",
                 "plan",
+                "dontAsk",
                 "auto",
                 "bypassPermissions"
             ]
         );
         assert_eq!(
             ids(menu_modes(&modes, "default", false)),
-            ["default", "acceptEdits", "plan", "bypassPermissions"]
+            [
+                "default",
+                "acceptEdits",
+                "plan",
+                "dontAsk",
+                "bypassPermissions"
+            ]
         );
         // A session already in a mode shows it, checked.
-        assert!(ids(menu_modes(&modes, "dontAsk", false)).contains(&"dontAsk"));
         assert!(ids(menu_modes(&modes, "auto", false)).contains(&"auto"));
     }
 
@@ -445,5 +465,35 @@ mod tests {
             "Opus"
         );
         assert_eq!(reported_model_name(&[], "claude-haiku").as_str(), "Haiku");
+    }
+
+    #[test]
+    fn the_default_model_is_named_after_the_one_behind_it() {
+        let default = |name: &str, description: &str| {
+            option_name(&ModelOption {
+                id: "default".into(),
+                display_name: name.into(),
+                description: description.into(),
+                resolved: None,
+                efforts: Vec::new(),
+                disabled: false,
+                supports_auto_mode: false,
+            })
+        };
+        assert_eq!(default("Default (Opus 5.5)", "Recommended"), "Opus 5.5");
+        assert_eq!(
+            default("Default (recommended)", "Opus 5.5 · Most capable"),
+            "Opus 5.5"
+        );
+        assert_eq!(default("Default", ""), "Default");
+    }
+
+    #[test]
+    fn a_narrow_field_names_the_models_family() {
+        assert_eq!(model_family("Opus 5.5"), "Opus");
+        assert_eq!(model_family("Gemini 4 Neon"), "Gemini");
+        assert_eq!(model_family("GPT-6.3-Astra"), "GPT-6.3");
+        assert_eq!(model_family("GPT-6"), "GPT-6");
+        assert_eq!(model_family("Sonnet"), "Sonnet");
     }
 }

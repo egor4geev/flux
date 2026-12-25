@@ -101,7 +101,7 @@ impl Element for ScrollbarElement {
                 .map(|marks| marks.marks.clone())
         });
 
-        let line_height = theme::LINE_HEIGHT;
+        let line_height = theme::line_height();
         let viewport = f32::from(bounds.size.height);
         let editor = self.editor.read(cx);
         let kind = kind(editor);
@@ -360,6 +360,6 @@ impl Element for ScrollbarElement {
         if geometry.kind == Kind::Document {
             window.set_cursor_style(CursorStyle::Arrow, &geometry.lane_hitbox);
         }
-        listen(&self.editor, geometry, window);
+        listen(&self.editor, geometry, window, cx);
     }
 }

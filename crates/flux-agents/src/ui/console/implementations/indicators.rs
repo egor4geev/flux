@@ -11,16 +11,6 @@ use flux_base::icons::{IconName, icon};
 use flux_base::motion;
 use flux_base::theme::{self, UiColors};
 
-/// An unloaded session: a hollow, dim ring.
-pub(in crate::ui::console) fn hollow_dot(ui: UiColors) -> impl IntoElement {
-    div()
-        .flex_none()
-        .size(px(7.))
-        .rounded(px(4.))
-        .border_1()
-        .border_color(ui.dim)
-}
-
 /// An install option: its name, the command (code font), and "Type in Terminal".
 pub(in crate::ui::console) fn install_option(
     index: usize,
@@ -40,29 +30,10 @@ pub(in crate::ui::console) fn install_option(
         .text_left()
         .child(
             div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                // A long name wraps; the button keeps its size.
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_size(px(theme::TEXT_SM))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(ui.foreground)
-                        .child(title),
-                )
-                .child(
-                    ui::text_button(("claude-install", index), tr("Type in Terminal"), false, ui)
-                        .on_click(move |_, window, cx| {
-                            window.dispatch_action(
-                                Box::new(agents::TypeInTerminal(command.to_string())),
-                                cx,
-                            )
-                        }),
-                ),
+                .text_size(px(theme::TEXT_SM))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(ui.foreground)
+                .child(title),
         )
         .child(
             div()
@@ -74,6 +45,15 @@ pub(in crate::ui::console) fn install_option(
                 .text_size(px(theme::TEXT_XS))
                 .text_color(ui.text_muted)
                 .child(command),
+        )
+        // Under the command: the panel is too narrow for the name and the button in a row.
+        .child(
+            ui::text_button(("claude-install", index), tr("Type in Terminal"), false, ui).on_click(
+                move |_, window, cx| {
+                    window
+                        .dispatch_action(Box::new(agents::TypeInTerminal(command.to_string())), cx)
+                },
+            ),
         )
 }
 

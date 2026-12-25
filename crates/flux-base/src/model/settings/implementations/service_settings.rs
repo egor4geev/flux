@@ -1,5 +1,7 @@
 //! The services' settings: language servers, updates, notifications, terminating.
 
+use std::collections::BTreeSet;
+
 use gpui::App;
 use serde_json::Value;
 
@@ -27,6 +29,30 @@ pub fn update_method(cx: &App) -> UpdatePreference {
 pub fn set_update_method(method: UpdatePreference, cx: &mut App) {
     let settings = cx.default_global::<Settings>();
     settings.update_method = method;
+    save(settings);
+}
+
+/// The log shows the tree of branches.
+pub fn log_branches(cx: &App) -> bool {
+    cx.try_global::<Settings>()
+        .is_none_or(|settings| settings.log_branches)
+}
+
+pub fn set_log_branches(on: bool, cx: &mut App) {
+    let settings = cx.default_global::<Settings>();
+    settings.log_branches = on;
+    save(settings);
+}
+
+/// The lists of changed files (a commit's, a comparison's, a stash's) are grouped by folder.
+pub fn group_changed_files(cx: &App) -> bool {
+    cx.try_global::<Settings>()
+        .is_some_and(|settings| settings.group_changed_files)
+}
+
+pub fn set_group_changed_files(on: bool, cx: &mut App) {
+    let settings = cx.default_global::<Settings>();
+    settings.group_changed_files = on;
     save(settings);
 }
 
@@ -115,6 +141,13 @@ pub fn ignore_suggestion(kind: &str, cx: &mut App) {
     }
 }
 
+/// Replaces the kinds of files Flux doesn't suggest plugins for.
+pub fn set_ignored_suggestions(kinds: BTreeSet<String>, cx: &mut App) {
+    let settings = cx.default_global::<Settings>();
+    settings.ignored_suggestions = kinds;
+    save(settings);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,6 +157,7 @@ mod tests {
     #[test]
     fn keys_flux_doesnt_know_are_kept() {
         let text = r#"{
+            "profile": 10,
             "from_the_future": { "x": [1, 2] },
             "appearance": { "theme": "Flux Day", "glow": 0.5 },
             "claude": { "later": true },

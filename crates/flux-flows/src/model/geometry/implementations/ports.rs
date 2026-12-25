@@ -4,11 +4,11 @@ use flux_flow::{Flow, Node, NodeId, NodeKind};
 
 use crate::model::geometry::{OutputPortSpec, PortTone, Pt, Rect};
 
-/// Logical world width of every node card at 100 % zoom (matches `zen-studio.css`).
-pub(crate) const NODE_WIDTH: f32 = 256.0;
+/// Logical world width of every node card at 100 % zoom.
+pub(crate) const NODE_WIDTH: f32 = 236.0;
 
 /// Logical world Y offset of a node's left input port center from the node top.
-pub(crate) const PORT_IN_Y: f32 = 46.0;
+pub(crate) const PORT_IN_Y: f32 = 31.0;
 
 /// Height of one output port row in logical world pixels.
 pub(crate) const PORT_ROW_H: f32 = 20.0;
@@ -17,13 +17,13 @@ pub(crate) const PORT_ROW_H: f32 = 20.0;
 pub(crate) const PORT_ROW_GAP: f32 = 4.0;
 
 /// Bottom padding below the last output port row in logical world pixels.
-pub(crate) const PORT_BOTTOM_PAD: f32 = 7.0;
+pub(crate) const PORT_BOTTOM_PAD: f32 = 9.0;
 
 /// Top padding above the first output port row in logical world pixels.
-pub(crate) const PORT_TOP_PAD: f32 = 6.0;
+pub(crate) const PORT_TOP_PAD: f32 = 7.0;
 
 /// Radius of an input/output port dot in logical world pixels.
-pub(crate) const PORT_RADIUS: f32 = 6.0;
+pub(crate) const PORT_RADIUS: f32 = 5.5;
 
 /// Derives the ordered output ports shown at the bottom of a node card.
 ///
@@ -45,7 +45,7 @@ pub(crate) fn node_output_ports(flow: &Flow, node: &Node) -> Vec<OutputPortSpec>
             let tone = if cfg.plugin_id == "flux.yandex" {
                 PortTone::TriggerTracker
             } else if cfg.plugin_id == flux_flow::TIMER_PLUGIN_ID {
-                PortTone::Info
+                PortTone::TriggerTimer
             } else {
                 PortTone::TriggerTelegram
             };
@@ -123,7 +123,7 @@ pub(crate) fn estimate_node_height(
     agent_count: usize,
     has_extra_banner: bool,
 ) -> f32 {
-    let base_header_and_desc = 104.0;
+    let base_header_and_desc = 88.0;
     let body_extra = match &node.kind {
         NodeKind::QuotaRouter(_) => {
             let meter_rows = agent_count.max(1) as f32 * 22.0 + 18.0;
@@ -131,21 +131,21 @@ pub(crate) fn estimate_node_height(
             meter_rows + region
         }
         NodeKind::Agent(_) => {
-            let chips = 56.0;
+            let chips = 48.0;
             let live = if has_extra_banner { 34.0 } else { 0.0 };
             chips + live
         }
-        NodeKind::Trigger(_) | NodeKind::Guard(_) | NodeKind::Approval(_) => 44.0,
-        NodeKind::PluginAction(_) | NodeKind::FluxOp(_) => 40.0,
+        NodeKind::Trigger(_) | NodeKind::Guard(_) | NodeKind::Approval(_) => 26.0,
+        NodeKind::PluginAction(_) | NodeKind::FluxOp(_) => 26.0,
     };
     let ports_h = if output_count > 0 {
         PORT_TOP_PAD
             + PORT_BOTTOM_PAD
             + output_count as f32 * PORT_ROW_H
             + output_count.saturating_sub(1) as f32 * PORT_ROW_GAP
-            + 1.0
+            + 10.0
     } else {
-        0.0
+        PORT_BOTTOM_PAD
     };
     base_header_and_desc + body_extra + ports_h
 }
@@ -165,26 +165,26 @@ pub(crate) fn resolved_node_height(
         .unwrap_or_else(|| estimate_node_height(node, output_count, agent_count, has_extra_banner))
 }
 
-/// Computes the world-space center of a node's left input port.
-pub(crate) fn input_port_world(node: &Node) -> Pt {
-    Pt::new(node.position.x, node.position.y + PORT_IN_Y)
+/// The center of the input of a block at `at`, in the flow's coordinates.
+pub(crate) fn input_port_world(at: Pt) -> Pt {
+    Pt::new(at.x, at.y + PORT_IN_Y)
 }
 
-/// Computes the world-space center of a node's output port `port_id` given the node's resolved
-/// world height and ordered output port list.
+/// The center of the output `port_id` of a block at `at`, in the flow's coordinates, by the block's
+/// height and its outputs in order.
 pub(crate) fn output_port_world(
-    node: &Node,
+    at: Pt,
     node_height: f32,
     ports: &[OutputPortSpec],
     port_id: &str,
 ) -> Pt {
-    let x = node.position.x + NODE_WIDTH;
+    let x = at.x + NODE_WIDTH;
     if ports.is_empty() {
-        return Pt::new(x, node.position.y + node_height * 0.5);
+        return Pt::new(x, at.y + node_height * 0.5);
     }
     let idx = ports.iter().position(|p| p.id == port_id).unwrap_or(0);
     let from_bottom = ports.len() - 1 - idx;
-    let y = node.position.y + node_height
+    let y = at.y + node_height
         - PORT_BOTTOM_PAD
         - from_bottom as f32 * (PORT_ROW_H + PORT_ROW_GAP)
         - PORT_ROW_H * 0.5;

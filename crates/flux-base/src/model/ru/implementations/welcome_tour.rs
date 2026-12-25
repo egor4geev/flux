@@ -3,7 +3,6 @@
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
     // The slides' frame and the live task.
-    ("Tour · {0} of {1}", "Знакомство · {0} из {1}"),
     ("Try it yourself: press", "Попробуйте сами: нажмите"),
     ("You got it.", "Получилось."),
     // Everything from the keyboard.
@@ -39,7 +38,6 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "{0} открывает окно коммита с фокусом в сообщении.",
     ),
     // Claude Code.
-    ("Claude Code Beside Your Code", "Claude Code рядом с кодом"),
     (
         "Sessions in tabs, edits as cards with their diff, and at the end of a turn — a summary with review and rollback. Subagents are seen live.",
         "Сессии — вкладками, правки — карточками с диффом, в конце хода — итог с обзором и откатом. Субагенты видны вживую.",
@@ -52,16 +50,16 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ),
     // The tool windows.
     (
-        "On the left is the strip of tool windows: the project, the commit, search, the terminal, version control. Each opens and hides with its keys; {0} hides the one you're in.",
-        "Слева — полоса окон инструментов: проект, коммит, поиск, терминал, Git. Каждое открывается и прячется своим сочетанием, {0} прячет то, в котором вы.",
-    ),
-    (
-        "On the left is the strip of tool windows: the project, the commit, search, the terminal, version control. Each opens and hides with its keys.",
-        "Слева — полоса окон инструментов: проект, коммит, поиск, терминал, Git. Каждое открывается и прячется своим сочетанием.",
-    ),
-    (
         "{0} opens and hides the project tree.",
         "{0} открывает и прячет дерево проекта.",
+    ),
+    ("Show it once more", "Показать ещё раз"),
+    ("Show it without the keyboard", "Показать без клавиатуры"),
+    ("Change to accent", "Заменить на accent"),
+    ("Extract into a variable", "Вынести в переменную"),
+    (
+        "On the left is the strip with the tools: agents, the project, search, the commit, automations. Each opens and hides with its keys.",
+        "Слева полоса с инструментами: агенты, проект, поиск, коммит, автоматизации. Каждый открывается и прячется своим сочетанием.",
     ),
 ];
 

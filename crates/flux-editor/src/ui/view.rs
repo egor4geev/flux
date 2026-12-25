@@ -3,12 +3,16 @@
 /// The structs, one per file.
 mod structs {
     pub(super) mod editor;
+    pub(super) mod sight;
 }
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
     mod accessors;
+    mod caret_rows;
     pub(super) mod editor;
     pub(super) mod editor_keys;
+    mod sights;
+    mod soft_wrap;
     pub(super) mod typing;
 }
 
@@ -49,11 +53,14 @@ pub use implementations::editor_keys::SelectUp;
 pub use implementations::editor_keys::SelectWordLeft;
 pub use implementations::editor_keys::SelectWordRight;
 pub use implementations::editor_keys::Tab;
+pub use implementations::editor_keys::ToggleBlockComment;
+pub use implementations::editor_keys::ToggleLineComment;
 pub use implementations::editor_keys::Undo;
 pub use implementations::editor_keys::bind_keys;
 pub use structs::editor::Editor;
 
 use crate::model::view::{Autoscroll, Glide, SearchHighlights, StatusInfo, reloaded_position};
 use crate::services::view::file_mtime;
+use structs::sight::Sight;
 
 pub use crate::api::EditorEvent;

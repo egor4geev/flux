@@ -7,8 +7,8 @@ pub enum Tour {
     Code,
     /// Version control: ⌘K, ⇧⌘K, ⌘T, ⇧⌘B.
     Git,
-    /// Claude Code beside the code: ⌘Esc, ⌥⌘K.
-    Claude,
+    /// The agents beside the code: ⌘Esc, ⌥⌘K.
+    Agents,
     /// The tool windows: ⌘1, ⌘0, ⌥F12, ⌘9.
     Windows,
 }

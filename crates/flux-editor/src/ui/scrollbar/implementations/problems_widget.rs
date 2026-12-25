@@ -6,35 +6,23 @@ use gpui::{AnyElement, App, Context, Hsla, IntoElement, Window, div, px};
 use crate::Editor;
 use crate::diagnostics::{NextProblem, PreviousProblem, Severity};
 use crate::model::scrollbar::Kind;
-use crate::ui::markdown_preview;
 use crate::ui::scrollbar::{LANE_WIDTH, Look, kind};
 use flux_base::components as ui;
 use flux_base::i18n::{tr, trf};
 use flux_base::icons::{IconName, icon};
-use flux_base::settings::MarkdownLayout;
 use flux_base::theme::{self, Theme, UiColors};
 
-/// The problems widget: its distance from the top and from what is at its right (the lane), its
-/// buttons and height (with its padding and border).
+/// The problems widget: its distance from the top and from the lane at its right, its buttons.
 const WIDGET_TOP: f32 = 6.;
 
 const WIDGET_GAP: f32 = 4.;
 
 const WIDGET_BUTTON: f32 = 20.;
 
-const WIDGET_HEIGHT: f32 = WIDGET_BUTTON + 2. * 2. + 2.;
-
 const WIDGET_GROUP: &str = "problems-widget";
 
 /// The green check pops in from this scale.
 const CHECK_SCALE: f32 = 0.6;
-
-/// The Markdown layout buttons at the top right of an editor in Editor Only
-/// (`markdown_preview::render_toolbar`: 3 buttons of 26 px with gaps, padding and a border, 14 px
-/// from the edge) take that corner: the widget goes beside them.
-const MARKDOWN_TOOLBAR_WIDTH: f32 = 14. + 3. * ui::ICON_BUTTON_SIZE + 2. * 2. + 2. * 2. + 2.;
-
-const MARKDOWN_TOOLBAR_HEIGHT: f32 = ui::ICON_BUTTON_SIZE + 2. * 2. + 2.;
 
 /// Narrower text areas show no widget.
 const WIDGET_MIN_TEXT_WIDTH: f32 = 320.;
@@ -139,17 +127,6 @@ pub fn widget(
     cx: &mut Context<Editor>,
 ) -> gpui::Stateful<gpui::Div> {
     let ui = Theme::ui(cx);
-    // The Markdown layout buttons sit at the top right in Editor Only.
-    let markdown = markdown_preview::layout(editor, cx) == Some(MarkdownLayout::Editor);
-    let (top, right) = if markdown {
-        // Beside them, level with their middle.
-        (
-            WIDGET_TOP + (MARKDOWN_TOOLBAR_HEIGHT - WIDGET_HEIGHT) / 2.,
-            MARKDOWN_TOOLBAR_WIDTH + WIDGET_GAP,
-        )
-    } else {
-        (WIDGET_TOP, LANE_WIDTH + WIDGET_GAP)
-    };
     let focus = editor.focus_handle.clone();
     let go = move |forward: bool| {
         let focus = focus.clone();
@@ -256,26 +233,24 @@ pub fn widget(
     div()
         .id("problems-widget")
         .absolute()
-        .top(px(top))
-        .right(px(right))
+        .top(px(WIDGET_TOP))
+        .right(px(LANE_WIDTH + WIDGET_GAP))
         .flex()
         .items_center()
         .gap(px(2.))
         .p(px(2.))
         .rounded(px(ui::RADIUS_MD))
-        // The text under it is hidden: the island's color without its glass; the border as
-        // the Markdown layout buttons have.
+        // The text under it is hidden: the island's color without its glass.
         .bg(UiColors::tint(ui.island, 1.))
         .border_1()
         .border_color(ui.divider)
-        .font_family(theme::UI_FONT)
+        .font_family(theme::ui_font())
         .text_size(px(theme::TEXT_SM))
         .text_color(ui.text_muted)
         .block_mouse_except_scroll()
         .group(WIDGET_GROUP)
         .child(
-            // Quieter until the mouse comes to it, as the Markdown layout buttons; an id, so it
-            // brightens and dims smoothly.
+            // Quieter until the mouse comes to it; an id, so it brightens and dims smoothly.
             div()
                 .id("problems-widget-content")
                 .opacity(0.8)

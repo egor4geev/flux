@@ -17,6 +17,8 @@ pub struct CardsState {
     /// The card the keys go to (a request id).
     pub(in crate::ui::cards) keyboard: Option<String>,
     pub(in crate::ui::cards) focus: Option<FocusHandle>,
+    /// The question the user chose to answer with a message of their own.
+    pub(in crate::ui::cards) asked: Option<String>,
     pub(in crate::ui::cards) tasks_collapsed: bool,
     /// The task list folding and unfolding under the user's click: the chevron turns, the rows
     /// drop into place.

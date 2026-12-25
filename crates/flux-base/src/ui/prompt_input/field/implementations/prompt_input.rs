@@ -27,9 +27,14 @@ use crate::ui::prompt_input::field::{
 };
 
 /// The message's font size and line height (the interface font).
-pub const TEXT_SIZE: f32 = 13.;
+const TEXT_SIZE: f32 = 13.;
 
-pub const LINE_HEIGHT: f32 = 20.;
+const LINE_HEIGHT: f32 = 20.;
+
+/// The same of a page's text ([`PromptInput::page`]).
+const PAGE_TEXT_SIZE: f32 = 14.;
+
+const PAGE_LINE_HEIGHT: f32 = 24.;
 
 /// The field grows up to this many rows, then scrolls.
 const MAX_ROWS: usize = 10;
@@ -44,6 +49,7 @@ impl PromptInput {
             placeholder: placeholder.into(),
             marked_range: None,
             max_rows: MAX_ROWS,
+            page: false,
             scroll_y: px(0.),
             autoscroll: false,
             goal_x: None,
@@ -134,6 +140,13 @@ impl PromptInput {
     /// The field grows up to `rows` rows, then scrolls.
     pub fn max_rows(mut self, rows: usize) -> Self {
         self.max_rows = rows.max(1);
+        self
+    }
+
+    /// The text of a page: larger letters, and the field takes all the height it is given instead
+    /// of growing with the text.
+    pub fn page(mut self) -> Self {
+        self.page = true;
         self
     }
 
@@ -306,7 +319,15 @@ impl PromptInput {
     }
 
     pub(in crate::ui::prompt_input::field) fn line_height(&self) -> Pixels {
-        px(LINE_HEIGHT)
+        px(if self.page {
+            PAGE_LINE_HEIGHT
+        } else {
+            LINE_HEIGHT
+        })
+    }
+
+    pub(in crate::ui::prompt_input::field) fn text_size(&self) -> Pixels {
+        px(if self.page { PAGE_TEXT_SIZE } else { TEXT_SIZE })
     }
 
     fn set_selection(&mut self, selection: Selection, cx: &mut Context<Self>) {
@@ -752,7 +773,6 @@ impl Focusable for PromptInput {
 impl Render for PromptInput {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         use Direction::{Backward, Forward};
-        let ui = Theme::ui(cx);
         self.restyle();
         div()
             .key_context(self.key_context())
@@ -761,9 +781,10 @@ impl Render for PromptInput {
             .flex_col()
             .w_full()
             .min_w_0()
-            .text_color(ui.foreground)
-            .font_family(theme::UI_FONT)
-            .text_size(px(TEXT_SIZE))
+            .when(self.page, |field| field.h_full().min_h_0())
+            .text_color(Theme::ui(cx).foreground)
+            .font_family(theme::ui_font())
+            .text_size(self.text_size())
             .cursor(CursorStyle::IBeam)
             .on_action(cx.listener(|this, _: &MoveLeft, _, cx| {
                 this.motion(cx, |t, r| {

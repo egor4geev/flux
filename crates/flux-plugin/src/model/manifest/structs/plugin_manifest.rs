@@ -57,4 +57,7 @@ pub struct Manifest {
     pub task_source: bool,
     /// Automation triggers declared by the plugin (API 0.8, `[[triggers]]`).
     pub triggers: Vec<TriggerSpec>,
+    /// The plugin's secrets outlive it, as its data does (API 0.12, `keep-secrets = true`): the
+    /// data can't be read without them.
+    pub keep_secrets: bool,
 }

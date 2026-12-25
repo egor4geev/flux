@@ -5,7 +5,7 @@ use std::time::Instant;
 use flux_agent::Session;
 use flux_agent::session::PendingKind;
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Entity, Focusable, KeyDownEvent, Window, div, px};
+use gpui::{AnyElement, Context, Entity, KeyDownEvent, Window, div, px};
 
 use crate::chat::AgentChat;
 use crate::model::cards::{highlighted_blocks, new_card, settled, typed_text};
@@ -13,8 +13,8 @@ use crate::session::AgentSession;
 use crate::ui::cards::{
     CardsState, render_background, render_card, render_plugin_card, render_tasks,
 };
+use flux_base::markdown;
 use flux_base::theme::Theme;
-use flux_base::{components as ui, markdown};
 
 /// Focus to the newest card, if there is one: the chat calls it when a question arrives and the
 /// message field is empty (a field the user is typing in keeps the keyboard).
@@ -60,7 +60,7 @@ pub fn render(
                 .map(|(tool, card)| (tool.clone(), card.clone()));
             match plugin_card {
                 Some((tool, card)) => {
-                    render_plugin_card(&pending.id, &tool, &card, keyboard, &focus, ui, window, cx)
+                    render_plugin_card(&pending.id, &tool, &card, keyboard, &focus, ui, cx)
                 }
                 None => render_card(
                     state, session, pending, model, keyboard, &focus, ui, window, cx,
@@ -80,8 +80,8 @@ pub fn render(
             .min_w_0()
             .flex()
             .flex_col()
-            .gap(px(ui::GAP))
-            .pb(px(ui::GAP))
+            .gap(px(16.))
+            .pb(px(14.))
             .children(cards)
             .children(tasks)
             .children(background)
@@ -119,13 +119,7 @@ fn sync(state: &mut CardsState, model: &Session, window: &mut Window, cx: &mut C
     }
     let keyboard_gone = state.keyboard.as_ref().is_none_or(|id| !ids.contains(id));
     if let Some(id) = arrived {
-        let cards_had_keys = has_focus(state, window)
-            || state
-                .keyboard
-                .as_ref()
-                .and_then(|id| state.cards.get(id))
-                .and_then(|card| card.field.as_ref())
-                .is_some_and(|field| field.focus_handle(cx).is_focused(window));
+        let cards_had_keys = has_focus(state, window);
         state.keyboard = Some(id);
         if cards_had_keys || window.focused(cx).is_none() {
             take_focus(state, model, window);

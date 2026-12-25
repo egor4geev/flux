@@ -1,13 +1,17 @@
 #!/bin/zsh
 # Flux.exe's icon (part 10.9): flux-app/resources/windows/flux.ico, from the same picture as
-# the Mac's (scripts/app-icon.swift: the glass tile and the logo), cropped to the tile — a Windows
+# the Mac's (scripts/app-icon.swift: the color tile), cropped to the tile — a Windows
 # icon fills its square, macOS keeps a margin — at the sizes Explorer, the taskbar and the title bar
 # ask for, as PNG images. Committed: the Windows build (CI) can't draw it. Run again after the logo
 # changes; needs macOS (swift, sips) and python3.
 #
-#   scripts/windows/make-icon.sh
+#   scripts/windows/make-icon.sh [out.ico]
 set -euo pipefail
-cd "${0:A:h}/../.."
+root=${0:A:h}/../..
+# In two steps: nested, zsh leaves its own token in place of the path's hyphen.
+out=${1:-$root/flux-app/resources/windows/flux.ico}
+out=${out:A}
+cd "$root"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 swift scripts/app-icon.swift flux-app/assets/brand/logo.svg "$work/flux.iconset"
@@ -17,7 +21,7 @@ sizes=(16 20 24 32 40 48 64 96 128 256)
 for size in $sizes; do
   sips -z $size $size "$work/tile.png" --out "$work/$size.png" >/dev/null
 done
-python3 -I - "$work" flux-app/resources/windows/flux.ico $sizes <<'PY'
+python3 -I - "$work" "$out" $sizes <<'PY'
 # An .ico: a directory of PNG images (Windows reads them since Vista), the smallest first.
 import struct, sys
 work, out, sizes = sys.argv[1], sys.argv[2], [int(size) for size in sys.argv[3:]]
@@ -30,4 +34,4 @@ for size, image in zip(sizes, images):
     offset += len(image)
 open(out, "wb").write(data + b"".join(images))
 PY
-echo flux-app/resources/windows/flux.ico
+echo "$out"

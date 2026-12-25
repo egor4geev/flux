@@ -18,17 +18,29 @@ pub fn badge(text: impl Into<SharedString>, color: Hsla) -> Div {
         .bg(UiColors::tint(color, 0.16))
         .text_size(px(theme::TEXT_XS))
         .font_weight(gpui::FontWeight::MEDIUM)
-        .text_color(color)
+        .text_color(on_tint(color))
         .child(text.into())
 }
 
-/// Section label: small uppercase, semibold, muted.
+/// A tone as the text on its own tint. The tones of a light theme are dark; their tint takes some of the
+/// contrast, so they go a little darker. Those of a dark theme read on theirs.
+fn on_tint(color: Hsla) -> Hsla {
+    if color.l < 0.5 {
+        return Hsla {
+            l: color.l * 0.8,
+            ..color
+        };
+    }
+    color
+}
+
+/// Section label: small, semibold, muted.
 pub fn section_label(text: impl Into<SharedString>, ui: UiColors) -> Div {
     div()
         .text_size(px(theme::TEXT_XS))
         .font_weight(gpui::FontWeight::SEMIBOLD)
-        .text_color(ui.dim)
-        .child(text.into().to_uppercase())
+        .text_color(ui.text_muted)
+        .child(text.into())
 }
 
 /// A horizontal divider inside an island or a panel.
@@ -66,5 +78,20 @@ pub fn tooltip(
             handoff: window.tooltip_handoff(),
         };
         cx.new(|_| tooltip).into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{Hsla, rgb};
+
+    use super::on_tint;
+
+    #[test]
+    fn a_tone_of_a_light_theme_is_darker_on_its_tint() {
+        let light: Hsla = rgb(0x97590f).into();
+        assert!(on_tint(light).l < light.l);
+        let dark: Hsla = rgb(0xe5ac76).into();
+        assert_eq!(on_tint(dark), dark);
     }
 }

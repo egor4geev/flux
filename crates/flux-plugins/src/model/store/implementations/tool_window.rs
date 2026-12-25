@@ -1,5 +1,7 @@
 use flux_plugin::manifest::ToolWindowLocation;
+use gpui::SharedString;
 
+use crate::base::icons::IconName;
 use crate::model::store::ToolWindow;
 
 impl ToolWindow {
@@ -24,10 +26,28 @@ impl ToolWindow {
         self.location == ToolWindowLocation::Dialog
     }
 
+    /// A large window over the app (`location = "window"`, API 0.12): an icon at the launchpad's
+    /// bottom opens it.
+    pub fn is_large(&self) -> bool {
+        self.location == ToolWindowLocation::Window
+    }
+
     /// A block of the plugin's Settings page (`location = "settings"`, API 0.5): the page shows
     /// it.
     pub fn in_settings(&self) -> bool {
         self.location == ToolWindowLocation::Settings
+    }
+
+    /// Over the app rather than in the layout: a dialog or a large window.
+    pub fn over_the_app(&self) -> bool {
+        self.in_dialog() || self.is_large()
+    }
+
+    /// The asset path of its icon; a puzzle piece without one.
+    pub fn icon_path(&self) -> SharedString {
+        self.icon
+            .clone()
+            .unwrap_or_else(|| IconName::Puzzle.path().into())
     }
 
     /// The user opens it — its launchpad icon, the palette, its keys: not a window with tabs

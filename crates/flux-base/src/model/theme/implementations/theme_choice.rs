@@ -8,13 +8,35 @@ use gpui::{App, Hsla, SharedString};
 use crate::api::{Appearance, ThemeInfo};
 #[cfg(target_os = "macos")]
 use crate::model::theme::appkit;
-use crate::model::theme::{Theme, Themes, parse_theme, system_appearance};
+use crate::model::theme::implementations::accent::with_chosen_accent;
+use crate::model::theme::implementations::code_colors::with_chosen_code_colors;
+use crate::model::theme::{
+    NATIVE_DARK, NATIVE_LIGHT, PALETTES, Theme, Themes, palette_of, parse_theme, system_appearance,
+};
 use crate::settings;
 
 pub const FLUX_NIGHT: &str = "Flux Night";
 
-/// The default light theme.
 pub const FLUX_DAY: &str = "Flux Day";
+
+/// The themes in the code, there without any plugin: the default pair and the bases.
+const BUNDLED: [(&str, Appearance); 4] = [
+    (NATIVE_DARK, Appearance::Dark),
+    (NATIVE_LIGHT, Appearance::Light),
+    (FLUX_NIGHT, Appearance::Dark),
+    (FLUX_DAY, Appearance::Light),
+];
+
+/// A theme's place among those offered: the palettes in their order, Flux Night and Flux Day, then
+/// the plugins' themes as they come.
+fn rank(name: &str) -> usize {
+    PALETTES
+        .iter()
+        .flat_map(|palette| [palette.dark, palette.light])
+        .chain([FLUX_NIGHT, FLUX_DAY])
+        .position(|known| known == name)
+        .unwrap_or(usize::MAX)
+}
 
 /// Reads the theme files of `plugins` (the turned-on ones) and applies the chosen theme. Returns
 /// the problems found (plugin id, what), for the plugins' logs.
@@ -73,8 +95,8 @@ pub mod scenario {
     }
 }
 
-/// The themes that may be chosen: the plugins' ones, and the bundled Flux Night and Flux Day when
-/// no plugin brings them.
+/// The themes that may be chosen: the plugins' ones, and those in the code (`BUNDLED`) when no
+/// plugin brings them. Flux's own come first (`rank`).
 pub fn available(cx: &App) -> Vec<ThemeInfo> {
     let mut list: Vec<ThemeInfo> = Vec::new();
     if let Some(themes) = cx.try_global::<Themes>() {
@@ -87,24 +109,16 @@ pub fn available(cx: &App) -> Vec<ThemeInfo> {
             });
         }
     }
-    for (index, (name, appearance)) in [
-        (FLUX_NIGHT, Appearance::Dark),
-        (FLUX_DAY, Appearance::Light),
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    for (name, appearance) in BUNDLED {
         if !list.iter().any(|theme| theme.name.as_ref() == name) {
-            list.insert(
-                index.min(list.len()),
-                ThemeInfo {
-                    name: name.into(),
-                    appearance,
-                    plugin: None,
-                },
-            );
+            list.push(ThemeInfo {
+                name: name.into(),
+                appearance,
+                plugin: None,
+            });
         }
     }
+    list.sort_by_key(|theme| rank(&theme.name));
     list
 }
 
@@ -157,10 +171,46 @@ pub fn by_name(name: &str, cx: &App) -> Option<Theme> {
         .try_global::<Themes>()
         .and_then(|themes| find_plugin_theme(&themes.themes, name).cloned());
     from_plugin.or_else(|| match name {
+        NATIVE_DARK => Some(Theme::native(Appearance::Dark)),
+        NATIVE_LIGHT => Some(Theme::native(Appearance::Light)),
         FLUX_NIGHT => Some(Theme::flux_night()),
         FLUX_DAY => Some(Theme::flux_day()),
         _ => None,
     })
+}
+
+/// The appearance the name of a theme tells, for a theme that isn't there to be asked (its plugin is
+/// off or removed): that of its palette, or the word its author put into the name, as the two themes
+/// of a scheme are named ("Solarized Light").
+pub(in crate::model::theme) fn named_appearance(name: &str) -> Option<Appearance> {
+    let bundled = BUNDLED.iter().find(|(known, _)| *known == name);
+    if let Some((_, appearance)) = bundled {
+        return Some(*appearance);
+    }
+    if let Some(palette) = palette_of(name) {
+        return Some(match palette.light == name {
+            true => Appearance::Light,
+            false => Appearance::Dark,
+        });
+    }
+    let word = |name: &str| {
+        name.rsplit(|c: char| !c.is_alphanumeric())
+            .find_map(|word| {
+                [("light", Appearance::Light), ("dark", Appearance::Dark)]
+                    .into_iter()
+                    .find(|(mode, _)| word.eq_ignore_ascii_case(mode))
+                    .map(|(_, appearance)| appearance)
+            })
+    };
+    word(name).or_else(|| other_name(name).and_then(word))
+}
+
+/// The appearance of Native in place of the theme `name` that is gone: the system's while the theme
+/// follows it, otherwise the one the name tells. A light window stays light.
+fn stand_in(name: &str, system: Option<Appearance>) -> Appearance {
+    system
+        .or_else(|| named_appearance(name))
+        .unwrap_or(Appearance::Dark)
 }
 
 /// The theme the settings choose now: the one chosen, or — when it follows macOS — the light or
@@ -170,25 +220,30 @@ pub fn chosen(cx: &App) -> SharedString {
     let system = system_appearance(cx);
     let name = if appearance.sync_with_os {
         match system {
-            Appearance::Light => appearance.light_theme.as_deref().unwrap_or(FLUX_DAY),
-            Appearance::Dark => appearance.dark_theme.as_deref().unwrap_or(FLUX_NIGHT),
+            Appearance::Light => appearance.light_theme.as_deref().unwrap_or(NATIVE_LIGHT),
+            Appearance::Dark => appearance.dark_theme.as_deref().unwrap_or(NATIVE_DARK),
         }
     } else {
-        appearance.theme.as_deref().unwrap_or(FLUX_NIGHT)
+        appearance.theme.as_deref().unwrap_or(NATIVE_DARK)
     };
     SharedString::from(name.to_string())
 }
 
 /// Puts the theme to show into the global [`Theme`]: the preview, otherwise the chosen one,
-/// otherwise Flux Night — with the surfaces of the window's look (Flat makes them opaque, part
-/// 10.4). Windows redraw; editors take the new highlighting colors.
+/// otherwise Native of the same appearance (`stand_in`; the choice stays in the settings, and the
+/// theme is back with its plugin) — with the accent and the colors of the code chosen apart from it,
+/// and the surfaces of the window's look (Flat makes them opaque, part 10.4). Windows redraw; editors
+/// take the new highlighting colors.
 pub fn apply(cx: &mut App) {
     let preview = cx
         .try_global::<Themes>()
         .and_then(|themes| themes.preview.clone());
     let following = preview.is_none() && settings::appearance(cx).sync_with_os;
     let name = preview.unwrap_or_else(|| chosen(cx));
-    let theme = by_name(&name, cx).unwrap_or_else(Theme::flux_night);
+    let theme = by_name(&name, cx).unwrap_or_else(|| {
+        Theme::native(stand_in(&name, following.then(|| system_appearance(cx))))
+    });
+    let theme = with_chosen_accent(with_chosen_code_colors(theme, cx), cx);
     let theme = with_surfaces_for(settings::ui_style(cx), theme);
     // The windows' own appearance (the frame's hairline, the traffic lights, the system's file
     // panels) is the theme's; a theme that follows macOS lets macOS decide, so a change of the
@@ -217,6 +272,7 @@ pub fn with_surfaces_for(style: settings::UiStyle, mut theme: Theme) -> Theme {
         let frame = Hsla { a: 1., ..ui.frame };
         ui.frame = frame;
         ui.island = frame.blend(ui.island);
+        ui.editor = frame.blend(ui.editor);
         ui.frame_glow = Hsla {
             a: 0.,
             ..ui.frame_glow
@@ -293,7 +349,67 @@ mod tests {
         assert!(!same_theme("Darcula", "Classic Light"));
     }
 
-    /// The bundled themes name every token (they are the bases of the others).
+    #[test]
+    fn native_stands_in_with_the_same_appearance() {
+        use Appearance::{Dark, Light};
+        for (name, appearance) in [
+            ("Graphite Light", Light),
+            ("Carbon Dark", Dark),
+            ("Warm Gray Light", Light),
+            (FLUX_DAY, Light),
+            (FLUX_NIGHT, Dark),
+            ("Solarized Light", Light),
+            ("IntelliJ Light", Light),
+            ("Darcula", Dark),
+            ("Someone's light-soft", Light),
+            // The name tells nothing: the default.
+            ("Highlights", Dark),
+            ("", Dark),
+        ] {
+            assert_eq!(stand_in(name, None), appearance, "{name}");
+            // Following the system, its appearance decides.
+            for system in [Light, Dark] {
+                assert_eq!(stand_in(name, Some(system)), system, "{name}");
+            }
+        }
+        assert_eq!(named_appearance("Highlights"), None);
+    }
+
+    /// Flux's own themes are offered first, in the palettes' order; the plugins' keep theirs.
+    #[test]
+    fn the_palettes_are_offered_first() {
+        let mut names = vec![
+            "Solarized Dark",
+            FLUX_DAY,
+            "Carbon Light",
+            "Classic Dark",
+            FLUX_NIGHT,
+            NATIVE_LIGHT,
+            NATIVE_DARK,
+        ];
+        names.sort_by_key(|name| rank(name));
+        assert_eq!(
+            names,
+            [
+                NATIVE_DARK,
+                NATIVE_LIGHT,
+                "Carbon Light",
+                FLUX_NIGHT,
+                FLUX_DAY,
+                "Solarized Dark",
+                "Classic Dark",
+            ]
+        );
+        for (name, appearance) in BUNDLED {
+            let theme = match name {
+                NATIVE_DARK | NATIVE_LIGHT => Theme::native(appearance),
+                _ => Theme::base(appearance),
+            };
+            assert_eq!((theme.name.as_ref(), theme.appearance), (name, appearance));
+        }
+    }
+
+    /// The bases name every token (the plugins' themes are built on them).
     #[test]
     fn bundled_themes_are_complete() {
         let night = Theme::flux_night();

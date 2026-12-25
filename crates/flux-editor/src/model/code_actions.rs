@@ -11,18 +11,23 @@ mod enums {
 /// The structs, one per file.
 mod structs {
     pub(super) mod row;
+    pub(super) mod server_fix;
 }
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
+    pub(super) mod best_fix;
     pub(super) mod group;
     pub(super) mod rows;
+    pub(super) mod server_fix;
     pub(super) mod server_questions;
 }
 
 pub use enums::group::Group;
 pub use enums::row_action::RowAction;
+pub use implementations::best_fix::best_fix;
 pub use implementations::rows::matches;
-pub use implementations::rows::{is_divided, rows_of, sort_rows};
+pub use implementations::rows::{is_divided, is_repeated, rows_of, sort_rows};
 pub use implementations::server_questions::resolves_code_actions;
 pub use implementations::server_questions::{offers_code_actions, overlapping, same_problem};
 pub use structs::row::Row;
+pub use structs::server_fix::ServerFix;

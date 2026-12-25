@@ -7,6 +7,7 @@ use flux_plugin::runtime::WindowReply;
 use gpui::prelude::*;
 use gpui::{App, Context, Div, KeyBinding, Window, actions};
 
+use crate::base::icons::IconName;
 use crate::base::input_dialog::InputDialog;
 use crate::base::picker::{self, Picker};
 use crate::i18n::{tr, trf};
@@ -105,23 +106,29 @@ fn save_context(workspace: &mut Workspace, window: &mut Window, cx: &mut Context
     }
     let this = cx.entity().downgrade();
     workspace.toggle_dialog(window, cx, move |window, cx| {
-        InputDialog::new(tr("Save Context"), tr("Context name"), window, cx)
-            .subtitle(tr("The open tabs come back with Load Context"))
-            .confirm_label(tr("Save"))
-            .validate(
-                |name, _, _| {
-                    if name.trim().is_empty() {
-                        Err(tr("Enter a name").into())
-                    } else {
-                        Ok(())
-                    }
-                },
-                cx,
-            )
-            .on_confirm(move |name, _, _, cx| {
-                this.update(cx, |workspace, cx| save_named(workspace, name.trim(), cx))
-                    .ok();
-            })
+        InputDialog::new(
+            IconName::LayoutEditor,
+            tr("Save Context"),
+            tr("Context name"),
+            window,
+            cx,
+        )
+        .note(tr("The open tabs come back with Load Context"), &[])
+        .confirm_label(tr("Save"))
+        .validate(
+            |name, _, _| {
+                if name.trim().is_empty() {
+                    Err(tr("Enter a name").into())
+                } else {
+                    Ok(())
+                }
+            },
+            cx,
+        )
+        .on_confirm(move |name, _, _, cx| {
+            this.update(cx, |workspace, cx| save_named(workspace, name.trim(), cx))
+                .ok();
+        })
     });
 }
 
@@ -182,7 +189,7 @@ fn open(
 ) {
     // The user asked for the context: its tabs come into sight now. They arrive later, read and
     // resumed in the background, and an arrival doesn't take Automations away by itself.
-    workspace.leave_flows(window, cx);
+    workspace.uncover(window, cx);
     let tabs = &saved.tabs;
     workspace.open_saved_tabs(
         tabs.files.clone(),

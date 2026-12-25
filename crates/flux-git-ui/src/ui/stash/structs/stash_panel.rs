@@ -7,6 +7,7 @@ use gpui::{Entity, FocusHandle, Subscription, UniformListScrollHandle};
 
 use crate::GitStore;
 use crate::model::stash::{StashFiles, StashKey, StashRow};
+use crate::ui::changed_files::ChangedFiles;
 use crate::ui::stash::Menu;
 use flux_base::motion::Disclosure;
 
@@ -27,12 +28,14 @@ pub struct StashPanel {
     /// Rows that arrived with a new read, and when they start to unfold: kept until they have.
     pub(in crate::ui::stash) arrivals: HashMap<StashKey, Instant>,
     pub(in crate::ui::stash) selected: Option<StashKey>,
-    /// Open stashes, by repository and commit; collapsed repository nodes.
-    pub(in crate::ui::stash) expanded: HashSet<(usize, String)>,
+    /// Closed repository nodes.
     pub(in crate::ui::stash) collapsed: HashSet<usize>,
     /// The nodes the user opens and closes: their chevrons turn, the rows they show unfold.
     pub(in crate::ui::stash) disclosure: Disclosure<StashKey>,
-    pub(in crate::ui::stash) files: HashMap<(usize, String), StashFiles>,
+    /// The stash whose files are in `files` (or are being read for it), and how that went.
+    pub(in crate::ui::stash) shown: Option<(usize, String)>,
+    pub(in crate::ui::stash) files_read: StashFiles,
+    pub(in crate::ui::stash) files: Entity<ChangedFiles>,
     pub(in crate::ui::stash) menu: Option<Menu>,
     pub(in crate::ui::stash) _subscriptions: Vec<Subscription>,
 }

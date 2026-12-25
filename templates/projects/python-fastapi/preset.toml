@@ -1,0 +1,22 @@
+id = "python-fastapi"
+group = "services"
+title = "Python · FastAPI"
+brief = "HTTP API · pytest"
+description = "An app with a /health route and a test. Needs Python 3.11+."
+badge = "Py"
+hue = "teal"
+entry = "app/main.py"
+steps = [
+    "python3 -m venv .venv",
+    "source .venv/bin/activate",
+    "python -m pip install -r requirements.txt",
+    "python -m pytest",
+    "python -m uvicorn app.main:app --reload",
+]
+steps_windows = [
+    "py -m venv .venv",
+    ".venv\\Scripts\\activate",
+    "python -m pip install -r requirements.txt",
+    "python -m pytest",
+    "python -m uvicorn app.main:app --reload",
+]

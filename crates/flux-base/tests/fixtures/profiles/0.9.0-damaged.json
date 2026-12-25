@@ -1,0 +1,47 @@
+{
+  "language_servers": { "auto_install": "no" },
+  "git": { "update_method": "teleport" },
+  "notifications": { "do_not_disturb": true, "groups": { "git": "log", "files": "loud", "terminal": 3, "plugins": null } },
+  "terminal": null,
+  "plugins": {
+    "disabled": ["flux.todo", 7, null, ""],
+    "dev": ["", "/Users/me/dev/hello", {}],
+    "settings": { "flux.todo": ["not", "an", "object"], "flux.dotenv": { "mask": true } },
+    "confirm_tools": { "flux.fluxgram": { "send_message": false, "forward": "no" } },
+    "check_updates": 0
+  },
+  "appearance": {
+    "theme": { "name": "Flux Day" },
+    "sync_with_os": "yes",
+    "light_theme": "",
+    "dark_theme": 5,
+    "icon_theme": null,
+    "language": "ru",
+    "ui_style": "round",
+    "ui_scale": 1e300,
+    "density": "huge",
+    "icon_size": 400,
+    "code_font": "  ",
+    "code_size": "NaN",
+    "animations": false
+  },
+  "landscape": { "scene": "mars", "time": 3, "motion": "slow" },
+  "panels": {
+    "first": "chaos",
+    "console": [],
+    "tools": {
+      "left_top": ["project", "project", 5, "", "git"],
+      "right_top": "terminal",
+      "right_bottom": ["git", "plugin:flux.todo/todo"],
+      "hidden": null
+    },
+    "status": { "branch": true, "encoding": "off" }
+  },
+  "claude": "off",
+  "agents": { "gemini": { "enabled": false, "model": 4, "extra_args": ["--sandbox", 1] } },
+  "projects": [],
+  "editor": { "soft_wrap_files": "*.md", "soft_wrap_extra_indent": -2 },
+  "updates": { "channel": "nightly", "check_automatically": false },
+  "memory": { "status_bar": "on" },
+  "lsp": 12
+}

@@ -1,34 +1,19 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use flux_git::{FileStatus, PushRequest};
+use flux_git::PushRequest;
 use gpui::prelude::*;
-use gpui::{
-    App, ClickEvent, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
-    FontWeight, Render, Window, div, px,
-};
+use gpui::{App, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable, Window};
 
-use crate::model::push::{Loaded, age, now_seconds};
+use crate::GitStore;
+use crate::model::push::Loaded;
 use crate::services::push::read_repo;
-use crate::ui::push::{
-    Confirm, ConfirmTarget, Dismiss, PushDialog, PushRepo, Pushed, SelectNext, SelectPrevious,
-    note, push_and_report,
-};
-use crate::{self as git, CheckState, GitStore};
-use flux_base::components::{self as ui, RADIUS_SM};
+use crate::ui::diff_pane::DiffPane;
+use crate::ui::push::{PushDialog, PushRepo, Pushed, push_and_report};
 use flux_base::dialog::Dialog;
-use flux_base::i18n::tr;
-use flux_base::icons::{IconName, file_icon, icon};
+use flux_base::i18n::{tr, trf};
 use flux_base::input::{InputEvent, TextInput};
-use flux_base::theme::{self, Theme};
-
-const WIDTH: f32 = 820.;
-
-const HEIGHT: f32 = 500.;
-
-const FILES_WIDTH: f32 = 300.;
-
-const ROW_HEIGHT: f32 = 28.;
+use flux_git_store::GitRepo;
 
 /// After the target branch is edited, the outgoing commits are read again after this pause.
 const TARGET_DELAY: Duration = Duration::from_millis(300);
@@ -45,90 +30,31 @@ impl PushDialog {
     ) -> Self {
         let mut repos = Vec::new();
         let mut subscriptions = Vec::new();
-        let store = git.read(cx);
-        let entries: Vec<Pushed> = store
-            .repos()
-            .iter()
-            .enumerate()
-            .filter_map(|(index, entry)| {
-                let status = &entry.status.branch;
-                match &only {
-                    None => Some(Pushed {
-                        index,
-                        repo: entry.repo.clone(),
-                        branch: status.head.clone(),
-                        upstream: status.upstream.clone(),
-                        local_rev: "HEAD".to_string(),
-                    }),
-                    Some((repo, branch)) if *repo == index => {
-                        let current = status.head.as_deref() == Some(branch.as_str());
-                        let upstream = match current {
-                            true => status.upstream.clone(),
-                            false => store
-                                .refs(index)
-                                .local(branch)
-                                .and_then(|local| local.upstream.clone()),
-                        };
-                        let local_rev = match current {
-                            true => "HEAD".to_string(),
-                            false => format!("refs/heads/{branch}"),
-                        };
-                        Some(Pushed {
-                            index,
-                            repo: entry.repo.clone(),
-                            branch: Some(branch.clone()),
-                            upstream,
-                            local_rev,
-                        })
-                    }
-                    Some(_) => None,
-                }
-            })
-            .collect();
-        for Pushed {
-            index,
-            repo,
-            branch,
-            upstream,
-            local_rev,
-        } in entries
-        {
-            let name = repo
-                .work_dir
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let target = cx.new(|cx| TextInput::new(tr("branch"), cx).compact().code());
+        for pushed in outgoing_branches(git.read(cx), only.as_ref()) {
+            let target = cx.new(|cx| {
+                TextInput::new(tr("branch"), cx)
+                    .compact()
+                    .code()
+                    .in_dialog()
+            });
             let slot = repos.len();
             subscriptions.push(
                 cx.subscribe(&target, move |this, _, event, cx| match event {
                     InputEvent::Changed => this.target_edited(slot, cx),
                 }),
             );
-            repos.push(PushRepo {
-                index,
-                repo,
-                name,
-                branch,
-                local_rev,
-                upstream,
-                remotes: Vec::new(),
-                remote: None,
-                target,
-                exists: true,
-                commits: Vec::new(),
-                checked: false,
-                loading: true,
-                error: None,
-                reload: None,
-            });
+            repos.push(PushRepo::new(pushed, target));
         }
+        let changes = cx.new(|cx| DiffPane::new(git.clone(), cx).brief());
         let mut dialog = Self {
             git,
+            file: 0,
+            changes,
             focus_handle: cx.focus_handle(),
             repos,
             selected: None,
             files: HashMap::new(),
+            counts: HashMap::new(),
             tags: false,
             _subscriptions: subscriptions,
         };
@@ -259,7 +185,12 @@ impl PushDialog {
     }
 
     /// The next remote of a repository (a click on the remote's name).
-    fn next_remote(&mut self, slot: usize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::ui::push) fn next_remote(
+        &mut self,
+        slot: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(item) = self.repos.get_mut(slot) else {
             return;
         };
@@ -271,7 +202,8 @@ impl PushDialog {
         self.load(slot, Some(target), window, cx);
     }
 
-    fn load_files(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::ui::push) fn load_files(&mut self, cx: &mut Context<Self>) {
+        self.file = 0;
         let Some((slot, at)) = self.selected else {
             return;
         };
@@ -285,12 +217,24 @@ impl PushDialog {
         let repo = self.repos[slot].repo.clone();
         let read = cx.background_spawn({
             let oid = oid.clone();
+            let repo = repo.clone();
             async move { flux_git::commit_files(&repo, &oid).unwrap_or_default() }
         });
         cx.spawn(async move |this, cx| {
             let files = read.await;
             this.update(cx, |this, cx| {
-                this.files.insert(oid, files);
+                this.files.insert(oid.clone(), files);
+                cx.notify();
+            })
+            .ok();
+            // The lines come after the files are on screen.
+            let counts = cx.background_spawn({
+                let oid = oid.clone();
+                async move { flux_git::commit_line_counts(&repo, &oid).unwrap_or_default() }
+            });
+            let counts = counts.await;
+            this.update(cx, |this, cx| {
+                this.counts.insert(oid, counts);
                 cx.notify();
             })
             .ok();
@@ -307,7 +251,7 @@ impl PushDialog {
             .collect()
     }
 
-    fn move_selection(&mut self, step: isize, cx: &mut Context<Self>) {
+    pub(in crate::ui::push) fn move_selection(&mut self, step: isize, cx: &mut Context<Self>) {
         let slots = self.commit_slots();
         if slots.is_empty() {
             return;
@@ -325,11 +269,16 @@ impl PushDialog {
     }
 
     /// Pushes the checked repositories; `force` — with lease, after a question.
-    fn push(&mut self, force: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::ui::push) fn push(
+        &mut self,
+        force: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let requests: Vec<(usize, PushRequest)> = self
             .repos
             .iter()
-            .filter(|item| item.checked && item.pushable(cx))
+            .filter(|item| item.goes(self.tags && !force, cx))
             .filter_map(|item| {
                 let branch = item.branch.clone()?;
                 let remote = item.remote_name()?.to_string();
@@ -362,10 +311,21 @@ impl PushDialog {
                     )
                 })
                 .collect();
-            let answer = Dialog::warning(tr("Force push?"))
-                .message(tr("The remote branch is overwritten with yours, unless someone pushed to it since your last fetch (--force-with-lease)."))
-                .details(names.join("\n"))
-                .danger(tr("Force Push"))
+            let title = match requests.as_slice() {
+                [(_, request)] => {
+                    let target = format!("{}/{}", request.remote, request.remote_branch);
+                    trf("Overwrite “{0}”?", &[&target])
+                }
+                _ => tr("Overwrite the branches on the server?").to_string(),
+            };
+            let mut question = Dialog::warning(title).message(tr(
+                "The branch on the server becomes the same as yours, unless someone pushed to it since your last fetch.",
+            ));
+            if names.len() > 1 {
+                question = question.details(names.join("\n"));
+            }
+            let answer = question
+                .danger(tr("Overwrite"))
                 .cancel(tr("Cancel"))
                 .show(window, cx);
             cx.spawn_in(window, async move |this, cx| {
@@ -394,239 +354,9 @@ impl PushDialog {
         cx.emit(DismissEvent);
     }
 
-    fn can_push(&self, cx: &App) -> bool {
-        self.repos
-            .iter()
-            .any(|item| item.checked && item.pushable(cx))
-    }
-
-    // --- Rendering ---
-
-    fn render_repo(&self, slot: usize, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let ui = Theme::ui(cx);
-        let item = &self.repos[slot];
-        let several = self.repos.len() > 1;
-        let pushable = item.pushable(cx);
-        let state = if item.checked && pushable {
-            CheckState::Checked
-        } else {
-            CheckState::Unchecked
-        };
-        let head = div()
-            .flex_none()
-            .h(px(ROW_HEIGHT + 4.))
-            .px_2()
-            .flex()
-            .items_center()
-            .gap_1p5()
-            .when(several && pushable, |row| {
-                row.child(
-                    ui::checkbox(("push-repo", slot), state, ui).on_click(cx.listener(
-                        move |this, _: &ClickEvent, _, cx| {
-                            if let Some(item) = this.repos.get_mut(slot) {
-                                item.checked = !item.checked;
-                            }
-                            cx.notify();
-                        },
-                    )),
-                )
-            })
-            .when(several, |row| {
-                row.child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(item.name.clone()),
-                )
-            })
-            .child(icon(IconName::Branch, ui.violet).size(px(13.)))
-            .child(
-                div().text_color(ui.violet).child(
-                    item.branch
-                        .clone()
-                        .unwrap_or_else(|| tr("detached HEAD").into()),
-                ),
-            );
-        let head = match (&item.branch, item.remote_name()) {
-            (None, _) => head,
-            (Some(_), None) if !item.loading => head,
-            (Some(_), _) => {
-                let remote = item.remote_name().unwrap_or("…").to_string();
-                let several_remotes = item.remotes.len() > 1;
-                head.child(icon(IconName::ArrowRight, ui.dim).size(px(12.)))
-                    .child(
-                        div()
-                            .id(("push-remote", slot))
-                            .px_1()
-                            .rounded(px(RADIUS_SM))
-                            .text_color(ui.text_muted)
-                            .when(several_remotes, |chip| {
-                                chip.cursor_pointer()
-                                    .hover(move |style| style.bg(ui.hover))
-                                    .tooltip(ui::tooltip(tr("Another remote"), None))
-                                    .on_click(cx.listener(
-                                        move |this, _: &ClickEvent, window, cx| {
-                                            this.next_remote(slot, window, cx)
-                                        },
-                                    ))
-                            })
-                            .child(remote),
-                    )
-                    .child(div().text_color(ui.dim).child(":"))
-                    .child(
-                        div()
-                            .key_context("PushTarget")
-                            .w(px(180.))
-                            .on_action(cx.listener(|this, _: &ConfirmTarget, window, _| {
-                                window.focus(&this.focus_handle)
-                            }))
-                            .child(item.target.clone()),
-                    )
-                    .when(!item.exists && !item.loading, |row| {
-                        row.child(ui::badge(tr("New"), ui.green))
-                    })
-            }
-        };
-        // What the body says, to key its fade by.
-        let state: usize = if item.loading {
-            0
-        } else if item.branch.is_none() || item.remotes.is_empty() || item.error.is_some() {
-            1
-        } else if item.commits.is_empty() {
-            2
-        } else {
-            3
-        };
-        let body: gpui::AnyElement = if item.loading {
-            note(tr("Reading…"), ui).into_any_element()
-        } else if item.branch.is_none() {
-            note(tr("HEAD is detached: check out a branch to push"), ui).into_any_element()
-        } else if item.remotes.is_empty() {
-            note(tr("No remotes: add one with git remote add"), ui).into_any_element()
-        } else if let Some(error) = &item.error {
-            note(error.clone(), ui)
-                .text_color(ui.error)
-                .into_any_element()
-        } else if item.commits.is_empty() && item.exists {
-            note(tr("Nothing to push"), ui).into_any_element()
-        } else if item.commits.is_empty() {
-            note(tr("A new branch without commits of its own"), ui).into_any_element()
-        } else {
-            let now = now_seconds();
-            div()
-                .flex()
-                .flex_col()
-                .children(item.commits.iter().enumerate().map(|(at, commit)| {
-                    let selected = self.selected == Some((slot, at));
-                    div()
-                        .id(("push-commit", slot * 10_000 + at))
-                        .h(px(ROW_HEIGHT))
-                        .mx_1()
-                        .px_2()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .rounded(px(RADIUS_SM))
-                        .cursor_pointer()
-                        .when(selected, |row| row.bg(ui.list_selected))
-                        .when(!selected, |row| row.hover(move |style| style.bg(ui.hover)))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            this.selected = Some((slot, at));
-                            this.load_files(cx);
-                            cx.notify();
-                        }))
-                        .child(div().flex_none().size(px(7.)).rounded(px(4.)).bg(ui.accent))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .child(commit.summary.clone()),
-                        )
-                        .child(
-                            div()
-                                .flex_none()
-                                .font_family(theme::code_font())
-                                .text_size(px(theme::TEXT_SM))
-                                .text_color(ui.dim)
-                                .child(commit.short.clone()),
-                        )
-                        .child(
-                            div()
-                                .flex_none()
-                                .text_size(px(theme::TEXT_SM))
-                                .text_color(ui.dim)
-                                .child(format!("{}, {}", commit.author, age(now, commit.time))),
-                        )
-                }))
-                .into_any_element()
-        };
-        // Read, the commits fade in and the dialog grows to them instead of jumping.
-        let body = flux_base::motion::Appear::fade().apply(
-            ("push-body-state", state),
-            div().flex().flex_col().child(body),
-        );
-        div()
-            .flex()
-            .flex_col()
-            .pb_2()
-            .child(head)
-            .child(flux_base::motion::glide_height(("push-body", slot), body))
-    }
-
-    fn render_files(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let ui = Theme::ui(cx);
-        let commit = self
-            .selected
-            .and_then(|(slot, at)| self.repos.get(slot)?.commits.get(at));
-        let files = commit.and_then(|commit| self.files.get(&commit.oid));
-        let content: gpui::AnyElement = match (commit, files) {
-            (None, _) => note(tr("Select a commit to see its files"), ui).into_any_element(),
-            (Some(_), None) => note(tr("Reading…"), ui).into_any_element(),
-            (Some(_), Some(files)) => div()
-                .flex()
-                .flex_col()
-                .children(files.iter().map(|(status, path)| {
-                    let (dir, name) = match path.rsplit_once('/') {
-                        Some((dir, name)) => (Some(dir.to_string()), name.to_string()),
-                        None => (None, path.clone()),
-                    };
-                    div()
-                        .h(px(ROW_HEIGHT - 2.))
-                        .px_3()
-                        .flex()
-                        .items_center()
-                        .gap_1p5()
-                        .whitespace_nowrap()
-                        .child(file_icon(&name, &ui).render().size(px(14.)))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .text_color(git::status_color(*status, &ui))
-                                .when(*status == FileStatus::Deleted, |name| name.line_through())
-                                .child(name),
-                        )
-                        .children(dir.map(|dir| {
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .text_size(px(theme::TEXT_SM))
-                                .text_color(ui.dim)
-                                .child(dir)
-                        }))
-                }))
-                .into_any_element(),
-        };
-        div()
-            .id("push-files")
-            .flex_none()
-            .w(px(FILES_WIDTH))
-            .h_full()
-            .border_l_1()
-            .border_color(ui.divider)
-            .pt_2()
-            .overflow_y_scroll()
-            .child(content)
+    /// There is something for the push; `tags` — tags alone will do.
+    pub(in crate::ui::push) fn can_push(&self, tags: bool, cx: &App) -> bool {
+        self.repos.iter().any(|item| item.goes(tags, cx))
     }
 }
 
@@ -636,128 +366,44 @@ impl Focusable for PushDialog {
     }
 }
 
-impl Render for PushDialog {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let ui = Theme::ui(cx);
-        let can_push = self.can_push(cx);
-        let repos: Vec<_> = (0..self.repos.len())
-            .map(|slot| self.render_repo(slot, cx).into_any_element())
-            .collect();
-        let push_keys = ui::shortcut_for(&Confirm, cx);
-        ui::popover(ui)
-            .key_context("PushDialog")
-            .track_focus(&self.focus_handle)
-            .on_action(cx.listener(|this, _: &Confirm, window, cx| this.push(false, window, cx)))
-            .on_action(cx.listener(|_, _: &Dismiss, _, cx| cx.emit(DismissEvent)))
-            .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.move_selection(1, cx)))
-            .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| this.move_selection(-1, cx)))
-            .w(px(WIDTH))
-            .h(px(ui::dialog_height(HEIGHT, window)))
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .flex_none()
-                    .h(px(44.))
-                    .px_4()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .border_b_1()
-                    .border_color(ui.divider)
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(icon(IconName::Push, ui.text_muted).size(px(15.)))
-                            .child(tr("Push Commits")),
-                    )
-                    .child(
-                        ui::icon_button("push-close", IconName::Close, ui)
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(DismissEvent))),
-                    ),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .child(
-                        div()
-                            .id("push-commits")
-                            .flex_1()
-                            .min_w_0()
-                            .h_full()
-                            .pt_2()
-                            .overflow_y_scroll()
-                            .children(repos),
-                    )
-                    .child(self.render_files(cx)),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .h(px(52.))
-                    .px_4()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .border_t_1()
-                    .border_color(ui.divider)
-                    .child(
-                        div()
-                            .id("push-tags")
-                            .flex()
-                            .items_center()
-                            .gap_1p5()
-                            .cursor_pointer()
-                            .text_size(px(theme::TEXT_SM))
-                            .text_color(ui.text_muted)
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                                this.tags = !this.tags;
-                                cx.notify();
-                            }))
-                            .child(ui::checkbox(
-                                "push-tags-check",
-                                if self.tags {
-                                    CheckState::Checked
-                                } else {
-                                    CheckState::Unchecked
-                                },
-                                ui,
-                            ))
-                            .child(tr("Push tags")),
-                    )
-                    .child(div().flex_1())
-                    .child(
-                        ui::text_button("push-cancel", tr("Cancel"), false, ui)
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(DismissEvent))),
-                    )
-                    .child(
-                        ui::available(
-                            ui::text_button("push-force", tr("Force Push…"), true, ui),
-                            can_push,
-                        )
-                        .when(can_push, |button| {
-                            button.on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                                this.push(true, window, cx)
-                            }))
-                        }),
-                    )
-                    .child(
-                        ui::available(
-                            ui::primary_button("push-button", tr("Push"), can_push, ui),
-                            can_push,
-                        )
-                        .tooltip(ui::tooltip(tr("Push"), push_keys))
-                        .when(can_push, |button| {
-                            button.on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                                this.push(false, window, cx)
-                            }))
-                        }),
-                    ),
-            )
-    }
+/// What the dialog offers: the current branch of every repository, or the one branch asked for.
+fn outgoing_branches(store: &GitStore, only: Option<&(usize, String)>) -> Vec<Pushed> {
+    let pushed = |(index, entry): (usize, &GitRepo)| {
+        let status = &entry.status.branch;
+        let (branch, upstream, local_rev) = match only {
+            None => (
+                status.head.clone(),
+                status.upstream.clone(),
+                "HEAD".to_string(),
+            ),
+            Some((repo, _)) if *repo != index => return None,
+            Some((_, branch)) if status.head.as_ref() == Some(branch) => (
+                Some(branch.clone()),
+                status.upstream.clone(),
+                "HEAD".to_string(),
+            ),
+            Some((_, branch)) => {
+                let refs = store.refs(index);
+                let upstream = refs.local(branch).and_then(|local| local.upstream.clone());
+                (
+                    Some(branch.clone()),
+                    upstream,
+                    format!("refs/heads/{branch}"),
+                )
+            }
+        };
+        Some(Pushed {
+            index,
+            repo: entry.repo.clone(),
+            branch,
+            upstream,
+            local_rev,
+        })
+    };
+    store
+        .repos()
+        .iter()
+        .enumerate()
+        .filter_map(pushed)
+        .collect()
 }

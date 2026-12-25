@@ -5,6 +5,7 @@
 mod actions;
 mod agent_actions;
 mod agent_tools;
+mod areas;
 mod bottom_island;
 mod chat_console;
 mod chat_mentions;
@@ -13,9 +14,11 @@ mod chats;
 mod chrome;
 mod close;
 mod editor_actions;
+mod frame;
 mod git_actions;
 mod git_dialogs;
 mod git_tabs;
+mod home;
 mod islands;
 mod left_island;
 mod lsp;
@@ -23,10 +26,14 @@ mod lsp_edits;
 mod lsp_navigation;
 mod main_island;
 mod media;
+mod merge_window;
 mod modals;
+mod new_project;
 mod open;
+mod path_bar;
 mod plugin_agent_sessions;
 mod plugin_calls;
+mod plugin_chats;
 mod plugin_dialog;
 mod plugin_editor;
 mod plugin_form;
@@ -39,6 +46,7 @@ mod plugin_review;
 mod plugin_tasks;
 mod plugin_terminals;
 mod plugin_updates;
+mod problems;
 mod state;
 mod subagent_tools;
 mod subagent_worktrees;
@@ -58,6 +66,7 @@ mod enums {
 mod structs {
     pub(super) mod commit_panel_handle;
     pub(super) mod git_window_handle;
+    pub(super) mod home;
     pub(super) mod layout_key;
     pub(super) mod left_island;
     pub(super) mod modal;
@@ -69,14 +78,15 @@ mod structs {
 }
 
 use std::collections::HashMap;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use flux_core::Document;
 use flux_platform::paths::tilde;
 use gpui::{
-    Action, App, Context, Entity, FocusHandle, Focusable, KeyBinding, Render, ScrollHandle,
-    SharedString, Subscription, Window, actions, div, prelude::*, px,
+    Action, App, Context, Entity, FocusHandle, Focusable, KeyBinding, Render, SharedString,
+    Subscription, Window, actions, div, prelude::*, px,
 };
 
 use crate::agents::AgentStore;
@@ -88,11 +98,11 @@ use crate::base::notification_center::NotificationCenter;
 use crate::base::notifications;
 use crate::base::tab_strip::{NextTab, PrevTab};
 use crate::base::theme::{self, Theme};
+use crate::editor::api::DiagnosticsChanged;
 use crate::editor::diff_view::DiffView;
 use crate::editor::find_bar::FindBar;
 use crate::editor::lsp::LspStore;
 use crate::editor::{self, Editor};
-use crate::frame::launchpad;
 use crate::frame::notifications_panel::NotificationsPanel;
 use crate::git::{GitEvent, GitStore};
 use crate::i18n::{tr, trf};
@@ -104,6 +114,7 @@ use crate::terminal::{TerminalGroup, TerminalPanel};
 
 pub use crate::editor::api::Location;
 pub use actions::{ActivateTab, OpenProject};
+use areas::{AreaViews, TabArea, TabAreas, TabDrop};
 #[cfg(doc)]
 pub(crate) use enums::modal_kind::ModalKind;
 use enums::processes::Processes;
@@ -113,6 +124,7 @@ pub(crate) use lsp::init_lsp_settings;
 pub(crate) use plugin_host::init_plugin_host;
 use structs::commit_panel_handle::CommitPanelHandle;
 use structs::git_window_handle::GitWindowHandle;
+use structs::home::Home;
 use structs::layout_key::LayoutKey;
 use structs::left_island::LeftIsland;
 use structs::modal::Modal;
@@ -121,8 +133,8 @@ use structs::open_reply::OpenReply;
 use structs::tree_panel::TreePanel;
 pub use structs::workspace::Workspace;
 use tab_face::{
-    close_button, insertion_index, label, moved_index, status_text, tab_details, tab_face,
-    tab_shell, terminal_details,
+    insertion_index, label, moved_index, plugin_tab_icon, status_text, tab_details, tab_face,
+    tab_name, tab_shell, terminal_details,
 };
 use tabs::{Tab, TabItem, TabMenu};
 use windows::{
@@ -144,6 +156,7 @@ const OPERATION_ACTIONS: &[&str] = &[
     "git::ContinueRepoOperation",
     "git::AbortRepoOperation",
     "git::SkipRepoCommit",
+    "git::DropEmptiedCommit",
 ];
 /// How long a status bar message stays while a terminal tab is active (an editor keeps its own until
 /// the next edit).
@@ -160,11 +173,18 @@ actions!(
         LastTab,
         /// Windows: the title bar's menu (`Alt+\`), the menu bar's menus (part 10.9).
         ShowMainMenu,
+        /// The start page over the window, or back to what it covers.
+        ShowHome,
+        /// "Start a New Project": the form with the project's name, folder and preset.
+        NewProject,
+        /// The light theme of the pair for the dark one, or back.
+        ToggleAppearance,
     ]
 );
 
 pub fn init(cx: &mut App) {
     bind_keys(cx);
+    editor::problems::init(cx);
     editor_actions::install_highlighter_provider(cx);
     media::install_viewer_host(cx);
     cx.on_action(quit);
@@ -190,6 +210,7 @@ fn bind_keys(cx: &mut App) {
         [
             KeyBinding::new("cmd-o", Open, context),
             KeyBinding::new("cmd-n", NewFile, context),
+            KeyBinding::new("alt-n", crate::agents::NewSession, context),
             KeyBinding::new("cmd-w", CloseTab, context),
             KeyBinding::new("cmd-shift-w", CloseWindow, context),
             KeyBinding::new("cmd-q", Quit, context),
@@ -249,12 +270,11 @@ impl Workspace {
         let bottom_height = ui::BottomIslandHeight::new();
         let terminal_panel =
             cx.new(|cx| TerminalPanel::new(root.clone(), bottom_height.clone(), window, cx));
+        let problems = Self::build_problems(root.clone(), &lsp, &bottom_height, window, cx);
         let notification_center = cx.new(NotificationCenter::new);
         // The width of the right island: its tool windows share one cell (`ui::RightIslandWidth`).
         let right_width = ui::RightIslandWidth::new();
-        let notifications_panel = cx.new(|cx| {
-            NotificationsPanel::new(notification_center.clone(), right_width.clone(), cx)
-        });
+        let notifications_panel = cx.new(|cx| NotificationsPanel::new(&notification_center, cx));
         let claude = cx.new(|cx| AgentStore::new(root.clone(), cx));
         let claude_console = cx.new(|cx| AgentConsole::new(claude.clone(), window, cx));
         let plugins = cx.new(|cx| PluginStore::new(root.clone(), right_width.clone(), cx));
@@ -268,15 +288,9 @@ impl Workspace {
             tree.panel
                 .update(cx, |panel, _| panel.set_plugins(plugins.clone()));
         }
-        // The panels open and close on their own (Esc, ×); when they do, the window layout changes
-        // too.
         // A theme that follows macOS changes with it (Settings → Appearance → Sync with OS).
         crate::base::theme::system_appearance_changed(cx);
-        // Updates of the installed plugins, once the plugins are found (stage 8.3).
-        let this = cx.weak_entity();
-        cx.defer(move |cx| {
-            this.update(cx, plugin_updates::check_on_start).ok();
-        });
+        plugin_updates::check_on_start(cx);
         let mut subscriptions = Self::window_subscriptions(window, cx);
         subscriptions.extend(Self::search_subscriptions(
             &find_bar,
@@ -301,20 +315,17 @@ impl Workspace {
         if let Some(flows) = crate::flows::service::global(cx) {
             subscriptions.push(cx.observe(&flows, |_, _, cx| cx.notify()));
         }
-        let recent = match &root {
-            Some(root) => record_recent(root, cx),
-            None => recent::load(),
-        };
-        let tab_scroll = ScrollHandle::new();
+        let recent = root
+            .as_ref()
+            .map_or_else(recent::load, |root| record_recent(root, cx));
         let mut workspace = Self {
             root,
             tabs: Vec::new(),
             active: 0,
+            areas: TabAreas::default(),
             focus_handle,
-            tab_strip: crate::base::tab_strip::TabStrip::new(tab_scroll.clone()),
+            tab_strip: AreaViews::new(),
             fade_in: None,
-            tab_scroll,
-            start_drawn: false,
             closing: false,
             loading: 0,
             notice: None,
@@ -335,6 +346,8 @@ impl Workspace {
             revealed: None,
             git,
             _git_subscription: git_subscription,
+            last_left: None,
+            strips: Default::default(),
             left_width,
             left_resizing: false,
             commit_panel: None,
@@ -346,6 +359,8 @@ impl Workspace {
             bottom_height,
             git_window: None,
             git_open: false,
+            problems,
+            problems_open: false,
             notification_center,
             right_tool: None,
             right_width,
@@ -358,6 +373,7 @@ impl Workspace {
             journal_open: false,
             plugins,
             flows_open: false,
+            home: Home::default(),
             flows_transition: None,
             flows_view: None,
             claude,
@@ -412,6 +428,7 @@ impl Workspace {
     /// A new project root (cmd-o with a directory).
     fn set_root(&mut self, root: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let root = flux_platform::path_style::canonicalize(&root).unwrap_or(root);
+        self.leave_home(window, cx);
         self.claude
             .update(cx, |store, cx| store.set_root(Some(root.clone()), cx));
         self.project_search
@@ -454,6 +471,7 @@ impl Workspace {
             self.lsp.update(cx, |store, cx| store.register(&editor, cx));
             self.git.update(cx, |store, cx| store.register(&editor, cx));
         }
+        self.reset_problems(cx);
         self.reveal_active(cx);
         cx.notify();
     }
@@ -465,7 +483,7 @@ impl Workspace {
         cx.observe(&lsp, |_, _, cx| cx.notify()).detach();
         cx.subscribe(&lsp, |this, _, event, cx| match event {
             crate::editor::lsp::LspEvent::Notify(notification) => {
-                this.notify(notification.clone(), cx)
+                this.on_server_notice(notification.clone(), cx)
             }
             // A project problem of a server is over (part 10.5): its card goes.
             crate::editor::lsp::LspEvent::Resolved { server } => {
@@ -479,6 +497,10 @@ impl Workspace {
             crate::editor::lsp::LspEvent::ApplyEdit { server, request } => {
                 lsp_edits::apply_server_edit(this, server.clone(), request.clone(), cx)
             }
+        })
+        .detach();
+        cx.subscribe(&lsp, |this, _, event: &DiagnosticsChanged, cx| {
+            this.closed_files_checked(&event.0, cx)
         })
         .detach();
         lsp
@@ -521,7 +543,7 @@ impl Workspace {
             GitEvent::Message(message) => self.show_message(message.clone(), cx),
             GitEvent::Notify(notification) => self.notify(notification.clone(), cx),
             GitEvent::WorkTreeChanged(repo) => self.work_tree_changed(*repo, window, cx),
-            GitEvent::ShowConflicts => self.show_conflicts_dialog(window, cx),
+            GitEvent::ShowConflicts => self.show_conflicts_dialog(None, window, cx),
         }
     }
 
@@ -594,7 +616,6 @@ impl Workspace {
             Some(
                 TabItem::Terminal(_)
                 | TabItem::Diff(_)
-                | TabItem::Merge(_)
                 | TabItem::Log(_)
                 | TabItem::Agent(_)
                 | TabItem::Image(_)
@@ -659,71 +680,37 @@ impl Render for Workspace {
             .flex_col()
             .bg(ui.frame)
             .text_color(ui.foreground)
-            .font_family(theme::UI_FONT)
+            .font_family(theme::ui_font())
             .text_size(px(theme::TEXT_MD));
         let root = self.register_actions(root, claude_chat, cx);
-        // The window frame: the title bar, the launchpad and the islands (the tree on the left; on
-        // the right, the tabs, the find bar, and the text, a terminal tab, or the start screen; under
-        // them, the terminal panel), the status bar. On top: project search and overlay windows.
         if self.tab_drop.is_some() && !cx.has_active_drag() {
             self.tab_drop = None;
         }
         // The look of the window (part 10.4), as `IslandLook` has it.
         let look = IslandLook::new(ui, cx);
-        let IslandLook {
-            flat, gap, line, ..
-        } = look;
-        let main = self.render_main_island(look, window, cx);
-        // The islands of tool windows glide open and closed (`IslandGlide`, `island_slot`); their
-        // sizes across the window are their tools' and their borders.
-        let tree = self.render_left_island(look, window, cx);
-        let bottom = self.render_bottom_island(look, window, cx);
-        let main = div()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .flex()
-            .flex_col()
-            .gap(px(gap))
-            .child(main)
-            .children(bottom);
-        let right = self.render_right_island(look, window, cx);
+        // The start page over the whole window, or the window's frame with what is open in it. On
+        // top: the cards, the journal, project search and overlay windows.
+        let page = if self.home_shown() {
+            self.render_home(window, cx).into_any_element()
+        } else {
+            self.render_frame(look, window, cx).into_any_element()
+        };
         // The cards in the corner, unless the journal is in sight (then they go there).
         let cards = (!self.journal_open)
             .then(|| notifications::overlay(self.notification_center.read(cx).cards(), cx))
             .flatten();
-        let journal = self.render_journal(look, cx);
-        let (workspace_islands, flows_island) = self.render_layers(tree, main, right, look, window);
-        // On the left, the launchpad (the tool strip) on the frame, followed by the islands. Flat:
-        // no glow, and lines under the title bar and over the status bar.
-        root.when(!flat, |root| root.child(ui::frame_glow(ui)))
-            .child(self.render_title_bar(window, cx))
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .pl(px(if flat { 0. } else { 2. }))
-                    .pr(px(gap))
-                    .flex()
-                    .flex_row()
-                    .gap(px(gap))
-                    .when(flat, |row| row.border_y_1().border_color(line))
-                    .child(launchpad::render(self, cx))
-                    .child(
-                        div()
-                            .relative()
-                            .flex_1()
-                            .min_w_0()
-                            .min_h_0()
-                            .children(workspace_islands)
-                            .children(flows_island),
-                    ),
-            )
-            .child(self.render_status_row(window, cx))
+        // The settings window covers their corner, and what is done in it is told by them.
+        let (cards, over_settings) = match crate::frame::settings_view::is_open(self) {
+            true => (None, cards),
+            false => (cards, None),
+        };
+        let journal = self.render_journal(ui, cx);
+        root.child(page)
             .children(cards)
             .children(journal)
             .children(self.render_project_search(cx))
             .children(self.render_modal(window, cx))
+            .children(over_settings)
             .child(crate::base::context_menu::ContextMenu::slot(
                 "tab-menu",
                 self.tab_menu
@@ -768,12 +755,21 @@ fn read_document(path: PathBuf) -> Result<Document, OpenError> {
     // working trees are canonical) recognizes it.
     let path = canonical(&path);
     if path.is_dir() {
-        let reason = "is a directory".into();
-        return Err(OpenError { path, reason });
+        let reason = "This is a folder.".into();
+        return Err(OpenError {
+            path,
+            reason,
+            binary: false,
+        });
     }
     Document::open(&path).map_err(|err| OpenError {
         path,
-        reason: err.to_string(),
+        reason: match err.kind() {
+            io::ErrorKind::InvalidData => "The file isn’t text.".into(),
+            io::ErrorKind::PermissionDenied => "You have no rights to read the file.".into(),
+            _ => err.to_string(),
+        },
+        binary: err.kind() == io::ErrorKind::InvalidData,
     })
 }
 

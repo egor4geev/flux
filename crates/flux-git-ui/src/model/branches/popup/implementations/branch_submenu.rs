@@ -1,170 +1,236 @@
 //! The items of a branch's submenu.
 
+use std::fmt::Display;
+
 use flux_git::RefKind;
 use gpui::Action;
 
 use crate as git;
 use crate::model::branches::popup::{BranchRow, SubItem};
-use flux_base::i18n::{tr, trf};
+use flux_base::i18n::trf;
 
 // --- A branch's actions ---
 
 /// The actions of a branch or a tag, in JetBrains' order (`None` — a separator). `current` is the
 /// current branch's name, or the short hash of a detached HEAD.
 pub(crate) fn submenu_items(branch: &BranchRow, current: &str) -> Vec<Option<SubItem>> {
-    let repo = branch.repo;
-    let name = branch.name.clone();
-    let item = |label: String, action: Box<dyn Action>| Some(SubItem { label, action });
-    let checkout = item(
-        tr("Checkout").into(),
-        Box::new(git::CheckoutRef {
-            repo,
-            name: name.clone(),
-            kind: branch.kind,
-        }),
-    );
-    let new_branch = item(
-        trf("New Branch from '{0}'…", &[&name]),
-        Box::new(git::NewBranchFrom {
-            repo,
-            start: name.clone(),
-        }),
-    );
-    let checkout_rebase = item(
-        trf("Checkout and Rebase onto '{0}'", &[&current]),
-        Box::new(git::CheckoutAndRebase {
-            repo,
-            branch: name.clone(),
-            onto: current.to_string(),
-        }),
-    );
-    let compare = item(
-        trf("Compare with '{0}'", &[&current]),
-        Box::new(git::CompareWithCurrent {
-            repo,
-            name: name.clone(),
-        }),
-    );
-    let diff = item(
-        tr("Show Diff with Working Tree").into(),
-        Box::new(git::DiffWithWorkingTree {
-            repo,
-            name: name.clone(),
-        }),
-    );
-    let rebase = item(
-        trf("Rebase '{0}' onto '{1}'", &[&current, &name]),
-        Box::new(git::RebaseOnto {
-            repo,
-            onto: name.clone(),
-        }),
-    );
-    let merge = item(
-        trf("Merge '{0}' into '{1}'", &[&name, &current]),
-        Box::new(git::MergeRef {
-            repo,
-            name: name.clone(),
-        }),
-    );
-    let update = branch.upstream.is_some().then(|| {
-        item(
-            tr("Update").into(),
-            Box::new(git::UpdateBranch {
-                repo,
-                name: name.clone(),
-            }),
-        )
-    });
-    let push = item(
-        tr("Push…").into(),
-        Box::new(git::PushBranch {
-            repo,
-            name: name.clone(),
-        }),
-    );
-    let rename = item(
-        tr("Rename…").into(),
-        Box::new(git::RenameBranch {
-            repo,
-            name: name.clone(),
-        }),
-    );
-    let delete = item(
-        tr("Delete").into(),
-        Box::new(git::DeleteRef {
-            repo,
-            name: name.clone(),
-            kind: branch.kind,
-        }),
-    );
     let mut items = Vec::new();
     match branch.kind {
         RefKind::Local if branch.current => {
-            items.push(new_branch);
-            items.push(None);
-            items.extend(update);
-            items.push(push);
-            items.push(None);
-            items.push(rename);
+            items.extend([new_branch(branch), None]);
+            items.extend(update(branch));
+            items.extend([push(branch), None, rename(branch)]);
         }
         RefKind::Local => {
-            items.extend([
-                checkout,
-                new_branch,
-                checkout_rebase,
-                None,
-                compare,
-                diff,
-                None,
-            ]);
-            items.extend([rebase, merge, None]);
-            items.extend(update);
-            items.extend([push, None, rename, delete]);
+            items.extend([checkout(branch), new_branch(branch)]);
+            items.extend([checkout_and_rebase(branch, current), None]);
+            items.extend(comparing(branch, current));
+            items.extend([None, rebase(branch, current), merge(branch, current), None]);
+            items.extend(update(branch));
+            items.extend([push(branch), None, rename(branch), delete(branch)]);
         }
         RefKind::Remote => {
-            let pull = |rebase: bool, label: String| {
-                item(
-                    label,
-                    Box::new(git::PullRef {
-                        repo,
-                        name: name.clone(),
-                        rebase,
-                    }),
-                )
-            };
-            items.extend([
-                checkout,
-                new_branch,
-                checkout_rebase,
-                None,
-                compare,
-                diff,
-                None,
-            ]);
-            items.extend([
-                rebase,
-                merge,
-                pull(true, trf("Pull into '{0}' Using Rebase", &[&current])),
-                pull(false, trf("Pull into '{0}' Using Merge", &[&current])),
-                None,
-                delete,
-            ]);
+            items.extend([checkout(branch), new_branch(branch)]);
+            items.extend([checkout_and_rebase(branch, current), None]);
+            items.extend(comparing(branch, current));
+            items.extend([None, rebase(branch, current), merge(branch, current)]);
+            items.extend([pull(branch, current, true), pull(branch, current, false)]);
+            items.extend([None, delete(branch)]);
         }
         RefKind::Tag => {
-            items.extend([checkout, new_branch, None, compare, diff, None, merge, None]);
-            items.push(delete);
+            items.extend([checkout(branch), new_branch(branch), None]);
+            items.extend(comparing(branch, current));
+            items.extend([None, merge(branch, current), None, delete(branch)]);
         }
     }
-    // No separator twice, first or last (an item that didn't apply leaves two side by side).
-    let mut cleaned: Vec<Option<SubItem>> = Vec::new();
+    tidy(items)
+}
+
+/// No separator twice, first or last (an item that didn't apply leaves two side by side).
+fn tidy(items: Vec<Option<SubItem>>) -> Vec<Option<SubItem>> {
+    let mut tidy: Vec<Option<SubItem>> = Vec::new();
     for item in items {
-        if item.is_none() && cleaned.last().is_none_or(Option::is_none) {
+        if item.is_none() && tidy.last().is_none_or(Option::is_none) {
             continue;
         }
-        cleaned.push(item);
+        tidy.push(item);
     }
-    while cleaned.last().is_some_and(Option::is_none) {
-        cleaned.pop();
+    while tidy.last().is_some_and(Option::is_none) {
+        tidy.pop();
     }
-    cleaned
+    tidy
+}
+
+/// The longest name an item shows whole.
+const LONGEST_NAME: usize = 34;
+
+/// A name with its middle left out when it is long: its prefix and its end tell branches apart.
+fn shown(name: &str) -> String {
+    let chars: Vec<char> = name.chars().collect();
+    if chars.len() <= LONGEST_NAME {
+        return name.to_string();
+    }
+    let kept = LONGEST_NAME - 1;
+    let start: String = chars[..kept.div_ceil(2)].iter().collect();
+    let end: String = chars[chars.len() - kept / 2..].iter().collect();
+    format!("{start}…{end}")
+}
+
+fn item(label: &'static str, action: impl Action) -> Option<SubItem> {
+    named(label, &[], action)
+}
+
+/// An item with branches' names in its label (`{0}`, `{1}`).
+fn named(label: &'static str, names: &[&str], action: impl Action) -> Option<SubItem> {
+    let text = |name: fn(&str) -> String| {
+        let names: Vec<String> = names.iter().map(|each| name(each)).collect();
+        let names: Vec<&dyn Display> = names.iter().map(|name| name as &dyn Display).collect();
+        trf(label, &names)
+    };
+    let (label, whole) = (text(shown), text(str::to_string));
+    Some(SubItem {
+        whole: (whole != label).then_some(whole),
+        label,
+        action: Box::new(action),
+        danger: false,
+    })
+}
+
+fn checkout(branch: &BranchRow) -> Option<SubItem> {
+    item(
+        "Checkout",
+        git::CheckoutRef {
+            repo: branch.repo,
+            name: branch.name.clone(),
+            kind: branch.kind,
+        },
+    )
+}
+
+fn new_branch(branch: &BranchRow) -> Option<SubItem> {
+    named(
+        "New Branch from '{0}'…",
+        &[&branch.name],
+        git::NewBranchFrom {
+            repo: branch.repo,
+            start: branch.name.clone(),
+        },
+    )
+}
+
+fn checkout_and_rebase(branch: &BranchRow, current: &str) -> Option<SubItem> {
+    named(
+        "Checkout and Rebase onto '{0}'",
+        &[current],
+        git::CheckoutAndRebase {
+            repo: branch.repo,
+            branch: branch.name.clone(),
+            onto: current.to_string(),
+        },
+    )
+}
+
+/// With the current branch, with the working tree.
+fn comparing(branch: &BranchRow, current: &str) -> [Option<SubItem>; 2] {
+    let (repo, name) = (branch.repo, branch.name.clone());
+    [
+        named(
+            "Compare with '{0}'",
+            &[current],
+            git::CompareWithCurrent {
+                repo,
+                name: name.clone(),
+            },
+        ),
+        item(
+            "Show Diff with Working Tree",
+            git::DiffWithWorkingTree { repo, name },
+        ),
+    ]
+}
+
+fn rebase(branch: &BranchRow, current: &str) -> Option<SubItem> {
+    named(
+        "Rebase '{0}' onto '{1}'",
+        &[current, &branch.name],
+        git::RebaseOnto {
+            repo: branch.repo,
+            onto: branch.name.clone(),
+        },
+    )
+}
+
+fn merge(branch: &BranchRow, current: &str) -> Option<SubItem> {
+    named(
+        "Merge '{0}' into '{1}'",
+        &[&branch.name, current],
+        git::MergeRef {
+            repo: branch.repo,
+            name: branch.name.clone(),
+        },
+    )
+}
+
+fn pull(branch: &BranchRow, current: &str, rebase: bool) -> Option<SubItem> {
+    let label = if rebase {
+        "Pull into '{0}' Using Rebase"
+    } else {
+        "Pull into '{0}' Using Merge"
+    };
+    named(
+        label,
+        &[current],
+        git::PullRef {
+            repo: branch.repo,
+            name: branch.name.clone(),
+            rebase,
+        },
+    )
+}
+
+/// Only a branch that follows another one is updated: nothing for the rest.
+fn update(branch: &BranchRow) -> Option<Option<SubItem>> {
+    branch.upstream.as_ref()?;
+    Some(item(
+        "Update",
+        git::UpdateBranch {
+            repo: branch.repo,
+            name: branch.name.clone(),
+        },
+    ))
+}
+
+fn push(branch: &BranchRow) -> Option<SubItem> {
+    item(
+        "Push…",
+        git::PushBranch {
+            repo: branch.repo,
+            name: branch.name.clone(),
+        },
+    )
+}
+
+fn rename(branch: &BranchRow) -> Option<SubItem> {
+    item(
+        "Rename…",
+        git::RenameBranch {
+            repo: branch.repo,
+            name: branch.name.clone(),
+        },
+    )
+}
+
+fn delete(branch: &BranchRow) -> Option<SubItem> {
+    let delete = item(
+        "Delete",
+        git::DeleteRef {
+            repo: branch.repo,
+            name: branch.name.clone(),
+            kind: branch.kind,
+        },
+    );
+    delete.map(|item| SubItem {
+        danger: true,
+        ..item
+    })
 }

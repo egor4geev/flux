@@ -14,13 +14,11 @@ pub(in crate::ui::blame) struct Annotations {
     /// The file, relative to the working tree.
     pub(in crate::ui::blame) relative: String,
     pub(in crate::ui::blame) commits: Arc<Vec<BlameCommit>>,
-    /// Per commit: its label (date, author) and its shade, 0 (the oldest) to 1 (the newest).
+    /// Per commit: its label (the day, the surname) and its share of the accent, the more the newer it is.
     pub(in crate::ui::blame) labels: Vec<(SharedString, SharedString)>,
-    pub(in crate::ui::blame) shades: Vec<f32>,
+    pub(in crate::ui::blame) heat: Vec<f32>,
     /// The commit of each line of the text; `None` — not committed yet.
     pub(in crate::ui::blame) lines: Vec<Option<usize>>,
-    /// The longest author label, in characters (the column's width).
-    pub(in crate::ui::blame) author_chars: usize,
     pub(in crate::ui::blame) loaded: bool,
     /// When the first annotations came: their labels and shades fade in ([`motion::FADE`]).
     ///

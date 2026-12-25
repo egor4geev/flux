@@ -7,31 +7,19 @@ use flux_plugin::api::events::UiEvent;
 use flux_plugin::api::ui::{MessagePart, VideoKind};
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, Bounds, ClickEvent, Context, MouseButton, MouseDownEvent, MouseMoveEvent, Window,
-    canvas, div, fill, point, px, relative, size,
+    AnyElement, Bounds, Context, MouseButton, MouseDownEvent, MouseMoveEvent, Window, canvas, div,
+    fill, point, px, size,
 };
 
-use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, Theme};
 use crate::i18n::tr;
 use crate::media::image_memory::Tally;
-use crate::media::image_popup::{MediaItem, VideoItem};
-use crate::media::image_view::ImageSource;
 use crate::media::now_playing;
 use crate::model::conversation::media::{
-    VOLUME_KNOB, Video, Voice, clock, knob_at, next_speed, short_error, sound_parts, step_in, who,
+    VOLUME_KNOB, Video, Voice, knob_at, next_speed, short_error, sound_parts, step_in, who,
 };
-use crate::ui::conversation::media::{
-    NowPlaying, WaitingViewer, pause_glyph, play_glyph, set_now_playing, speed_pill,
-};
+use crate::ui::conversation::media::{NowPlaying, set_now_playing};
 use crate::ui::conversation::view::Conversation;
-
-/// The playing bar over the feed, its buttons and its line of progress.
-const BAR_HEIGHT: f32 = 36.;
-
-const BAR_BUTTON: f32 = 26.;
-
-const BAR_LINE: f32 = 2.;
 
 /// The volume's slider under its icon.
 const VOLUME_WIDTH: f32 = 120.;
@@ -178,7 +166,7 @@ impl Conversation {
     }
 
     /// The bar's speed: 1× → 1.5× → 2× → 1×, for every voice and round message from now on.
-    fn cycle_speed(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn cycle_speed(&mut self, cx: &mut Context<Self>) {
         let next = next_speed(now_playing::speed(cx));
         now_playing::set_speed(next, cx);
         if let Some(voice) = &self.media.voice {
@@ -221,7 +209,7 @@ impl Conversation {
     }
 
     /// ⏮ / ⏭ of the bar: the voice or round message before or after the one that plays.
-    fn skip_sound(&mut self, forward: bool, cx: &mut Context<Self>) {
+    pub(super) fn skip_sound(&mut self, forward: bool, cx: &mut Context<Self>) {
         let Some(now) = self.now_playing() else {
             return;
         };
@@ -373,6 +361,14 @@ impl Conversation {
         cx.notify();
     }
 
+    /// The viewer's video takes the sound: a voice message pauses, a round one is muted.
+    pub(in crate::ui::conversation) fn give_sound_away(&mut self, cx: &mut Context<Self>) {
+        if let Some(voice) = &self.media.voice {
+            voice.player.pause();
+        }
+        self.quiet_round(cx);
+    }
+
     /// The round message with sound goes back to its small muted loop.
     fn quiet_round(&mut self, cx: &mut Context<Self>) {
         if let Some((message, part)) = self.media.loud.take() {
@@ -382,80 +378,6 @@ impl Conversation {
             self.media.loud_paused = false;
             cx.notify();
         }
-    }
-
-    /// Opens the media viewer on a video or a GIF among the feed's pictures and videos; one not
-    /// downloaded opens at once on its poster with a spinner, the plugin downloads it, and the
-    /// viewer plays it when it comes ([`Self::media_put`]).
-    fn open_media_viewer(
-        &mut self,
-        message: &str,
-        part: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let mut items = Vec::new();
-        let mut clicked = None;
-        for id in &self.order {
-            for (index, found) in self.messages[id].parts.iter().enumerate() {
-                let this = id == message && index == part;
-                let item = match found {
-                    MessagePart::Image(spec) if !spec.play => {
-                        let full = self.allowed_path(spec.full.as_ref(), cx);
-                        let path = self.allowed_path(spec.path.as_ref(), cx);
-                        match full.or(path) {
-                            Some(path) => MediaItem::Picture(ImageSource::File(path)),
-                            None => continue,
-                        }
-                    }
-                    MessagePart::Video(spec) if spec.kind != VideoKind::Round => {
-                        let path = self.media.allowed(spec.path.as_deref(), cx);
-                        if path.is_none() && !this {
-                            continue;
-                        }
-                        MediaItem::Video(VideoItem {
-                            path,
-                            poster: self
-                                .allowed_path(spec.poster.path.as_ref(), cx)
-                                .map(ImageSource::File),
-                            duration: spec.duration,
-                            gif: spec.kind == VideoKind::Gif,
-                        })
-                    }
-                    _ => continue,
-                };
-                if this {
-                    clicked = Some(items.len());
-                }
-                items.push(item);
-            }
-        }
-        let Some(index) = clicked else {
-            return;
-        };
-        let waiting = matches!(&items[index], MediaItem::Video(video) if video.path.is_none());
-        if waiting {
-            self.emit(UiEvent::PartClicked((message.to_string(), part as u32)), cx);
-        }
-        // The viewer's video takes the sound.
-        if let Some(voice) = &self.media.voice {
-            voice.player.pause();
-        }
-        self.quiet_round(cx);
-        let popup = crate::media::image_popup::show_media(items, index, window, cx);
-        self.media.viewer = match (waiting, popup) {
-            (true, Some(popup)) => {
-                popup.update(cx, |popup, cx| popup.set_loading(index, true, cx));
-                Some(WaitingViewer {
-                    popup: popup.downgrade(),
-                    message: message.to_string(),
-                    part,
-                    index,
-                })
-            }
-            _ => None,
-        };
-        cx.notify();
     }
 
     // --- Changes ---
@@ -705,202 +627,9 @@ impl Conversation {
         self.media_changed(cx);
     }
 
-    /// The bar over the feed while a voice message or a round one with sound plays here (or is
-    /// paused); none — nothing does.
-    pub(crate) fn render_playing_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let now = self.now_playing()?;
-        let ui = Theme::ui(cx);
-        let fraction =
-            (now.position.as_secs_f32() / now.duration.as_secs_f32().max(0.001)).clamp(0., 1.);
-        let speed = now_playing::speed(cx);
-        let volume = now_playing::volume(cx);
-        let parts = sound_parts(&self.order, &self.messages);
-        let at = (now.message.as_str(), now.part);
-        let (before, after) = (
-            step_in(&parts, at, false).is_some(),
-            step_in(&parts, at, true).is_some(),
-        );
-        let skip = |id: &'static str, glyph: IconName, enabled: bool, forward: bool| {
-            let tip = if forward {
-                tr("Play Next")
-            } else {
-                tr("Play Previous")
-            };
-            div()
-                .id(id)
-                .flex_none()
-                .size(px(BAR_BUTTON))
-                .rounded(px(crate::base::components::RADIUS_SM))
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(icon(glyph, ui.text_muted).size(px(13.)))
-                .when(!enabled, |button| button.opacity(0.35))
-                .when(enabled, |button| {
-                    button
-                        .cursor_pointer()
-                        .hover(|style| style.bg(ui.hover))
-                        .tooltip(crate::base::components::tooltip(tip, None))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            cx.stop_propagation();
-                            this.skip_sound(forward, cx)
-                        }))
-                })
-        };
-        let toggle = div()
-            .id("fg-playing-toggle")
-            .flex_none()
-            .size(px(BAR_BUTTON))
-            .rounded(px(crate::base::components::RADIUS_SM))
-            .flex()
-            .items_center()
-            .justify_center()
-            .cursor_pointer()
-            .hover(|style| style.bg(ui.hover))
-            .child(match now.playing {
-                true => pause_glyph(12., ui.accent_text).into_any_element(),
-                false => play_glyph(26., ui.accent_text),
-            })
-            .tooltip(crate::base::components::tooltip(
-                if now.playing { tr("Pause") } else { tr("Play") },
-                None,
-            ))
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                cx.stop_propagation();
-                this.toggle_now_playing(cx)
-            }));
-        let kind = match now.round {
-            true => tr("video message"),
-            false => tr("voice message"),
-        };
-        let reveal = now.message.clone();
-        let title = div()
-            .id("fg-playing-title")
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .overflow_hidden()
-            .whitespace_nowrap()
-            .cursor_pointer()
-            .child(
-                div()
-                    .flex_none()
-                    .max_w(px(220.))
-                    .truncate()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(ui.foreground)
-                    .child(now.who.clone()),
-            )
-            // Without a name (no header): the kind is the name already.
-            .when(now.who.as_ref() != tr("Voice message"), |title| {
-                title
-                    .child(div().flex_none().text_color(ui.text_muted).child("·"))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_color(ui.text_muted)
-                            .child(kind),
-                    )
-            })
-            // A click on the text shows the message.
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.reveal(&reveal);
-                cx.notify();
-            }));
-        let anchor = self.media.volume_anchor.clone();
-        let volume_button = div()
-            .relative()
-            .flex_none()
-            .child(
-                crate::base::components::icon_button(
-                    "fg-playing-volume",
-                    match volume <= 0. {
-                        true => IconName::VolumeOff,
-                        false => IconName::Volume,
-                    },
-                    ui,
-                )
-                .when(!self.media.volume_open, |button| {
-                    button.tooltip(crate::base::components::tooltip(tr("Volume"), None))
-                })
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                    cx.stop_propagation();
-                    this.media.volume_open = !this.media.volume_open;
-                    cx.notify();
-                })),
-            )
-            .child(
-                canvas(
-                    move |bounds, _, _| anchor.set(Some(bounds)),
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .inset_0(),
-            );
-        let progress = div()
-            .absolute()
-            .left_0()
-            .right_0()
-            .bottom_0()
-            .h(px(BAR_LINE))
-            .child(div().h_full().bg(ui.accent).w(relative(fraction)));
-        Some(
-            div()
-                .id("fg-playing")
-                .relative()
-                .flex_none()
-                .h(px(BAR_HEIGHT))
-                .pl(px(8.))
-                .pr(px(8.))
-                .flex()
-                .items_center()
-                .gap(px(4.))
-                .border_b_1()
-                .border_color(ui.divider)
-                .text_size(px(theme::TEXT_SM))
-                .child(skip("fg-playing-back", IconName::SkipBack, before, false))
-                .child(toggle)
-                .child(skip("fg-playing-next", IconName::SkipForward, after, true))
-                .child(div().w(px(6.)))
-                .child(title)
-                .child(
-                    div()
-                        .flex_none()
-                        .px(px(6.))
-                        .whitespace_nowrap()
-                        .text_color(ui.text_muted)
-                        .child(format!("{} / {}", clock(now.position), clock(now.duration))),
-                )
-                .child(
-                    speed_pill("fg-playing-speed", speed, ui)
-                        .tooltip(crate::base::components::tooltip(tr("Speed"), None))
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                            cx.stop_propagation();
-                            this.cycle_speed(cx)
-                        })),
-                )
-                .child(volume_button)
-                .child(
-                    crate::base::components::icon_button("fg-playing-stop", IconName::Close, ui)
-                        .tooltip(crate::base::components::tooltip(tr("Stop"), None))
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                            cx.stop_propagation();
-                            this.stop_sound(cx)
-                        })),
-                )
-                .child(progress)
-                .children(self.render_volume(volume, cx))
-                .into_any_element(),
-        )
-    }
-
     /// The volume's slider under its icon in the bar, while open: a click or a drag along it sets
     /// the volume; a click elsewhere closes it.
-    fn render_volume(&self, volume: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn render_volume(&self, volume: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.media.volume_open {
             return None;
         }

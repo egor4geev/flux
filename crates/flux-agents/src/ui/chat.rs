@@ -18,13 +18,15 @@ mod implementations {
     mod agent_chat;
     mod dragged_agent_chat;
     pub(super) mod empty_chat;
+    pub(super) mod frame;
     mod mailbox;
     pub(super) mod refresh;
 }
 
 pub use crate::api::AgentChatEvent;
 pub(crate) use implementations::empty_chat::draft_screen;
-use implementations::empty_chat::render_no_agents;
+use implementations::empty_chat::{over_scenery, render_loading, scenery};
+use implementations::frame::frame;
 use implementations::refresh::TICK;
 use implementations::refresh::next_tick;
 use implementations::refresh::without_entries;

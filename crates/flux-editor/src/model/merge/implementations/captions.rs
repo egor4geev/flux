@@ -1,31 +1,29 @@
-//! The panes' captions, named by the operation.
+//! How the sides are called: by the operation in progress.
 
 use flux_git::{ConflictKind, RepoState};
 
-use flux_base::i18n::tr;
+use flux_base::i18n::{tr, trf};
 
-/// The captions of the sides: what each one is in the operation in progress — in a rebase the left
-/// side (stage 2) is the upstream and the right one the commit being replayed.
-pub fn captions(state: RepoState, ours: &str, theirs: &str) -> (String, String) {
-    let named = |label: &str, name: &str| {
-        if name.is_empty() {
-            label.to_string()
-        } else {
-            format!("{label} · {name}")
-        }
-    };
+/// The words for the sides, the left one and the right one: in a rebase the left side (stage 2) is the upstream and the
+/// right one the commit being replayed; after an unstash, the working copy and the stash.
+pub fn side_labels(state: RepoState) -> [&'static str; 2] {
     match state {
-        RepoState::Merging => (named(tr("Yours"), ours), named(tr("Theirs"), theirs)),
-        RepoState::Rebasing => (named(tr("Upstream"), ours), named(tr("Yours"), theirs)),
-        RepoState::CherryPicking => (
-            named(tr("Yours"), ours),
-            named(tr("Cherry-picking"), theirs),
-        ),
-        RepoState::Reverting => (named(tr("Yours"), ours), named(tr("Reverting"), theirs)),
-        // An unstash that conflicted.
-        RepoState::Normal | RepoState::Bisecting => {
-            (named(tr("Current"), ours), tr("Stash").to_string())
+        RepoState::Rebasing => [tr("Upstream"), tr("Current")],
+        RepoState::Normal | RepoState::Bisecting => [tr("Yours"), tr("Stash")],
+        RepoState::Merging | RepoState::CherryPicking | RepoState::Reverting => {
+            [tr("Yours"), tr("Theirs")]
         }
+    }
+}
+
+/// What stands beside the words: the branches or the commits, as the store names them (`ours`, `theirs`).
+pub fn side_names(state: RepoState, (ours, theirs): (String, String)) -> [String; 2] {
+    match state {
+        // The store has no name for a stash that is already in the working copy.
+        RepoState::Normal | RepoState::Bisecting => [tr("Working copy").to_string(), String::new()],
+        // A revert brings the files back to what they were before the commit.
+        RepoState::Reverting => [ours, trf("before {0}", &[&theirs])],
+        _ => [ours, theirs],
     }
 }
 
@@ -35,7 +33,9 @@ pub fn one_sided(kind: ConflictKind) -> Option<&'static str> {
         ConflictKind::DeletedByUs => Some("Deleted on the left side, changed on the right one"),
         ConflictKind::DeletedByThem => Some("Changed on the left side, deleted on the right one"),
         ConflictKind::BothDeleted => Some("Deleted on both sides"),
-        _ => None,
+        ConflictKind::AddedByUs => Some("Only the left side has the file"),
+        ConflictKind::AddedByThem => Some("Only the right side has the file"),
+        ConflictKind::BothModified | ConflictKind::BothAdded => None,
     }
 }
 
@@ -44,23 +44,43 @@ mod tests {
     use super::*;
 
     #[test]
-    fn captions_name_the_sides_by_the_operation() {
-        assert_eq!(
-            captions(RepoState::Merging, "main", "feature/x"),
-            ("Yours · main".into(), "Theirs · feature/x".into())
-        );
-        assert_eq!(
-            captions(RepoState::Rebasing, "origin/main", "main · a1b2c3d"),
+    fn the_sides_are_called_by_the_operation() {
+        let named = |state, ours: &str, theirs: &str| {
             (
-                "Upstream · origin/main".into(),
-                "Yours · main · a1b2c3d".into()
+                side_labels(state),
+                side_names(state, (ours.into(), theirs.into())),
             )
+        };
+        let (labels, names) = named(RepoState::Merging, "main", "feature/x");
+        assert_eq!(labels, ["Yours", "Theirs"]);
+        assert_eq!(names, ["main", "feature/x"]);
+        let (labels, names) = named(RepoState::Rebasing, "origin/main", "main · a1b2c3d");
+        assert_eq!(labels, ["Upstream", "Current"]);
+        assert_eq!(names, ["origin/main", "main · a1b2c3d"]);
+        let (_, names) = named(RepoState::Reverting, "main", "a1b2c3d");
+        assert_eq!(names, ["main", "before a1b2c3d"]);
+        let (labels, names) = named(RepoState::Normal, "main", "Stash");
+        assert_eq!(labels, ["Yours", "Stash"]);
+        assert_eq!(names, ["Working copy", ""]);
+        assert_eq!(side_labels(RepoState::CherryPicking), ["Yours", "Theirs"]);
+    }
+
+    #[test]
+    fn only_a_file_both_sides_have_is_merged() {
+        use ConflictKind::*;
+        assert!(
+            [BothModified, BothAdded]
+                .map(one_sided)
+                .iter()
+                .all(Option::is_none)
         );
-        assert_eq!(
-            captions(RepoState::Normal, "main", "Stash"),
-            ("Current · main".into(), "Stash".into())
-        );
-        assert_eq!(one_sided(ConflictKind::BothModified), None);
-        assert!(one_sided(ConflictKind::DeletedByThem).is_some());
+        let whole = [
+            DeletedByUs,
+            DeletedByThem,
+            BothDeleted,
+            AddedByUs,
+            AddedByThem,
+        ];
+        assert!(whole.map(one_sided).iter().all(Option::is_some));
     }
 }

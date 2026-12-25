@@ -12,7 +12,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("New File", "Новый файл"),
     ("New Folder", "Новая папка"),
     ("Close", "Закрыть"),
-    ("Cancel", "Отменить"),
+    ("Cancel", "Отмена"),
     ("Save", "Сохранить"),
     ("Rename", "Переименовать"),
     ("Duplicate", "Дублировать"),

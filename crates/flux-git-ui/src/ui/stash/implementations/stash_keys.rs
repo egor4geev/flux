@@ -12,8 +12,10 @@ actions!(
         SelectLast,
         Expand,
         Collapse,
-        /// ↵: the diff of the selected file; on a stash, its files.
+        /// ↵: to the files of the selected stash.
         Open,
+        /// The diff of the chosen file in a tab.
+        ShowFileDiff,
         /// Applies the selected stash and keeps it.
         Apply,
         /// Applies the selected stash and drops it.

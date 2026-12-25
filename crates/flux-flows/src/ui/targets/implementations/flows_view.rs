@@ -4,10 +4,7 @@ use std::collections::HashMap;
 use flux_flow::{Flow, NodeKind};
 use flux_plugin::automation::AutomationTarget;
 use gpui::prelude::*;
-use gpui::{
-    AnyElement, App, Context, Focusable as _, FontWeight, IntoElement, MouseButton, ScrollHandle,
-    Window, div, px,
-};
+use gpui::{AnyElement, App, Context, Focusable as _, ScrollHandle, Window, div, px};
 use serde_json::{Map, Value};
 
 use crate::model::targets::{
@@ -15,19 +12,18 @@ use crate::model::targets::{
     from_trigger_template, picker_rows, private_ids, toggle_target, trigger_labels,
     with_action_arg, with_filter_ids,
 };
-use crate::ui::editor::{FlowsView, OverlayMetrics, collect_params_json};
-use crate::ui::targets::{
-    TargetPicker, choose_button, hidden_hint, label_text, target_chip, target_section,
-};
+use crate::ui::editor::{FlowsView, collect_params_json};
+use crate::ui::inspector::{insp_hint, insp_section};
+use crate::ui::targets::{TargetPicker, choose_button, hidden_hint, label_text, target_chip};
 use crate::view::catalog::{self, TriggerTarget, tool_target_arg, trigger_target};
-use flux_base::components::{self as ui, RADIUS_MD, RADIUS_SM, RADIUS_XL, RADIUS_XS};
-use flux_base::i18n::{tr, trf};
+use flux_base::components::RADIUS_XS;
+use flux_base::i18n::tr;
 use flux_base::icons::{IconName, icon};
 use flux_base::theme::{self, UiColors};
 
 impl FlowsView {
     /// The plugin's targets offered to the pickers now.
-    fn offered_targets(&self, plugin: &str, cx: &App) -> Vec<AutomationTarget> {
+    pub(super) fn offered_targets(&self, plugin: &str, cx: &App) -> Vec<AutomationTarget> {
         self.model(cx)
             .map(|m| m.read(cx).plugin_targets(plugin))
             .unwrap_or_default()
@@ -71,7 +67,7 @@ impl FlowsView {
 
     /// The selected trigger's settings as the form has them: its parameter fields or its JSON (the
     /// saved settings while the JSON is invalid).
-    fn form_trigger_settings(&self, cx: &App) -> Value {
+    pub(super) fn form_trigger_settings(&self, cx: &App) -> Value {
         if !self.trigger_params.is_empty() {
             return collect_params_json(&self.trigger_params, cx);
         }
@@ -135,7 +131,7 @@ impl FlowsView {
     }
 
     /// The selected action block's target argument as the form has it.
-    fn form_action_arg(&self, field: &str, cx: &App) -> Option<String> {
+    pub(super) fn form_action_arg(&self, field: &str, cx: &App) -> Option<String> {
         if !self.action_raw_json_mode
             && let Some(param) = self.action_params.iter().find(|p| p.name == field)
         {
@@ -274,7 +270,12 @@ impl FlowsView {
         self.click_target_row(row.clone(), window, cx);
     }
 
-    fn click_target_row(&mut self, row: TargetRow, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn click_target_row(
+        &mut self,
+        row: TargetRow,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(picker) = &self.target_picker else {
             return;
         };
@@ -332,36 +333,33 @@ impl FlowsView {
         });
         let plugin_id = plugin.to_string();
         Some(
-            target_section(title, ui)
+            insp_section(title, ui)
                 .child(
                     div()
                         .flex()
                         .flex_wrap()
                         .gap_1p5()
                         .when(ids.is_empty(), |row| {
-                            row.child(
-                                div()
-                                    .px_2()
-                                    .py_1()
-                                    .text_size(px(theme::TEXT_XS))
-                                    .text_color(ui.text_muted)
-                                    .child(tr("All available to agents")),
-                            )
+                            row.child(insp_hint(tr("All available to agents"), ui))
                         })
                         .children(chips),
                 )
                 .child(
-                    choose_button("trigger-target-choose", ui).on_click(cx.listener(
-                        move |this, _, window, cx| {
-                            this.open_target_picker(
-                                plugin_id.clone(),
-                                field.clone(),
-                                TargetPickerMode::Trigger,
-                                window,
-                                cx,
-                            );
-                        },
-                    )),
+                    div()
+                        .flex()
+                        .child(
+                            choose_button("trigger-target-choose", ui).on_click(cx.listener(
+                                move |this, _, window, cx| {
+                                    this.open_target_picker(
+                                        plugin_id.clone(),
+                                        field.clone(),
+                                        TargetPickerMode::Trigger,
+                                        window,
+                                        cx,
+                                    );
+                                },
+                            )),
+                        ),
                 )
                 .when(any_private, |sec| sec.child(hidden_hint(plugin, ui, cx)))
                 .into_any_element(),
@@ -395,10 +393,9 @@ impl FlowsView {
         } else if value.contains("{{") {
             Some(
                 div()
-                    .px_2()
-                    .py_1()
-                    .rounded(px(RADIUS_SM))
-                    .bg(ui.input_background)
+                    .px(px(9.))
+                    .py(px(5.))
+                    .rounded(px(7.))
                     .border_1()
                     .border_color(ui.input_border)
                     .font_family(theme::code_font())
@@ -425,231 +422,30 @@ impl FlowsView {
             && bound_label(&value, &targets, &private_ids).is_private();
         let plugin_id = cfg.plugin_id.clone();
         Some(
-            target_section(title, ui)
+            insp_section(title, ui)
                 .children(current)
                 .child(
-                    choose_button("action-target-choose", ui).on_click(cx.listener(
-                        move |this, _, window, cx| {
-                            this.open_target_picker(
-                                plugin_id.clone(),
-                                field.clone(),
-                                TargetPickerMode::Action {
-                                    from_trigger: from_trigger.clone(),
+                    div()
+                        .flex()
+                        .child(
+                            choose_button("action-target-choose", ui).on_click(cx.listener(
+                                move |this, _, window, cx| {
+                                    this.open_target_picker(
+                                        plugin_id.clone(),
+                                        field.clone(),
+                                        TargetPickerMode::Action {
+                                            from_trigger: from_trigger.clone(),
+                                        },
+                                        window,
+                                        cx,
+                                    );
                                 },
-                                window,
-                                cx,
-                            );
-                        },
-                    )),
+                            )),
+                        ),
                 )
                 .when(private, |sec| {
                     sec.child(hidden_hint(&cfg.plugin_id, ui, cx))
                 })
-                .into_any_element(),
-        )
-    }
-
-    /// The open target picker over the canvas: search, the targets (title, detail, the hidden
-    /// mark), ✓ on the bound ones.
-    pub(in crate::ui) fn render_target_picker(
-        &self,
-        metrics: OverlayMetrics,
-        ui: UiColors,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let picker = self.target_picker.as_ref()?;
-        let targets = self.offered_targets(&picker.plugin, cx);
-        let rows = self.target_picker_rows(cx);
-        let bound: Vec<String> = match &picker.mode {
-            TargetPickerMode::Trigger => filter_ids(&self.form_trigger_settings(cx), &picker.field),
-            TargetPickerMode::Action { .. } => self
-                .form_action_arg(&picker.field, cx)
-                .map(|v| vec![v.trim().to_string()])
-                .unwrap_or_default(),
-        };
-        let selected = picker.selected.min(rows.len().saturating_sub(1));
-        let panel_w = (metrics.viewport_w - 32.0).clamp(280.0, 460.0);
-        let max_h = (metrics.viewport_h - 84.0).clamp(220.0, 440.0);
-        let plugin_name = catalog::plugin_display_name(&picker.plugin, cx);
-
-        let children: Vec<AnyElement> = rows
-            .into_iter()
-            .enumerate()
-            .map(|(i, row)| {
-                let is_sel = i == selected;
-                let (title, detail, private, checked, glyph) = match &row {
-                    TargetRow::FromTrigger(template) => (
-                        tr("From trigger").to_string(),
-                        Some(template.clone()),
-                        false,
-                        bound.contains(template),
-                        IconName::Bolt,
-                    ),
-                    TargetRow::Target(t) => (
-                        t.title.clone(),
-                        t.detail.clone(),
-                        t.private,
-                        bound.contains(&t.id),
-                        if t.private {
-                            IconName::Hidden
-                        } else {
-                            IconName::Chat
-                        },
-                    ),
-                };
-                div()
-                    .id(("target-picker-row", i))
-                    .px_2p5()
-                    .py_1p5()
-                    .rounded(px(RADIUS_MD))
-                    .flex()
-                    .items_center()
-                    .gap_2p5()
-                    .cursor_pointer()
-                    .when(is_sel, |r| r.bg(ui.list_selected))
-                    .when(!is_sel, |r| r.hover(move |s| s.bg(ui.hover)))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        if let Some(p) = &mut this.target_picker {
-                            p.selected = i;
-                        }
-                        this.click_target_row(row.clone(), window, cx);
-                    }))
-                    .child(
-                        icon(glyph, if private { ui.violet } else { ui.text_muted })
-                            .size(px(14.))
-                            .flex_none(),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_size(px(theme::TEXT_SM))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(ui.foreground)
-                                    .child(title),
-                            )
-                            .children(detail.map(|d| {
-                                div()
-                                    .truncate()
-                                    .text_size(px(theme::TEXT_XS))
-                                    .text_color(ui.dim)
-                                    .child(d)
-                            })),
-                    )
-                    .when(private, |r| {
-                        r.child(ui::badge(tr("Hidden chat"), ui.violet))
-                    })
-                    .child(div().flex_none().size(px(14.)).when(checked, |d| {
-                        d.child(icon(IconName::Check, ui.accent_text).size(px(14.)))
-                    }))
-                    .into_any_element()
-            })
-            .collect();
-        if picker.needs_scroll.take() && !children.is_empty() {
-            picker.scroll.scroll_to_item(selected);
-        }
-        let empty_text = if targets.is_empty() {
-            trf("No chats — add a chat in {0}", &[&plugin_name])
-        } else {
-            tr("No matching chats.").to_string()
-        };
-
-        Some(
-            div()
-                .id("flows-target-picker-backdrop")
-                .occlude()
-                .absolute()
-                .inset_0()
-                .bg(UiColors::tint(ui.shadow, 0.42))
-                .flex()
-                .items_start()
-                .justify_center()
-                .pt(px(56.))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.close_target_picker(window, cx);
-                    }),
-                )
-                .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
-                .child(
-                    div()
-                        .id("flows-target-picker-panel")
-                        .w(px(panel_w))
-                        .max_h(px(max_h))
-                        .rounded(px(RADIUS_XL))
-                        .bg(ui.elevated)
-                        .border_1()
-                        .border_color(ui.elevated_border)
-                        .shadow(ui::popover_shadow(ui))
-                        .flex()
-                        .flex_col()
-                        .overflow_hidden()
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .child(ui::sheen(ui, RADIUS_XL))
-                        .child(
-                            div()
-                                .flex_none()
-                                .px_3()
-                                .py_2p5()
-                                .border_b_1()
-                                .border_color(ui.divider)
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .child(icon(IconName::Search, ui.text_muted).size(px(14.)))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .flex()
-                                        .flex_col()
-                                        .child(self.target_search_input.clone()),
-                                )
-                                .child(
-                                    div()
-                                        .px_1p5()
-                                        .py(px(2.))
-                                        .rounded(px(RADIUS_XS))
-                                        .bg(ui.input_background)
-                                        .border_1()
-                                        .border_color(ui.divider)
-                                        .text_size(px(10.5))
-                                        .text_color(ui.text_muted)
-                                        .child("Esc"),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .id("flows-target-picker-list")
-                                .flex_1()
-                                .min_h_0()
-                                .overflow_y_scroll()
-                                .track_scroll(&picker.scroll)
-                                .p_2()
-                                .flex()
-                                .flex_col()
-                                .gap_0p5()
-                                .when(children.is_empty(), |col| {
-                                    col.child(
-                                        div()
-                                            .py_4()
-                                            .text_center()
-                                            .text_size(px(theme::TEXT_SM))
-                                            .text_color(ui.text_muted)
-                                            .child(empty_text),
-                                    )
-                                })
-                                .children(children),
-                        ),
-                )
                 .into_any_element(),
         )
     }

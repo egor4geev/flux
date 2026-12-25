@@ -10,7 +10,7 @@ use crate::api::picker::{PickerItem, PickerSpec};
 use crate::api::settings::SettingStatus;
 use crate::api::status_bar::StatusItem;
 use crate::api::tools::{Confirmation, ToolImage, ToolOutput};
-use crate::api::ui::{ConversationChange, MessageTranscript, View};
+use crate::api::ui::{ConversationChange, MessageTranscript, Style, View};
 use crate::api::{EditorCall, EditorReply, WindowCall, WindowReply};
 
 /// The plugin's calls the window carries out. Ids of notifications and questions are the
@@ -88,9 +88,12 @@ pub enum HostCall {
         id: String,
         item: Option<StatusItem>,
     },
+    /// `ui.set-view` and `ui.set-styled-view` (API 0.12): the content of a window; `styles` — the
+    /// looks of its elements by their index, none for a plain view.
     SetView {
         window: String,
         view: View,
+        styles: Vec<Style>,
     },
     ShowToolWindow {
         window: String,

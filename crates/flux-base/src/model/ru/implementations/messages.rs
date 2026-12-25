@@ -24,6 +24,12 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ),
     ("Couldn't save {0}", "Не удалось сохранить {0}"),
     ("Cannot open {0}", "Не удалось открыть {0}"),
+    ("This is a folder.", "Это папка."),
+    ("The file isn’t text.", "Это не текстовый файл."),
+    (
+        "You have no rights to read the file.",
+        "Нет прав на чтение файла.",
+    ),
     ("“{0}” changed on disk", "«{0}» изменён на диске"),
     (
         "Your unsaved changes are kept",

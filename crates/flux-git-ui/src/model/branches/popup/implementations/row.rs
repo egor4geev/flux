@@ -13,6 +13,7 @@ impl Row {
             positions: Vec::new(),
             score: 0,
             expanded: false,
+            rule: false,
         }
     }
 
@@ -24,6 +25,7 @@ impl Row {
                 repo,
                 section,
                 path,
+                ..
             } => Some(NodeKey::Folder(*repo, *section, path.clone())),
             _ => None,
         }

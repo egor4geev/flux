@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::model::settings::{AgentConfig, SubagentWorktree};
+use crate::model::settings::{AgentConfig, SubagentWorktree, TypingSpeed};
 
 /// Multi-agent configuration (`agents` in `settings.json`).
 #[derive(Debug, Clone, PartialEq)]
@@ -21,6 +21,10 @@ pub struct AgentsSettings {
     pub shell_commands: bool,
     /// Show OS notifications when an agent finishes or waits for input in the background.
     pub system_notifications: bool,
+    /// An answer types itself out letter by letter rather than showing as it arrives.
+    pub typing: bool,
+    /// How fast it does.
+    pub typing_speed: TypingSpeed,
     /// Per-agent configuration keyed by agent ID.
     pub overrides: BTreeMap<String, AgentConfig>,
 }

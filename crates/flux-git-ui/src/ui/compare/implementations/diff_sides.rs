@@ -1,105 +1,62 @@
-//! The sides of a file's diff, of the whole comparison or of one commit.
+//! The sides of a file's diff.
 
-use flux_git::CommitInfo;
+use flux_git::{FileChange, FileStatus};
 
-use crate::ui::compare::{Changed, left_path};
+use crate::model::branches::dialogs::revision_label;
+use crate::model::commit::details::ListedFile;
 use flux_editor::diff_view::DiffSide;
 
-/// The sides of a file of the Files list: comparing with the current branch — its version and the
-/// target's; with the working tree — the target's and the working copy.
-pub(in crate::ui::compare) fn files_sides(
-    target: &str,
-    current: Option<&(String, String)>,
-    file: &Changed,
-) -> (DiffSide, DiffSide) {
-    let old_path = left_path(file);
-    match current {
-        Some((rev, label)) => (
-            DiffSide::Revision {
-                rev: rev.clone(),
-                path: old_path,
-                label: label.clone(),
-            },
-            DiffSide::Revision {
-                rev: target.to_string(),
-                path: file.path.clone(),
-                label: target.to_string(),
-            },
-        ),
-        None => (
-            DiffSide::Revision {
-                rev: target.to_string(),
-                path: old_path,
-                label: target.to_string(),
-            },
-            DiffSide::WorkingCopy,
-        ),
-    }
-}
-
-/// The sides of a file of a commit: the commit's first parent and the commit.
-pub(in crate::ui::compare) fn commit_sides(
-    commit: &CommitInfo,
-    file: &Changed,
-) -> (DiffSide, DiffSide) {
-    (
-        DiffSide::Revision {
-            rev: format!("{}^", commit.oid),
-            path: left_path(file),
-            label: format!("{}^", commit.short),
-        },
-        DiffSide::Revision {
-            rev: commit.oid.clone(),
-            path: file.path.clone(),
-            label: commit.short.clone(),
-        },
-    )
+/// The files that differ, each with its sides: the left revision's version (a renamed file — under its
+/// old path) and the right one's (`None` — the working copy).
+pub(in crate::ui::compare) fn compared_files(
+    left: &str,
+    right: Option<&str>,
+    files: Vec<FileChange>,
+) -> Vec<ListedFile> {
+    let revision = |rev: &str, path: String| DiffSide::Revision {
+        rev: rev.to_string(),
+        path,
+        label: revision_label(rev),
+    };
+    files
+        .into_iter()
+        .map(|change| {
+            let old_path = match (change.status, &change.orig_path) {
+                (FileStatus::Renamed, Some(old)) => old.clone(),
+                _ => change.path.clone(),
+            };
+            ListedFile {
+                left: revision(left, old_path),
+                right: match right {
+                    Some(right) => revision(right, change.path.clone()),
+                    None => DiffSide::WorkingCopy,
+                },
+                change,
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flux_git::FileStatus;
 
     #[test]
-    fn sides_follow_what_is_compared() {
-        let renamed = Changed {
+    fn a_renamed_file_is_read_under_its_old_path_on_the_left() {
+        let renamed = || FileChange {
             status: FileStatus::Renamed,
             path: "new.rs".into(),
             orig_path: Some("old.rs".into()),
         };
-        let current = ("main".to_string(), "main".to_string());
-        let (left, right) = files_sides("feature/x", Some(&current), &renamed);
-        assert_eq!(
-            left,
-            DiffSide::Revision {
-                rev: "main".into(),
-                path: "old.rs".into(),
-                label: "main".into()
-            }
-        );
-        assert_eq!(
-            right,
-            DiffSide::Revision {
-                rev: "feature/x".into(),
-                path: "new.rs".into(),
-                label: "feature/x".into()
-            }
-        );
-        let (left, right) = files_sides("feature/x", None, &renamed);
-        assert!(matches!(left, DiffSide::Revision { ref rev, .. } if rev == "feature/x"));
-        assert_eq!(right, DiffSide::WorkingCopy);
-        let commit = CommitInfo {
-            oid: "4d7de13a".into(),
-            short: "4d7de13".into(),
-            summary: String::new(),
-            author: String::new(),
-            time: 0,
+        let file = &compared_files("main", Some("feature/x"), vec![renamed()])[0];
+        let side = |rev: &str, path: &str| DiffSide::Revision {
+            rev: rev.into(),
+            path: path.into(),
+            label: rev.into(),
         };
-        let (left, right) = commit_sides(&commit, &renamed);
-        assert!(
-            matches!(left, DiffSide::Revision { ref rev, ref path, .. } if rev == "4d7de13a^" && path == "old.rs")
-        );
-        assert!(matches!(right, DiffSide::Revision { ref rev, .. } if rev == "4d7de13a"));
+        assert_eq!(file.left, side("main", "old.rs"));
+        assert_eq!(file.right, side("feature/x", "new.rs"));
+        let file = &compared_files("main", None, vec![renamed()])[0];
+        assert_eq!(file.right, DiffSide::WorkingCopy);
     }
 }

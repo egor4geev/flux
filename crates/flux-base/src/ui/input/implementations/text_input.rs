@@ -5,8 +5,8 @@ use flux_core::{Document, EditKind, Range, Rope, Selection, Transaction, edit};
 use gpui::prelude::*;
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, EntityInputHandler, EventEmitter,
-    FocusHandle, Focusable, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels,
-    Point, Render, SharedString, UTF16Selection, Window, div, point, px,
+    FocusHandle, Focusable, Font, FontWeight, IntoElement, MouseButton, MouseDownEvent,
+    MouseMoveEvent, Pixels, Point, Render, SharedString, UTF16Selection, Window, div, point, px,
 };
 
 use crate::api::InputEvent;
@@ -24,15 +24,25 @@ use crate::ui::input::{
 /// Font size and line height of the field; the large field is the query in a popover header.
 const INPUT_TEXT_SIZE: f32 = 13.;
 
+/// The corners of the compact field: a list row leaves it less room.
+const COMPACT_RADIUS: f32 = 6.;
+
 const INPUT_LINE_HEIGHT: f32 = 20.;
 
 const LARGE_LINE_HEIGHT: f32 = 22.;
+
+/// A page's title ([`TextInput::title`]).
+const TITLE_TEXT_SIZE: f32 = 22.;
+
+const TITLE_LINE_HEIGHT: f32 = 30.;
 
 /// Height of a field with a border; for the compact one, it fits a list row (the name field in the
 /// tree).
 const FIELD_HEIGHT: f32 = 30.;
 
 const COMPACT_HEIGHT: f32 = 22.;
+
+const DIALOG_HEIGHT: f32 = 34.;
 
 const ICON_SIZE: f32 = 14.;
 
@@ -53,8 +63,17 @@ impl TextInput {
             icon: None,
             borderless: false,
             large: false,
+            title: false,
+            tall: false,
             masked: false,
         }
+    }
+
+    /// The field of a dialog ([`Sheet`](crate::sheet::Sheet)): a little taller, and Tab stops at it.
+    pub fn in_dialog(mut self) -> Self {
+        self.focus_handle = self.focus_handle.tab_index(0).tab_stop(true);
+        self.tall = true;
+        self
     }
 
     /// A password or a token: dots instead of the characters, no Copy or Cut.
@@ -85,19 +104,34 @@ impl TextInput {
         self
     }
 
+    /// The title of a page, edited in its place: large semibold letters without a frame.
+    pub fn title(mut self) -> Self {
+        self.title = true;
+        self.borderless = true;
+        self
+    }
+
     pub(in crate::ui::input) fn text_size(&self) -> Pixels {
-        px(if self.large {
-            theme::TEXT_LG
+        px(match (self.title, self.large) {
+            (true, _) => TITLE_TEXT_SIZE,
+            (false, true) => theme::TEXT_LG,
+            (false, false) => INPUT_TEXT_SIZE,
+        })
+    }
+
+    fn field_height(&self) -> Pixels {
+        px(if self.tall {
+            DIALOG_HEIGHT
         } else {
-            INPUT_TEXT_SIZE
+            FIELD_HEIGHT
         })
     }
 
     pub(in crate::ui::input) fn line_height(&self) -> Pixels {
-        px(if self.large {
-            LARGE_LINE_HEIGHT
-        } else {
-            INPUT_LINE_HEIGHT
+        px(match (self.title, self.large) {
+            (true, _) => TITLE_LINE_HEIGHT,
+            (false, true) => LARGE_LINE_HEIGHT,
+            (false, false) => INPUT_LINE_HEIGHT,
         })
     }
 
@@ -113,11 +147,22 @@ impl TextInput {
         self
     }
 
-    pub(in crate::ui::input) fn font_family(&self) -> &'static str {
+    fn font_family(&self) -> &'static str {
         if self.code {
             theme::code_font()
         } else {
-            theme::UI_FONT
+            theme::ui_font()
+        }
+    }
+
+    /// The font its text is drawn in.
+    pub(in crate::ui::input) fn font(&self) -> Font {
+        Font {
+            weight: match self.title {
+                true => FontWeight::SEMIBOLD,
+                false => FontWeight::default(),
+            },
+            ..gpui::font(self.font_family())
         }
     }
 
@@ -500,17 +545,17 @@ impl Render for TextInput {
             (false, true) => field
                 .h(px(COMPACT_HEIGHT))
                 .px_1p5()
-                .rounded(px(ui::RADIUS_SM))
+                .rounded(px(COMPACT_RADIUS))
                 .bg(ui.input_background)
                 .border_1(),
             (false, false) => field
-                .h(px(FIELD_HEIGHT))
+                .h(self.field_height())
                 .px_2p5()
-                .rounded(px(ui::RADIUS_MD))
+                .rounded(px(ui::RADIUS_SM))
                 .bg(ui.input_background)
                 .border_1()
                 .when(!focused, |field| {
-                    field.hover(move |style| style.border_color(ui.elevated_border))
+                    field.hover(move |style| style.border_color(ui.text_disabled))
                 }),
         };
         let icon_color = if focused { ui.text_muted } else { ui.dim };

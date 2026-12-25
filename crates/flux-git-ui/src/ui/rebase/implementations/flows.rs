@@ -1,9 +1,10 @@
 //! The flows: the interactive rebase, editing a message, melding and dropping commits.
 
+use flux_git::GitError;
 use gpui::{App, Entity, Window};
 
 use crate::model::rebase::{Loaded, Rewrite, drop_plan, meld_plan, short};
-use crate::services::rebase::{load_plan, read_drop_plan, read_meld};
+use crate::services::rebase::{load_plan, load_plan_onto, read_drop_plan, read_meld};
 use crate::ui::rebase::{OnMessage, busy, notify_error, rewrite};
 use crate::{self as git, GitEvent, GitStore};
 use flux_base::dialog::Dialog;
@@ -22,6 +23,43 @@ pub fn open_interactive(
     window: &mut Window,
     cx: &mut App,
 ) {
+    read_plan(
+        git,
+        repo,
+        move |repo| load_plan(repo, &oid),
+        open_dialog,
+        window,
+        cx,
+    )
+}
+
+/// The same for the current branch's own commits, onto the branch `onto`.
+pub fn open_interactive_onto(
+    git: Entity<GitStore>,
+    repo: usize,
+    onto: String,
+    open_dialog: impl FnOnce(String, Loaded, &mut Window, &mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    read_plan(
+        git,
+        repo,
+        move |repo| load_plan_onto(repo, &onto),
+        open_dialog,
+        window,
+        cx,
+    )
+}
+
+fn read_plan(
+    git: Entity<GitStore>,
+    repo: usize,
+    load: impl FnOnce(&flux_git::Repo) -> Result<Loaded, GitError> + Send + 'static,
+    open_dialog: impl FnOnce(String, Loaded, &mut Window, &mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) {
     if busy(&git, repo, cx) {
         return;
     }
@@ -29,10 +67,7 @@ pub fn open_interactive(
         .read(cx)
         .current_branch(repo)
         .unwrap_or_else(|| "HEAD".into());
-    let read = git.update(cx, |git, cx| {
-        let oid = oid.clone();
-        git.read(repo, cx, move |repo| load_plan(repo, &oid))
-    });
+    let read = git.update(cx, |git, cx| git.read(repo, cx, load));
     window
         .spawn(cx, async move |cx| {
             let loaded = read.await;

@@ -8,7 +8,7 @@ use crate::PluginStore;
 use crate::base::dialog::Dialog;
 use crate::base::notification_center::NotificationGroup;
 use crate::base::notifications::Notification;
-use crate::i18n::{tr, trf};
+use crate::i18n::{lang_code, tr, trf};
 use crate::manager::{self, INSTALL};
 use crate::model::catalog::{Catalog, InstallProgress, download_and_inspect, peek, updates};
 
@@ -45,12 +45,13 @@ pub fn install(
                 cx.refresh_windows();
             })
             .ok();
+            let name = entry.translate(lang_code(), &entry.name);
             match result {
                 Ok(true) => {
                     let title = if updating {
-                        trf("“{0}” is updated to {1}", &[&entry.name, &entry.version])
+                        trf("“{0}” is updated to {1}", &[&name, &entry.version])
                     } else {
-                        trf("“{0}” {1} is installed", &[&entry.name, &entry.version])
+                        trf("“{0}” {1} is installed", &[&name, &entry.version])
                     };
                     plugins
                         .update(cx, |store, cx| {
@@ -78,7 +79,7 @@ pub fn install(
                 }
                 Ok(false) => {}
                 Err(reason) => {
-                    Dialog::warning(trf("Couldn't install “{0}”", &[&entry.name]))
+                    Dialog::warning(trf("Couldn't install “{0}”", &[&name]))
                         .message(reason)
                         .primary(tr("OK"))
                         .show_async(cx)

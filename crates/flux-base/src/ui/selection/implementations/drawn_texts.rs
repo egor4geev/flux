@@ -48,7 +48,7 @@ mod tests {
     fn runs_split_around_the_selection() {
         let run = |len| TextRun {
             len,
-            font: gpui::font(crate::theme::UI_FONT),
+            font: gpui::font(crate::theme::ui_font()),
             color: gpui::black(),
             background_color: None,
             underline: None,

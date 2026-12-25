@@ -22,8 +22,8 @@
 //! ```
 //!
 //! [`host`] has every interface of the API as generated from
-//! `crates/flux-plugin/wit/v0.9/flux-plugin.wit` (the reference); the rest are shortcuts for the common cases: [`view`] builds a tool window's
-//! content, [`notify`] and [`dialog`] talk to the user, [`editor`] reads the documents,
+//! `crates/flux-plugin/wit/v0.12/flux-plugin.wit` (the reference); the rest are shortcuts for the
+//! common cases: [`view`] builds a tool window's content, [`notify`] and [`dialog`] talk to the user, [`editor`] reads the documents,
 //! [`storage`] keeps the plugin's data, [`log`] writes its log, [`tr`] / [`trf`] translate and
 //! [`setting`] reads its settings; [`CommandContext`] says what a command acts on.
 //!
@@ -59,8 +59,12 @@
 //! automations; tools called by automations in the plugin's service. API 0.9: automations bound
 //! to chosen targets — [`automation::EventScope`] (open / bound / private events),
 //! [`automation::set_targets`] (what the pickers offer), [`tools::call_grants`] (the targets the
-//! automation behind a call bound) and private approvals the plugin resolves itself. Guide:
-//! `docs/plugins.md`.
+//! automation behind a call bound) and private approvals the plugin resolves itself.
+//!
+//! API 0.12: the parts of Flux's own windows for a plugin's — [`view::pane`], [`view::page`],
+//! [`view::group`] with [`view::setting`]s, cards, segments, a page's title and text; large windows
+//! (`location = "window"`); [`agent::open_chats`] and [`agent::add_to_draft`] — a text for a chat's
+//! field, which the user sends themselves. Guide: `docs/plugins.md`.
 
 pub mod agent;
 pub mod agents;
@@ -95,11 +99,11 @@ mod url;
 
 pub use text::{offset, slice};
 
-/// The bindings generated from `crates/flux-plugin/wit/v0.11/flux-plugin.wit`.
+/// The bindings generated from `crates/flux-plugin/wit/v0.12/flux-plugin.wit`.
 #[allow(clippy::too_many_arguments)]
 pub mod bindings {
     wit_bindgen::generate!({
-        path: "../flux-plugin/wit/v0.11",
+        path: "../flux-plugin/wit/v0.12",
         world: "plugin",
         pub_export_macro: true,
         export_macro_name: "export_plugin",

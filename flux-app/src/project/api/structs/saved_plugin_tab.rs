@@ -1,6 +1,6 @@
 //! A plugin tab to reopen.
 
-use crate::project::api::SavedWindow;
+use crate::project::api::{SavedWindow, TabArea};
 
 /// A tab of a plugin's window with tabs (API 0.5).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -13,4 +13,10 @@ pub struct SavedPluginTab {
     pub index: usize,
     /// It was the active tab.
     pub active: bool,
+    /// The area of tabs it stands in.
+    pub area: TabArea,
+    /// It is the tab in sight in its area.
+    pub shown: bool,
+    /// It is pinned: first in its strip.
+    pub pinned: bool,
 }

@@ -9,33 +9,39 @@
 //! lives with [`MemorySettingsPage::set_shown`]). The report is asked from a task, not from a
 //! render or a listener: it reads every window, and the window being updated can't be read.
 
+/// The enums, one per file.
+mod enums {
+    pub(super) mod part;
+}
 /// The structs, one per file.
 mod structs {
+    pub(super) mod folded;
     pub(super) mod memory_settings_page;
 }
-/// The code: the page and its view, the Help menu's action, the cards, their rows and columns,
-/// sizes and the file's name.
+/// The code: the page and its view, its parameter, the Help menu's action, the parts of the report, their rows and
+/// columns, sizes and the file's name.
 mod implementations {
-    pub(super) mod cards;
     pub(super) mod memory_report_action;
     pub(super) mod memory_settings_page;
+    pub(super) mod params;
+    pub(super) mod parts;
     pub(super) mod size_and_file_labels;
     pub(super) mod table_parts;
 }
 
-use implementations::cards::{
-    grammars_card, graphics_card, heap_card, parts_card, pictures_card, plugins_card,
-    programs_card, screens_card,
-};
+use enums::part::Part;
 pub use implementations::memory_report_action::ShowMemoryReport;
 #[cfg(doc)]
 use implementations::memory_settings_page::REFRESH;
+pub(crate) use implementations::params::params;
+use implementations::parts::folded;
 use implementations::size_and_file_labels::file_name;
 pub use implementations::size_and_file_labels::size_label;
 use implementations::size_and_file_labels::today;
 use implementations::table_parts::{
-    BAR_WIDTH, COUNT_WIDTH, LABEL_WIDTH, VALUE_WIDTH, columns, empty, heading, row, tile, value,
+    COUNT_WIDTH, VALUE_WIDTH, columns, empty, measured, remark, row, rows, tile, value,
 };
+use structs::folded::Folded;
 pub use structs::memory_settings_page::MemorySettingsPage;
 
 #[cfg(doc)]

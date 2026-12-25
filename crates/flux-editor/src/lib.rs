@@ -18,6 +18,7 @@ pub mod api;
 mod model {
     pub mod blame;
     pub mod code_actions;
+    pub mod comment;
     pub mod completion;
     pub mod diagnostics;
     pub mod diff;
@@ -32,6 +33,8 @@ mod model {
     pub mod markdown_preview;
     pub mod merge;
     pub mod navigation;
+    pub mod pairs;
+    pub mod problems;
     pub mod rename;
     pub mod scrollbar;
     pub mod tag_close;
@@ -53,6 +56,7 @@ mod ui {
     pub mod go_to_line;
     pub mod hover;
     pub mod popup;
+    pub mod problems;
     pub mod lsp {
         pub mod status;
         pub mod store;
@@ -63,6 +67,7 @@ mod ui {
     pub mod rename;
     pub mod scrollbar;
     pub mod settings_page;
+    pub mod usages;
     pub mod view;
 }
 /// The disk (navigation paths, a merged file's path, the files the language servers watch, code actions' edits of
@@ -100,7 +105,7 @@ pub mod code_actions {
     pub use super::model::code_actions::resolves_code_actions;
     pub use super::services::code_actions::apply_on_disk;
     pub use super::ui::code_actions::{
-        ContextActions, ShowContextActions, actions, build_popup, init, render,
+        ContextActions, ShowContextActions, actions, build_popup, bulb, init,
     };
 }
 
@@ -119,13 +124,14 @@ pub mod scrollbar {
 /// The Markdown preview: the document parsed into blocks, the preview beside or instead of the text, its layouts.
 pub mod markdown_preview {
     pub use super::ui::markdown_preview::{
-        MarkdownState, init, layout, layout_actions, render_preview_only, render_with_text,
-        text_changed, theme_changed,
+        MarkdownState, init, layout, layout_actions, layout_switch, render_preview_only,
+        render_with_text, text_changed, theme_changed,
     };
 }
 
-/// The merge tool: a conflicted file's three versions in a tab.
+/// The merge tool: a conflicted file's three versions in a window over the workspace.
 pub mod merge_view {
+    pub use super::model::merge::{side_labels, side_names};
     pub use super::ui::merge::{MergeView, MergeViewEvent, init};
 }
 
@@ -144,7 +150,7 @@ pub mod lsp {
     pub use super::model::lsp::store::*;
     pub use super::services::lsp::watch;
     pub use super::ui::lsp::status;
-    pub use super::ui::lsp::store::status_item;
+    pub use super::ui::lsp::store::{status_item, stopped_strip};
 }
 
 /// Navigation and refactoring through the language server: go to definition (cmd-b, cmd-click),
@@ -162,6 +168,11 @@ pub mod navigation {
     };
 }
 
+/// The Problems panel: the project's problems by file, under the editor.
+pub mod problems {
+    pub use super::ui::problems::{ProblemsPanel, init};
+}
+
 /// Rename (shift-f6): the field under the symbol, the server's edits applied in texts and on disk.
 pub mod rename {
     pub use super::model::rename::{difference, document_edits};
@@ -170,12 +181,12 @@ pub mod rename {
 }
 
 pub use model::view::{Autoscroll, Glide};
-pub use model::{diagnostics, highlighter, locations, tag_close, wrap};
+pub use model::{comment, diagnostics, highlighter, locations, pairs, tag_close, wrap};
 pub use services::view::file_mtime;
 pub use ui::dragged_tab::DraggedEditorTab;
 pub use ui::view::*;
 pub use ui::{diff as diff_view, element, git_gutter, go_to_line, settings_page as settings};
 
-pub use ui::{editor_menu, find_bar, popup};
+pub use ui::{editor_menu, find_bar, popup, usages};
 
 pub use model::repository;

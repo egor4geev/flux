@@ -3,10 +3,10 @@
 use std::ops::Range;
 use std::sync::Arc;
 
+use flux_core::Rope;
 use flux_git::{Hunk, HunkKind};
 
 use crate::model::diff::{BlockWords, DiffModel};
-use flux_base::theme;
 
 /// Changed words are looked for only in blocks up to this many lines a side (a rewritten file
 /// would cost a long diff every time it changes).
@@ -34,7 +34,10 @@ pub fn compute_model(base: Arc<str>, text: Arc<str>) -> DiffModel {
             }
         })
         .collect();
+    let lines = |text: &str| Rope::from_str(text).len_lines() as u32;
     DiffModel {
+        old_lines: lines(&base),
+        new_lines: lines(&text),
         base,
         text,
         hunks,
@@ -127,28 +130,6 @@ pub fn map_line(hunks: &[Hunk], line: f32, from_old: bool) -> f32 {
     (line + delta).max(0.)
 }
 
-/// Where a follower scrolls (pixels) when the leader is at `leader`: the line in the middle of the
-/// view maps through the blocks, so a block stays in sight on both sides; at its top or its bottom,
-/// the leader takes the follower to its own top or bottom.
-pub fn follow(
-    hunks: &[Hunk],
-    leader: f32,
-    leader_max: f32,
-    follower_max: f32,
-    height: f32,
-    from_old: bool,
-) -> f32 {
-    let lh = theme::LINE_HEIGHT;
-    if leader <= 0. {
-        return 0.;
-    }
-    if leader >= leader_max {
-        return follower_max;
-    }
-    let middle = (leader + height / 2.) / lh;
-    (map_line(hunks, middle, from_old) * lh - height / 2.).clamp(0., follower_max)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -178,30 +159,6 @@ mod tests {
         assert_eq!(map_line(&hunks, 7., true), 9.);
         assert_eq!(map_line(&hunks, 10., true), 12.);
         assert_eq!(map_line(&[], 3.25, false), 3.25);
-    }
-
-    #[test]
-    fn the_follower_keeps_the_middle_and_the_edges() {
-        let lh = theme::LINE_HEIGHT;
-        // The whole file deleted: at the top, both sides are at the top.
-        let deleted = vec![hunk(0..1, 0..0)];
-        assert_eq!(follow(&deleted, 0., 0., lh, 10. * lh, false), 0.);
-        // Ten lines inserted at line 10; a view ten lines tall.
-        let inserted = vec![hunk(10..10, 10..20)];
-        let (height, left_max, right_max) = (10. * lh, 99. * lh, 109. * lh);
-        // Left line 10 in the middle: right line 20 in the middle.
-        let y = follow(&inserted, 5. * lh, left_max, right_max, height, true);
-        assert_eq!(y, 15. * lh);
-        // Back the other way.
-        assert_eq!(
-            follow(&inserted, 15. * lh, right_max, left_max, height, false),
-            5. * lh
-        );
-        // The bottom takes the follower to its bottom.
-        assert_eq!(
-            follow(&inserted, left_max, left_max, right_max, height, true),
-            right_max
-        );
     }
 
     #[test]

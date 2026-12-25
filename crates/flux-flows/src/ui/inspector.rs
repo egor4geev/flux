@@ -1,11 +1,9 @@
-//! Right floating/docked Inspector for Automations (ADR-045, Part 3a).
+//! The inspector in the right island: the settings of the selected block, of several blocks, of a
+//! group or of the whole flow.
 //!
-//! Displays either:
-//! - Selected node inspector with two tabs: **Settings** (per-node parameters, clickable
-//!   `{{variable}}` insertion chips, and the "With approval ↔ Full autonomy" trust toggle gated by
-//!   the safety confirmation dialog) and **Data** (real in-memory Input/Output JSON from the
-//!   highlighted run or last Dry Run).
-//! - Flow settings panel (flow name, scope, inline Dry Run sample input + report, Delete flow).
+//! A block has two tabs: «Settings», by its kind, and «Data», what it got and gave in the run shown on
+//! the canvas (kept in memory only). The switch to full autonomy asks first and holds until the next
+//! edit of the flow.
 
 /// The structs, one per file.
 mod structs {
@@ -13,17 +11,31 @@ mod structs {
 }
 /// Methods, trait implementations and free functions.
 mod implementations {
+    mod action;
+    mod agent;
     mod agent_choices;
+    mod approval;
+    mod data_tab;
     pub(super) mod fields;
-    mod flows_view;
+    mod flow_settings;
+    pub(super) mod flows_view;
+    mod flux_op;
+    mod guard;
+    mod project_groups;
+    mod router;
+    mod trigger;
     pub(super) mod variables;
 }
 
 use implementations::fields::{
-    chip_button, insp_field, insp_section, json_box, readonly_kv, render_param_field,
+    append_text, insp_param, insp_toggle, insp_vars, json_box, readonly_kv,
 };
+pub(in crate::ui) use implementations::fields::{
+    chip_button, insp_area, insp_field, insp_group, insp_hint, insp_input_row, insp_label,
+    insp_options, insp_pair, insp_section, insp_title,
+};
+pub(in crate::ui) use implementations::flows_view::{half_segment, head_text, plain_tile};
 use implementations::variables::{
-    extract_template_vars, flow_field_hints, flow_template_vars, render_copyable_var_chips,
-    truncate_json_display,
+    extract_template_vars, flow_field_hints, flow_template_vars, truncate_json_display,
 };
 pub(in crate::ui) use structs::agent_choices::AgentChoices;

@@ -36,16 +36,15 @@ mod implementations {
     pub(super) mod text_ids;
 }
 
-pub use implementations::code_blocks::chat_code_block;
-use implementations::code_blocks::code_block;
+pub use implementations::code_blocks::page_code_block;
+use implementations::code_blocks::{chat_code_block, code_block};
 use implementations::rendering::clickable;
 pub use implementations::rendering::render;
 pub use implementations::rendering::render_selectable;
 pub use implementations::rendering::render_with_selection;
 pub use implementations::rendering::styled_parts;
-pub use implementations::tables::column_fits;
 use implementations::tables::render_table;
-pub use implementations::tables::table_frame;
-pub use structs::column_fit::ColumnFit;
 pub use structs::marks::Marks;
+
+use structs::column_fit::ColumnFit;
 use structs::text_ids::TextIds;

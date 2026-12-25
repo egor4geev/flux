@@ -30,7 +30,7 @@ actions!(
         StopSelected,
         /// ⇧F10: the selected row's menu.
         ShowMenu,
-        /// ⌘F: the filter of "All" (the group opens).
+        /// ⌘F: the search over the list.
         FocusFilter,
         /// ⌘↵: Next / Send on the selected session's question card (several answers).
         NextQuestion,

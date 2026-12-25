@@ -1,16 +1,18 @@
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, MouseButton, MouseDownEvent, MouseUpEvent,
-    SharedString, Window, div, prelude::*, px,
+    ClickEvent, Context, Entity, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point,
+    SharedString, Window, div, prelude::*,
 };
 
-use super::{TabItem, Workspace, close_button, label, tab_shell};
+use super::areas::placing_entries;
+use super::islands::BottomTool;
+use super::{CloseTab, TabItem, Workspace, tab_name, tab_shell};
 use crate::agents::chat::{AgentChat, DraggedAgentChat};
+use crate::agents::console::{SessionRef, folder_submenu};
 use crate::agents::{self, AgentStore};
-use crate::base::components as ui;
-use crate::base::components::RADIUS_SM;
-use crate::base::motion::TransitionExt;
-use crate::base::theme::{self, Theme, UiColors};
-use crate::i18n::{tr, trf};
+use crate::base::context_menu::ContextMenu;
+use crate::base::icons::IconName;
+use crate::base::theme::Theme;
+use crate::i18n::tr;
 
 impl Workspace {
     // --- Moving chats ---
@@ -99,6 +101,7 @@ impl Workspace {
         let old = session.read(cx).title().to_string();
         self.toggle_dialog(window, cx, move |window, cx| {
             crate::base::input_dialog::InputDialog::new(
+                IconName::Pencil,
                 tr("Rename Session"),
                 tr("Session name"),
                 window,
@@ -247,17 +250,110 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.terminal_open = true;
-        self.git_open = false;
+        self.open_bottom(BottomTool::Terminal);
         self.terminal_panel.update(cx, |panel, cx| {
             panel.new_terminal_typing(text, run, window, cx)
         });
         cx.notify();
     }
 
+    /// The current chat's session goes to a folder of the console, or out of its folder.
+    pub(super) fn move_chat_to_folder(
+        &mut self,
+        folder: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(chat) = self.current_claude_chat(window, cx) else {
+            return;
+        };
+        let session = SessionRef::Live(chat.read(cx).session().clone());
+        self.claude.update(cx, |store, cx| {
+            store.move_session_to_folder(&session, folder, cx);
+        });
+    }
+
+    /// "Close Other Chats": every chat's tab but the current one's and the pinned ones.
+    pub(super) fn close_other_chats(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(current) = self.current_claude_chat(window, cx) else {
+            return;
+        };
+        for chat in self.claude_chats(cx) {
+            if chat != current && !self.is_pinned(chat.entity_id()) {
+                self.close_claude_chat(chat, window, cx);
+            }
+        }
+    }
+
+    /// "Show in the Agents Console": its session's row, selected and in sight.
+    pub(super) fn show_in_console(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(chat) = self.current_claude_chat(window, cx) else {
+            return;
+        };
+        let session = chat.read(cx).session().clone();
+        self.show_console(window, cx);
+        self.claude_console
+            .update(cx, |console, cx| console.reveal_session(&session, cx));
+    }
+
+    /// The menu of a chat's tab: the session's own entries (part 2B), then the areas (part 2A).
+    fn open_claude_tab_menu(
+        &mut self,
+        chat: &Entity<AgentChat>,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(index) = self
+            .tabs
+            .iter()
+            .position(|tab| tab.item.claude() == Some(chat))
+        else {
+            return;
+        };
+        self.activate(index, window, cx);
+        let area = self.areas.focused();
+        let pinned = self.tabs[index].pinned;
+        let id = chat.entity_id();
+        let mut chats = self.claude_chats(cx).into_iter();
+        let others = chats.any(|chat| chat.entity_id() != id && !self.is_pinned(chat.entity_id()));
+        let session = chat.read(cx).session().clone();
+        // A subagent stands under its parent, wherever that one is.
+        let alone = self.claude.read(cx).parent_of_live(&session, cx).is_none();
+        let session = SessionRef::Live(session);
+        let muted = Theme::ui(cx).text_muted;
+        let menu = cx.new(|cx| {
+            let mut menu = ContextMenu::new(window, cx)
+                .entry(tr("Rename…"), agents::RenameSession)
+                .icon(IconName::Pencil);
+            if alone {
+                let store = self.claude.read(cx);
+                let to = agents::actions::MoveChatToFolder;
+                menu = folder_submenu(menu, store, &session, muted, cx, to);
+            }
+            let menu = menu
+                .separator()
+                .entry(tr("Close Tab"), CloseTab)
+                .icon(IconName::Close)
+                .entry_if(
+                    others,
+                    tr("Close Other Chats"),
+                    agents::actions::CloseOtherChats,
+                );
+            placing_entries(menu, pinned, area)
+                .separator()
+                .entry(
+                    tr("Show in the Agents Console"),
+                    agents::actions::ShowInConsole,
+                )
+                .icon(IconName::Agents)
+        });
+        self.show_menu(menu, position, window, cx);
+    }
+
     // --- Drawing ---
 
-    /// An agent chat in the editor's tabs: its agent glyph, title (or "New session [Agent]" for
+    /// An agent chat in the editor's tabs: its agent glyph, title (or "New chat" for
     /// a draft), status dot, and close button.
     pub(super) fn render_claude_tab(
         &self,
@@ -266,13 +362,14 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let ui = Theme::ui(cx);
-        let active = index == self.active;
+        let look = self.tab_look(index);
+        let active = look.in_sight();
         let session_entity = chat.read(cx).session().clone();
         let session = session_entity.read(cx);
         let desc = session.descriptor().clone();
         let is_draft = session.is_draft();
         let title: SharedString = if is_draft {
-            tr("New session").into()
+            tr("New chat").into()
         } else {
             session.title()
         };
@@ -280,29 +377,12 @@ impl Workspace {
         let finished = self.claude.read(cx).finished_at(session_entity.entity_id());
         let status_tooltip = crate::agents::status::tooltip(session_entity.clone(), finished, true);
         let tab_tooltip = crate::agents::status::tooltip(session_entity.clone(), finished, false);
-        let close = close_button(TabItem::Agent(chat.clone()), active, None, cx);
+        let close = self.close_button(TabItem::Agent(chat.clone()), look, None, cx);
         let dragged = DraggedAgentChat {
             chat: chat.clone(),
             title: title.clone(),
         };
-        let (activate, middle_close) = (chat.clone(), chat.clone());
-        let draft_badge = is_draft.then(|| {
-            let brand = crate::base::icons::agent_brand_color(&desc, ui);
-            let tint = if matches!(desc.icon, flux_agent::AgentIcon::ChatGpt) {
-                0.10
-            } else {
-                0.16
-            };
-            div()
-                .flex_none()
-                .px(px(6.))
-                .py(px(1.))
-                .rounded(px(RADIUS_SM))
-                .bg(UiColors::tint(brand, tint))
-                .text_size(px(theme::TEXT_XS))
-                .text_color(brand)
-                .child(desc.name.clone())
-        });
+        let (activate, middle_close, menu_for) = (chat.clone(), chat.clone(), chat.clone());
         // The session's status (part 10.2): what works or waits; a click shows it in the chat.
         let status = (!is_draft).then(|| {
             let chat = chat.clone();
@@ -334,7 +414,7 @@ impl Workspace {
                     )
                 })
         });
-        tab_shell(chat.entity_id(), active, ui)
+        tab_shell(chat.entity_id(), look, ui)
             .tooltip(tab_tooltip)
             .on_mouse_down(
                 MouseButton::Left,
@@ -346,6 +426,12 @@ impl Workspace {
                     if let Some(index) = index {
                         this.activate(index, window, cx);
                     }
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    this.open_claude_tab_menu(&menu_for, event.position, window, cx)
                 }),
             )
             // A double click renames the session (as "Rename…" in its menu).
@@ -370,205 +456,8 @@ impl Workspace {
                     .child(crate::base::icons::agent_brand_icon(&desc, 14., ui))
                     .into_any_element()
             })
-            .child(label(&title))
-            .children(draft_badge)
+            .child(tab_name(&title))
             .children(status)
             .child(close)
-    }
-
-    /// The status bar's agent item: active chat's agent (or waiting/working/default agent) with
-    /// icon, name, and subscription limits inline; state and context stay in the tooltip.
-    pub(super) fn render_claude_status(
-        &self,
-        cx: &Context<Self>,
-    ) -> Option<impl IntoElement + use<>> {
-        if !agents::enabled(cx) {
-            return None;
-        }
-        let ui = Theme::ui(cx);
-        let store = self.claude.read(cx);
-        let focus_session = self.claude_status_focus_session(store, cx);
-        let desc = focus_session
-            .as_ref()
-            .map(|s| s.read(cx).descriptor().clone())
-            .unwrap_or_else(|| {
-                crate::base::agent_registry::default_factory(cx)
-                    .descriptor()
-                    .clone()
-            });
-        let agent_id = desc.id.as_str().to_string();
-        let show_limits = agent_id != "claude" || crate::base::settings::claude(cx).show_limits;
-        let limits = agents::limits_for(&agent_id, cx)
-            .filter(|_| show_limits)
-            .cloned();
-        let (state_label, context_pct) =
-            Self::claude_status_state(focus_session.as_ref(), store, cx);
-        if focus_session.is_none() && state_label.is_none() && limits.is_none() {
-            return None;
-        }
-        let target = focus_session.as_ref().map(|s| s.entity_id());
-        let mut tooltip = desc.full_name.clone();
-        if let Some(label) = state_label {
-            tooltip.push_str(" — ");
-            tooltip.push_str(label);
-        }
-        if let Some(pct) = context_pct {
-            tooltip.push('\n');
-            tooltip.push_str(&trf("Context {0}%", &[&pct]));
-        }
-        let windows = Self::claude_limit_windows(limits.as_ref(), ui, &mut tooltip);
-        let store_for_click = self.claude.clone();
-        let click_agent = agent_id;
-        Some(
-            div().flex_none().pr_1().child(
-                div()
-                    .id("status-claude")
-                    .h(px(20.))
-                    .px_1p5()
-                    .flex()
-                    .items_center()
-                    .gap_1p5()
-                    .rounded(px(RADIUS_SM))
-                    .cursor_pointer()
-                    .text_size(px(theme::TEXT_SM))
-                    .hover(move |style| style.bg(ui.hover))
-                    .tooltip(ui::tooltip(tooltip, None))
-                    .on_click(move |_, window, cx| {
-                        store_for_click.update(cx, |store, cx| {
-                            store.refresh_limits_now(&click_agent, cx);
-                        });
-                        match target {
-                            Some(id) => {
-                                window.dispatch_action(Box::new(agents::ShowSession(id)), cx)
-                            }
-                            None => window.dispatch_action(Box::new(agents::ToggleClaude), cx),
-                        }
-                    })
-                    .child(crate::base::icons::agent_brand_icon(&desc, 13., ui))
-                    .child(div().text_color(ui.foreground).child(desc.name))
-                    .children(windows),
-            ),
-        )
-    }
-
-    /// The session whose agent the status bar highlights: the active chat, else one waiting for
-    /// the user, else one currently working.
-    fn claude_status_focus_session(
-        &self,
-        store: &AgentStore,
-        cx: &App,
-    ) -> Option<Entity<crate::agents::session::AgentSession>> {
-        self.tabs
-            .get(self.active)
-            .and_then(|tab| tab.item.claude())
-            .map(|chat| chat.read(cx).session().clone())
-            .or_else(|| {
-                store
-                    .sessions()
-                    .iter()
-                    .find(|session| {
-                        session.read(cx).model().status == flux_agent::Status::WaitingForUser
-                    })
-                    .cloned()
-            })
-            .or_else(|| {
-                store
-                    .sessions()
-                    .iter()
-                    .find(|session| session.read(cx).model().is_working())
-                    .cloned()
-            })
-    }
-
-    /// What the status bar's agent item says of its session: the state ("Working…", "Waiting for
-    /// you", "Done") and how full its context is; without a session, the state of all of them.
-    fn claude_status_state(
-        focus_session: Option<&Entity<crate::agents::session::AgentSession>>,
-        store: &AgentStore,
-        cx: &App,
-    ) -> (Option<&'static str>, Option<u32>) {
-        if let Some(session) = focus_session {
-            let s = session.read(cx);
-            let model = s.model();
-            let st = match model.status {
-                flux_agent::Status::WaitingForUser => Some(tr("Waiting for you")),
-                flux_agent::Status::Working { .. } | flux_agent::Status::Starting => {
-                    Some(tr("Working…"))
-                }
-                flux_agent::Status::Idle if !model.entries.is_empty() => Some(tr("Done")),
-                _ => None,
-            };
-            let ctx = model
-                .context
-                .filter(|_| s.capabilities().context_usage)
-                .map(|u| (u.fraction() * 100.).round() as u32);
-            (st, ctx)
-        } else {
-            let st = match store.activity(cx) {
-                agents::Activity::Working => Some(tr("Working…")),
-                agents::Activity::Waiting => Some(tr("Waiting for you")),
-                _ => None,
-            };
-            (st, None)
-        }
-    }
-
-    /// The subscription limits of the status bar's agent item, inline: "· 5h 12%" in the color of
-    /// its level; each one also goes to the `tooltip`.
-    fn claude_limit_windows(
-        limits: Option<&flux_agent::RateLimits>,
-        ui: UiColors,
-        tooltip: &mut String,
-    ) -> Vec<AnyElement> {
-        let now = std::time::SystemTime::now();
-        let level_color = |utilization: f32| match agents::limit_level(utilization) {
-            agents::LimitLevel::Normal => ui.text_muted,
-            agents::LimitLevel::Warning => ui.warning,
-            agents::LimitLevel::Critical => ui.error,
-        };
-        let mut windows: Vec<AnyElement> = Vec::new();
-        if let Some(limits) = limits {
-            for (short, long, window) in [
-                (tr("5h"), tr("5-hour limit"), limits.five_hour),
-                (tr("7d"), tr("Weekly limit"), limits.seven_day),
-            ] {
-                let Some(window) = window else {
-                    continue;
-                };
-                tooltip.push('\n');
-                tooltip.push_str(&trf(
-                    "{0}: {1}%, resets {2}",
-                    &[
-                        &long,
-                        &agents::percent(window.utilization),
-                        &agents::resets_in(window.resets_at, now),
-                    ],
-                ));
-                let percent = format!("{}%", agents::percent(window.utilization));
-                windows.push(
-                    div()
-                        .id(short)
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .child(div().text_color(ui.dim).child(format!("· {short}")))
-                        .child(
-                            div()
-                                .child(crate::base::motion::Appear::fade().apply(
-                                    SharedString::from(percent.clone()),
-                                    div().child(percent),
-                                ))
-                                .with_transition(
-                                    "color",
-                                    level_color(window.utilization),
-                                    crate::base::motion::FADE,
-                                    |percent, color| percent.text_color(color),
-                                ),
-                        )
-                        .into_any_element(),
-                );
-            }
-        }
-        windows
     }
 }

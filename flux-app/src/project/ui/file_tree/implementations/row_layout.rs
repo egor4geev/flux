@@ -11,8 +11,6 @@ use crate::project::model::file_tree::{
 };
 use crate::project::ui::file_tree::Edit;
 
-pub(in crate::project::ui::file_tree) const ROW_HEIGHT: f32 = 26.;
-
 const CHEVRON_SIZE: f32 = 12.;
 
 /// Icon opacity in a muted row (excluded by .gitignore, or cut).
@@ -21,12 +19,16 @@ pub(in crate::project::ui::file_tree) const MUTED_ICON_ALPHA: f32 = 0.45;
 /// Row hover group: the box is highlighted when the mouse is over the row, including its insets.
 pub(in crate::project::ui::file_tree) const ROW_GROUP: &str = "file-tree-row";
 
-/// A full-width list row inset from the island's edges; the highlight belongs to the box inside it.
-pub(in crate::project::ui::file_tree) fn row_shell(list_index: usize) -> Stateful<Div> {
+/// A full-width list row, `height` tall, inset from the island's edges; the highlight belongs to
+/// the box inside it.
+pub(in crate::project::ui::file_tree) fn row_shell(
+    list_index: usize,
+    height: f32,
+) -> Stateful<Div> {
     div()
         .id(list_index)
         .group(ROW_GROUP)
-        .h(px(ROW_HEIGHT))
+        .h(px(height))
         .w_full()
         .px(px(ROW_INSET))
         .whitespace_nowrap()
@@ -75,7 +77,7 @@ pub(in crate::project::ui::file_tree) fn folder_icon_turning(
         .child(icon(true).absolute().top_0().left_0().opacity(open))
 }
 
-/// A row as the rows reflow: `shift` rows off its place (gliding to it), `unfold` of the way in
+/// A row `height` tall as the rows reflow: `shift` rows off its place (gliding to it), `unfold` of the way in
 /// (0 → 1: it fades in and drops into place, [`motion::unfold_style`]) with `cover` of it (0 → 1)
 /// still under the rows below sliding away. In place, the row is left as it is.
 pub(in crate::project::ui::file_tree) fn reflow_style<E: Styled>(
@@ -83,9 +85,10 @@ pub(in crate::project::ui::file_tree) fn reflow_style<E: Styled>(
     unfold: f32,
     shift: f32,
     cover: f32,
+    height: f32,
 ) -> E {
     let mut element = element;
-    let mut y = shift * ROW_HEIGHT;
+    let mut y = shift * height;
     if unfold < 1. || cover > 0. {
         element = element.opacity((unfold * 1.6).min(1.) * (1. - cover));
         y -= motion::UNFOLD_DROP * (1. - unfold);

@@ -10,4 +10,6 @@ pub(crate) struct Applicable {
     /// The (single) commit is HEAD.
     pub(crate) is_head: bool,
     pub(crate) has_parent: bool,
+    /// They are all in HEAD's history; `None` — it isn't known.
+    pub(crate) in_head: Option<bool>,
 }

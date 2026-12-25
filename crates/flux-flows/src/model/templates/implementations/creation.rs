@@ -10,7 +10,7 @@ use flux_flow::{
 use serde_json::json;
 
 use crate::model::templates::TemplateKind;
-use flux_base::i18n::tr;
+use flux_base::i18n::{tr, trf};
 
 /// Generates a unique safe [`FlowId`] derived from `base` without colliding with `existing`.
 pub(crate) fn unique_flow_id(base: &str, existing: &[FlowId]) -> FlowId {
@@ -99,6 +99,25 @@ pub(crate) fn create_blank_flow(existing_ids: &[FlowId], default_project: Option
         metadata: HashMap::new(),
         extra: BTreeMap::new(),
     }
+}
+
+/// A copy of `source` as a flow of its own: turned off, and every send asks again.
+pub(crate) fn copy_flow(source: Flow, existing_ids: &[FlowId]) -> Flow {
+    let mut copy = source;
+    copy.id = unique_flow_id(copy.id.as_str(), existing_ids);
+    copy.name = trf("{0} — copy", &[&copy.name]);
+    copy.enabled = false;
+    for node in &mut copy.nodes {
+        match &mut node.kind {
+            NodeKind::Approval(cfg) => cfg.mode = ApprovalMode::RequireApproval,
+            NodeKind::PluginAction(cfg) if cfg.write => {
+                cfg.approval = ApprovalMode::RequireApproval;
+            }
+            _ => {}
+        }
+    }
+    copy.revoke_full_autonomy();
+    copy
 }
 
 fn build_telegram_responder(id: FlowId, candidates: Vec<AgentCandidate>) -> Flow {
@@ -501,5 +520,24 @@ mod tests {
             unique_flow_id("telegram-responder", &existing),
             FlowId::from("telegram-responder-3")
         );
+    }
+
+    #[test]
+    fn a_copy_is_off_and_asks_before_it_sends() {
+        let mut source = create_template_flow(TemplateKind::TelegramResponder, &[], None, &[]);
+        source.enabled = true;
+        for node in &mut source.nodes {
+            if let NodeKind::Approval(cfg) = &mut node.kind {
+                cfg.mode = ApprovalMode::FullAutonomy;
+            }
+        }
+        source.confirm_full_autonomy();
+        let copy = copy_flow(source.clone(), &[source.id.clone()]);
+        assert_ne!(copy.id, source.id);
+        assert!(!copy.enabled && !copy.is_full_autonomy_valid());
+        assert_eq!(copy.nodes.len(), source.nodes.len());
+        assert!(copy.nodes.iter().all(|node| {
+            !matches!(&node.kind, NodeKind::Approval(cfg) if cfg.mode == ApprovalMode::FullAutonomy)
+        }));
     }
 }

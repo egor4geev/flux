@@ -30,7 +30,7 @@ pub(in crate::ui::view) fn styled(
         let mut run_font = font(if span.code {
             theme::code_font()
         } else {
-            theme::UI_FONT
+            theme::ui_font()
         });
         if span.bold {
             run_font.weight = FontWeight::SEMIBOLD;
@@ -55,4 +55,13 @@ pub(in crate::ui::view) fn styled(
         text.push_str(&piece);
     }
     StyledText::new(text).with_runs(runs)
+}
+
+/// The same text, bold: a file over its places, the name of a chat.
+pub(in crate::ui::view) fn bold(spans: &[Span]) -> Vec<Span> {
+    spans
+        .iter()
+        .cloned()
+        .map(|span| Span { bold: true, ..span })
+        .collect()
 }

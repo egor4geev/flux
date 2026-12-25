@@ -1,22 +1,19 @@
 use flux_agent::{EntryKind, Notice, PendingKind};
 use gpui::{App, Entity};
 
+use crate::model::status::{turn_failed, turn_stopped};
 use crate::session::AgentSession;
 use flux_base::i18n::{tr, trf};
 
-/// Whether the session's last turn ended with an error.
+/// Whether the session's last turn ended with an error. One that was stopped didn't fail.
 pub(in crate::model::store) fn last_turn_failed(session: &Entity<AgentSession>, cx: &App) -> bool {
-    session
-        .read(cx)
-        .model()
-        .entries
-        .iter()
-        .rev()
-        .find_map(|entry| match &entry.kind {
-            EntryKind::TurnEnd(summary) => Some(summary.is_error),
-            _ => None,
-        })
-        .unwrap_or(false)
+    turn_failed(&session.read(cx).model().entries)
+}
+
+/// Whether the session's last turn was stopped (Stop, Esc) before its end: nothing to tell about,
+/// who stopped it knows.
+pub fn last_turn_stopped(session: &Entity<AgentSession>, cx: &App) -> bool {
+    turn_stopped(&session.read(cx).model().entries)
 }
 
 /// Trailing stderr lines recorded by the session's latest exit notice, if any.

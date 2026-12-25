@@ -1,0 +1,128 @@
+# What's New in Flux 0.10
+version = "0.10.0"
+date = "2026-12-25"
+
+[[items]]
+icon = "layout-editor"
+color = "blue"
+settings = "appearance"
+title = "A new look: Native"
+text = "More air, calm panels and a new mark. Every window is redrawn: the start screen, agents, Git, the terminal and the dialogs."
+ru.title = "Новый вид Native"
+ru.text = "Больше воздуха, спокойные панели и новый знак. Обновлены все окна: старт, агенты, Git, терминал и диалоги."
+
+[[items]]
+icon = "agents"
+color = "violet"
+action = "claude::ToggleClaude"
+title = "Agents in the center"
+text = "A conversation opens in a tab of its own, a file in the next one. Chats, folders, history and subagents are on the left."
+ru.title = "Агенты в центре"
+ru.text = "Разговор открывается в своей вкладке, файл — в соседней. Слева чаты, папки, история и субагенты."
+
+[[items]]
+icon = "shield"
+color = "amber"
+action = "claude::ToggleClaude"
+title = "Modes of an agent’s work"
+text = "From a plan to work without permissions. A mode acts in one chat, and wider access is always in sight."
+ru.title = "Режимы работы агента"
+ru.text = "От плана до «Без разрешений». Режим действует в одном чате, расширенный доступ всегда на виду."
+
+[[items]]
+icon = "folder-plus"
+color = "green"
+action = "workspace::NewProject"
+title = "The start screen and new projects"
+text = "Send the first task right from the start screen, or begin a project from a ready preset: its name, folder and files are seen beforehand."
+ru.title = "Старт и новый проект"
+ru.text = "Отправьте первую задачу прямо со старта или начните проект по готовому пресету: имя, папка и состав файлов видны заранее."
+
+[[items]]
+icon = "sun"
+color = "orange"
+settings = "landscape"
+title = "Landscapes"
+text = "The Alps, fjords, a forest, Fuji and Kamchatka change with the time of day. There is no picture behind code and messages."
+ru.title = "Пейзажи"
+ru.text = "Альпы, фьорды, лес, Фудзи и Камчатка меняются вместе со временем суток. За кодом и сообщениями фона нет."
+
+[[items]]
+icon = "settings"
+color = "cyan"
+settings = "system"
+title = "Settings in a full window"
+text = "Sections, a search over every setting and a list of what you have changed. Any value can be brought back."
+ru.title = "Полное окно настроек"
+ru.text = "Разделы, поиск по всем параметрам и список того, что вы изменили. Любое значение можно вернуть."
+
+[[items]]
+icon = "search"
+color = "blue"
+action = "file_finder::Toggle"
+title = "A search for each thing"
+text = "Files, text in the project and commands: each search has its own window over your work and moves nothing underneath."
+ru.title = "Поиск по делу"
+ru.text = "Файлы, текст в проекте и команды: у каждого поиска своё окно поверх работы, под ним ничего не сдвигается."
+
+[[items]]
+icon = "branch"
+color = "red"
+action = "git::Branches"
+title = "The branch menu"
+text = "Groups, favorites and the actions with a branch in one menu in the window’s title bar."
+ru.title = "Селектор веток"
+ru.text = "Группы, избранное и действия с веткой в одном меню в шапке окна."
+
+[[items]]
+icon = "merge"
+color = "green"
+action = "git::ToggleGitWindow"
+title = "Git from commit to merge"
+text = "Both sides of a diff stay level, a merge has three panes, and the log opens over the whole window. When the server refuses, Flux says why and what to do."
+ru.title = "Git от коммита до слияния"
+ru.text = "Стороны диффа идут вровень, слияние — в трёх панелях, лог открывается и во всё окно. Если сервер отказал, Flux говорит почему и что делать."
+
+[[items]]
+icon = "split-right"
+color = "indigo"
+title = "Tabs side by side"
+text = "Up to three columns: a file on the left, the chat in the center, a diff on the right. Drag a tab to the edge, or use its menu."
+ru.title = "Вкладки рядом"
+ru.text = "До трёх колонок: файл слева, чат по центру, дифф справа. Перетащите вкладку к краю или откройте её меню."
+
+[[items]]
+icon = "flows"
+color = "lime"
+action = "flows::Toggle"
+title = "Automations in one window"
+text = "A flow is built of blocks on a canvas. What it did, what waits for your decision and why it stopped are seen beside it."
+ru.title = "Автоматизации в одном окне"
+ru.text = "Сценарий собирается из блоков на холсте. Рядом видно, что он сделал, что ждёт вашего решения и почему остановился."
+
+[[items]]
+icon = "chat"
+color = "teal"
+settings = "agents#agents.typing"
+title = "Answers typed smoothly"
+text = "The text appears letter by letter. The pause, the speed and the full answer are chosen right under the message."
+ru.title = "Плавная печать ответа"
+ru.text = "Текст появляется побуквенно. Паузу, скорость и полный ответ можно выбрать прямо под сообщением."
+
+[[items]]
+icon = "palette"
+color = "pink"
+settings = "plugins"
+title = "Palettes as plugins"
+text = "Graphite, Carbon and Warm Gray change only the colors. Sizes, the landscape and the look of code stay yours."
+ru.title = "Палитры отдельными плагинами"
+ru.text = "Graphite, Carbon и Warm Gray меняют только цвета. Размеры, пейзаж и настройки кода остаются вашими."
+
+[[items]]
+icon = "note"
+color = "indigo"
+settings = "plugins#flux.notes"
+title = "Private Notes"
+text = "Notes of your own beside the project. An agent may offer a note, but only you write it down. A plugin from the catalog."
+ru.title = "Приватные заметки"
+ru.text = "Личные записи рядом с проектом. Агент может предложить заметку, записываете её только вы. Это плагин из каталога."

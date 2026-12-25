@@ -16,6 +16,9 @@ pub struct ToolWindow {
     /// The island on the right (a launchpad icon), a tab among the editor's (API 0.3), or the
     /// island on the left (API 0.5).
     pub location: ToolWindowLocation,
+    /// The size a large window asks for (API 0.12), in points.
+    pub width: Option<u32>,
+    pub height: Option<u32>,
     /// The window opens a tab per key (`tabs = true`, API 0.5): a kind of tab, never shown
     /// itself — its tabs are windows of their own ([`Self::tab_of`]).
     pub tabs: bool,

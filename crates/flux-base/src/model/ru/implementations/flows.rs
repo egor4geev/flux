@@ -10,14 +10,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Stop All", "Остановить все"),
     ("Resume All", "Возобновить все"),
     ("All stopped", "Всё остановлено"),
-    ("Idle", "Ожидание"),
-    (
-        "Stop All is active: new triggers are ignored and queued runs are paused.",
-        "«Остановить все» активно: новые события игнорируются, а очередь на паузе.",
-    ),
     // --- Templates & Sidebar ---
-    ("New flow from template", "Новый сценарий из шаблона"),
-    ("Flows", "Сценарии"),
     ("Telegram Responder", "Ответчик Telegram"),
     (
         "Reply in {{trigger.chat_title}}",
@@ -46,11 +39,6 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Inspects a Yandex Tracker task when you are summoned and drafts a comment for approval.",
         "Изучает задачу в Яндекс Трекере при призыве и готовит черновик комментария на одобрение.",
     ),
-    (
-        "No flows yet. Pick a template above to get started.",
-        "Сценариев пока нет. Выберите шаблон выше, чтобы начать.",
-    ),
-    ("5-hour agent quotas", "Лимиты агентов (5 ч)"),
     (
         "No agents enabled in Settings.",
         "В настройках не включён ни один агент.",
@@ -118,10 +106,6 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Automate replies and routine checks",
         "Автоматизируйте ответы и рутинные проверки",
     ),
-    (
-        "Start from a safe read-only template. Every draft waits for your approval until you explicitly enable full autonomy.",
-        "Начните с безопасного шаблона только для чтения. Каждый черновик ждёт вашего одобрения, пока вы явно не включите полную автономность.",
-    ),
     ("Flow name", "Название сценария"),
     ("Instructions for the agent…", "Инструкции для агента…"),
     (
@@ -129,8 +113,8 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Все разрешены (через запятую)",
     ),
     (
-        "Sample message for Dry Run (optional)",
-        "Пример сообщения для тестового прогона (необязательно)",
+        "Sample message (optional)",
+        "Пример сообщения (необязательно)",
     ),
     ("Global", "Глобальный"),
     ("Dry Run", "Тестовый прогон"),
@@ -198,19 +182,9 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Agent priority order", "Порядок агентов"),
     ("Agent prompt", "Промпт агента"),
     ("Read-only", "Только чтение"),
-    (
-        "Placeholders: {{trigger.key}}, {{trigger.summary}}, {{trigger.author}}, {{trigger.comment_text}}",
-        "Подстановки: {{trigger.key}}, {{trigger.summary}}, {{trigger.author}}, {{trigger.comment_text}}",
-    ),
-    (
-        "Placeholders: {{trigger.chat_title}}, {{trigger.sender}}, {{trigger.text}}",
-        "Подстановки: {{trigger.chat_title}}, {{trigger.sender}}, {{trigger.text}}",
-    ),
     ("Approval and action", "Одобрение и действие"),
     ("With approval", "С одобрением"),
     ("Full autonomy", "Полная автономность"),
-    ("Confirmed", "Подтверждено"),
-    ("Autonomy reset", "Автономность сброшена"),
     (
         "Drafts pause in the Pulse and remote bot until you click Send or Reject.",
         "Черновики ждут в Пульте и боте до нажатия «Отправить» или «Отклонить».",
@@ -399,8 +373,6 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     // --- Part 3a: Visual canvas, semantic nodes, overlays, inspector & Pulse ---
     ("Blocks", "Блоки"),
     ("My automations", "Мои автоматизации"),
-    ("Collapse sidebar", "Свернуть меню"),
-    ("Expand sidebar", "Раскрыть список автоматизаций"),
     ("{0} on", "{0} вкл"),
     (
         "No flows yet. Pick a template below to get started.",
@@ -415,12 +387,11 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Запускает агента в проекте с правилами песочницы",
     ),
     ("Quotas, guards & control", "Лимиты, охрана и контроль"),
-    ("Human approval", "Одобрение людям"),
+    ("Human approval", "Одобрение человеком"),
     (
         "Pauses the branch and sends a draft card to Pulse & Flux Remote",
         "Ставит ветку на паузу и отправляет карточку в Пульт и Flux Remote",
     ),
-    ("Flux core operations", "Встроенные блоки Flux"),
     ("Project check", "Проверка проекта"),
     (
         "Runs tests or build check command to verify zero new errors",
@@ -432,12 +403,10 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Изолирует фоновые задачи с кодом без переключения вашей ветки",
     ),
     ("Guard", "Условие"),
-    ("Quotas", "Лимиты"),
     ("Agent", "Агент"),
     ("Control", "Контроль"),
     ("Action", "Действие"),
     ("Flux Core", "Ядро Flux"),
-    ("Listening", "Слушает"),
     ("Ignore own", "Не свои"),
     ("Queue on pause", "В очередь"),
     ("30m → digest", "30 мин → сводка"),
@@ -471,10 +440,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Flow settings", "Настройки сценария"),
     ("Clear path", "Сбросить путь"),
     ("Collapse Pulse", "Свернуть Пульт"),
-    ("Trace", "Путь"),
     ("Synced with Flux Remote", "Синхр. с Flux Remote"),
-    ("Pulse ▾", "Пульт ▾"),
-    ("Pulse ▴", "Пульт ▴"),
     ("Zoom out", "Уменьшить"),
     ("Zoom in", "Увеличить"),
     ("Reset zoom to 100%", "Сбросить масштаб до 100 %"),
@@ -486,15 +452,12 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("{0} ms", "{0} мс"),
     ("{0} s", "{0} с"),
     ("{0} m {1} s", "{0} м {1} с"),
-    ("Close inspector", "Скрыть инспектор"),
     ("Data", "Данные"),
     ("Block title", "Название блока"),
-    ("Templates", "Шаблоны"),
     ("Channel", "Канал"),
     ("Target", "Адресат"),
     ("Draft", "Черновик"),
     ("Tool", "Инструмент"),
-    ("Operation", "Операция"),
     (
         "Automation stops at {0}% of the 5h window, reserving {1}% for manual work.",
         "Автоматизация остановится на {0} % 5-часового окна, оставив {1} % для ручной работы.",
@@ -509,9 +472,6 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Run a Dry Run or select a recent run in Pulse to inspect step input and output.",
         "Запустите тестовый прогон или выберите прогон в Пульте, чтобы увидеть вход и выход шага.",
     ),
-    ("Run Dry Run", "Запустить тест"),
-    ("Input data", "Вход (последний прогон)"),
-    ("Output data", "Выход → дальше по проводу"),
     ("Variables", "Переменные"),
     (
         "Click to insert into prompt or copy",
@@ -534,7 +494,6 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("next", "далее"),
     // --- Part 3b: Canvas editing, block catalog, picker, conditions, Undo/Redo ---
     ("New workflow", "Новый сценарий"),
-    ("Blank workflow", "Чистый холст"),
     ("Fast AI Router", "Быстрый ИИ-роутер"),
     (
         "Classifies the event in a single turn and routes by branch",
@@ -571,16 +530,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Drag to connect", "Потяните для соединения"),
     ("Condition", "Условие"),
     ("AI Router", "ИИ-роутер"),
-    (
-        "Add a trigger or block from the sidebar or click “Add block” to start building.",
-        "Добавьте триггер или блок из панели слева либо нажмите «Добавить блок», чтобы собрать схему.",
-    ),
-    (
-        "Start from a safe read-only template or create a blank workflow. Every draft waits for your approval until you explicitly enable full autonomy.",
-        "Начните с безопасного шаблона только для чтения или создайте чистый холст. Каждый черновик ждёт вашего одобрения, пока вы явно не включите полную автономность.",
-    ),
     ("Add block", "Добавить блок"),
-    ("Open Blocks", "Открыть «Блоки»"),
     (
         "Drag onto canvas or click to add",
         "Перетащите на холст или нажмите, чтобы добавить",
@@ -729,11 +679,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Worktree + code", "Worktree + код"),
     (
         "Edits files strictly inside an isolated git worktree (place a Git worktree block before this node). External text always blocks autonomous git push.",
-        "Редактирует файлы строго внутри изолированного git worktree (поставьте блок «Git worktree» перед этим узлом). Чужой текст всегда блокирует автономный git push.",
-    ),
-    (
-        "Allow git push (non-protected branches)",
-        "Разрешить git push (незащищённые ветки)",
+        "Агент правит файлы только внутри изолированного git worktree: поставьте блок «Git worktree» перед этим. Чужой текст всегда блокирует автономный git push.",
     ),
     (
         "Protected branches (comma-separated)",
@@ -799,12 +745,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Generated workflow has no blocks.",
         "Сгенерированный сценарий не содержит блоков.",
     ),
-    (
-        "Workflow updated — review before enabling (⌘Z to undo)",
-        "Сценарий обновлён — проверьте перед включением (⌘Z для отмены)",
-    ),
     ("Folder does not exist", "Папка не существует"),
-    ("New workflow created", "Новый сценарий создан"),
     ("Edit current", "Изменить текущий"),
     ("New flow", "Новый сценарий"),
     ("Examples", "Примеры"),
@@ -836,7 +777,6 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Approval stays required · ⌘Z to undo",
         "Одобрение включено · ⌘Z для отмены",
     ),
-    ("Update workflow", "Обновить сценарий"),
     ("Build workflow", "Собрать сценарий"),
     ("Scheduled project check", "Проверка проекта по расписанию"),
     (
@@ -856,7 +796,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Сценарий обновлён: {0} · ⌘Z — отменить",
     ),
     ("The workflow is already like this", "Сценарий уже такой"),
-    ("Created the workflow «{0}»", "Создан сценарий «{0}»"),
+    ("Created the workflow “{0}”", "Создан сценарий «{0}»"),
     (
         "Describe the automation. The agent asks what is unclear and puts each version on the canvas.",
         "Опишите автоматизацию. Агент уточнит непонятное и сразу выложит каждую версию на канву.",
@@ -916,6 +856,200 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Текст и чат здесь скрыты. Откройте скрытый чат в FluxGram после ввода фразы, чтобы отправить или отклонить.",
     ),
     ("Open Pulse", "Открыть Пульт"),
+    // --- The window of islands (0.10.0) ---
+    ("No trigger", "Без триггера"),
+    ("No schedule", "Нет расписания"),
+    ("Every day {0}", "Каждый день {0}"),
+    ("Weekdays {0}", "Будни {0}"),
+    ("Never run", "Ещё не запускался"),
+    (
+        "No trigger: nothing starts the flow",
+        "Нет триггера: сценарий ничто не запускает",
+    ),
+    (
+        "The block isn't connected to anything",
+        "Блок ни с чем не соединён",
+    ),
+    ("The plugin “{0}” is off", "Плагин «{0}» выключен"),
+    (
+        "The cron expression is not valid",
+        "Неверное выражение cron",
+    ),
+    (
+        "The interval must be from 1 minute to 7 days",
+        "Интервал — от 1 минуты до 7 дней",
+    ),
+    ("No prompt for the agent", "Нет промпта для агента"),
+    (
+        "Needs a “Git worktree” block above",
+        "Выше нужен блок «Git worktree»",
+    ),
+    ("No agent is chosen", "Не выбран агент"),
+    ("No command is set", "Не задана команда"),
+    ("No project group is chosen", "Не выбрана группа проектов"),
+    ("The field “{0}” is empty", "Поле «{0}» не заполнено"),
+    ("No approval block above", "Выше нет блока одобрения"),
+    ("today, {0}", "сегодня, {0}"),
+    ("yesterday, {0}", "вчера, {0}"),
+    ("{0} — copy", "{0} — копия"),
+    ("By the limits", "Из лимитов"),
+    ("Limits", "Лимиты"),
+    ("Resume flows", "Возобновить"),
+    ("Allow git push", "Разрешить git push"),
+    ("Only to unprotected branches", "Только незащищённые ветки"),
+    (
+        "Fix this before turning the flow on",
+        "Сначала исправьте это, потом включайте сценарий",
+    ),
+    ("The test run was stopped", "Тестовый прогон прерван"),
+    (
+        "⇧-click adds and removes blocks",
+        "⇧-клик добавляет и убирает блоки",
+    ),
+    ("Color", "Цвет"),
+    ("The blocks stay", "Блоки останутся"),
+    (
+        "Dragging the title moves the group with its blocks.",
+        "Потяните за заголовок, чтобы подвинуть группу вместе с блоками.",
+    ),
+    ("Limits of a step", "Ограничения"),
+    ("Remove branch", "Убрать ветку"),
+    ("Card", "Карточка"),
+    (
+        "Autonomy was reset after an edit: drafts wait for your approval again.",
+        "После правки автономность сброшена: черновики снова ждут вашего одобрения.",
+    ),
+    (
+        "The step didn't run this time.",
+        "В этом прогоне шаг не выполнялся.",
+    ),
+    ("Input (the last run)", "Вход (последний прогон)"),
+    ("Output → on along the wire", "Выход → дальше по проводу"),
+    ("Click to copy.", "Нажмите, чтобы скопировать."),
+    ("Test run", "Тестовый прогон"),
+    ("Sample event text", "Текст события для примера"),
+    ("Frequency", "Частота"),
+    ("Chats and tasks", "Чаты и задачи"),
+    (
+        "Put this field into the last rule",
+        "Подставить это поле в последнее правило",
+    ),
+    ("Remove from the group", "Убрать из группы"),
+    ("Power", "Питание"),
+    ("Try earlier", "Пробовать раньше"),
+    ("Event", "Событие"),
+    ("When paused", "На паузе"),
+    ("Rename the flow", "Переименовать сценарий"),
+    ("The name can't be empty", "Название не может быть пустым"),
+    ("Choose the agent", "Выбрать агента"),
+    ("Show the whole flow", "Показать весь сценарий"),
+    (
+        "Runs, approvals and the queue",
+        "Прогоны, одобрения и очередь",
+    ),
+    ("Blank canvas", "Чистый холст"),
+    (
+        "Describe the automation in words",
+        "Опишите автоматизацию словами",
+    ),
+    (
+        "Show the list of automations",
+        "Раскрыть список автоматизаций",
+    ),
+    ("What to fix in this flow", "Что исправить в сценарии"),
+    ("Stop the test run", "Прервать тестовый прогон"),
+    (
+        "Checks the flow without sending anything outside",
+        "Проверяет сценарий без отправки внешних сообщений",
+    ),
+    (
+        "Let all the automations go on",
+        "Возобновить все автоматизации",
+    ),
+    ("Stop all the automations", "Остановить все автоматизации"),
+    ("Collapse the list", "Свернуть список"),
+    ("Agent limits (5 h)", "Лимиты агентов (5 ч)"),
+    ("Flows stop at {0} %", "Сценарии останавливаются на {0} %"),
+    ("resets {0}", "обновится {0}"),
+    (
+        "“Stop All” is on: new events are ignored and the queue is on pause.",
+        "«Остановить все» активно: новые события игнорируются, а очередь на паузе.",
+    ),
+    (
+        "New code tasks wait for the power adapter.",
+        "Новые задачи с кодом ждут питания от сети.",
+    ),
+    ("The whole flow", "Весь сценарий"),
+    ("Issues", "Замечания"),
+    (
+        "Drag a block from the list or describe the task to an agent.",
+        "Перетащите блок из списка или опишите задачу агенту.",
+    ),
+    ("Open “Blocks”", "Открыть «Блоки»"),
+    (
+        "Start from a safe template or a blank canvas. Every draft waits for your approval until you turn full autonomy on.",
+        "Начните с безопасного шаблона или чистого холста. Каждый черновик ждёт вашего одобрения, пока вы не включите полную автономность.",
+    ),
+    (
+        "Put the flow together from blocks yourself",
+        "Соберите сценарий из блоков сами",
+    ),
+    (
+        "Hide the run's path on the canvas",
+        "Убрать путь прогона с холста",
+    ),
+    (
+        "The computer doesn't sleep while a flow works",
+        "Компьютер не засыпает, пока работает сценарий",
+    ),
+    ("Test · {0}", "Проба · {0}"),
+    ("Show this step's data", "Показать данные этого шага"),
+    ("In progress", "Идёт"),
+    // --- What the engine and the steps' hosts write about an error (0.10.0) ---
+    (
+        "The agent didn’t finish in time. The limit is {0}.",
+        "Агент не успел закончить. Лимит времени — {0}.",
+    ),
+    (
+        "The project check didn’t finish in time. The limit is {0}.",
+        "Проверка проекта не успела закончиться. Лимит времени — {0}.",
+    ),
+    (
+        "The project’s folder doesn’t exist: {0}",
+        "Папки проекта нет: {0}",
+    ),
+    (
+        "Couldn’t start the check’s command: {0}",
+        "Не удалось запустить команду проверки: {0}",
+    ),
+    (
+        "The check’s command was lost: {0}",
+        "Связь с командой проверки потеряна: {0}",
+    ),
+    ("The time to approve has run out.", "Срок одобрения истёк."),
+    ("The run was stopped.", "Прогон прерван."),
+    (
+        "The agent stopped before it answered.",
+        "Агент остановился, не ответив.",
+    ),
+    (
+        "The plugin didn’t answer in time.",
+        "Плагин не ответил вовремя.",
+    ),
+    ("Flux is closing.", "Flux закрывается."),
+    (
+        "A Git worktree needs a project: choose one in the flow’s settings.",
+        "Для Git worktree нужен проект: выберите его в настройках сценария.",
+    ),
+    ("The check has no command.", "У проверки нет команды."),
+    (
+        "The flow has a cycle: its wires come back to the same block.",
+        "В схеме получился цикл: провода возвращаются к тому же блоку.",
+    ),
+    (
+        "Automations are stopped by “Stop All”.",
+        "Автоматизации остановлены кнопкой «Остановить все».",
+    ),
 ];
 
 pub(super) const PLURALS: &[(&str, [&str; 3])] = &[
@@ -963,4 +1097,11 @@ pub(super) const PLURALS: &[(&str, [&str; 3])] = &[
             "{n} одобрений ждут в скрытом чате",
         ],
     ),
+    // The window of islands (0.10.0)
+    (
+        "{n} issue",
+        ["{n} замечание", "{n} замечания", "{n} замечаний"],
+    ),
+    ("{n} minute", ["{n} минута", "{n} минуты", "{n} минут"]),
+    ("{n} second", ["{n} секунда", "{n} секунды", "{n} секунд"]),
 ];

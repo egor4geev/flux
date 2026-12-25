@@ -11,7 +11,9 @@ pub mod actions;
 pub mod api;
 /// State and decisions: the repositories' store, the log's graph, the logic of the log and its commit operations, of
 /// the commit pane, of the commit window's tree of changes, of the stashes' rows, of the branch flows, of the branches
-/// popup's rows, of the push dialog, of the rebase plan, of the Conflicts dialog and of fetch, pull and Update Project.
+/// popup's rows, of the push dialog, of the rebase plan, of the Conflicts dialog and of fetch, pull and Update Project;
+/// why git failed with a server, the banner of an operation in progress, and what applies in the
+/// menu of version control operations.
 mod model {
     pub mod branches {
         pub mod dialogs;
@@ -22,19 +24,23 @@ mod model {
         pub mod panel;
     }
     pub mod conflicts;
+    pub mod failures;
     pub mod graph;
     pub mod log {
         pub mod commit_actions;
         pub mod view;
     }
+    pub mod operation;
     pub mod push;
     pub mod rebase;
     pub mod stash;
     pub mod store;
     pub mod sync;
+    pub mod vcs_menu;
 }
-/// Views and dialogs: commit, log, branches, stash, push, rebase, compare, conflicts, sync, the Git window, the
-/// status bar's item.
+/// Views and dialogs: commit, log, branches, stash, push, rebase, compare, conflicts, sync, the Git window (under the
+/// editor and as a big one), the status bar's item; what they share: the rows, chips and banners, the list of changed
+/// files, the pane with a file's diff, and what they say of a failure.
 mod ui {
     pub mod branches {
         pub mod dialogs;
@@ -43,15 +49,20 @@ mod ui {
     pub mod commit {
         pub mod details;
         pub mod panel;
+        pub mod window;
     }
     pub mod log {
         pub mod commit_actions;
         pub mod view;
     }
+    pub mod changed_files;
     pub mod compare;
     pub mod conflicts;
+    pub mod diff_pane;
+    pub mod failures;
     pub mod push;
     pub mod rebase;
+    pub mod rows;
     pub mod stash;
     pub mod status_item;
     pub mod sync;
@@ -70,6 +81,7 @@ mod services {
         pub mod details;
         pub mod panel;
     }
+    pub mod conflicts;
     pub mod log {
         pub mod commit_actions;
         pub mod view;
@@ -83,6 +95,7 @@ pub use model::graph;
 pub use model::store::*;
 pub use ui::branches::{dialogs as branch_dialogs, popup as branches_popup};
 pub use ui::commit::details as commit_details;
+pub use ui::commit::window as commit_window;
 pub use ui::compare as compare_dialog;
 pub use ui::log::commit_actions as log_actions;
 pub use ui::rebase as rebase_dialog;
@@ -95,14 +108,13 @@ pub mod log {
     pub use super::model::log::view::{
         LogScope, LogSelection, format_time, local_offset, relative_in_repo,
     };
-    pub(crate) use super::ui::log::view::selected_bg;
     pub use super::ui::log::view::{FilterKind, GitLogView, SetRepo, init};
 }
 
 /// The push dialog at its old path `git::push_dialog`: its logic and its view.
 pub mod push_dialog {
     pub use super::model::push::{age, now_seconds};
-    pub(crate) use super::ui::push::note;
+
     pub use super::ui::push::{PushDialog, init};
 }
 
@@ -111,15 +123,15 @@ pub mod commit_panel {
     pub(crate) use super::model::commit::panel::row_id;
     pub use super::model::commit::panel::unified_diff;
     pub use super::services::commit::panel::restore_originals;
+    pub(crate) use super::ui::commit::panel::confirm_rollback;
     pub use super::ui::commit::panel::{CommitAndPush, CommitPanel, CommitPanelEvent, init};
-    pub(crate) use super::ui::commit::panel::{confirm_rollback, selection};
 }
 
 /// The Conflicts dialog at its old path `git::conflicts_dialog`: its logic and its view.
 pub mod conflicts_dialog {
     pub use super::model::conflicts::opened_from_dialog;
     pub use super::ui::conflicts::{
-        ConflictsDialog, abort_operation, continue_operation, init, notify_resolved,
-        repo_in_progress, skip_commit,
+        ConflictsDialog, abort_operation, continue_operation, drop_emptied, init, repo_in_progress,
+        skip_commit,
     };
 }

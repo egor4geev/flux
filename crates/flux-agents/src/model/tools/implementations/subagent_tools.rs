@@ -33,7 +33,7 @@ fn spec(name: &str) -> ToolSpec {
     let (title, description, properties, required) = match name {
         "spawn_agent" => (
             "Spawn Agent",
-            "Start a child in this project. agent is claude, gemini or chatgpt. Returns immediately. Its final answer will arrive automatically. Only edit supports a new Git worktree.",
+            "Start a child in this project. agent is claude, gemini or chatgpt. Returns immediately. Its final answer arrives by itself as a new message once your turn ends, so end the turn instead of polling. Only edit supports a new Git worktree.",
             json!({
                 "agent":string,"title":string,"prompt":string,
                 "mode":{"type":"string","enum":["read_only","edit"]},
@@ -61,7 +61,7 @@ fn spec(name: &str) -> ToolSpec {
         ),
         "read_agent_messages" => (
             "Read Agent Messages",
-            "Read your child's messages in chronological order, starting at zero-based offset.",
+            "Read your child's messages in chronological order, starting at zero-based offset. A final answer you have read here isn't sent to you again.",
             json!({
                 "session_id":string,"limit":{"type":"integer","minimum":1,"maximum":100},"offset":{"type":"integer","minimum":0}
             }),
@@ -69,7 +69,7 @@ fn spec(name: &str) -> ToolSpec {
         ),
         _ => (
             "Interrupt Agent",
-            "Interrupt your child's active turn.",
+            "Interrupt your child's active turn. No message about it follows.",
             target,
             vec!["session_id"],
         ),

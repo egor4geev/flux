@@ -1,12 +1,14 @@
+use std::rc::Rc;
 use std::time::Instant;
 
 use flux_core::{Document, TextChange};
-use gpui::{FocusHandle, Point, SharedString, Subscription, Task};
+use gpui::{EntityId, FocusHandle, Point, SharedString, Subscription, Task};
 
 use crate::editor_menu;
 use crate::element::LayoutCache;
 use crate::highlighter::Highlighter;
 use crate::model::view::{Autoscroll, Glide, SearchHighlights};
+use crate::ui::view::Sight;
 
 /// A view of a single document: its own scroll, selection, and IME state.
 pub struct Editor {
@@ -27,20 +29,40 @@ pub struct Editor {
     pub(crate) glide_next: bool,
     /// Text currently being typed through the IME (not yet committed).
     pub(crate) marked_range: Option<std::ops::Range<usize>>,
-    pub(crate) layout: Option<LayoutCache>,
+    /// The text on screen.
+    pub(crate) layout: Option<Rc<LayoutCache>>,
+    /// Whose view the scroll, the rows and the layout are of: `None` — the editor's own tab, `Some` —
+    /// a host that shows the editor as a part of itself (a diff). In sight twice, the view pressed
+    /// last is in front, and the other one waits in `sights`.
+    pub(crate) host: Option<EntityId>,
+    /// The view being drawn isn't the one in front: no keyboard, caret or popups in it.
+    pub(crate) behind: bool,
+    /// No scrollbar: the other side of a diff has it for both.
+    pub(crate) no_scrollbar: bool,
+    /// How wide the text beside it is, which a host scrolls together with this one: sideways, the view
+    /// goes as far.
+    pub(crate) reach: f32,
+    /// The host wraps the lines itself, before the text is drawn ([`Editor::wrap_for_host`]).
+    pub(crate) host_wraps: bool,
+    pub(in crate::ui::view) sights: Vec<(Option<EntityId>, Sight)>,
+    /// Who drew the editor in the last frame, and whether that frame's list is complete.
+    pub(in crate::ui::view) seen: Vec<Option<EntityId>>,
+    pub(in crate::ui::view) seen_over: bool,
+    /// The views of the frame before: until every one of this frame is known.
+    pub(in crate::ui::view) seen_before: Vec<Option<EntityId>>,
     /// The document's syntax highlighting and its background parsing.
     pub(crate) highlighter: Highlighter,
     /// Blink phase: the cursor is currently drawn.
     pub(crate) cursor_visible: bool,
     /// Blink timer; exists only while the editor is focused and the window is active.
     pub(in crate::ui::view) blink_task: Option<Task<()>>,
-    pub(in crate::ui::view) selecting: bool,
+    pub(in crate::ui) selecting: bool,
     pub(in crate::ui::view) status: Option<SharedString>,
     /// Highlighting of the matches found by the find bar.
     pub(crate) search: SearchHighlights,
     /// Read-only (project search preview): no focus, no edits, and no mouse handling except the
     /// scroll wheel; clicks go to the parent.
-    pub(in crate::ui::view) preview: bool,
+    pub(in crate::ui) preview: bool,
     /// The document on its language servers, the main one first; empty without a server.
     pub(crate) lsp: Vec<crate::lsp::LspDocument>,
     /// The window's language servers, once Workspace registered the editor: a document that gets a

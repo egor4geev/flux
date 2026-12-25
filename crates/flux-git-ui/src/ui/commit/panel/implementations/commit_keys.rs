@@ -57,7 +57,16 @@ actions!(
 actions!(commit_panel, [ShowCommitTab, ShowStashTab]);
 
 // The whole window (context "CommitPanel"): also from the message field.
-actions!(commit_panel, [CommitChanges, CommitAndPush, ToggleAmend]);
+actions!(
+    commit_panel,
+    [
+        CommitChanges,
+        CommitAndPush,
+        ToggleAmend,
+        /// The panel in a big window, with the diff of the chosen file beside it.
+        OpenChangesWindow
+    ]
+);
 
 pub fn init(cx: &mut App) {
     let list = Some("CommitChanges");
@@ -92,4 +101,6 @@ pub fn init(cx: &mut App) {
             KeyBinding::new("alt-shift-cmd-k", CommitAndPush, panel),
         ],
     );
+    // The same panel in its big window.
+    crate::ui::commit::window::init(cx);
 }

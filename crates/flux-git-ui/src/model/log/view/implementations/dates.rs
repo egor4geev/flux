@@ -52,18 +52,54 @@ pub(crate) fn parse_day(text: &str) -> Option<i64> {
     Some(days_from_civil(y, m, d) * 86_400)
 }
 
-/// A commit's date in the log: "Today 14:05", "Yesterday 09:30", "2025-03-14 10:00".
-pub fn format_time(now: i64, time: i64) -> String {
+/// "Today 14:05", "Yesterday 09:30"; `None` — an earlier day.
+fn near(now: i64, time: i64) -> Option<String> {
     let local = time + local_offset(time);
     let today = (now + local_offset(now)).div_euclid(86_400);
-    let day = local.div_euclid(86_400);
-    let minutes = local.rem_euclid(86_400) / 60;
-    let clock = format!("{:02}:{:02}", minutes / 60, minutes % 60);
-    match today - day {
-        0 => trf("Today {0}", &[&clock]),
-        1 => trf("Yesterday {0}", &[&clock]),
-        _ => format!("{} {clock}", format_day(local)),
+    match today - local.div_euclid(86_400) {
+        0 => Some(trf("Today {0}", &[&clock(local)])),
+        1 => Some(trf("Yesterday {0}", &[&clock(local)])),
+        _ => None,
     }
+}
+
+/// "14:05" of a local time.
+fn clock(local: i64) -> String {
+    let minutes = local.rem_euclid(86_400) / 60;
+    format!("{:02}:{:02}", minutes / 60, minutes % 60)
+}
+
+/// "14 Mar 2025" of a local time.
+fn short_date(local: i64) -> String {
+    let (year, month, day) = civil(local.div_euclid(86_400));
+    let words = match month {
+        1 => "{0} Jan {1}",
+        2 => "{0} Feb {1}",
+        3 => "{0} Mar {1}",
+        4 => "{0} Apr {1}",
+        5 => "{0} May {1}",
+        6 => "{0} Jun {1}",
+        7 => "{0} Jul {1}",
+        8 => "{0} Aug {1}",
+        9 => "{0} Sep {1}",
+        10 => "{0} Oct {1}",
+        11 => "{0} Nov {1}",
+        _ => "{0} Dec {1}",
+    };
+    trf(words, &[&day, &year])
+}
+
+/// A commit's date in a list: "Today 14:05", "Yesterday 09:30", "14 Mar 2025".
+pub fn format_time(now: i64, time: i64) -> String {
+    near(now, time).unwrap_or_else(|| short_date(time + local_offset(time)))
+}
+
+/// A commit's date in its details: "Today 14:05", "14 Mar 2025, 10:00".
+pub(crate) fn format_full_time(now: i64, time: i64) -> String {
+    near(now, time).unwrap_or_else(|| {
+        let local = time + local_offset(time);
+        format!("{}, {}", short_date(local), clock(local))
+    })
 }
 
 #[cfg(test)]
@@ -85,5 +121,27 @@ mod tests {
         assert_eq!(format_day(day), "2025-03-14");
         assert_eq!(parse_day("2025-13-01"), None);
         assert_eq!(parse_day("yesterday"), None);
+    }
+
+    #[test]
+    fn near_days_have_words_and_the_rest_a_date() {
+        // Noon, so that the zone doesn't move the day.
+        let noon = |text| {
+            let day = parse_day(text).unwrap() + 43_200;
+            day - local_offset(day)
+        };
+        let now = noon("2026-12-24");
+        assert_eq!(format_time(now, now), trf("Today {0}", &[&"12:00"]));
+        let yesterday = noon("2026-12-23");
+        assert_eq!(
+            format_time(now, yesterday),
+            trf("Yesterday {0}", &[&"12:00"])
+        );
+        let date = trf("{0} Mar {1}", &[&14, &2025]);
+        assert_eq!(format_time(now, noon("2025-03-14")), date);
+        assert_eq!(
+            format_full_time(now, noon("2025-03-14")),
+            format!("{date}, 12:00")
+        );
     }
 }

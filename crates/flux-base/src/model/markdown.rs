@@ -9,6 +9,7 @@ mod enums {
 mod structs {
     pub(super) mod block_parser;
     pub(super) mod html_inline;
+    pub(super) mod needle;
     pub(super) mod span;
     pub(super) mod span_style;
     pub(super) mod tag;
@@ -21,6 +22,7 @@ mod implementations {
     pub(super) mod html_inline;
     pub(super) mod html_tags;
     pub(super) mod inline_parsing;
+    mod needle;
     pub(super) mod search;
     pub(super) mod span;
     pub(super) mod tag;
@@ -60,6 +62,7 @@ pub use implementations::search::block_texts;
 pub use implementations::search::occurrences;
 use structs::block_parser::BlockParser;
 use structs::html_inline::HtmlInline;
+pub use structs::needle::Needle;
 pub use structs::span::Span;
 pub use structs::span_style::SpanStyle;
 pub use structs::tag::Tag;

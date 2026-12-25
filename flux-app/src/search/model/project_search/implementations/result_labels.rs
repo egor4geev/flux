@@ -68,13 +68,11 @@ pub(in crate::search) fn status_text(
         Status::Searching if found.0 == 0 => tr("Searching…").into(),
         Status::Searching => trf("Searching… {0}", &[&results_label(found.0, found.1)]),
         Status::Done(summary) if summary.matches == 0 => tr("No results").into(),
-        Status::Done(summary) if summary.truncated => trn(
-            summary.matches,
-            "Stopped at {n} result",
-            "Stopped at {n} results",
-        ),
+        Status::Done(summary) if summary.truncated => {
+            trn(summary.matches, "First {n} result", "First {n} results")
+        }
         Status::Done(summary) => results_label(summary.matches, summary.files_matched),
-        Status::Error(message) => return (message.clone().into(), true),
+        Status::Error(message) | Status::BadMask(message) => return (message.clone().into(), true),
     };
     (text.into(), false)
 }
@@ -127,7 +125,7 @@ mod tests {
         assert_eq!(text(&done(7, 3, false), (7, 3)), "7 results in 3 files");
         assert_eq!(
             text(&done(10_000, 40, true), (10_000, 40)),
-            "Stopped at 10000 results"
+            "First 10000 results"
         );
         let (message, is_error) = status_text(&Status::Error("unclosed group".into()), (0, 0));
         assert_eq!((message.as_ref(), is_error), ("unclosed group", true));

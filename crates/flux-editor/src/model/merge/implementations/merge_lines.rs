@@ -1,11 +1,9 @@
-//! Lines of the merge: ranges, the blocks they touch, mapping them between the panes.
+//! Lines of the merge: ranges, the blocks they touch.
 
 use std::ops::Range;
 
 use flux_core::transaction::Operation as Op;
 use flux_core::{ChangeSet, Rope};
-
-use flux_base::theme;
 
 /// `second` after `first`, on a line of its own.
 pub fn join(first: &str, second: &str) -> String {
@@ -112,50 +110,6 @@ pub fn touches(changes: &ChangeSet, start: usize, end: usize) -> bool {
         }
     }
     false
-}
-
-/// The line of the other text that corresponds to (fractional) line `line` of one: the same
-/// distance from the nearest block above; inside a block, the same share of it. `from_old` — `line`
-/// is an `old` line.
-fn map_line(hunks: &[flux_git::Hunk], line: f32, from_old: bool) -> f32 {
-    let mut delta = 0.;
-    for hunk in hunks {
-        let (from, to) = if from_old {
-            (&hunk.old, &hunk.new)
-        } else {
-            (&hunk.new, &hunk.old)
-        };
-        if line < from.start as f32 {
-            break;
-        }
-        if line < from.end as f32 {
-            let share = (line - from.start as f32) / from.len() as f32;
-            return to.start as f32 + share * to.len() as f32;
-        }
-        delta = to.end as f32 - from.end as f32;
-    }
-    (line + delta).max(0.)
-}
-
-/// Where a follower scrolls (pixels) when the leader is at `leader`: the line in the middle of the
-/// view maps through the blocks; at its top or its bottom, the leader takes the follower along.
-pub fn follow(
-    hunks: &[flux_git::Hunk],
-    leader: f32,
-    leader_max: f32,
-    follower_max: f32,
-    height: f32,
-    from_old: bool,
-) -> f32 {
-    let lh = theme::LINE_HEIGHT;
-    if leader <= 0. {
-        return 0.;
-    }
-    if leader >= leader_max {
-        return follower_max;
-    }
-    let middle = (leader + height / 2.) / lh;
-    (map_line(hunks, middle, from_old) * lh - height / 2.).clamp(0., follower_max)
 }
 
 #[cfg(test)]

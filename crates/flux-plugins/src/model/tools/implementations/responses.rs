@@ -1,6 +1,7 @@
 use flux_plugin::api::events::Event;
 use flux_plugin::api::tools::{ConfirmChoice, Confirmation, ToolImage, ToolOutput as PluginOutput};
 use flux_plugin::log::Level;
+use flux_plugin::manifest::Manifest;
 use gpui::{App, Context, EntityId};
 
 use crate::api::FlowToolReply;
@@ -189,6 +190,7 @@ fn decide_confirm(
     call: u64,
     plugin: &str,
     expected_store: Option<EntityId>,
+    manifest: Option<&Manifest>,
     cx: &App,
 ) -> ConfirmDecision {
     let Some(route) = cx
@@ -224,7 +226,11 @@ fn decide_confirm(
                     "blocked in flow session",
                 );
             }
-            if !crate::base::settings::confirm_plugin_tool(plugin, &route.tool, cx) {
+            // A tool that always asks (API 0.12) asks whatever the settings' file says.
+            let always = manifest
+                .and_then(|manifest| manifest.tool(&route.tool))
+                .is_some_and(|tool| tool.always_ask);
+            if !always && !crate::base::settings::confirm_plugin_tool(plugin, &route.tool, cx) {
                 ConfirmDecision::ReplyNow(ConfirmChoice::Confirmed, "auto-confirmed")
             } else {
                 ConfirmDecision::ShowCard(session.clone())
@@ -241,7 +247,8 @@ pub(crate) fn confirm(
     card: Box<Confirmation>,
     cx: &mut Context<PluginStore>,
 ) {
-    match decide_confirm(call, plugin, Some(cx.entity_id()), cx) {
+    let manifest = store.plugin(plugin).map(|state| &state.entry.manifest);
+    match decide_confirm(call, plugin, Some(cx.entity_id()), manifest, cx) {
         ConfirmDecision::Missing => store.log_line(
             plugin,
             Level::Debug,
@@ -271,7 +278,8 @@ pub(crate) fn confirm_from_service(
     card: Box<Confirmation>,
     cx: &mut Context<plugin_services::PluginServices>,
 ) {
-    match decide_confirm(call, plugin, None, cx) {
+    let manifest = services.entry(plugin).map(|entry| &entry.manifest);
+    match decide_confirm(call, plugin, None, manifest, cx) {
         ConfirmDecision::Missing => services.log_service_line(
             plugin,
             Level::Debug,

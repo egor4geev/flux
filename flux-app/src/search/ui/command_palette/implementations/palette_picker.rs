@@ -5,18 +5,20 @@ use gpui::{
 };
 
 use crate::base::components::{self as ui, RADIUS_SM};
-use crate::base::picker::{Picker, PickerDelegate, highlighted_text};
+use crate::base::icons::IconName;
+use crate::base::picker::{Picker, PickerDelegate, highlighted_text, picker_heading};
 use crate::base::theme::{self, Theme, UiColors};
 use crate::i18n::{tr, trn};
 use crate::plugins::{PaletteCommand, PaletteToolWindow};
 use crate::search::command_usage;
 use crate::search::ui::command_palette::{
     Command, CommandPalette, LabelParts, PLUGIN_NAMESPACE, Row, Toggle, grouped_rows,
-    humanize_action_name, keys_label, namespace_color, own_title, own_title_for, title_case,
+    humanize_action_name, is_agents, keys_label, namespace_color, own_title, own_title_for,
+    title_case,
 };
 
 /// Namespace chip column: command names line up in an even column.
-const NAMESPACE_WIDTH: f32 = 108.;
+const NAMESPACE_WIDTH: f32 = 148.;
 
 impl CommandPalette {
     /// Call before moving focus into the palette. The plugins' commands and tool windows come
@@ -31,10 +33,12 @@ impl CommandPalette {
         let mut commands: Vec<Command> = window
             .available_actions(cx)
             .into_iter()
-            // The palette itself, and the launchpad's Claude icon (⌘Esc is "Toggle Claude").
+            // The palette itself, and the launchpad's own toggles (⌘Esc is "Toggle Claude", ⌘6
+            // "Toggle Problems").
             .filter(|action| {
                 action.name() != Toggle.name()
                     && action.name() != crate::frame::launchpad::ToggleClaude.name()
+                    && action.name() != crate::frame::launchpad::ToggleProblems.name()
                     && action.name() != crate::flows::view::Open.name()
             })
             .map(|action| {
@@ -42,7 +46,7 @@ impl CommandPalette {
                 let humanized = humanize_action_name(action.name());
                 let (namespace, title) = humanized.split_once(": ").unwrap_or(("", &humanized));
                 // The chip and the title are looked up as «Editor» and «Move Word Left».
-                let chip = if matches!(namespace, "claude" | "claude composer" | "claude panel") {
+                let chip = if is_agents(namespace) {
                     tr("Agents").to_string()
                 } else if namespace == "flows" {
                     tr("Automations").to_string()
@@ -68,7 +72,6 @@ impl CommandPalette {
                     label,
                     keys,
                     action,
-                    enabled: true,
                 }
             })
             .collect();
@@ -80,19 +83,18 @@ impl CommandPalette {
                 namespace: PLUGIN_NAMESPACE.to_string(),
                 keys: keys_label(action.as_ref(), previous_focus.as_ref(), window, cx),
                 action,
-                enabled: true,
             };
-        for command in plugin_commands {
-            let enabled = command.enabled;
+        // A command its plugin has grayed out doesn't run now: it isn't offered.
+        for command in plugin_commands
+            .into_iter()
+            .filter(|command| command.enabled)
+        {
             let key = format!(
                 "plugin:{}/{}",
                 command.action.plugin, command.action.command
             );
             let action = Box::new(command.action);
-            commands.push(Command {
-                enabled,
-                ..plugin_command(key, command.category, command.title, action)
-            });
+            commands.push(plugin_command(key, command.category, command.title, action));
         }
         for tool in plugin_windows {
             let key = format!(
@@ -139,16 +141,9 @@ impl CommandPalette {
             let ranked = command_usage::rank_matches(matches, |index| self.frecency(index));
             return ranked.into_iter().map(Row::Command).collect();
         }
-        // A grayed-out command doesn't run: it isn't offered on top.
         let recent = command_usage::recent(
             self.commands.len(),
-            |index| {
-                if self.commands[index].enabled {
-                    self.frecency(index)
-                } else {
-                    0.
-                }
-            },
+            |index| self.frecency(index),
             command_usage::RECENT_LIMIT,
         );
         grouped_rows(matches, &recent)
@@ -186,9 +181,6 @@ impl PickerDelegate for CommandPalette {
             return;
         };
         let command = &self.commands[found.index];
-        if !command.enabled {
-            return;
-        }
         command_usage::record(&command.key, cx);
         let action = command.action.boxed_clone();
         // `dispatch_action` takes focus at the moment of the call, so restore focus to its place
@@ -210,16 +202,7 @@ impl PickerDelegate for CommandPalette {
         let ui = Theme::ui(cx);
         let found = match &self.rows[index] {
             Row::Command(found) => found,
-            // As the plugins' pickers draw a group's heading.
-            Row::Heading(heading) => {
-                return div()
-                    .size_full()
-                    .flex()
-                    .items_end()
-                    .pb(px(5.))
-                    .child(ui::section_label(*heading, ui).truncate())
-                    .into_any_element();
-            }
+            Row::Heading(heading) => return picker_heading(*heading, ui),
         };
         let command = &self.commands[found.index];
         let LabelParts {
@@ -268,16 +251,7 @@ impl PickerDelegate for CommandPalette {
                     .min_w_0()
                     .overflow_hidden()
                     .whitespace_nowrap()
-                    .when(!command.enabled, |title| title.text_color(ui.dim))
-                    .child(highlighted_text(
-                        title,
-                        &title_positions,
-                        if command.enabled {
-                            ui.match_text
-                        } else {
-                            ui.dim
-                        },
-                    )),
+                    .child(highlighted_text(title, &title_positions, ui.match_text)),
             )
             .children(command.keys.as_ref().map(|keys| ui::keys(keys, ui)))
             .into_any_element()
@@ -299,6 +273,14 @@ impl PickerDelegate for CommandPalette {
 
     fn empty_message(&self) -> SharedString {
         tr("No matching commands").into()
+    }
+
+    fn empty_detail(&self) -> SharedString {
+        tr("The palette lists what can be done where the keyboard was.").into()
+    }
+
+    fn query_icon(&self) -> IconName {
+        IconName::Command
     }
 
     fn confirm_label(&self) -> &'static str {

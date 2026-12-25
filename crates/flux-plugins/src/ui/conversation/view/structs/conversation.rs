@@ -5,12 +5,15 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use flux_plugin::api::ui::{ConversationSpec, History, Message, MessageEdit, MessageQuote};
-use gpui::{Bounds, Entity, FocusHandle, ListState, Pixels, SharedString, Subscription, Task};
+use gpui::{
+    AnyElement, Bounds, Entity, FocusHandle, ListState, Pixels, SharedString, Subscription, Task,
+};
 
 use crate::base::prompt_input::PromptInput;
 use crate::base::selection::{self, Selection};
 use crate::model::conversation::view::TranscriptOverlay;
-use crate::ui::conversation::view::{Code, Menu, Sight, Viewer};
+use crate::ui::conversation::view::{Code, Menu, Sight};
+use crate::ui::conversation::viewer::Viewer;
 use crate::ui::conversation::{media, panel, poll, reactions, selecting, suggest};
 
 pub struct Conversation {
@@ -66,7 +69,7 @@ pub struct Conversation {
     pub(in crate::ui::conversation::view) drawn: selection::Drawn,
     /// Frames drawn: the texts of a frame replace those of the frame before.
     pub(in crate::ui::conversation::view) frame: u64,
-    pub(in crate::ui::conversation::view) viewer: Option<Viewer>,
+    pub(in crate::ui::conversation) viewer: Option<Viewer>,
     /// Where the field was drawn last: its menu from the keyboard opens there.
     pub(in crate::ui::conversation) field_bounds: Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
     pub(in crate::ui::conversation::view) menu: Option<Menu>,
@@ -91,11 +94,16 @@ pub struct Conversation {
     /// The row of reactions open over a message's ☺ (part 5).
     pub(in crate::ui::conversation) reacting: Option<reactions::Reacting>,
     /// Where Send was drawn last: its menu opens above it (part 5).
+    /// Where the field's leading action (Reply with …) was drawn last: its menu opens over it.
+    pub(in crate::ui::conversation::view) action_bounds:
+        Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
     pub(in crate::ui::conversation::view) send_bounds: Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
     /// Transcript overlays for voice and round-video messages by message id (API 0.10).
     pub(in crate::ui::conversation::view) transcripts: HashMap<String, TranscriptOverlay>,
     /// Last column width used to lay out items: a change from the first-frame default remeasures.
     pub(in crate::ui::conversation::view) last_column: f32,
+    /// What the window draws over the field in the next frame ([`Conversation::set_over_field`]).
+    pub(in crate::ui::conversation::view) over_field: Vec<AnyElement>,
     pub(in crate::ui::conversation) focus_handle: FocusHandle,
     pub(in crate::ui::conversation::view) _subscriptions: Vec<Subscription>,
 }

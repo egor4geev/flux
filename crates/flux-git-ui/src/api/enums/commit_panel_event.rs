@@ -10,6 +10,10 @@ pub enum CommitPanelEvent {
     OpenDiff(PathBuf),
     /// Open a file (F4, Jump to Source).
     OpenFile(PathBuf),
+    /// The panel in a big window, with the diff of the chosen file beside it.
+    OpenWindow,
+    /// Hide the panel.
+    Hide,
     /// Return focus to the editor (Esc).
     FocusEditor,
     /// "Commit and Push…" committed: open the push dialog.

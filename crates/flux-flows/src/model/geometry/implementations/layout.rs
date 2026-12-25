@@ -305,9 +305,10 @@ mod tests {
             };
             let ports = node_output_ports(&flow, from);
             let h = resolved_node_height(from, &measured, ports.len(), 2, false);
-            let p0 = cam.world_to_screen(output_port_world(from, h, &ports, &edge.from_port));
-            let p3 = cam.world_to_screen(input_port_world(to));
-            let cubic = WireCubic::between(p0, p3, 60.0 * cam.zoom);
+            let at = |node: &Node| Pt::new(node.position.x, node.position.y);
+            let p0 = cam.world_to_screen(output_port_world(at(from), h, &ports, &edge.from_port));
+            let p3 = cam.world_to_screen(input_port_world(at(to)));
+            let cubic = WireCubic::between(p0, p3, cam.zoom);
             if cubic.control_bbox().padded(12.0).intersects(viewport) {
                 visible_wires += 1;
                 let _ = cubic.hit_test(cursor, 10.0);

@@ -1,7 +1,10 @@
+use std::cell::Cell;
 use std::path::PathBuf;
+use std::rc::Rc;
 
-use gpui::{FocusHandle, ScrollHandle, SharedString};
+use gpui::{FocusHandle, ScrollHandle};
 
+use crate::model::start_failure::StartFailure;
 use crate::ui::panel::{Menu, PanelTab};
 use flux_base::components as ui;
 use flux_base::tab_strip::TabStrip;
@@ -18,9 +21,12 @@ pub struct TerminalPanel {
     pub(in crate::ui::panel) resizing: bool,
     /// Focus of the empty panel.
     pub(in crate::ui::panel) focus_handle: FocusHandle,
-    /// Why the last terminal couldn't start.
-    pub(in crate::ui::panel) error: Option<SharedString>,
+    /// Why the last terminal couldn't start, and the folder it was to start in: a card stands in its place until it
+    /// starts, or a tab is chosen.
+    pub(in crate::ui::panel) failure: Option<(StartFailure, Option<PathBuf>)>,
     pub(in crate::ui::panel) tab_scroll: ScrollHandle,
+    /// How wide the header was drawn last: it says what the header has room for ([`crate::model::fit`]).
+    pub(in crate::ui::panel) header_width: Rc<Cell<f32>>,
     /// The strip's motion (`flux_base::tab_strip`): the highlight gliding to the active tab, tabs
     /// gliding into place, closed ones fading out.
     pub(in crate::ui::panel) tab_strip: TabStrip,

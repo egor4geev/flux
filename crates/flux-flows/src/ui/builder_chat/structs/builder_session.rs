@@ -13,7 +13,6 @@ use flux_agents::session::AgentSession;
 pub(in crate::ui) struct BuilderChat {
     pub chat: Entity<AgentChat>,
     pub session: Entity<AgentSession>,
-    pub agent_name: String,
     pub link: Rc<RefCell<BuilderLink>>,
     pub(in crate::ui::builder_chat) agent_models: Vec<AgentModelChoices>,
     /// Entries up to this id are looked at for proposals.

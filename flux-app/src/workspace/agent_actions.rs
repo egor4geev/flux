@@ -14,6 +14,7 @@ use crate::agents::actions::{
     FixProblemsWithClaude, FixWithClaude, Request, SendPathsToClaude, SendSelectionToAgent,
     WriteTestsWithClaude, cli_path, lines_for, path_mention, problems_here, request,
 };
+use crate::agents::history::SessionsPopup;
 use crate::agents::region_status::{ANCHOR_GAP, RegionPopover, WIDTH};
 use crate::agents::session::AgentSession;
 use crate::i18n::{tr, trf};
@@ -160,7 +161,8 @@ impl Workspace {
         self.add_diff_view_tab(view, focus, window, cx);
     }
 
-    /// "Resume Session…": the history popup at `anchor`, or centered under the title bar.
+    /// "Resume Session…": the sessions at `anchor`, under their button in the console when it is
+    /// open, or centered under the title bar.
     pub(super) fn open_claude_history(
         &mut self,
         anchor: Option<Point<Pixels>>,
@@ -169,9 +171,19 @@ impl Workspace {
     ) {
         let store = self.claude.clone();
         self.toggle_modal(window, cx, move |window, cx| {
-            crate::agents::history::build_picker(store, window, cx)
+            SessionsPopup::new(store, window, cx)
         });
-        if let Some(anchor) = anchor {
+        if let Some(popup) = self.modal_view::<SessionsPopup>() {
+            self.claude_console
+                .update(cx, |console, _| console.note_sessions(&popup));
+        }
+        let button = self
+            .left
+            .console_open()
+            .then(|| self.claude_console.read(cx).sessions_button())
+            .flatten()
+            .map(|button| point(button.left() - px(12.), button.bottom() + px(ANCHOR_GAP)));
+        if let Some(anchor) = anchor.or(button) {
             self.anchor_modal(anchor);
         }
     }

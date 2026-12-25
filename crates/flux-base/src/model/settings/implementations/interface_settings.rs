@@ -24,6 +24,16 @@ pub fn update_appearance(cx: &mut App, change: impl FnOnce(&mut AppearanceSettin
     save(settings);
 }
 
+/// Puts the look back as a new profile has it ([`Settings::reset_look`]) and saves it. Returns the
+/// settings before, to apply what changed.
+pub fn reset_look(cx: &mut App) -> Settings {
+    let settings = cx.default_global::<Settings>();
+    let before = settings.clone();
+    settings.reset_look();
+    save(settings);
+    before
+}
+
 /// The look of the window (part 10.4).
 pub fn ui_style(cx: &App) -> UiStyle {
     cx.try_global::<Settings>()
@@ -115,8 +125,9 @@ pub fn set_memory_in_status_bar(on: bool, cx: &mut App) {
 mod tests {
     use super::*;
     use crate::model::settings::{
-        AgentConfig, AgentsSettings, ClaudeSettings, LanguageChoice, OpenProjectIn,
-        SubagentWorktree, UpdatePreference, UpdateSettings, to_json,
+        Accent, AgentConfig, AgentsSettings, ClaudeSettings, Density, FirstPanel, LandscapeScene,
+        LandscapeSettings, LandscapeTime, LanguageChoice, OpenProjectIn, PanelsSettings,
+        SubagentWorktree, ToolLayout, TypingSpeed, UpdatePreference, UpdateSettings, to_json,
     };
     use crate::notification_center::Display;
     use serde_json::json;
@@ -133,6 +144,8 @@ mod tests {
             restore_sessions: false,
             shell_commands: false,
             system_notifications: false,
+            typing: false,
+            typing_speed: TypingSpeed::Double,
             overrides: BTreeMap::from([(
                 "gemini".to_string(),
                 AgentConfig {
@@ -151,11 +164,53 @@ mod tests {
         }
     }
 
+    fn example_appearance() -> AppearanceSettings {
+        AppearanceSettings {
+            theme: Some("Flux Day".to_string()),
+            sync_with_os: true,
+            light_theme: Some("Solarized Light".to_string()),
+            dark_theme: Some("Flux Night".to_string()),
+            accent: Accent::Color(0x38_7b_d5),
+            syntax: Some("Solarized".to_string()),
+            icon_theme: Some("Flux Icons".to_string()),
+            language: LanguageChoice::Russian,
+            ui_style: UiStyle::Flat,
+            ui_scale: 1.25,
+            density: Density::Compact,
+            icon_size: 20.,
+            ui_font: Some("Avenir Next".to_string()),
+            code_font: Some("Menlo".to_string()),
+            code_size: Some(12.5),
+            animations: false,
+        }
+    }
+
+    fn example_panels() -> PanelsSettings {
+        PanelsSettings {
+            first: FirstPanel::Files,
+            console: false,
+            title_button: false,
+            strips: false,
+            status_bar: false,
+            breadcrumbs: false,
+            tools: ToolLayout {
+                left_top: vec!["project".to_string()],
+                right_bottom: vec!["plugin:flux.todo/todo".to_string()],
+                hidden: vec!["agents".to_string()],
+                ..ToolLayout::default()
+            },
+            status: BTreeMap::from([("branch".to_string(), true)]),
+        }
+    }
+
     #[test]
     fn settings_round_trip_through_the_file() {
         let off = Settings {
+            profile: 12,
             auto_install_servers: false,
             update_method: UpdatePreference::Rebase,
+            log_branches: false,
+            group_changed_files: true,
             do_not_disturb: true,
             notification_displays: BTreeMap::from([
                 ("git".to_string(), Display::StickyBalloon),
@@ -191,17 +246,13 @@ mod tests {
                 blocked_countries: vec!["RU".to_string(), "BY".to_string()],
                 proxy: flux_agent::ProxyConfig::Custom("http://127.0.0.1:7890".to_string()),
             },
-            appearance: AppearanceSettings {
-                theme: Some("Flux Day".to_string()),
-                sync_with_os: true,
-                light_theme: Some("Solarized Light".to_string()),
-                dark_theme: Some("Flux Night".to_string()),
-                icon_theme: Some("Flux Icons".to_string()),
-                language: LanguageChoice::Russian,
-                ui_style: UiStyle::Flat,
-                ui_scale: 1.25,
-                animations: false,
+            appearance: example_appearance(),
+            landscape: LandscapeSettings {
+                scene: LandscapeScene::Off,
+                time: LandscapeTime::Evening,
+                motion: false,
             },
+            panels: example_panels(),
             check_plugin_updates: false,
             ignored_suggestions: BTreeSet::from(["*.rs".to_string()]),
             projects: ProjectSettings {
@@ -214,6 +265,7 @@ mod tests {
                 soft_wrap_indent: false,
                 soft_wrap_extra_indent: 2,
                 soft_wrap_signs_current_line_only: false,
+                close_brackets_and_quotes: false,
             },
             welcome: WelcomeSettings { whats_new: false },
             updates: UpdateSettings {
@@ -232,5 +284,50 @@ mod tests {
         };
         assert_eq!(parse(&to_json(&off)), off);
         assert_eq!(parse(&to_json(&Settings::default())), Settings::default());
+    }
+
+    #[test]
+    fn a_profile_of_an_older_beta_gets_the_new_keys_at_their_defaults() {
+        // As 0.10.0-beta.2.1 wrote it, with a key of a newer Flux among them.
+        let beta = json!({
+            "profile": 10,
+            "appearance": {
+                "theme": "Native Dark",
+                "sync_with_os": false,
+                "density": "compact",
+                "code_font": "Menlo",
+                "glow": 3,
+            },
+            "panels": {
+                "first": "files",
+                "console": false,
+                "tools": { "left_top": ["project"], "hidden": ["agents"] },
+                "status": { "branch": true },
+            },
+        });
+        let settings = parse(&beta.to_string());
+        assert_eq!(settings.appearance.accent, Accent::Theme);
+        assert_eq!(settings.appearance.syntax, None);
+        assert_eq!(settings.appearance.ui_font, None);
+        assert!(settings.editor.close_brackets_and_quotes);
+        let panels = &settings.panels;
+        assert!(panels.title_button && panels.strips && panels.status_bar && panels.breadcrumbs);
+        // What the user had stays, the unknown key too.
+        assert_eq!(settings.appearance.density, Density::Compact);
+        assert_eq!(settings.appearance.code_font.as_deref(), Some("Menlo"));
+        assert_eq!(panels.first, FirstPanel::Files);
+        assert_eq!(panels.tools.left_top, ["project"]);
+        assert!(panels.status_shown("branch"));
+        let written: serde_json::Value = serde_json::from_str(&to_json(&settings)).unwrap();
+        assert_eq!(written["appearance"]["glow"], 3);
+        // A value of the wrong kind is the default, not the end of the file.
+        let broken = json!({
+            "profile": 10,
+            "appearance": { "accent": "bright", "syntax": 4, "ui_font": " " },
+            "panels": { "strips": "no", "breadcrumbs": false },
+        });
+        let settings = parse(&broken.to_string());
+        assert_eq!(settings.appearance, AppearanceSettings::default());
+        assert!(settings.panels.strips && !settings.panels.breadcrumbs);
     }
 }

@@ -3,7 +3,7 @@
 use gpui::App;
 
 use crate::api::Appearance;
-use crate::model::theme::{Themes, apply};
+use crate::model::theme::{Themes, apply, chosen, followed_pair};
 use crate::settings;
 
 /// The system switched between light and dark (a window's appearance observer): a theme that
@@ -47,10 +47,22 @@ fn scenario_appearance() -> Option<Appearance> {
     }
 }
 
-/// Settings → Appearance → Sync with OS: the theme follows macOS (the light and the dark one are
-/// chosen apart, [`select_for`](crate::model::theme::implementations::theme_choice::select_for)).
+/// Settings → Appearance → Sync with OS: the theme follows the system (the light and the dark one
+/// can be chosen apart, [`select_for`](crate::model::theme::implementations::theme_choice::select_for)).
+/// The colors stay either way: turned on, it follows with the pair of the chosen theme
+/// ([`followed_pair`]); turned off, the theme shown until now is the chosen one.
 pub fn set_sync_with_os(on: bool, cx: &mut App) {
-    settings::update_appearance(cx, |appearance| appearance.sync_with_os = on);
+    let (light, dark) = followed_pair(cx);
+    let theme = chosen(cx).to_string();
+    settings::update_appearance(cx, |appearance| {
+        if on {
+            appearance.light_theme = Some(light);
+            appearance.dark_theme = Some(dark);
+        } else if appearance.sync_with_os {
+            appearance.theme = Some(theme);
+        }
+        appearance.sync_with_os = on;
+    });
     cx.default_global::<Themes>().preview = None;
     apply(cx);
 }
@@ -103,6 +115,25 @@ pub(in crate::model::theme) mod appkit {
                 }
             };
             let _: () = msg_send![app, setAppearance: named];
+        }
+    }
+
+    /// The accent chosen in System Settings → Appearance, `0xRRGGBB`. On the main thread.
+    pub fn accent() -> Option<u32> {
+        let byte = |part: f64| (part.clamp(0., 1.) * 255.).round() as u32;
+        // SAFETY: class methods of NSColor and NSColorSpace; the results are autoreleased, and a
+        // color converted to sRGB has the three components (nil when it can't be converted).
+        unsafe {
+            let color: *mut Object = msg_send![class!(NSColor), controlAccentColor];
+            let space: *mut Object = msg_send![class!(NSColorSpace), sRGBColorSpace];
+            let color: *mut Object = msg_send![color, colorUsingColorSpace: space];
+            if color.is_null() {
+                return None;
+            }
+            let red: f64 = msg_send![color, redComponent];
+            let green: f64 = msg_send![color, greenComponent];
+            let blue: f64 = msg_send![color, blueComponent];
+            Some((byte(red) << 16) | (byte(green) << 8) | byte(blue))
         }
     }
 

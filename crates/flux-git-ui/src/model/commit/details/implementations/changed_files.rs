@@ -2,7 +2,7 @@
 
 use flux_git::{CommitDetails, FileStatus};
 
-use crate::model::commit::details::ChangedFile;
+use crate::model::commit::details::{ChangedFile, ListedFile};
 use flux_base::i18n::tr;
 use flux_editor::diff_view::DiffSide;
 
@@ -54,12 +54,12 @@ pub(crate) fn merge_files(commits: &[CommitDetails]) -> Vec<ChangedFile> {
 }
 
 /// The sides of a file's diff: the file before (its old path after a rename) and after.
-pub(crate) fn diff_sides(file: &ChangedFile) -> (DiffSide, DiffSide) {
+fn diff_sides(file: &ChangedFile) -> (DiffSide, DiffSide) {
     let short = |rev: &str| -> String {
         if rev == EMPTY_TREE {
             tr("Empty").to_string()
         } else {
-            rev.chars().take(8).collect()
+            rev.chars().take(7).collect()
         }
     };
     let left_path = file
@@ -79,6 +79,21 @@ pub(crate) fn diff_sides(file: &ChangedFile) -> (DiffSide, DiffSide) {
             label: short(&file.to),
         },
     )
+}
+
+/// The files as the list of changed files takes them.
+pub(crate) fn listed_files(files: Vec<ChangedFile>) -> Vec<ListedFile> {
+    files
+        .into_iter()
+        .map(|file| {
+            let (left, right) = diff_sides(&file);
+            ListedFile {
+                change: file.change,
+                left,
+                right,
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -155,7 +170,7 @@ mod tests {
             matches!(left, DiffSide::Revision { ref path, ref label, .. } if path == "old.rs" && label == "Empty")
         );
         assert!(
-            matches!(right, DiffSide::Revision { ref path, ref label, .. } if path == "new.rs" && label == "01234567")
+            matches!(right, DiffSide::Revision { ref path, ref label, .. } if path == "new.rs" && label == "0123456")
         );
     }
 }

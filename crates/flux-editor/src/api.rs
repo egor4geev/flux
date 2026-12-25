@@ -11,6 +11,8 @@ mod enums {
     pub(super) mod known_file;
     pub(super) mod lsp_event;
     pub(super) mod merge_view_event;
+    pub(super) mod problem_visit;
+    pub(super) mod problems_event;
 }
 /// The structs, one per file.
 mod structs {
@@ -29,6 +31,8 @@ pub use enums::file_servers::FileServers;
 pub use enums::known_file::KnownFile;
 pub use enums::lsp_event::LspEvent;
 pub use enums::merge_view_event::MergeViewEvent;
+pub use enums::problem_visit::ProblemVisit;
+pub use enums::problems_event::ProblemsEvent;
 pub use structs::diagnostics_changed::DiagnosticsChanged;
 pub use structs::nav_target::NavTarget;
 pub use structs::plugin_proposal::PluginProposal;

@@ -20,6 +20,7 @@ mod structs {
 }
 /// Methods, trait implementations and free functions.
 mod implementations {
+    pub(super) mod already_read;
     pub(super) mod formatting;
     mod mailbox_book;
     mod mailbox_state;
@@ -31,8 +32,12 @@ pub use enums::mailbox_action::MailboxAction;
 pub use enums::pause_reason::PauseReason;
 pub use enums::target_availability::TargetAvailability;
 pub use enums::turn_initiator::TurnInitiator;
+pub(crate) use implementations::already_read::already_read;
 pub use implementations::formatting::{
     extract_turn_reply, format_envelope_prompt, should_reply_to_parent,
+};
+pub(crate) use implementations::formatting::{
+    plain_answer, turn_was_interrupted, user_turn_follows,
 };
 pub use structs::envelope::Envelope;
 pub use structs::mailbox_book::MailboxBook;

@@ -19,6 +19,7 @@ impl Exports {
             Exports::V0_8(plugin) => plugin.call_activate(store),
             Exports::V0_9(plugin) => plugin.call_activate(store),
             Exports::V0_10(plugin) => plugin.call_activate(store),
+            Exports::V0_11(plugin) => plugin.call_activate(store),
         }
     }
 
@@ -36,6 +37,7 @@ impl Exports {
             Exports::V0_8(plugin) => plugin.call_deactivate(store),
             Exports::V0_9(plugin) => plugin.call_deactivate(store),
             Exports::V0_10(plugin) => plugin.call_deactivate(store),
+            Exports::V0_11(plugin) => plugin.call_deactivate(store),
         }
     }
 
@@ -55,13 +57,14 @@ impl Exports {
                 command,
                 &crate::compat::v03::command_context(context),
             ),
-            // 0.6 through 0.11 kept 0.5's context: the same type.
+            // 0.6 through 0.12 kept 0.5's context: the same type.
             Exports::V0_5(plugin) => plugin.call_run_command(store, command, context),
             Exports::V0_6(plugin) => plugin.call_run_command(store, command, context),
             Exports::V0_7(plugin) => plugin.call_run_command(store, command, context),
             Exports::V0_8(plugin) => plugin.call_run_command(store, command, context),
             Exports::V0_9(plugin) => plugin.call_run_command(store, command, context),
             Exports::V0_10(plugin) => plugin.call_run_command(store, command, context),
+            Exports::V0_11(plugin) => plugin.call_run_command(store, command, context),
         }
     }
 
@@ -109,6 +112,8 @@ impl Exports {
                 Some(event) => plugin.call_on_event(store, &event),
                 None => Ok(()),
             },
+            // 0.12 kept 0.11's events: the same type.
+            Exports::V0_11(plugin) => plugin.call_on_event(store, event),
         }
     }
 }

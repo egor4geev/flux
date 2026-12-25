@@ -10,4 +10,6 @@ pub struct StatusInfo {
     pub cursors: usize,
     pub language: String,
     pub line_ending: &'static str,
+    /// The step of indentation the file has: this many spaces; `None` — tabs.
+    pub indent: Option<usize>,
 }

@@ -4,6 +4,7 @@
 mod enums {
     pub(super) mod heading;
     pub(super) mod pick;
+    pub(super) mod preview_place;
     pub(super) mod row;
     pub(super) mod status;
 }
@@ -11,6 +12,7 @@ mod enums {
 mod structs {
     pub(super) mod file_hit;
     pub(super) mod named_files;
+    pub(super) mod search_frame;
 }
 /// Methods and trait implementations by type, free functions by purpose.
 mod implementations {
@@ -18,10 +20,12 @@ mod implementations {
     pub(super) mod query;
     pub(super) mod result_labels;
     pub(super) mod result_rows;
+    mod search_frame;
 }
 
 pub(in crate::search) use enums::heading::Heading;
 pub(in crate::search) use enums::pick::Pick;
+pub(in crate::search) use enums::preview_place::PreviewPlace;
 pub(in crate::search) use enums::row::Row;
 pub(in crate::search) use enums::status::Status;
 pub(in crate::search) use implementations::named_files::NAMED_FILES_EXPANDED;
@@ -36,3 +40,4 @@ pub(in crate::search) use implementations::result_rows::{
 };
 pub(in crate::search) use structs::file_hit::FileHit;
 pub(in crate::search) use structs::named_files::NamedFiles;
+pub(in crate::search) use structs::search_frame::SearchFrame;

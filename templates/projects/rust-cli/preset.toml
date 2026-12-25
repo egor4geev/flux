@@ -1,0 +1,10 @@
+id = "rust-cli"
+group = "rust"
+title = "Rust · CLI"
+brief = "Cargo · a console app"
+description = "A Cargo package with a program, Rust 2024 edition. Needs Rust 1.85+."
+badge = "Rs"
+hue = "amber"
+identifier = "cargo"
+entry = "src/main.rs"
+steps = ["cargo run"]

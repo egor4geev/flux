@@ -130,7 +130,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Accept Edits", "Принимать правки"),
     ("Plan", "План"),
     ("Auto", "Авто"),
-    ("Bypass Permissions", "Без проверок"),
+    ("Bypass Permissions", "Без разрешений"),
     (
         "A session can change them in the chat; these are what a new one starts with.",
         "Сессия может поменять их в чате; здесь — то, с чем начинается новая.",
@@ -154,7 +154,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ),
     (
         "Show subscription limits in the status bar",
-        "Показывать лимиты подписки в статус-баре",
+        "Показывать лимиты подписки в строке состояния",
     ),
     (
         "How much of the 5-hour and the weekly limits is used.",

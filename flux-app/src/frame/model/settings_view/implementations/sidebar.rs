@@ -1,53 +1,71 @@
-use gpui::SharedString;
-
+#[cfg(any(feature = "scenario", test))]
 use crate::frame::model::settings_view::Section;
+use crate::frame::model::settings_view::{Group, NavRow};
 
-/// Finds the selected sidebar row before layout, including the pages added by plugins.
-pub(in crate::frame) fn sidebar_row(
-    selected: &Section,
-    appearance: &[Section],
-    built_in: &[Section],
-    plugin_pages: &[SharedString],
-) -> Option<usize> {
-    let first_plugin = 1 + appearance.len() + built_in.len();
-    appearance
-        .iter()
-        .position(|section| *section == *selected)
-        .map(|index| 1 + index)
-        .or_else(|| {
-            let index = built_in.iter().position(|section| *section == *selected)?;
-            Some(1 + appearance.len() + index)
-        })
-        .or_else(|| {
-            let Section::Plugin(id) = selected else {
-                return None;
-            };
-            let index = plugin_pages.iter().position(|page| page == id)?;
-            Some(first_plugin + index)
-        })
-        .or_else(|| (*selected == Section::About).then(|| first_plugin + plugin_pages.len()))
-        .or_else(|| (*selected == Section::Memory).then(|| first_plugin + plugin_pages.len() + 1))
+/// The rows of the sidebar: the pages under the names of their groups. `pages` — the group of each one
+/// in order, and whether it is listed (the search leaves only the pages that answer).
+pub(in crate::frame) fn nav_rows(
+    pages: impl IntoIterator<Item = (Group, bool)>,
+    folded: impl Fn(Group) -> bool,
+) -> Vec<NavRow> {
+    let mut rows = Vec::new();
+    let mut last = None;
+    for (index, (group, listed)) in pages.into_iter().enumerate() {
+        if !listed {
+            continue;
+        }
+        let folded = folded(group);
+        if last.replace(group) != Some(group) {
+            rows.push(NavRow::Group { group, folded });
+        }
+        if !folded {
+            rows.push(NavRow::Page(index));
+        }
+    }
+    rows
 }
 
-/// Parses the requested settings section before a scenario opens the overlay.
+/// The page after (`down`) or before the page `from` among the rows; from a hidden one — the first or
+/// the last of them.
+pub(in crate::frame) fn next_page(rows: &[NavRow], from: usize, down: bool) -> Option<usize> {
+    let pages: Vec<usize> = rows
+        .iter()
+        .filter_map(|row| match row {
+            NavRow::Page(page) => Some(*page),
+            NavRow::Group { .. } => None,
+        })
+        .collect();
+    if down {
+        pages.iter().copied().find(|page| *page > from)
+    } else {
+        pages.iter().rev().copied().find(|page| *page < from)
+    }
+}
+
+/// Parses the requested page before a scenario opens Settings.
 #[cfg(any(feature = "scenario", test))]
 pub(in crate::frame) fn parse_section(section: String) -> Option<Section> {
     Some(match section.as_str() {
-        "theme" => Section::Theme,
-        "interface" => Section::Interface,
-        "file-icons" => Section::FileIcons,
-        "language" => Section::Language,
-        "system" => Section::System,
-        "updates" => Section::Updates,
+        "appearance" | "theme" => Section::Appearance,
+        "landscape" => Section::Landscape,
+        "interface" | "file-icons" => Section::Interface,
+        "panels" => Section::Panels,
+        "system" | "language" => Section::System,
+        "notifications" => Section::Notifications,
+        "agents" | "claude" => Section::Agents,
         "editor" => Section::Editor,
         "language-servers" => Section::LanguageServers,
-        "plugins" => Section::Plugins,
-        "notifications" => Section::Notifications,
         "version-control" => Section::VersionControl,
-        "claude" | "agents" => Section::Agents,
+        "plugins" => Section::Plugins,
+        "updates" => Section::Updates,
         "about" => Section::About,
         "memory" => Section::Memory,
-        other => Section::Plugin(other.strip_prefix("plugin:")?.to_string().into()),
+        "diagnostics" => Section::Diagnostics,
+        other => match other.split_once(':')? {
+            ("agent", id) => Section::Agent(id.to_string().into()),
+            ("plugin", id) => Section::Plugin(id.to_string().into()),
+            _ => return None,
+        },
     })
 }
 
@@ -55,26 +73,76 @@ pub(in crate::frame) fn parse_section(section: String) -> Option<Section> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn plugin_pages_precede_about_and_memory() {
-        let pages = ["first".into(), "second".into()];
-        let row = |section| sidebar_row(&section, &[Section::Theme], &[Section::Plugins], &pages);
-        assert_eq!(row(Section::Theme), Some(1));
-        assert_eq!(row(Section::Plugins), Some(2));
-        assert_eq!(row(Section::Plugin("second".into())), Some(4));
-        assert_eq!(row(Section::Plugin("missing".into())), None);
-        assert_eq!(row(Section::About), Some(5));
-        assert_eq!(row(Section::Memory), Some(6));
+    const PAGES: [(Group, bool); 5] = [
+        (Group::Basics, true),
+        (Group::Basics, true),
+        (Group::Extensions, true),
+        (Group::Extensions, true),
+        (Group::Flux, true),
+    ];
+
+    fn name(group: Group, folded: bool) -> NavRow {
+        NavRow::Group { group, folded }
     }
 
     #[test]
-    fn scenarios_accept_agent_aliases_and_plugin_ids() {
-        assert_eq!(parse_section("agents".into()), Some(Section::Agents));
-        assert_eq!(parse_section("claude".into()), Some(Section::Agents));
+    fn the_pages_stand_under_their_groups_and_a_folded_group_hides_them() {
+        use NavRow::Page;
         assert_eq!(
-            parse_section("plugin:abc".into()),
-            Some(Section::Plugin("abc".into()))
+            nav_rows(PAGES, |group| group == Group::Extensions),
+            [
+                name(Group::Basics, false),
+                Page(0),
+                Page(1),
+                name(Group::Extensions, true),
+                name(Group::Flux, false),
+                Page(4),
+            ]
         );
-        assert_eq!(parse_section("unknown".into()), None);
+        // The search: a group without answers is not named.
+        let mut found = PAGES;
+        found[0].1 = false;
+        found[1].1 = false;
+        found[2].1 = false;
+        assert_eq!(
+            nav_rows(found, |_| false),
+            [
+                name(Group::Extensions, false),
+                Page(3),
+                name(Group::Flux, false),
+                Page(4),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_arrows_go_past_what_is_folded() {
+        let rows = nav_rows(PAGES, |group| group == Group::Extensions);
+        assert_eq!(next_page(&rows, 0, true), Some(1));
+        assert_eq!(next_page(&rows, 1, true), Some(4));
+        assert_eq!(next_page(&rows, 4, true), None);
+        assert_eq!(next_page(&rows, 4, false), Some(1));
+        assert_eq!(next_page(&rows, 0, false), None);
+        // The open page is in the folded group.
+        assert_eq!(next_page(&rows, 2, true), Some(4));
+        assert_eq!(next_page(&rows, 2, false), Some(1));
+    }
+
+    #[test]
+    fn scenarios_name_pages_of_agents_and_plugins_by_id() {
+        let parsed = |name: &str| parse_section(name.to_string());
+        assert_eq!(parsed("theme"), Some(Section::Appearance));
+        assert_eq!(parsed("claude"), Some(Section::Agents));
+        // The file icons have no page of their own any more.
+        assert_eq!(parsed("file-icons"), Some(Section::Interface));
+        // The language is on the page of the system.
+        assert_eq!(parsed("language"), Some(Section::System));
+        assert_eq!(
+            parsed("agent:claude"),
+            Some(Section::Agent("claude".into()))
+        );
+        assert_eq!(parsed("plugin:abc"), Some(Section::Plugin("abc".into())));
+        assert_eq!(parsed("unknown"), None);
+        assert_eq!(parsed("other:abc"), None);
     }
 }

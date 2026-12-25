@@ -2,6 +2,7 @@ use gpui::{Entity, FocusHandle, ScrollHandle, Subscription};
 
 use crate::GitStore;
 use crate::model::rebase::Row;
+use crate::ui::rebase::ActionMenu;
 use flux_editor::Editor;
 
 pub struct RebaseDialog {
@@ -9,6 +10,10 @@ pub struct RebaseDialog {
     pub(in crate::ui::rebase) repo: usize,
     pub(in crate::ui::rebase) branch: String,
     pub(in crate::ui::rebase) onto: Option<String>,
+    /// The branch it goes onto, when it was asked for by name.
+    pub(in crate::ui::rebase) onto_name: Option<String>,
+    /// The action menu of a row, open.
+    pub(in crate::ui::rebase) menu: Option<ActionMenu>,
     pub(in crate::ui::rebase) rows: Vec<Row>,
     /// Selected rows; `cursor` is where ↑↓ go from, `anchor` where ⇧ extends from.
     pub(in crate::ui::rebase) selected: Vec<usize>,

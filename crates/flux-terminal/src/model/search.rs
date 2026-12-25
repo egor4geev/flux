@@ -1,6 +1,36 @@
-//! Which search match is current: the nearest at or above the view, and the steps up and down.
+//! Which search match is current: the nearest at or above the view, and the steps up and down; what is wrong with a
+//! regular expression.
 
+use flux_base::i18n::{tr, trf};
 use flux_term::{GridPoint, SearchMatch};
+
+/// What the search says of an expression that doesn't compile, from the engine's `message` ("regex parse error:
+/// unclosed group"): with the reason when the engine names one.
+pub(crate) fn invalid_expression(message: &str) -> String {
+    let Some(reason) = message.strip_prefix("regex parse error: ") else {
+        return tr("Invalid expression").to_string();
+    };
+    // The beginnings of the engine's reasons that are likely to be met.
+    let reason = match reason {
+        _ if reason.starts_with("unclosed group") => tr("unclosed group"),
+        _ if reason.starts_with("unopened group") => tr("unopened group"),
+        _ if reason.starts_with("unclosed character class") => tr("unclosed character class"),
+        _ if reason.starts_with("repetition operator missing") => {
+            tr("repetition operator missing expression")
+        }
+        _ if reason.starts_with("unclosed counted repetition") => tr("unclosed counted repetition"),
+        _ if reason.starts_with("invalid character class range") => {
+            tr("invalid character class range")
+        }
+        _ if reason.starts_with("incomplete escape sequence") => tr("incomplete escape sequence"),
+        _ if reason.starts_with("unrecognized escape sequence") => {
+            tr("unrecognized escape sequence")
+        }
+        _ if reason.contains("size limit") => tr("the expression is too large"),
+        reason => reason,
+    };
+    trf("Invalid expression: {0}", &[&reason])
+}
 
 // --- Choosing a match: matches are in reading order, from the top of the scrollback ---
 
@@ -57,6 +87,29 @@ mod tests {
         // Nothing above the origin: wraps around to the newest.
         assert_eq!(match_at_or_above(&matches, GridPoint::new(-6, 0)), Some(3));
         assert_eq!(match_at_or_above(&[], GridPoint::new(0, 0)), None);
+    }
+
+    #[test]
+    fn a_broken_expression_says_what_is_wrong() {
+        assert_eq!(
+            invalid_expression("regex parse error: unclosed group"),
+            "Invalid expression: unclosed group"
+        );
+        // The engine explains some at length: the gist is enough.
+        assert_eq!(
+            invalid_expression(
+                "regex parse error: incomplete escape sequence, reached end of pattern prematurely"
+            ),
+            "Invalid expression: incomplete escape sequence"
+        );
+        assert_eq!(
+            invalid_expression("regex parse error: something new"),
+            "Invalid expression: something new"
+        );
+        assert_eq!(
+            invalid_expression("error building NFA"),
+            "Invalid expression"
+        );
     }
 
     #[test]

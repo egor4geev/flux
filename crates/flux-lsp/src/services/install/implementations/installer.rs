@@ -191,6 +191,12 @@ impl Installer<'_> {
         let unpacked = staging.path().join("unpacked");
         unpack(&archive, &unpacked)?;
         let binary = find_binary(&unpacked, bin).ok_or_else(|| format!("No {bin} in {file}"))?;
+        let manifest = json!({ "recipe": key, "version": version, "asset": file });
+        if let Some(root) = tree_root_with_lib(&binary) {
+            make_executable(&binary)?;
+            write_manifest(&root, manifest)?;
+            return self.commit_dir(&root, name);
+        }
         let bin_dir = staging.path().join("bin");
         fs::create_dir_all(&bin_dir).map_err(|err| err.to_string())?;
         let target = bin_dir.join(bin);
@@ -198,10 +204,7 @@ impl Installer<'_> {
         make_executable(&target)?;
         fs::remove_dir_all(&unpacked).ok();
         fs::remove_file(&archive).ok();
-        write_manifest(
-            staging.path(),
-            json!({ "recipe": key, "version": version, "asset": file }),
-        )?;
+        write_manifest(staging.path(), manifest)?;
         self.commit(staging, name)
     }
 
@@ -562,6 +565,18 @@ impl Installer<'_> {
             }
         }
     }
+}
+
+/// If `binary` sits in a `bin/` directory that has a sibling `lib/` directory (as LLVM's `clangd`
+/// releases do, with builtin headers under `lib/clang/<version>/include`), returns that tree's
+/// root so the whole tree (`bin/` and `lib/`) is installed together.
+fn tree_root_with_lib(binary: &Path) -> Option<PathBuf> {
+    let bin_dir = binary.parent()?;
+    if bin_dir.file_name() != Some(std::ffi::OsStr::new("bin")) {
+        return None;
+    }
+    let root = bin_dir.parent()?;
+    root.join("lib").is_dir().then(|| root.to_path_buf())
 }
 
 /// Flux runs on Windows: the programs are `.exe`, npm's are `.cmd`, Node.js is laid out otherwise.

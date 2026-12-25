@@ -3,6 +3,8 @@
 //! request, progress while it runs.
 
 pub use crate::api::{CommitInfo, PushProgress, PushRequest, PushResult, Remote};
+use std::collections::HashSet;
+
 use crate::cli::{Cancel, GitError};
 use crate::repo::Repo;
 use crate::status::{FileStatus, parse_name_status};
@@ -10,6 +12,10 @@ use crate::status::{FileStatus, parse_name_status};
 /// `git log --format` of a [`CommitInfo`]: hash, short hash, subject, author, commit time, each
 /// followed by NUL ([`parse_commits`]).
 pub(crate) const COMMIT_FORMAT: &str = "--format=%H%x00%h%x00%s%x00%an%x00%ct%x00";
+
+/// More missing tags than this go by `--tags`, all there are: a command line isn't endless (32,000
+/// characters on Windows).
+const NAMED_TAGS: usize = 500;
 
 /// The remotes of the repository, in config order.
 pub fn remotes(repo: &Repo) -> Result<Vec<Remote>, GitError> {
@@ -105,6 +111,40 @@ pub fn commit_files(repo: &Repo, oid: &str) -> Result<Vec<(FileStatus, String)>,
         .collect())
 }
 
+/// The branch's tags that the remote doesn't have, by their full names. git's own `--follow-tags`
+/// leaves out the light ones: those made without a message.
+fn missing_tags(
+    repo: &Repo,
+    request: &PushRequest,
+    cancel: &Cancel,
+) -> Result<Vec<String>, GitError> {
+    let ours = repo
+        .git()
+        .read_only()
+        .args([
+            "for-each-ref",
+            "--format=%(refname)",
+            &format!("--merged=refs/heads/{}", request.local_branch),
+            "refs/tags",
+        ])
+        .output_string()?;
+    if ours.is_empty() {
+        return Ok(Vec::new());
+    }
+    let theirs = repo
+        .git()
+        .args(["ls-remote", "--tags", "--refs", &request.remote])
+        .run(Some(cancel), |_| {})?;
+    let theirs = String::from_utf8_lossy(&theirs.stdout);
+    let theirs: HashSet<&str> = theirs
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .map(|(_, name)| name)
+        .collect();
+    let missing = ours.lines().filter(|name| !theirs.contains(name));
+    Ok(missing.map(Into::into).collect())
+}
+
 /// Pushes. `on_progress` gets the phases as git reports them; `cancel` stops the push.
 pub fn push(
     repo: &Repo,
@@ -119,14 +159,19 @@ pub fn push(
     if request.force_with_lease {
         command = command.arg("--force-with-lease");
     }
-    if request.tags {
-        command = command.arg("--follow-tags");
+    let mut tags = match request.tags {
+        true => missing_tags(repo, request, cancel)?,
+        false => Vec::new(),
+    };
+    if tags.len() > NAMED_TAGS {
+        command = command.arg("--tags");
+        tags.clear();
     }
     let refspec = format!(
         "refs/heads/{}:refs/heads/{}",
         request.local_branch, request.remote_branch
     );
-    command = command.args([&request.remote, &refspec]);
+    command = command.args([&request.remote, &refspec]).args(&tags);
     let name = command.display_name();
     let output = command.run_unchecked(Some(cancel), progress_reader(&mut on_progress))?;
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -161,7 +206,13 @@ pub fn push(
             message,
         });
     }
-    let up_to_date = stdout.lines().any(|line| line.starts_with('='));
+    let up_to_date = stdout
+        .lines()
+        .any(|line| line.starts_with('=') && line.contains("refs/heads/"));
+    let tags = stdout
+        .lines()
+        .filter(|line| line.starts_with('*') && line.contains("refs/tags/"))
+        .count();
     let summary = if up_to_date {
         "Everything up-to-date".to_string()
     } else {
@@ -173,6 +224,7 @@ pub fn push(
     Ok(PushResult {
         summary,
         up_to_date,
+        tags,
     })
 }
 
@@ -301,5 +353,24 @@ mod tests {
         assert!(outgoing(&repo, "origin", "main").unwrap().is_empty());
         let again = push(&repo, &request, |_| {}, &Cancel::new()).unwrap();
         assert!(again.up_to_date);
+
+        // The branch's tags that aren't there, the light ones too; not those of another branch.
+        let git = |args: &[&str]| crate::testing::git(&repo, args);
+        git(&["tag", "light"]);
+        git(&["tag", "-a", "annotated", "-m", "One"]);
+        git(&["switch", "-q", "-c", "other"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "Other"]);
+        git(&["tag", "elsewhere"]);
+        let request = PushRequest {
+            tags: true,
+            ..request
+        };
+        let tagged = push(&repo, &request, |_| {}, &Cancel::new()).unwrap();
+        assert!(tagged.up_to_date);
+        assert_eq!(tagged.tags, 2);
+        let there = git(&["ls-remote", "--tags", "--refs", "origin"]);
+        assert_eq!(there.lines().count(), 2, "{there}");
+        let again = push(&repo, &request, |_| {}, &Cancel::new()).unwrap();
+        assert_eq!((again.up_to_date, again.tags), (true, 0));
     }
 }

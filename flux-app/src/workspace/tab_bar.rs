@@ -1,21 +1,21 @@
 use std::path::{Path, PathBuf};
 
 use gpui::{
-    App, Bounds, Context, DragMoveEvent, Entity, EntityId, MouseButton, MouseDownEvent,
-    MouseUpEvent, Pixels, Point, SharedString, Window, div, prelude::*, px,
+    AnyElement, App, Context, Div, Entity, EntityId, MouseButton, MouseDownEvent, MouseUpEvent,
+    SharedString, Stateful, Window, div, prelude::*, px,
 };
 
+use super::areas::{DraggedTab, DropZone};
+use super::tabs::TabLook;
 use super::{
-    TabItem, Workspace, close_button, document_name, insertion_index, label, moved_index,
-    tab_details, tab_face, tab_shell, terminal_details,
+    TabArea, TabItem, Workspace, document_name, label, moved_index, plugin_tab_icon, tab_details,
+    tab_face, tab_name, tab_shell, terminal_details,
 };
-use crate::agents::chat::DraggedAgentChat;
 use crate::base::components::{self as ui, GAP, RADIUS_MD};
-use crate::base::icons::{IconName, file_icon, icon};
+use crate::base::icons::{IconName, file_icon, icon, icon_at};
 use crate::base::motion::TransitionExt;
-use crate::base::theme::Theme;
+use crate::base::theme::{Theme, UiColors};
 use crate::editor::diff_view::DiffView;
-use crate::editor::merge_view::MergeView;
 use crate::editor::{DraggedEditorTab, Editor};
 use crate::git::log::GitLogView;
 use crate::git::window::DraggedLogTab;
@@ -26,131 +26,166 @@ use crate::plugins::view::PluginView;
 use crate::terminal::TerminalGroup;
 use crate::terminal::api::DraggedTerminal;
 
-/// The tab strip inside the editor island, and the tabs themselves.
-pub(super) const TAB_BAR_HEIGHT: f32 = 40.;
-
 /// The tab strip's inset and the gap between tabs.
 pub(super) const TAB_STRIP_INSET: f32 = 6.;
 pub(super) const TAB_GAP: f32 = 4.;
 
 impl Workspace {
-    pub(super) fn render_tab_bar(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement {
+    /// The strip of an area: its tabs — folded, those of all areas — and, in a side one, the way
+    /// out of it.
+    pub(super) fn render_tab_bar(
+        &self,
+        area: TabArea,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
         let ui = Theme::ui(cx);
+        let metrics = ui::metrics(cx);
+        let places = self.areas.strip(&self.tab_places(), area);
         let details = self.tab_details(cx);
-        let ids: Vec<EntityId> = self.tabs.iter().map(|tab| tab.item.entity_id()).collect();
-        let faces = self
-            .tabs
+        let strip = self.tab_strip.of(area);
+        let id_of = |index: &usize| self.tabs[*index].item.entity_id();
+        let faces = self.tab_faces(&places, &details, ui, cx);
+        strip.motion.prepare(faces, window);
+        let drop = self
+            .tab_drop
+            .filter(|drop| drop.zone == DropZone::Strip(area))
+            .and_then(|drop| drop.place);
+        // One element per tab (the scroll handle counts them): it glides and pops in, and the
+        // tabs part where a dragged one would land.
+        let tabs: Vec<_> = places
             .iter()
-            .zip(&details)
             .enumerate()
-            .map(|(index, (tab, detail))| {
-                let face = tab_face(&tab.item, index == self.active, detail, ui, cx);
-                (tab.item.entity_id(), face)
+            .map(|(place, index)| {
+                let room = crate::base::tab_strip::Room::at(place, places.len(), drop);
+                let tab = self.render_tab(*index, details[*index].clone(), cx);
+                let tab = div().h(px(metrics.tab)).child(tab);
+                strip.motion.tab(id_of(index), room, tab)
             })
             .collect();
-        self.tab_strip.prepare(faces, window);
-        let drop = self.tab_drop;
-        let count = self.tabs.len();
-        let tabs: Vec<_> = self
-            .tabs
+        // The highlight of the tab in sight — gray in an area without the keyboard — and the marker
+        // of a dragged one, behind the tabs: painted after layout, where the tabs are drawn.
+        let in_sight = places
             .iter()
-            .zip(details)
-            .enumerate()
-            .map(|(index, (tab, detail))| match &tab.item {
-                TabItem::Editor(editor) => self
-                    .render_editor_tab(index, editor, detail, cx)
-                    .into_any_element(),
-                TabItem::Terminal(group) => self
-                    .render_terminal_tab(index, group, detail, cx)
-                    .into_any_element(),
-                TabItem::Diff(view) => self.render_diff_tab(index, view, cx).into_any_element(),
-                TabItem::Merge(view) => self.render_merge_tab(index, view, cx).into_any_element(),
-                TabItem::Log(view) => self.render_log_tab(index, view, cx).into_any_element(),
-                TabItem::Agent(chat) => self.render_claude_tab(index, chat, cx).into_any_element(),
-                TabItem::Image(view) => self.render_image_tab(index, view, cx).into_any_element(),
-                TabItem::Plugin(key, view) => self
-                    .render_plugin_tab(index, *key, view, cx)
-                    .into_any_element(),
+            .find(|index| self.tab_look(**index).in_sight());
+        let highlight = UiColors {
+            accent_soft: match in_sight.map(|index| self.tab_look(*index)) {
+                Some(TabLook::Shown) => ui.hover,
+                _ => ui.accent_soft,
+            },
+            ..ui
+        };
+        let highlight = strip
+            .motion
+            .highlight(in_sight.map(id_of), drop, RADIUS_MD, highlight);
+        let row = div()
+            .id(match area {
+                TabArea::Left => "tabs-left",
+                TabArea::Center => "tabs",
+                TabArea::Right => "tabs-right",
             })
-            // One element per tab (the scroll handle counts them): it glides and pops in, and the
-            // tabs part where a dragged one would land.
-            .zip(&ids)
-            .enumerate()
-            .map(|(index, (tab, id))| {
-                let room = crate::base::tab_strip::Room::at(index, count, drop);
-                self.tab_strip.tab(*id, room, tab)
-            })
-            .collect();
-        // The highlight of the active tab and the marker of a dragged one, behind the tabs:
-        // painted after layout, where the tabs are drawn.
-        let highlight =
-            self.tab_strip
-                .highlight(ids.get(self.active).copied(), drop, RADIUS_MD, ui);
-        div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .px(px(TAB_STRIP_INSET))
+            .flex()
+            .items_center()
+            .gap(px(TAB_GAP))
+            .overflow_x_scroll()
+            .track_scroll(&strip.scroll)
+            .children(tabs)
+            .children(strip.motion.ghosts(window));
+        let bar = div()
             .relative()
             .flex_none()
-            .h(px(TAB_BAR_HEIGHT))
-            .on_drag_move(
-                cx.listener(|this, event: &DragMoveEvent<DraggedTerminal>, _, cx| {
-                    this.drag_over_tabs(event.event.position, event.bounds, cx)
+            .h(px(metrics.tab_strip))
+            .flex()
+            .items_center()
+            // The window's root takes the keyboard on a click nobody claimed: not from a tab that has
+            // just got it, nor from the menu of a tab.
+            .on_any_mouse_down(|_, window, _| window.prevent_default())
+            // Past the tabs a click brings the keyboard to the area; a tab takes its own.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                    this.enter_area(area, true, window, cx)
                 }),
-            )
-            .on_drag_move(
-                cx.listener(|this, event: &DragMoveEvent<DraggedEditorTab>, _, cx| {
-                    this.drag_over_tabs(event.event.position, event.bounds, cx)
-                }),
-            )
-            .on_drop(cx.listener(|this, dragged: &DraggedTerminal, window, cx| {
-                this.drop_terminal(dragged.group.clone(), window, cx)
-            }))
-            .on_drop(cx.listener(|this, dragged: &DraggedEditorTab, window, cx| {
-                this.drop_editor_tab(dragged.editor.clone(), window, cx)
-            }))
-            .on_drag_move(
-                cx.listener(|this, event: &DragMoveEvent<DraggedLogTab>, _, cx| {
-                    this.drag_over_tabs(event.event.position, event.bounds, cx)
-                }),
-            )
-            .on_drop(cx.listener(|this, dragged: &DraggedLogTab, window, cx| {
-                this.drop_log(dragged.view.clone(), window, cx)
-            }))
-            .on_drag_move(
-                cx.listener(|this, event: &DragMoveEvent<DraggedAgentChat>, _, cx| {
-                    this.drag_over_tabs(event.event.position, event.bounds, cx)
-                }),
-            )
-            .on_drop(cx.listener(|this, dragged: &DraggedAgentChat, window, cx| {
-                this.drop_claude(dragged.chat.clone(), window, cx)
-            }))
-            // The line under the tabs runs from edge to edge of the island, inset from the rounded
-            // corners; a Flat panel has no corners to keep away from (part 10.4).
-            .child({
-                let inset = match ui::style(cx) {
-                    crate::base::settings::UiStyle::Islands => GAP,
-                    crate::base::settings::UiStyle::Flat => 0.,
-                };
-                div()
-                    .absolute()
-                    .left(px(inset))
-                    .right(px(inset))
-                    .bottom_0()
-                    .h(px(1.))
-                    .bg(ui.divider)
-            })
+            );
+        let bar = Self::follow_drags(bar, DropZone::Strip(area), cx);
+        Self::accept_drops(bar, cx)
+            .child(tab_strip_line(ui, cx))
             .child(highlight)
+            .child(row)
             .child(
-                div()
-                    .id("tabs")
-                    .size_full()
-                    .px(px(TAB_STRIP_INSET))
-                    .flex()
-                    .items_center()
-                    .gap(px(TAB_GAP))
-                    .overflow_x_scroll()
-                    .track_scroll(&self.tab_scroll)
-                    .children(tabs)
-                    .children(self.tab_strip.ghosts(window)),
+                self.strip_buttons(area, ui, cx)
+                    .pl(px(TAB_GAP))
+                    .pr(px(TAB_STRIP_INSET)),
             )
+    }
+
+    /// What the ghosts of the tabs at `places` look like when they close.
+    fn tab_faces(
+        &self,
+        places: &[usize],
+        details: &[Option<String>],
+        ui: UiColors,
+        cx: &App,
+    ) -> Vec<(EntityId, crate::base::tab_strip::Face)> {
+        let plugins = self.plugins.read(cx);
+        places
+            .iter()
+            .map(|index| {
+                let item = &self.tabs[*index].item;
+                let look = self.tab_look(*index);
+                let face = tab_face(item, look, &details[*index], plugins, ui, cx);
+                (item.entity_id(), face)
+            })
+            .collect()
+    }
+
+    fn render_tab(&self, index: usize, detail: Option<String>, cx: &Context<Self>) -> AnyElement {
+        match &self.tabs[index].item {
+            TabItem::Editor(editor) => self
+                .render_editor_tab(index, editor, detail, cx)
+                .into_any_element(),
+            TabItem::Terminal(group) => self
+                .render_terminal_tab(index, group, detail, cx)
+                .into_any_element(),
+            TabItem::Diff(view) => self.render_diff_tab(index, view, cx).into_any_element(),
+            TabItem::Log(view) => self.render_log_tab(index, view, cx).into_any_element(),
+            TabItem::Agent(chat) => self.render_claude_tab(index, chat, cx).into_any_element(),
+            TabItem::Image(view) => self.render_image_tab(index, view, cx).into_any_element(),
+            TabItem::Plugin(key, view) => self
+                .render_plugin_tab(index, *key, view, cx)
+                .into_any_element(),
+        }
+    }
+
+    /// What tabs without a document share: the right button's menu, and for those nothing outside
+    /// the areas takes, dragging.
+    fn with_menu(tab: Stateful<Div>, id: EntityId, cx: &Context<Self>) -> Stateful<Div> {
+        tab.on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                this.open_item_menu(id, event.position, window, cx)
+            }),
+        )
+    }
+
+    fn with_drag(&self, tab: Stateful<Div>, index: usize, cx: &Context<Self>) -> Stateful<Div> {
+        let item = &self.tabs[index].item;
+        let dragged = DraggedTab {
+            id: item.entity_id(),
+            face: tab_face(
+                item,
+                TabLook::Shown,
+                &None,
+                self.plugins.read(cx),
+                Theme::ui(cx),
+                cx,
+            ),
+        };
+        tab.on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
     }
 
     /// The dimmed label after a tab's name: for files with the same name, their directories; for
@@ -194,7 +229,7 @@ impl Workspace {
     ) -> impl IntoElement {
         let ui = Theme::ui(cx);
         let document = editor.read(cx).document();
-        let active = index == self.active;
+        let look = self.tab_look(index);
         let (activate, close) = (editor.clone(), editor.clone());
         let name = document.display_name();
         let title = document_name(document);
@@ -203,12 +238,17 @@ impl Workspace {
             editor: editor.clone(),
             name: title.clone().into(),
         };
-        let dot = document.is_modified().then_some(ui.modified);
+        let dot = document.is_modified().then_some(ui.accent);
         let status_color = document
             .path()
             .and_then(|path| crate::git::file_color(&self.git, path, &ui, cx));
         let menu_for = editor.clone();
-        tab_shell(editor.entity_id(), active, ui)
+        let full = match document.path() {
+            Some(path) => flux_platform::paths::tilde(path),
+            None => title.clone(),
+        };
+        tab_shell(editor.entity_id(), look, ui)
+            .tooltip(ui::tooltip(full, None))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -232,9 +272,15 @@ impl Workspace {
             // The label's git color fades as the file's status changes; settled without one,
             // it takes the tab's own color (and its hover). Activation draws it anew: no fade.
             .child({
-                let plain = if active { ui.foreground } else { ui.text_muted };
-                label(&title).with_transition(
-                    if active { "label-active" } else { "label" },
+                let plain = match look.in_sight() {
+                    true => ui.foreground,
+                    false => ui.text_muted,
+                };
+                tab_name(&title).with_transition(
+                    match look.in_sight() {
+                        true => "label-active",
+                        false => "label",
+                    },
                     status_color.unwrap_or(plain),
                     crate::base::motion::FADE,
                     move |label, color| match color == plain {
@@ -244,12 +290,7 @@ impl Workspace {
                 )
             })
             .children(detail.map(|detail| label(&detail).text_color(ui.dim)))
-            .child(close_button(
-                TabItem::Editor(editor.clone()),
-                active,
-                dot,
-                cx,
-            ))
+            .child(self.close_button(TabItem::Editor(editor.clone()), look, dot, cx))
     }
 
     /// A diff tab: the diff icon, the file name, "diff"; a dot while the working copy it opened
@@ -261,16 +302,19 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let ui = Theme::ui(cx);
-        let active = index == self.active;
+        let look = self.tab_look(index);
         let title = view.read(cx).title();
         // A proposal reads "main.rs — Claude" (or a plugin's title), with its owner's mark.
         let proposal = view.read(cx).is_proposal();
         let proposal_icon = view.read(cx).proposal_icon();
+        let full = flux_platform::paths::tilde(view.read(cx).path());
         let dot = TabItem::Diff(view.clone())
             .is_modified(cx)
-            .then_some(ui.modified);
+            .then_some(ui.accent);
         let (activate, close) = (view.clone(), view.clone());
-        tab_shell(view.entity_id(), active, ui)
+        let shell = Self::with_menu(tab_shell(view.entity_id(), look, ui), view.entity_id(), cx);
+        self.with_drag(shell, index, cx)
+            .tooltip(ui::tooltip(full, None))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -293,11 +337,11 @@ impl Workspace {
                 Some(glyph) => icon(glyph, ui.accent_text).size(px(14.)),
                 None => icon(IconName::Diff, ui.vcs_modified).size(px(14.)),
             })
-            .child(label(&title))
+            .child(tab_name(&title))
             .when(!proposal, |tab| {
                 tab.child(label(tr("diff")).text_color(ui.dim))
             })
-            .child(close_button(TabItem::Diff(view.clone()), active, dot, cx))
+            .child(self.close_button(TabItem::Diff(view.clone()), look, dot, cx))
     }
 
     /// A tab of the Git window in the editor area: the log or a history; it can be dragged back.
@@ -308,7 +352,7 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let ui = Theme::ui(cx);
-        let active = index == self.active;
+        let look = self.tab_look(index);
         let title = view.read(cx).title();
         let is_log = *view.read(cx).scope() == crate::git::log::LogScope::All;
         let (activate, close) = (view.clone(), view.clone());
@@ -316,7 +360,7 @@ impl Workspace {
             view: view.clone(),
             title: title.clone(),
         };
-        tab_shell(view.entity_id(), active, ui)
+        Self::with_menu(tab_shell(view.entity_id(), look, ui), view.entity_id(), cx)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -343,8 +387,8 @@ impl Workspace {
                 )
                 .size(px(14.)),
             )
-            .child(label(&title))
-            .child(close_button(TabItem::Log(view.clone()), active, None, cx))
+            .child(tab_name(&title))
+            .child(self.close_button(TabItem::Log(view.clone()), look, None, cx))
     }
 
     /// A picture's tab: the file's icon and name (a chat's picture — its name).
@@ -355,15 +399,21 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let ui = Theme::ui(cx);
-        let active = index == self.active;
+        let look = self.tab_look(index);
         let title = view.read(cx).title();
+        let full = match view.read(cx).path() {
+            Some(path) => flux_platform::paths::tilde(path),
+            None => title.to_string(),
+        };
         // An SVG open as text too: the picture's tab says it is the preview.
         let preview = view
             .read(cx)
             .path()
             .is_some_and(|path| image_view::is_svg(path) && self.text_tab_of(path, cx).is_some());
         let (activate, close) = (view.clone(), view.clone());
-        tab_shell(view.entity_id(), active, ui)
+        let shell = Self::with_menu(tab_shell(view.entity_id(), look, ui), view.entity_id(), cx);
+        self.with_drag(shell, index, cx)
+            .tooltip(ui::tooltip(full, None))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -383,11 +433,11 @@ impl Workspace {
                 }),
             )
             .child(file_icon(&title, &ui).render().size(px(14.)))
-            .child(label(&title))
+            .child(tab_name(&title))
             .when(preview, |tab| {
                 tab.child(div().text_color(ui.dim).child(tr("Preview")))
             })
-            .child(close_button(TabItem::Image(view.clone()), active, None, cx))
+            .child(self.close_button(TabItem::Image(view.clone()), look, None, cx))
     }
 
     /// A plugin window's tab: the window's icon (the plugin's own, else a puzzle piece) and its
@@ -400,15 +450,16 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let ui = Theme::ui(cx);
-        let active = index == self.active;
+        let look = self.tab_look(index);
         let title = view.read(cx).title();
-        let tool = self.plugins.read(cx).tool_window(key);
-        let icon_path = tool
-            .and_then(|tool| tool.icon.clone())
-            .unwrap_or_else(|| IconName::Puzzle.path().into());
+        let plugins = self.plugins.read(cx);
+        let tool = plugins.tool_window(key);
+        let full = title.clone();
         // The plugin's mark (`ui.set-badge`, API 0.5): an accent dot after the title.
         let dot = tool.and_then(|tool| tool.badge.as_ref()).map(|_| ui.accent);
-        tab_shell(view.entity_id(), active, ui)
+        let shell = Self::with_menu(tab_shell(view.entity_id(), look, ui), view.entity_id(), cx);
+        self.with_drag(shell, index, cx)
+            .tooltip(ui::tooltip(full, None))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -423,57 +474,9 @@ impl Workspace {
                     this.hide_plugin_tab(key, window, cx)
                 }),
             )
-            .child(
-                gpui::svg()
-                    .path(icon_path)
-                    .size(px(14.))
-                    .flex_none()
-                    .text_color(ui.accent),
-            )
-            .child(label(&title))
-            .child(close_button(
-                TabItem::Plugin(key, view.clone()),
-                active,
-                dot,
-                cx,
-            ))
-    }
-
-    /// The merge tool's tab: the file name, "merge", a dot while the result isn't applied.
-    fn render_merge_tab(
-        &self,
-        index: usize,
-        view: &Entity<MergeView>,
-        cx: &Context<Self>,
-    ) -> impl IntoElement {
-        let ui = Theme::ui(cx);
-        let active = index == self.active;
-        let title = view.read(cx).title();
-        let dot = view.read(cx).is_modified(cx).then_some(ui.modified);
-        let (activate, close) = (view.clone(), view.clone());
-        tab_shell(view.entity_id(), active, ui)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                    let index = this
-                        .tabs
-                        .iter()
-                        .position(|tab| tab.item.merge() == Some(&activate));
-                    if let Some(index) = index {
-                        this.activate(index, window, cx);
-                    }
-                }),
-            )
-            .on_mouse_up(
-                MouseButton::Middle,
-                cx.listener(move |this, _: &MouseUpEvent, window, cx| {
-                    this.close_merge_tab(close.clone(), window, cx)
-                }),
-            )
-            .child(icon(IconName::Merge, ui.vcs_conflict).size(px(14.)))
-            .child(label(&title))
-            .child(label(tr("merge")).text_color(ui.dim))
-            .child(close_button(TabItem::Merge(view.clone()), active, dot, cx))
+            .child(icon_at(plugin_tab_icon(plugins, key), ui.accent).size(px(14.)))
+            .child(tab_name(&title))
+            .child(self.close_button(TabItem::Plugin(key, view.clone()), look, dot, cx))
     }
 
     /// A terminal tab: the process of its active terminal, a mark when the bell rang while it was
@@ -486,67 +489,45 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let ui = Theme::ui(cx);
-        let active = index == self.active;
+        let look = self.tab_look(index);
         let title = group.read(cx).title(cx);
-        let dot = (!active && group.read(cx).has_bell()).then_some(ui.warning);
+        let dot = (!look.in_sight() && group.read(cx).has_bell()).then_some(ui.warning);
         let (activate, close) = (group.clone(), group.clone());
         let dragged = DraggedTerminal {
             group: group.clone(),
             title: title.clone(),
         };
-        tab_shell(group.entity_id(), active, ui)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                    if let Some(index) = this.index_of_terminal(&activate) {
-                        this.activate(index, window, cx);
-                    }
-                }),
-            )
-            .on_mouse_up(
-                MouseButton::Middle,
-                cx.listener(move |this, _: &MouseUpEvent, window, cx| {
-                    this.close_terminal_tab(close.clone(), window, cx)
-                }),
-            )
-            .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
-            .child(icon(IconName::Terminal, ui.green).size(px(14.)))
-            .child(label(&title))
-            .children(detail.map(|detail| label(&detail).text_color(ui.dim)))
-            .child(close_button(
-                TabItem::Terminal(group.clone()),
-                active,
-                dot,
-                cx,
-            ))
+        Self::with_menu(
+            tab_shell(group.entity_id(), look, ui),
+            group.entity_id(),
+            cx,
+        )
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                if let Some(index) = this.index_of_terminal(&activate) {
+                    this.activate(index, window, cx);
+                }
+            }),
+        )
+        .on_mouse_up(
+            MouseButton::Middle,
+            cx.listener(move |this, _: &MouseUpEvent, window, cx| {
+                this.close_terminal_tab(close.clone(), window, cx)
+            }),
+        )
+        .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+        .child(icon(IconName::Terminal, ui.green).size(px(14.)))
+        .child(tab_name(&title))
+        .children(detail.map(|detail| label(&detail).text_color(ui.dim)))
+        .child(self.close_button(TabItem::Terminal(group.clone()), look, dot, cx))
     }
 
     // --- Dragging tabs ---
 
-    /// A tab is dragged over the tab strip: the marker follows the insertion point; outside the
-    /// strip, it goes away.
-    fn drag_over_tabs(
-        &mut self,
-        position: Point<Pixels>,
-        bounds: Bounds<Pixels>,
-        cx: &mut Context<Self>,
-    ) {
-        let index = bounds.contains(&position).then(|| {
-            let centers: Vec<Pixels> = (0..self.tabs.len())
-                .filter_map(|index| self.tab_scroll.bounds_for_item(index))
-                .map(|tab| tab.center().x)
-                .collect();
-            insertion_index(&centers, position.x)
-        });
-        if index != self.tab_drop {
-            self.tab_drop = index;
-            cx.notify();
-        }
-    }
-
     /// A terminal tab dropped on the tab strip: one of its own tabs moves along the strip; one from
     /// the panel joins the tabs where the marker shows.
-    fn drop_terminal(
+    pub(super) fn drop_terminal(
         &mut self,
         group: Entity<TerminalGroup>,
         window: &mut Window,
@@ -559,27 +540,23 @@ impl Workspace {
         }
     }
 
-    fn drop_editor_tab(
-        &mut self,
-        editor: Entity<Editor>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let index = self.take_tab_drop();
-        if let Some(from) = self.index_of(&editor) {
-            self.move_tab(from, index, window, cx);
-        }
-    }
-
-    /// A tab dropped on the strip: where it lands (at the end without a marker). The tabs are at
-    /// once where it put them (`TabStrip::settle`).
+    /// A tab dropped on an area: where it lands among the tabs (at the end without a marker), and
+    /// the area it lands in ([`TabAreas::land_in`](super::TabAreas::land_in)). The tabs are at once
+    /// where it put them (`TabStrip::settle`).
     pub(super) fn take_tab_drop(&mut self) -> usize {
-        self.tab_strip.settle();
-        self.tab_drop.take().unwrap_or(self.tabs.len())
+        let Some(drop) = self.tab_drop.take() else {
+            return self.tabs.len();
+        };
+        self.areas.land_in(drop.area);
+        let DropZone::Strip(strip) = drop.zone else {
+            return drop.to;
+        };
+        self.tab_strip.of(strip).motion.settle();
+        drop.to
     }
 
-    /// Moves a tab to an insertion point (an index between the tabs before the move) and activates
-    /// it.
+    /// Moves a tab to an insertion point (an index between the tabs before the move), into the area
+    /// it lands in, and activates it.
     pub(super) fn move_tab(
         &mut self,
         from: usize,
@@ -587,10 +564,34 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let places = self.tab_places();
+        let area = self.areas.take_landing().unwrap_or(places[from].1);
+        if area != places[from].1 {
+            // Where it was, its neighbor comes into sight, as if it had closed.
+            self.areas.close(&places, from);
+        }
         let to = moved_index(from, to);
-        let tab = self.tabs.remove(from);
+        let mut tab = self.tabs.remove(from);
+        tab.area = area;
         let to = to.min(self.tabs.len());
         self.tabs.insert(to, tab);
+        let to = self.pins_first(Some(to)).unwrap_or(to);
         self.activate(to, window, cx);
     }
+}
+
+/// The line under the tabs runs from edge to edge of the island, inset from the rounded corners; a
+/// Flat panel has no corners to keep away from (part 10.4).
+fn tab_strip_line(ui: UiColors, cx: &App) -> impl IntoElement + use<> {
+    let inset = match ui::style(cx) {
+        crate::base::settings::UiStyle::Islands => GAP,
+        crate::base::settings::UiStyle::Flat => 0.,
+    };
+    div()
+        .absolute()
+        .left(px(inset))
+        .right(px(inset))
+        .bottom_0()
+        .h(px(1.))
+        .bg(ui.divider)
 }

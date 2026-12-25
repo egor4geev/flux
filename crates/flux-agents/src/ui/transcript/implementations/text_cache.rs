@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::Hash;
 
-use flux_agent::{Entry, EntryId, EntryKind};
+use flux_agent::{Entry, EntryId, EntryKind, ToolCall, ToolState};
 
 use crate::ui::transcript::{Parsed, TextJob, TranscriptState, hash_thumb_states};
 
@@ -19,10 +19,16 @@ pub(in crate::ui::transcript) fn collect_texts(
             | EntryKind::Thinking {
                 text, streaming, ..
             } => (text, *streaming),
-            EntryKind::Tool(tool) => {
-                collect_texts(&tool.children, parsed, jobs);
-                continue;
-            }
+            // The plan is prose too, whole once its call is made.
+            EntryKind::Tool(tool) => match &tool.call {
+                ToolCall::ExitPlanMode { plan } if tool.state != ToolState::Streaming => {
+                    (plan, false)
+                }
+                _ => {
+                    collect_texts(&tool.children, parsed, jobs);
+                    continue;
+                }
+            },
             _ => continue,
         };
         let stale = match parsed.get(&entry.id) {
@@ -51,6 +57,9 @@ pub(in crate::ui::transcript) fn hash_entry(
     state.toggled.contains(&entry.id).hash(hasher);
     state.shown.contains(&entry.id).hash(hasher);
     state.unclipped.contains(&entry.id).hash(hasher);
+    if let EntryKind::Tool(tool) = &entry.kind {
+        state.decisions.contains_key(&tool.tool_use_id).hash(hasher);
+    }
     match &entry.kind {
         EntryKind::User(user) => {
             (

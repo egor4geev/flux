@@ -19,19 +19,21 @@
 mod structs {
     pub(super) mod builder_link;
     pub(super) mod builder_session;
+    pub(super) mod choose_builder_agent;
     pub(super) mod step_chat;
 }
 /// Methods, trait implementations and free functions.
 mod implementations {
+    pub(super) mod agent_choice;
     pub(super) mod agent_setup;
     mod builder_session;
     mod flows_view;
     pub(super) mod messages;
 }
 
-pub(in crate::ui) use implementations::agent_setup::agent_short_name;
 use implementations::agent_setup::{builder_dir, builder_effort, builder_factory};
 use implementations::messages::{flow_json, hidden_context, short_reason, trn_blocks};
 pub(in crate::ui) use structs::builder_link::BuilderLink;
 pub(in crate::ui) use structs::builder_session::BuilderChat;
+use structs::choose_builder_agent::ChooseBuilderAgent;
 pub(in crate::ui) use structs::step_chat::StepChat;

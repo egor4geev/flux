@@ -1,44 +1,11 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use flux_core::Rope;
-
-use crate::model::tools::{Problem, line_col, shown};
-use flux_editor::diagnostics::{Diagnostics, Severity};
+use crate::model::tools::{Problem, problem_line, shown};
+use flux_editor::diagnostics::Severity;
 
 /// The most lines of problems and places an answer lists.
 const MAX_PROBLEMS: usize = 200;
-
-pub(in crate::model::tools) fn origin(
-    source: Option<&str>,
-    code: Option<String>,
-) -> Option<String> {
-    let origin = [source.map(str::to_string), code]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" ");
-    (!origin.is_empty()).then_some(origin)
-}
-
-/// The problems of an open document, hints left out.
-/// Converts diagnostic ranges to positions on the calling thread.
-pub fn document_problems(text: &Rope, diagnostics: &Diagnostics) -> Vec<Problem> {
-    diagnostics
-        .iter()
-        .filter(|diagnostic| diagnostic.severity != Severity::Hint)
-        .map(|diagnostic| {
-            let (line, column) = line_col(text, diagnostic.range.start);
-            Problem {
-                line,
-                column,
-                severity: diagnostic.severity,
-                message: diagnostic.message.clone(),
-                origin: origin(diagnostic.source.as_deref(), diagnostic.code.clone()),
-            }
-        })
-        .collect()
-}
 
 /// Orders the collected files and their problems on the calling thread.
 pub fn sort_problems(files: &mut [(PathBuf, Vec<Problem>)]) {
@@ -91,7 +58,7 @@ fn format_problems(files: &[(PathBuf, Vec<Problem>)], root: Option<&Path>) -> St
                 let _ = writeln!(out, "… {} more", total - listed);
                 return out;
             }
-            let _ = writeln!(out, "  {}", problem.line());
+            let _ = writeln!(out, "  {}", problem_line(problem));
             listed += 1;
         }
     }

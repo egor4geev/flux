@@ -174,6 +174,8 @@ pub(in crate::ui::markdown) fn clickable(
     let mut targets = Vec::new();
     let mut code = Vec::new();
     let mut start = 0;
+    // The word being typed isn't a link before it is whole.
+    let typed = spans.iter().any(|span| span.style.hidden);
     for span in spans.iter().filter(|span| !span.text.is_empty()) {
         let range = start..start + span.text.len();
         start = range.end;
@@ -183,6 +185,9 @@ pub(in crate::ui::markdown) fn clickable(
             code.push(range);
         } else {
             for found in crate::links::web_links(&span.text) {
+                if typed && found.end == span.text.len() {
+                    continue;
+                }
                 let url = span.text[found.clone()].to_string();
                 targets.push((
                     range.start + found.start..range.start + found.end,
@@ -218,13 +223,14 @@ pub fn styled_parts(
     marks: Option<&Marks>,
 ) -> (String, Vec<TextRun>) {
     let mut text = String::new();
+    let mut shown = 0;
     let mut runs = Vec::with_capacity(spans.len());
     for span in spans.iter().filter(|span| !span.text.is_empty()) {
         let style = span.style;
         let mut run_font = font(if style.code {
             theme::code_font()
         } else {
-            theme::UI_FONT
+            theme::ui_font()
         });
         run_font.weight = if style.bold {
             FontWeight::BOLD
@@ -244,14 +250,18 @@ pub fn styled_parts(
         runs.push(TextRun {
             len: span.text.len(),
             font: run_font,
-            color: if style.link {
+            color: if style.hidden {
+                gpui::transparent_black()
+            } else if style.link {
                 ui.accent_text
             } else if style.code {
                 code_color
             } else {
                 color
             },
-            background_color: if style.kbd {
+            background_color: if style.hidden {
+                None
+            } else if style.kbd {
                 Some(ui.keycap)
             } else {
                 style.code.then(|| UiColors::tint(ui.foreground, 0.08))
@@ -263,9 +273,13 @@ pub fn styled_parts(
             }),
         });
         text.push_str(&span.text);
+        if !style.hidden {
+            shown = text.len();
+        }
     }
     let runs = match marks {
-        Some(marks) => marks.mark(&text, runs),
+        // What isn't drawn yet isn't found either.
+        Some(marks) => marks.mark(&text[..shown], runs),
         None => runs,
     };
     (text, runs)

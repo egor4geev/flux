@@ -12,6 +12,19 @@ use flux_base::theme;
 /// once and the rest over the next frames (100 000 lines of prose take ~80 ms in a release build).
 pub(in crate::model::wrap) const LINES_PER_FRAME: usize = 10_000;
 
+/// The code has another size than in the last frame (Settings → Appearance → Interface): the line at
+/// the top of the view stays there.
+fn keep_top_line(editor: &mut Editor) {
+    let Some(before) = editor.layout.as_ref().map(|layout| layout.line_height) else {
+        return;
+    };
+    let now = theme::line_height();
+    if f32::from(before) != now {
+        editor.scroll.y *= now / f32::from(before);
+        editor.glide = None;
+    }
+}
+
 /// Before the editor's rows are placed (each frame): soft wraps on or off as the editor wants them
 /// ([`Editor::soft_wrap_wanted`]), the rows at the width of `params`. When the rows change (a new
 /// width, wraps turned on or off), the line at the top of the view stays there — unless the view is
@@ -26,6 +39,7 @@ pub fn update(
     font_size: Pixels,
     cx: &App,
 ) {
+    keep_top_line(editor);
     let wanted = editor.soft_wrap_wanted(cx);
     let top = Anchor::of(&editor.wrap, editor.scroll.y);
     let top_line = top.line;
@@ -64,7 +78,7 @@ pub fn update(
         .layout(&text, params, focus, text_system, font, font_size)
         || was != wanted;
     if let Some(on_screen) = rewrap_caret.filter(|_| changed && editor.autoscroll.is_none()) {
-        let row_top = editor.wrap.row_of(&text, head) as f32 * theme::LINE_HEIGHT;
+        let row_top = editor.wrap.row_of(&text, head) as f32 * theme::line_height();
         editor.scroll.y = (row_top - on_screen).max(0.);
         editor.glide = None;
     } else if changed && editor.autoscroll.is_none() {

@@ -1,7 +1,8 @@
 use flux_plugin::api::ui::{BadgeSpec, Tone};
 use gpui::prelude::*;
 use gpui::{
-    CursorStyle, ElementId, FontWeight, IntoElement, SharedString, TextRun, Window, div, px,
+    CursorStyle, ElementId, FontWeight, IntoElement, MouseButton, SharedString, TextRun, Window,
+    div, px,
 };
 
 use crate::base::components::{self as ui, GAP, RADIUS_SM};
@@ -42,6 +43,7 @@ pub(in crate::ui::view) fn resize_handle(
         .flex()
         .justify_center()
         .cursor(CursorStyle::ResizeLeftRight)
+        .on_mouse_down(MouseButton::Left, ui::keep_focus)
         .on_drag(DraggedEdge, |_, _, _, cx| cx.new(|_| DraggedEdge))
         .child(
             div()
@@ -161,6 +163,11 @@ pub(in crate::ui::view) fn count_pill(text: &str, primary: bool, ui: UiColors) -
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(color)
         .child(single_line(text))
+}
+
+/// A state's dot.
+pub(in crate::ui::view) fn status_dot(color: gpui::Hsla) -> gpui::Div {
+    div().flex_none().size(px(7.)).rounded_full().bg(color)
 }
 
 /// The mark of a chat where the user is mentioned (API 0.5): an accent "@" in a circle `size`

@@ -13,8 +13,9 @@ pub struct LayoutCache {
     pub first_line: usize,
     /// The first display row on screen.
     pub first_row: usize,
-    /// The rows on screen, top to bottom, from `first_row`.
+    /// The rows of text on screen, top to bottom: from `first_row` on, but for the empty rows a host
+    /// keeps among them.
     pub rows: Vec<RowLayout>,
-    /// The lines with rows on screen, from `first_line`.
+    /// The lines with rows on screen, from `first_line` on, but for those a host hides.
     pub(in crate::ui::element) lines: Vec<LineRows>,
 }

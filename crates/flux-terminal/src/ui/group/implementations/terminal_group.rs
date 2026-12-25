@@ -3,34 +3,32 @@ use std::time::Instant;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, AppContext, Axis, Context, CursorStyle, DragMoveEvent, ElementId, Entity,
-    EventEmitter, FocusHandle, Focusable, Render, SharedString, Subscription, Task, Window, div,
-    px, relative,
+    AnyElement, App, AppContext, Axis, ClickEvent, Context, CursorStyle, Div, DragMoveEvent,
+    ElementId, Entity, EventEmitter, FocusHandle, Focusable, Render, SharedString, Subscription,
+    Task, Window, div, px, relative,
 };
 
 use crate::actions::{ClosePane, FocusNextPane, FocusPreviousPane, SplitDown, SplitRight};
 use crate::api::{SpawnSpec, TerminalGroupEvent, TerminalViewEvent};
 use crate::model::panes::Pane;
+use crate::model::start_failure::StartFailure;
+use crate::ui::failure_card::failure_card;
 use crate::ui::group::{DraggedDivider, TerminalGroup, confirm_terminate};
 use crate::ui::view::TerminalView;
-use flux_base::components as ui;
-use flux_base::dialog::Dialog;
-use flux_base::i18n::{tr, trf};
-use flux_base::icons::{IconName, icon};
 use flux_base::motion::{self, TransitionExt};
-use flux_base::theme::{self, Theme};
+use flux_base::theme::Theme;
 
 /// Dragging a divider stops short of making a pane narrower or lower than this.
 const MIN_PANE: f32 = 80.;
 
 /// The grab area of a divider; the line runs through its middle.
-const DIVIDER_HIT: f32 = 8.;
+const DIVIDER_HIT: f32 = 7.;
 
 /// Hover group of a divider: its line lights up under the mouse.
 const DIVIDER_GROUP: &str = "terminal-pane-divider";
 
-/// The bar marking the active pane when there are several.
-const ACTIVE_MARKER_WIDTH: f32 = 28.;
+/// How much of a pane that isn't the active one is seen.
+const DIMMED: f32 = 0.62;
 
 /// A pane a split adds slides in on this curve (that of [`motion::Appear::slide`]).
 const PANE_APPEAR: motion::Curve = motion::BOUNCE;
@@ -68,7 +66,8 @@ impl TerminalGroup {
                 root,
                 bell: false,
                 resizing: false,
-                error: None,
+                name: None,
+                failure: None,
                 appeared: None,
                 subscriptions: vec![(view.entity_id(), subscription)],
             }
@@ -118,9 +117,32 @@ impl TerminalGroup {
         views
     }
 
-    /// The tab label: the active pane's process.
+    /// The tab label: the user's own name, else the command running in the active pane, else one running beside it,
+    /// else the active pane's shell.
     pub fn title(&self, cx: &App) -> SharedString {
-        self.active_view().read(cx).label()
+        if let Some(name) = &self.name {
+            return name.clone();
+        }
+        let active = self.active.read(cx);
+        if !active.is_running()
+            && let Some(busy) = self.views().iter().find(|view| view.read(cx).is_running())
+        {
+            return busy.read(cx).label();
+        }
+        active.label()
+    }
+
+    /// Gives the tab a name of its own; an empty one brings the program's back.
+    pub fn rename(&mut self, name: &str, cx: &mut Context<Self>) {
+        let name = name.trim();
+        self.name = (!name.is_empty()).then(|| name.to_string().into());
+        cx.emit(TerminalGroupEvent::TitleChanged);
+        cx.notify();
+    }
+
+    /// A command runs in one of the panes, as last read: the tab shows a dot.
+    pub fn is_running(&self, cx: &App) -> bool {
+        self.views().iter().any(|view| view.read(cx).is_running())
     }
 
     /// The active pane's directory, as last read (the tab's tooltip, the detail of tabs with the
@@ -159,27 +181,19 @@ impl TerminalGroup {
 
     /// Asks before closing the whole tab if a command runs in it; `true` — close.
     pub fn confirm_close(&self, window: &mut Window, cx: &mut App) -> Task<bool> {
-        let running = self.running_processes(cx);
-        if running.is_empty() {
-            return Task::ready(true);
-        }
-        let dialog = match running.as_slice() {
-            [name] => Dialog::warning(trf("Terminate “{0}”?", &[name]))
-                .message(tr("The process is still running in this terminal.")),
-            names => Dialog::warning(tr("Terminate running processes?"))
-                .message(trf("Still running in this tab: {0}.", &[&names.join(", ")])),
-        };
-        confirm_terminate(dialog, window, cx)
+        confirm_terminate(&self.running_processes(cx), window, cx)
     }
 
     /// Splits the active pane: a new terminal to its right or below it, in its directory.
     pub fn split(&mut self, axis: Axis, window: &mut Window, cx: &mut Context<Self>) {
         let target = self.active_view();
-        let cwd = target.read(cx).cwd();
+        // The shell may stand in a folder that is gone already.
+        let cwd = target.read(cx).cwd().filter(|cwd| cwd.is_dir());
+        let cwd = cwd.or_else(|| self.root.clone());
         let view = match TerminalView::spawn(cwd, self.root.clone(), window, cx) {
             Ok(view) => view,
             Err(err) => {
-                self.error = Some(trf("Couldn't start the shell: {0}", &[&err]).into());
+                self.failure = Some((StartFailure::of(&err), axis));
                 cx.emit(TerminalGroupEvent::ShellFailed(err.to_string().into()));
                 return cx.notify();
             }
@@ -190,14 +204,24 @@ impl TerminalGroup {
         if !panes.split(&target, &view, axis) {
             return;
         }
-        self.error = None;
+        self.failure = None;
         self.appeared = Some((view.entity_id(), axis, Instant::now()));
         let subscription = Self::subscribe(&view, window, cx);
         self.subscriptions.push((view.entity_id(), subscription));
         self.active = view.clone();
+        self.mark_split(cx);
         window.focus(&view.focus_handle(cx));
         cx.emit(TerminalGroupEvent::TitleChanged);
         cx.notify();
+    }
+
+    /// The panes know whether they share the tab: their menus say what closes.
+    fn mark_split(&self, cx: &mut Context<Self>) {
+        let views = self.views();
+        let split = views.len() > 1;
+        for view in views {
+            view.update(cx, |view, _| view.set_in_split(split));
+        }
     }
 
     /// Closes a pane (⌘W), asking first if a command runs in it.
@@ -210,12 +234,7 @@ impl TerminalGroup {
         let Some(name) = view.read(cx).running_process() else {
             return self.remove_pane(view, window, cx);
         };
-        let answer = confirm_terminate(
-            Dialog::warning(trf("Terminate “{0}”?", &[&name]))
-                .message(tr("The process is still running in this terminal.")),
-            window,
-            cx,
-        );
+        let answer = confirm_terminate(&[name], window, cx);
         let view = view.clone();
         cx.spawn_in(window, async move |this, cx| {
             if answer.await {
@@ -255,6 +274,7 @@ impl TerminalGroup {
         self.panes = self.panes.take().and_then(|panes| panes.without(view));
         self.subscriptions.retain(|(id, _)| *id != view.entity_id());
         let remaining = self.views();
+        self.mark_split(cx);
         let Some(neighbor) = remaining.get(index.min(remaining.len().saturating_sub(1))) else {
             return cx.emit(TerminalGroupEvent::Empty);
         };
@@ -325,59 +345,48 @@ impl TerminalGroup {
         cx.notify();
     }
 
+    /// A terminal of the tab. Of several, all but the active one are dimmed — also while the keyboard is elsewhere:
+    /// the bright one is where it comes back to.
+    fn render_view(
+        &self,
+        view: &Entity<TerminalView>,
+        several: bool,
+        window: &Window,
+    ) -> AnyElement {
+        let bright = !several || *view == self.active;
+        let pane = div().size_full().child(view.clone()).with_transition(
+            ("terminal-pane-dim", view.entity_id()),
+            if bright { 1. } else { DIMMED },
+            motion::FADE,
+            |pane, opacity| pane.opacity(opacity),
+        );
+        // A pane a split just added slides in from the side it was added on, within its
+        // cell; the space was shared anew at once (the terminals reflow once).
+        match self.appeared {
+            Some((id, axis, since)) if id == view.entity_id() => {
+                let (dx, dy) = match axis {
+                    Axis::Horizontal => (motion::SLIDE, 0.),
+                    Axis::Vertical => (0., motion::SLIDE),
+                };
+                let value = motion::animate(since, PANE_APPEAR, window);
+                motion::Appear::slide(dx, dy)
+                    .style(div().size_full().child(pane), value)
+                    .into_any_element()
+            }
+            _ => pane.into_any_element(),
+        }
+    }
+
     fn render_pane(
         &self,
         pane: &Pane<Entity<TerminalView>>,
         path: &[usize],
         several: bool,
-        focused: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let ui = Theme::ui(cx);
         match pane {
-            Pane::Leaf(view) => {
-                // With several panes, the one that has (or last had) focus is marked by a short
-                // bar at its top left corner, like the open tool in the launchpad. It fades in on
-                // the pane that takes focus, and between its colors as the tab gains or loses it.
-                let marker = (several && *view == self.active).then(|| {
-                    let color = if focused { ui.accent } else { ui.text_disabled };
-                    div()
-                        .absolute()
-                        .top(px(1.))
-                        .left(px(ui::GAP))
-                        .w(px(ACTIVE_MARKER_WIDTH))
-                        .h(px(2.))
-                        .rounded(px(1.))
-                        .with_transition_from(
-                            ("terminal-pane-marker", view.entity_id()),
-                            gpui::transparent_black(),
-                            color,
-                            motion::FADE,
-                            |marker, color| marker.bg(color),
-                        )
-                });
-                let pane = div()
-                    .relative()
-                    .size_full()
-                    .child(view.clone())
-                    .children(marker);
-                // A pane a split just added slides in from the side it was added on, within its
-                // cell; the space was shared anew at once (the terminals reflow once).
-                match self.appeared {
-                    Some((id, axis, since)) if id == view.entity_id() => {
-                        let (dx, dy) = match axis {
-                            Axis::Horizontal => (motion::SLIDE, 0.),
-                            Axis::Vertical => (0., motion::SLIDE),
-                        };
-                        let value = motion::animate(since, PANE_APPEAR, window);
-                        motion::Appear::slide(dx, dy)
-                            .style(pane, value)
-                            .into_any_element()
-                    }
-                    _ => pane.into_any_element(),
-                }
-            }
+            Pane::Leaf(view) => self.render_view(view, several, window),
             Pane::Split(split) => {
                 let horizontal = split.axis == Axis::Horizontal;
                 let children: Vec<AnyElement> = split
@@ -388,8 +397,7 @@ impl TerminalGroup {
                     .map(|(index, (child, ratio))| {
                         let mut child_path = path.to_vec();
                         child_path.push(index);
-                        let element =
-                            self.render_pane(child, &child_path, several, focused, window, cx);
+                        let element = self.render_pane(child, &child_path, several, window, cx);
                         div()
                             .flex_none()
                             .relative()
@@ -451,12 +459,11 @@ impl TerminalGroup {
         let line = div()
             .id("line")
             .flex_none()
-            .rounded(px(1.))
             .when(horizontal, |line| line.w(px(1.)).h_full())
             .when(!horizontal, |line| line.h(px(1.)).w_full())
-            .bg(if lit { ui.focus_border } else { ui.divider })
+            .bg(if lit { ui.accent } else { ui.divider })
             .when(!lit, |line| {
-                line.group_hover(DIVIDER_GROUP, move |style| style.bg(ui.focus_border))
+                line.group_hover(DIVIDER_GROUP, move |style| style.bg(ui.accent))
             });
         div()
             .id(id)
@@ -489,6 +496,32 @@ impl TerminalGroup {
     }
 }
 
+impl TerminalGroup {
+    /// The card of a split whose shell didn't start, in the half the pane would have.
+    fn render_failure(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let (failure, axis) = self.failure.as_ref()?;
+        let (ui, axis) = (Theme::ui(cx), *axis);
+        let card = failure_card(
+            failure,
+            ui,
+            cx.listener(move |this, _: &ClickEvent, window, cx| this.split(axis, window, cx)),
+            Some(cx.listener(|this, _: &ClickEvent, window, cx| {
+                this.failure = None;
+                window.focus(&this.active.focus_handle(cx));
+                cx.notify();
+            })),
+        );
+        let half = div().flex_1().min_w_0().min_h_0().border_color(ui.divider);
+        Some(
+            match axis {
+                Axis::Horizontal => half.border_l_1(),
+                Axis::Vertical => half.border_t_1(),
+            }
+            .child(card),
+        )
+    }
+}
+
 impl Focusable for TerminalGroup {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
         self.active_view().focus_handle(cx)
@@ -497,7 +530,6 @@ impl Focusable for TerminalGroup {
 
 impl Render for TerminalGroup {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let ui = Theme::ui(cx);
         self.resizing &= cx.has_active_drag();
         if self
             .appeared
@@ -506,29 +538,16 @@ impl Render for TerminalGroup {
             self.appeared = None;
         }
         let several = self.views().len() > 1;
-        let focused = several && self.contains_focus(window, cx);
         let panes = self
             .panes
             .as_ref()
-            .map(|panes| self.render_pane(panes, &[], several, focused, window, cx));
-        let error = self.error.clone().map(|error| {
-            div()
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap_1p5()
-                .px_2()
-                .py_1()
-                .font_family(theme::UI_FONT)
-                .text_size(px(theme::TEXT_SM))
-                .text_color(ui.error)
-                .child(icon(IconName::Warning, ui.error).size(px(13.)))
-                .child(error)
-        });
+            .map(|panes| self.render_pane(panes, &[], several, window, cx));
+        let failed = self.render_failure(cx);
+        let below = matches!(self.failure, Some((_, Axis::Vertical)));
         div()
             .size_full()
             .flex()
-            .flex_col()
+            .when(below, |tab| tab.flex_col())
             .on_action(cx.listener(|this, _: &ClosePane, window, cx| {
                 let view = this.active_view();
                 this.close_pane(&view, window, cx)
@@ -549,7 +568,7 @@ impl Render for TerminalGroup {
             .on_action(cx.listener(|this, _: &FocusPreviousPane, window, cx| {
                 this.focus_neighbor(-1, window, cx)
             }))
-            .children(error)
-            .child(div().flex_1().min_h_0().children(panes))
+            .child(div().flex_1().min_w_0().min_h_0().children(panes))
+            .children(failed)
     }
 }

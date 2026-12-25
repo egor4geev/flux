@@ -20,7 +20,7 @@ const TABLE_CHAR_WIDTH: f32 = 8.;
 /// `table` as wide as its room, but no narrower than its columns' longest words: in a narrow chat it
 /// scrolls sideways — only sideways, the vertical wheel stays the chat's — rather than breaking them,
 /// as tables do on GitHub.
-pub fn table_frame(
+fn table_frame(
     id: ElementId,
     fits: &[ColumnFit],
     char_width: f32,
@@ -39,7 +39,7 @@ pub fn table_frame(
 }
 
 /// How each column of `table` takes the table's width (`ColumnFit`).
-pub fn column_fits(table: &Table) -> Vec<ColumnFit> {
+fn column_fits(table: &Table) -> Vec<ColumnFit> {
     (0..table.align.len().max(1))
         .map(|column| {
             let mut fit = ColumnFit::default();

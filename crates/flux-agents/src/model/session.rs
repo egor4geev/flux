@@ -19,6 +19,7 @@
 /// Enums, one per file.
 mod enums {
     pub(super) mod history_state;
+    pub(super) mod interrupted_by;
     pub(super) mod ready_title_action;
     pub(super) mod rename_action;
     pub(super) mod session_origin;
@@ -61,6 +62,7 @@ mod implementations {
 
 pub use crate::api::{Attachment, SessionDraft, SessionEvent};
 pub(crate) use enums::history_state::HistoryState;
+use enums::interrupted_by::InterruptedBy;
 use enums::ready_title_action::ReadyTitleAction;
 use enums::rename_action::RenameAction;
 pub(crate) use enums::session_origin::SessionOrigin;

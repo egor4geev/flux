@@ -3,8 +3,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use gpui::{
-    Entity, EntityId, FocusHandle, ScrollHandle, SharedString, Subscription, Task, WeakEntity,
-    WindowBounds,
+    Entity, EntityId, FocusHandle, SharedString, Subscription, Task, WeakEntity, WindowBounds,
 };
 
 use crate::agents::AgentStore;
@@ -15,6 +14,7 @@ use crate::base::notification_center::NotificationCenter;
 use crate::editor::Editor;
 use crate::editor::find_bar::FindBar;
 use crate::editor::lsp::LspStore;
+use crate::editor::problems::ProblemsPanel;
 use crate::frame::notifications_panel::NotificationsPanel;
 use crate::git::GitStore;
 use crate::plugins::{PluginStore, ToolKey};
@@ -24,8 +24,8 @@ use crate::terminal::TerminalPanel;
 #[cfg(doc)]
 use crate::workspace::ModalKind;
 use crate::workspace::{
-    BottomTool, CommitPanelHandle, GitWindowHandle, IslandGlide, LayoutKey, LeftIsland, LeftTool,
-    Modal, RightTool, Tab, TabItem, TabMenu, TreePanel,
+    AreaViews, BottomTool, CommitPanelHandle, GitWindowHandle, Home, IslandGlide, LayoutKey,
+    LeftIsland, LeftTool, Modal, RightTool, Tab, TabAreas, TabDrop, TabItem, TabMenu, TreePanel,
 };
 
 /// Root view of the window: the tabs (one editor per document, terminal tabs moved from the panel)
@@ -34,12 +34,12 @@ pub struct Workspace {
     /// Project root: files (cmd-p) and text (cmd-shift-f) are searched within it.
     pub(in crate::workspace) root: Option<PathBuf>,
     pub(in crate::workspace) tabs: Vec<Tab>,
+    /// The tab with the keyboard, or that had it last: the one in sight in the focused area.
     pub(in crate::workspace) active: usize,
+    /// The areas the tabs stand in: what each shows and which has the keyboard.
+    pub(in crate::workspace) areas: TabAreas,
     /// Focus handle of the empty window: without it, cmd-o, cmd-n, cmd-w, and cmd-q would not work.
     pub(in crate::workspace) focus_handle: FocusHandle,
-    pub(in crate::workspace) tab_scroll: ScrollHandle,
-    /// The start screen was in the last drawn frame (see `render_start`).
-    pub(in crate::workspace) start_drawn: bool,
     /// Unsaved documents are being reviewed: new close requests are ignored.
     pub(in crate::workspace) closing: bool,
     /// How many batches of files are still being read in the background.
@@ -49,8 +49,9 @@ pub struct Workspace {
     /// A status bar message while a terminal tab is active; it goes away after a few seconds.
     pub(in crate::workspace) status_message: Option<SharedString>,
     pub(in crate::workspace) status_message_task: Option<Task<()>>,
-    /// Where a tab dragged over the tab strip would land: the strip shows a marker there.
-    pub(in crate::workspace) tab_drop: Option<usize>,
+    /// Where a tab, or a file of the tree, dragged over the areas would land: the strip shows a
+    /// marker there, the content a highlight.
+    pub(in crate::workspace) tab_drop: Option<TabDrop>,
     /// The window title and the "has unsaved changes" flag as last set.
     pub(in crate::workspace) title: String,
     pub(in crate::workspace) edited: bool,
@@ -82,6 +83,10 @@ pub struct Workspace {
     /// root.
     pub(in crate::workspace) git: Entity<GitStore>,
     pub(in crate::workspace) _git_subscription: Subscription,
+    /// The window the left island last showed: the title bar's button brings it back.
+    pub(in crate::workspace) last_left: Option<LeftTool>,
+    /// The tool strips: a button being dragged over them.
+    pub(crate) strips: crate::frame::launchpad::Strips,
     /// The width shared by the tools in the left island.
     pub(in crate::workspace) left_width: ui::LeftIslandWidth,
     pub(in crate::workspace) left_resizing: bool,
@@ -102,6 +107,10 @@ pub struct Workspace {
     /// hub.
     pub(in crate::workspace) git_window: Option<GitWindowHandle>,
     pub(in crate::workspace) git_open: bool,
+    /// The Problems panel (⌘6), over the Git window and the terminals: it keeps the project's
+    /// problems whether it shows or not.
+    pub(in crate::workspace) problems: Entity<ProblemsPanel>,
+    pub(in crate::workspace) problems_open: bool,
     /// The notification center: the journal (the Notifications window) and the cards in the bottom
     /// right corner.
     pub(in crate::workspace) notification_center: Entity<NotificationCenter>,
@@ -113,9 +122,9 @@ pub struct Workspace {
     pub(in crate::workspace) left_glide: IslandGlide<LeftTool>,
     pub(in crate::workspace) bottom_glide: IslandGlide<BottomTool>,
     pub(in crate::workspace) right_glide: IslandGlide<RightTool>,
-    /// The tab strip's motion (`crate::base::tab_strip`): the highlight gliding to the active tab, tabs
-    /// gliding into place, closed ones fading out.
-    pub(in crate::workspace) tab_strip: crate::base::tab_strip::TabStrip,
+    /// The areas' strips (their scrolling and motion, `crate::base::tab_strip`) and the room the
+    /// areas have.
+    pub(in crate::workspace) tab_strip: AreaViews,
     /// The editor area fades in: the window took another project ("This Window"), or the first
     /// tab replaced the start screen. Since when.
     pub(in crate::workspace) fade_in: Option<Instant>,
@@ -128,6 +137,8 @@ pub struct Workspace {
     /// The window's plugins: their commands, tool windows (in the island on the right), status
     /// bar items; they learn what happens in the window.
     pub(crate) plugins: Entity<PluginStore>,
+    /// The start page over the whole window.
+    pub(in crate::workspace) home: Home,
     /// Full-content Automations workspace mode (ADR-045 Part 2, ⇧⌘2); not persisted in project layout.
     pub(in crate::workspace) flows_open: bool,
     pub(in crate::workspace) flows_transition: Option<(Instant, f32)>,

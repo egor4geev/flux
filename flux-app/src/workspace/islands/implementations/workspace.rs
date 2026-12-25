@@ -4,6 +4,7 @@ use gpui::{
 };
 
 use crate::base::components as ui;
+use crate::base::theme::Theme;
 use crate::frame::notifications_panel;
 use crate::git::window as git_window;
 use crate::terminal::actions;
@@ -42,10 +43,14 @@ impl Workspace {
                     .child(AnyView::from(view).cached(StyleRefinement::default().size_full()))
                     .into_any_element()
             }),
-            LeftTool::Commit => self
-                .commit_panel
-                .as_ref()
-                .map(|handle| handle.panel.clone().into_any_element()),
+            LeftTool::Commit => self.commit_panel.as_ref().map(|handle| {
+                // The "Changes" window has the panel: its place here stays empty.
+                if handle.panel.read(cx).in_window() {
+                    let width = px(self.left_width.get());
+                    return div().flex_none().w(width).h_full().into_any_element();
+                }
+                handle.panel.clone().into_any_element()
+            }),
             LeftTool::Tree => self.tree_panel().map(|panel| {
                 if !cached {
                     return panel.into_any_element();
@@ -63,12 +68,28 @@ impl Workspace {
         }
     }
 
-    /// What the island under the editor shows: the Git window over the terminals.
+    /// What the island under the editor shows: the Problems panel over the Git window over the
+    /// terminals.
     pub(in crate::workspace) fn bottom_tool(&self) -> Option<BottomTool> {
-        if self.git_open && self.git_window.is_some() {
+        if self.problems_open {
+            Some(BottomTool::Problems)
+        } else if self.git_open && self.git_window.is_some() {
             Some(BottomTool::Git)
         } else {
             self.terminal_open.then_some(BottomTool::Terminal)
+        }
+    }
+
+    /// The island under the editor shows `tool`: what is over it goes, what is under it waits.
+    pub(in crate::workspace) fn open_bottom(&mut self, tool: BottomTool) {
+        self.problems_open = tool == BottomTool::Problems;
+        match tool {
+            BottomTool::Problems => {}
+            BottomTool::Git => self.git_open = true,
+            BottomTool::Terminal => {
+                self.git_open = false;
+                self.terminal_open = true;
+            }
         }
     }
 
@@ -83,6 +104,7 @@ impl Workspace {
         cached: Option<f32>,
     ) -> Option<AnyElement> {
         let view: AnyView = match tool {
+            BottomTool::Problems => self.problems.clone().into(),
             BottomTool::Git => self.git_window.as_ref()?.window.clone().into(),
             BottomTool::Terminal => self.terminal_panel.clone().into(),
         };
@@ -137,6 +159,7 @@ impl Workspace {
             border,
         } = look;
         let left_tool = self.left_tool();
+        self.last_left = left_tool.or(self.last_left);
         self.left_resizing &= cx.has_active_drag();
         self.left_glide.frame(left_tool, window).and_then(|frame| {
             let animating = frame.open < 1. || frame.replaced.is_some();
@@ -184,7 +207,7 @@ impl Workspace {
         })
     }
 
-    /// The editor island and, under it, the terminal panel or the Git window; the tree stays
+    /// The editor island and, under it, the Problems panel, the Git window or the terminals; the tree stays
     /// full height. A panel terminal can move to the editor area: the command is offered inside
     /// the panel.
     pub(in crate::workspace) fn render_bottom_island(
@@ -213,7 +236,15 @@ impl Workspace {
                 let replaced = frame.replaced.and_then(|(old, progress)| {
                     Some((self.render_bottom_tool(old, None)?, progress))
                 });
+                // The theme's background of the terminal, which may differ from the code's.
+                let background = match frame.tool {
+                    BottomTool::Terminal => Theme::get(cx).terminal.background,
+                    BottomTool::Problems => ui.editor,
+                    // The commits and the diffs lay the code's background themselves.
+                    BottomTool::Git => ui.island,
+                };
                 let island = ui::island(ui, style)
+                    .bg(background)
                     .flex_none()
                     .when(flat, |island| island.border_t_1().border_color(line))
                     .on_action(
@@ -302,7 +333,7 @@ impl Workspace {
         look: IslandLook,
         window: &mut Window,
     ) -> (Option<AnyElement>, Option<AnyElement>) {
-        let IslandLook { ui, style, gap, .. } = look;
+        let IslandLook { gap, .. } = look;
         let flows_visibility = self.flows_visibility();
         let switching_flows = self.flows_transition.is_some_and(|(since, _)| {
             crate::base::motion::running(since, crate::base::motion::FADE)
@@ -329,11 +360,8 @@ impl Workspace {
             }
         });
         let flows_island = (self.flows_open || switching_flows).then(|| {
-            let layer = ui::island(ui, style)
-                .absolute()
-                .inset_0()
-                .overflow_hidden()
-                .children(self.flows_view.clone());
+            // The view brings its own islands.
+            let layer = div().absolute().inset_0().children(self.flows_view.clone());
             let layer = crate::base::motion::Appear::fade()
                 .scale(0.985)
                 .style(layer, flows_visibility);

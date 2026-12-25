@@ -14,14 +14,22 @@ use crate::workspace::Workspace;
 use crate::{base::settings, frame::settings_view, plugins::catalog};
 
 use crate::plugins::actions::{CheckForUpdates, ShowPluginUpdates, UpdatePlugins};
-/// Looks for updates of the installed plugins, if the settings say so; the catalog's cache is
-/// read anyway (suggestions work offline).
-pub fn check_on_start(workspace: &mut Workspace, cx: &mut Context<Workspace>) {
-    register_actions(cx);
-    catalog::index(cx);
-    if settings::check_plugin_updates(cx) {
-        check(workspace, false, cx);
-    }
+
+/// A new window: once its plugins are found, looks for their updates, if the settings say so; the
+/// catalog's cache is read anyway (suggestions work offline).
+pub fn check_on_start(cx: &mut Context<Workspace>) {
+    let window = cx.weak_entity();
+    cx.defer(move |cx| {
+        window
+            .update(cx, |workspace, cx| {
+                register_actions(cx);
+                catalog::index(cx);
+                if settings::check_plugin_updates(cx) {
+                    check(workspace, false, cx);
+                }
+            })
+            .ok();
+    });
 }
 
 /// Reads the catalog and offers the updates in a notification. `tell_none`: also say that every

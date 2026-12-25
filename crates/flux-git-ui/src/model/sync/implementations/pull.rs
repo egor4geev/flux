@@ -39,10 +39,12 @@ pub(crate) fn pull_notification(
         Outcome::FastForward | Outcome::Done => {
             Notification::success(trf("Pulled {0} into {1}", &[&source, &target]))
         }
-        Outcome::Conflicts => Notification::warning(tr("Pull stopped on conflicts"))
-            .body(tr("Resolve the conflicts, then commit or continue"))
-            .action(tr("Resolve…"), git::ResolveConflicts)
-            .action(tr("Abort"), git::AbortOperation),
+        Outcome::Conflicts | Outcome::Paused(_) => {
+            Notification::warning(tr("Pull stopped on conflicts"))
+                .body(tr("Resolve the conflicts, then commit or continue"))
+                .action(tr("Resolve…"), git::ResolveConflicts)
+                .action(tr("Abort"), git::AbortOperation)
+        }
     })
 }
 

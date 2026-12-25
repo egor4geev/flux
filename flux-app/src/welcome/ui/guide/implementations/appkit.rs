@@ -3,7 +3,7 @@ use std::ffi::{CStr, c_char};
 use objc::runtime::{Object, YES};
 use objc::{class, msg_send, sel, sel_impl};
 
-use crate::welcome::ui::guide::{Rect, Size};
+use crate::app::appkit::{Rect, Size};
 
 /// The screen with this display id (`NSScreenNumber`), else the main one.
 ///

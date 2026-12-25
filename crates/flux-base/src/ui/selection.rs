@@ -19,10 +19,12 @@ mod implementations {
     pub(super) mod drawn_texts;
     pub(super) mod mouse_selection;
     pub(super) mod registered;
+    pub(super) mod text_places;
 }
 
 pub use implementations::mouse_selection::in_text_rows;
 pub use implementations::mouse_selection::point_at;
+pub use implementations::text_places::place_from_end;
 pub use structs::collect::Collect;
 
 use implementations::drawn_texts::paint;

@@ -15,10 +15,6 @@ pub fn log(
     limit: usize,
 ) -> Result<Vec<LogCommit>, GitError> {
     let revs = start_revs(repo, filter);
-    if revs.is_empty() {
-        // No commits yet.
-        return Ok(Vec::new());
-    }
     let text = filter
         .text
         .as_deref()
@@ -83,17 +79,19 @@ fn log_command(repo: &Repo, filter: &LogFilter) -> crate::cli::GitCommand {
 }
 
 /// The revisions the log starts from: the filter's, or every branch, remote branch and tag and
-/// HEAD (left out before the first commit — git would fail on it).
+/// HEAD. HEAD is left out while its branch has no commits (git would fail on it); the others are
+/// asked for even then — git has nothing to say of an empty repository, and says what is wrong
+/// with one it can't read.
 fn start_revs(repo: &Repo, filter: &LogFilter) -> Vec<String> {
     if !filter.revs.is_empty() {
         return filter.revs.clone();
     }
-    if crate::ops::head_oid(repo).is_none() {
-        return Vec::new();
-    }
-    ["--branches", "--remotes", "--tags", "HEAD"]
+    let head = crate::ops::head_oid(repo).map(|_| "HEAD");
+    ["--branches", "--remotes", "--tags"]
+        .into_iter()
+        .chain(head)
         .map(String::from)
-        .to_vec()
+        .collect()
 }
 
 fn looks_like_hash(text: &str) -> bool {
@@ -181,6 +179,25 @@ mod tests {
         let repo = sandbox.repo("r");
         assert!(log(&repo, &LogFilter::default(), 0, 10).unwrap().is_empty());
         assert!(file_history(&repo, "a.txt", 0, 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_branch_without_commits_shows_the_others() {
+        let sandbox = Sandbox::new();
+        let repo = sandbox.repo("r");
+        commit_as(&repo, "Alice", "alice@x.dev", 1_000, "Base commit");
+        git(&repo, &["checkout", "-q", "--orphan", "fresh"]);
+        let commits = log(&repo, &LogFilter::default(), 0, 10).unwrap();
+        assert_eq!(summaries(&commits), ["Base commit"]);
+    }
+
+    #[test]
+    fn a_repository_git_cannot_read_is_an_error() {
+        let sandbox = Sandbox::new();
+        let repo = sandbox.repo("r");
+        commit_as(&repo, "Alice", "alice@x.dev", 1_000, "Base commit");
+        std::fs::write(repo.common_dir.join("config"), "[[broken").unwrap();
+        assert!(log(&repo, &LogFilter::default(), 0, 10).is_err());
     }
 
     #[test]

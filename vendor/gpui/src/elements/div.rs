@@ -2082,6 +2082,10 @@ impl Interactivity {
                 }
                 if let Some(focus_handle) = &self.tracked_focus_handle {
                     window.next_frame.tab_stops.insert(focus_handle);
+                    // Flux patch (focused bounds).
+                    if focus_handle.is_focused(window) {
+                        window.focused_bounds = Some((focus_handle.id, bounds));
+                    }
                 }
 
                 // Flux patch (motion): opacity, and the scale and move of `transform_*`.
@@ -2995,7 +2999,8 @@ pub(crate) fn clear_active_tooltip_if_not_hoverable(
 ) {
     let should_clear = match active_tooltip.borrow().as_ref() {
         None => false,
-        Some(ActiveTooltip::WaitingForShow { .. }) => false,
+        // Flux patch: a press while it is on its way — a menu opens, the tooltip would cover it.
+        Some(ActiveTooltip::WaitingForShow { .. }) => true,
         Some(ActiveTooltip::Visible { is_hoverable, .. }) => !is_hoverable,
         Some(ActiveTooltip::WaitingForHide { .. }) => false,
     };

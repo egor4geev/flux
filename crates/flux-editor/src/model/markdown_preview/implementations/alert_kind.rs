@@ -30,19 +30,16 @@ impl AlertKind {
 
     pub fn icon(self) -> IconName {
         match self {
-            AlertKind::Note => IconName::Info,
+            AlertKind::Note | AlertKind::Important => IconName::Info,
             AlertKind::Tip => IconName::Bulb,
-            AlertKind::Important => IconName::Sparkle,
-            AlertKind::Warning => IconName::Warning,
-            AlertKind::Caution => IconName::Error,
+            AlertKind::Warning | AlertKind::Caution => IconName::Warning,
         }
     }
 
+    /// Color is for what needs care: the rest is in the accent.
     pub fn color(self, ui: &UiColors) -> Hsla {
         match self {
-            AlertKind::Note => ui.info,
-            AlertKind::Tip => ui.success,
-            AlertKind::Important => ui.violet,
+            AlertKind::Note | AlertKind::Tip | AlertKind::Important => ui.accent_text,
             AlertKind::Warning => ui.warning,
             AlertKind::Caution => ui.error,
         }

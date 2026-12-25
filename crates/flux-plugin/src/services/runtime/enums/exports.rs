@@ -19,4 +19,6 @@ pub(in crate::services::runtime) enum Exports {
     /// Built for 0.9 ([`crate::compat::v09`]).
     V0_9(crate::compat::v09::bindings::Plugin),
     V0_10(crate::compat::v010::bindings::Plugin),
+    /// Built for 0.11 ([`crate::compat::v011`]).
+    V0_11(crate::compat::v011::bindings::Plugin),
 }

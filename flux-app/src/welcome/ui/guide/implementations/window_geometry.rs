@@ -1,15 +1,16 @@
 use gpui::{App, Bounds, DisplayId, Pixels, Size, point, px, size};
 
 use crate::base::components as ui;
+use crate::welcome::ui::guide::Mode;
 #[cfg(target_os = "macos")]
 use crate::welcome::ui::guide::appkit;
 use crate::workspace::Workspace;
 
-/// The size of the guide's window at 100 %; a larger interface scale makes it larger (up to the
+/// The width and height of the window at 100 %; a larger interface scale makes it larger (up to the
 /// screen).
-pub const WIDTH: f32 = 1000.;
+const GUIDE: (f32, f32) = (740., 626.);
 
-pub const HEIGHT: f32 = 660.;
+const WHATS_NEW: (f32, f32) = (660., 820.);
 
 /// The window keeps this far from the edges of the screen's free part (the menu bar, the Dock).
 const SCREEN_MARGIN: f32 = 16.;
@@ -54,13 +55,21 @@ pub(in crate::welcome::ui::guide) fn free_room(
     }
 }
 
-/// The window's size in points at interface `scale`: the guide's size times the scale, but within
+/// The window's size in points at interface `scale`: the size of what it shows times the scale, but within
 /// the screen's free part.
-pub(in crate::welcome::ui::guide) fn window_size(scale: f32, room: Size<Pixels>) -> Size<Pixels> {
+pub(in crate::welcome::ui::guide) fn window_size(
+    mode: Mode,
+    scale: f32,
+    room: Size<Pixels>,
+) -> Size<Pixels> {
+    let (width, height) = match mode {
+        Mode::Guide => GUIDE,
+        Mode::WhatsNew => WHATS_NEW,
+    };
     let fit =
         |want: f32, room: Pixels| px(want.min(f32::from(room) - 2. * SCREEN_MARGIN).max(320.));
     size(
-        fit(WIDTH * scale, room.width),
-        fit(HEIGHT * scale, room.height),
+        fit(width * scale, room.width),
+        fit(height * scale, room.height),
     )
 }

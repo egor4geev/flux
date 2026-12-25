@@ -11,6 +11,14 @@ impl QuickQuestion {
     }
 }
 
+/// An option's label and whether the agent recommends it: it says so at the label's end.
+pub(crate) fn option_label(label: &str) -> (&str, bool) {
+    match label.trim_end().strip_suffix("(Recommended)") {
+        Some(label) => (label.trim_end(), true),
+        None => (label, false),
+    }
+}
+
 /// Reads the pending question and picks on the app thread before rendering or answering.
 /// The session's question card as the console offers it: its questions, the current step and
 /// what is picked on it.
@@ -39,6 +47,15 @@ pub(crate) fn quick_question(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_recommended_option_is_told_by_its_label() {
+        assert_eq!(
+            option_label("Only Graphite (Recommended)"),
+            ("Only Graphite", true)
+        );
+        assert_eq!(option_label("All themes"), ("All themes", false));
+    }
 
     #[test]
     fn the_card_clamps_the_step_and_keeps_its_picks() {

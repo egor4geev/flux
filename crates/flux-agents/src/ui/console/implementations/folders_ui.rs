@@ -1,26 +1,26 @@
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, ClickEvent, Context, Focusable, FontWeight, MouseButton, MouseDownEvent,
+    AnyElement, ClickEvent, Context, Div, Focusable, FontWeight, MouseButton, MouseDownEvent,
     SharedString, Stateful, Window, div, px,
 };
 
 use crate::api::AgentConsoleEvent;
 use crate::model::console::{ConsoleRowKind, ProjectedRow, RowId, RowKey, Section};
-use crate::ui::console::implementations::agent_console::{ROW_INSET, ROW_PADDING};
+use crate::ui::console::implementations::agent_console::ROW_PADDING;
+use crate::ui::console::implementations::session_rows::{more_button, small_button};
 use crate::ui::console::{
     AgentConsole, CancelFolderEdit, ConfirmFolderEdit, DeleteSelectedFolder, DraggedConsoleSession,
     EDIT_CONTEXT, FolderEdit, FolderEditKind, MoveToFolder, NewSessionInSelectedFolder,
-    aggregate_badges, row_element_id,
+    aggregate_badges, row_element_id, under,
 };
-use flux_base::components::{RADIUS_MD, RADIUS_SM};
+use flux_base::components::{self as ui, RADIUS_SM};
 use flux_base::i18n::{tr, trf};
-use flux_base::icons::{IconName, icon};
+use flux_base::icons::{IconName, chevron, icon};
 use flux_base::input::TextInput;
-use flux_base::motion::{self, TransitionExt};
 use flux_base::theme::{self, Theme, UiColors};
 
-/// Indentation of sessions and `History (N)` rows inside a user folder.
-pub(in crate::ui::console) const FOLDER_INDENT: f32 = 14.;
+/// The hover group of a folder's line: its "+" shows under the pointer.
+const FOLDER_GROUP: &str = "claude-console-folder";
 
 impl AgentConsole {
     pub(in crate::ui::console) fn start_new_folder(
@@ -213,14 +213,13 @@ impl AgentConsole {
                 .key_context(EDIT_CONTEXT)
                 .on_action(cx.listener(Self::confirm_folder_edit))
                 .on_action(cx.listener(Self::cancel_folder_edit_action))
-                .mx(px(ROW_INSET))
                 .my(px(2.))
-                .px(px(ROW_PADDING - 2.))
-                .h(px(28.))
+                .px(px(ROW_PADDING))
+                .h(px(ui::metrics(cx).row))
                 .flex()
                 .items_center()
                 .gap_1p5()
-                .child(icon(IconName::FolderPlus, ui.folder).size(px(14.)))
+                .child(icon(IconName::FolderPlus, ui.accent).size(px(14.)))
                 .child(div().flex_1().min_w_0().child(edit.input.clone()))
                 .into_any_element(),
         )
@@ -252,22 +251,22 @@ impl AgentConsole {
             return None;
         }
         let ui = Theme::ui(cx);
-        let mut container = div().flex().flex_col().gap(px(2.));
-        for (folder_id, items) in groups {
+        let mut container = div().flex().flex_col();
+        for (position, (folder_id, items)) in groups.into_iter().enumerate() {
             let over_fid = folder_id.clone();
             let drop_fid = folder_id.clone();
-            let mut group = div()
+            let started = items.len() > 1;
+            let collapsed = matches!(
+                items[0].1.kind,
+                ConsoleRowKind::Folder {
+                    collapsed: true,
+                    ..
+                }
+            );
+            let mut group = group_box()
                 .id(SharedString::from(format!(
                     "claude-console-folder-group-{folder_id}"
                 )))
-                .mx(px(4.))
-                .py(px(1.))
-                .rounded(px(RADIUS_MD))
-                .border_1()
-                .border_color(gpui::transparent_black())
-                .flex()
-                .flex_col()
-                .gap(px(2.))
                 .drag_over::<DraggedConsoleSession>(move |style, dragged, _, _| {
                     if dragged.source_folder_id.as_deref() == Some(over_fid.as_str()) {
                         style
@@ -290,66 +289,32 @@ impl AgentConsole {
                 group =
                     group.child(self.render_projected_row(index, row, focused, now, window, cx));
             }
-            container = container.child(group);
+            if !started && !collapsed && self.known_empty(cx) {
+                group = group.child(self.render_start_chat(&folder_id, ui, cx));
+            }
+            container = container
+                .when(position > 0, |list| list.child(group_line(ui)))
+                .child(group);
         }
         Some(container.into_any_element())
     }
 
-    /// Shared highlight fill and hover/selection handlers for folder rows and `History (N)` rows.
-    fn folder_interactive_shell(
+    /// An open folder with nothing in it.
+    fn render_start_chat(
         &self,
-        key: &RowKey,
-        focused: bool,
-        radius: f32,
+        folder_id: &str,
         ui: UiColors,
         cx: &mut Context<Self>,
-    ) -> Stateful<gpui::Div> {
-        let selected = self.selected.as_ref() == Some(key);
-        let fill = self
-            .row_fill(key, focused, ui)
-            .unwrap_or(gpui::transparent_black());
-        let hover_key = key.clone();
-        let down_key = key.clone();
-        div()
-            .id(row_element_id(key))
-            .relative()
-            .rounded(px(radius))
-            .cursor_pointer()
-            .flex()
-            .items_center()
-            .gap_1p5()
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .rounded(px(radius))
-                    .with_transition(
-                        if selected {
-                            "claude-console-selected"
-                        } else {
-                            "claude-console-fill"
-                        },
-                        fill,
-                        motion::FADE,
-                        |layer, fill| layer.bg(fill),
-                    ),
-            )
-            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                if *hovered {
-                    this.hovered = Some(hover_key.clone());
-                } else if this.hovered.as_ref() == Some(&hover_key) {
-                    this.hovered = None;
-                }
-                cx.notify();
-            }))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                    this.selected = Some(down_key.clone());
-                    window.focus(&this.focus_handle);
-                    cx.notify();
-                }),
-            )
+    ) -> impl IntoElement + use<> {
+        let id = folder_id.to_string();
+        quiet_line(
+            SharedString::from(format!("claude-console-start-{folder_id}")),
+            tr("Start a Chat"),
+            ui,
+        )
+        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+            cx.emit(AgentConsoleEvent::NewSessionInFolder(id.clone()))
+        }))
     }
 
     fn render_folder_rename_row(
@@ -366,15 +331,13 @@ impl AgentConsole {
             .key_context(EDIT_CONTEXT)
             .on_action(cx.listener(Self::confirm_folder_edit))
             .on_action(cx.listener(Self::cancel_folder_edit_action))
-            .mx(px(ROW_INSET - 5.))
             .px(px(ROW_PADDING - 2.))
-            .h(px(28.))
-            .rounded(px(RADIUS_MD))
+            .h(px(ui::metrics(cx).row))
             .flex()
             .items_center()
             .gap_1p5()
-            .child(flux_base::icons::chevron(if collapsed { 0. } else { 1. }, ui.dim).size(px(12.)))
-            .child(icon(folder_icon, ui.folder).size(px(14.)))
+            .child(chevron(if collapsed { 0. } else { 1. }, ui.text_muted).size(px(12.)))
+            .child(icon(folder_icon, ui.accent).size(px(15.)))
             .child(
                 div()
                     .flex_1()
@@ -414,16 +377,20 @@ impl AgentConsole {
         }) {
             return self.render_folder_rename_row(&row.key, *collapsed, folder_icon, input, ui, cx);
         }
-        let total = aggregate.active_count + aggregate.history_count;
         let badges = (*collapsed)
             .then(|| aggregate_badges(aggregate, "folder", folder_id, ui))
             .flatten();
         let click_fid = folder_id.clone();
-        let right_key = row.key.clone();
-        self.folder_interactive_shell(&row.key, focused, RADIUS_MD, ui, cx)
-            .mx(px(ROW_INSET - 5.))
+        let (right_key, more_key) = (row.key.clone(), row.key.clone());
+        let new_in = folder_id.clone();
+        let element = |part: &str| SharedString::from(format!("claude-folder-{part}-{folder_id}"));
+        self.highlighted(&row.key, focused, ui, cx)
+            .group(FOLDER_GROUP)
+            .flex()
+            .items_center()
+            .gap_1p5()
             .px(px(ROW_PADDING - 2.))
-            .h(px(28.))
+            .h(px(ui::metrics(cx).row))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.store.update(cx, |store, cx| {
                     store.toggle_folder_collapsed(&click_fid, cx)
@@ -437,34 +404,41 @@ impl AgentConsole {
                     this.open_folder_menu(event.position, window, cx);
                 }),
             )
-            .child(
-                flux_base::icons::chevron(if *collapsed { 0. } else { 1. }, ui.dim).size(px(12.)),
-            )
-            .child(icon(folder_icon, ui.folder).size(px(14.)))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(theme::TEXT_SM + 0.5))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(ui.foreground)
-                    .child(name.clone()),
-            )
-            .when(total > 0, |el| {
-                el.child(
-                    div()
-                        .flex_none()
-                        .text_size(px(theme::TEXT_XS + 0.5))
-                        .text_color(ui.text_disabled)
-                        .child(total.to_string()),
-                )
-            })
+            .child(chevron(if *collapsed { 0. } else { 1. }, ui.text_muted).size(px(12.)))
+            .child(icon(folder_icon, ui.accent).size(px(15.)))
+            .child(group_name(name.clone(), aggregate.active_count, ui))
             .children(badges)
+            .child(
+                small_button(element("new"), IconName::Plus, ui)
+                    .opacity(0.)
+                    .group_hover(FOLDER_GROUP, |style| style.opacity(1.))
+                    .tooltip(ui::tooltip(tr("New Session in Folder"), None))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.store.update(cx, |store, cx| {
+                            store.set_folder_collapsed(&new_in, false, cx)
+                        });
+                        cx.emit(AgentConsoleEvent::NewSessionInFolder(new_in.clone()))
+                    })),
+            )
+            .child(
+                more_button(element("more"), ui)
+                    .tooltip(ui::tooltip(tr("Folder Actions"), None))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.selected = Some(more_key.clone());
+                            this.open_folder_menu(under(event.position), window, cx);
+                        }),
+                    )
+                    .on_click(|_, _, cx| cx.stop_propagation()),
+            )
             .into_any_element()
     }
 
-    /// Renders the collapsible `History (N)` subsection row inside a user folder.
+    /// "History (N)" at the end of a folder or of "Now".
     pub(in crate::ui::console) fn render_folder_history_row(
         &self,
         row: &ProjectedRow,
@@ -485,26 +459,27 @@ impl AgentConsole {
             .then(|| aggregate_badges(aggregate, "fhist", folder_id, ui))
             .flatten();
         let toggle_fid = folder_id.clone();
-        self.folder_interactive_shell(&row.key, focused, RADIUS_SM, ui, cx)
-            .ml(px(ROW_INSET - 5. + FOLDER_INDENT))
-            .mr(px(ROW_INSET - 5.))
-            .px(px(ROW_PADDING - 4.))
-            .h(px(26.))
+        self.highlighted(&row.key, focused, ui, cx)
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .ml(px(12.))
+            .px(px(ROW_PADDING))
+            .h(px(ui::metrics(cx).row - 3.))
+            .text_size(px(theme::TEXT_SM))
+            .text_color(ui.text_muted)
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 if !this.folder_history_open.remove(&toggle_fid) {
                     this.folder_history_open.insert(toggle_fid.clone());
                 }
                 cx.notify();
             }))
-            .child(flux_base::icons::chevron(if *open { 1. } else { 0. }, ui.dim).size(px(11.)))
-            .child(icon(IconName::History, ui.dim).size(px(12.)))
+            .child(chevron(if *open { 1. } else { 0. }, ui.text_muted).size(px(11.)))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_size(px(theme::TEXT_SM))
-                    .text_color(ui.dim)
                     .child(trf("History ({0})", &[count])),
             )
             .children(badges)
@@ -522,7 +497,6 @@ impl AgentConsole {
             .id("claude-console-root-tail-drop")
             .flex_1()
             .min_h(px(28.))
-            .mx(px(ROW_INSET))
             .mt(px(4.))
             .rounded(px(RADIUS_SM))
             .drag_over::<DraggedConsoleSession>(move |style, dragged, _, _| {
@@ -544,4 +518,74 @@ impl AgentConsole {
             }))
             .into_any_element()
     }
+}
+
+/// The box of a folder or of "Now": sessions dragged over it light it up.
+pub(in crate::ui::console) fn group_box() -> Div {
+    div()
+        .flex_none()
+        .rounded(px(RADIUS_SM))
+        .border_1()
+        .border_color(gpui::transparent_black())
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+}
+
+/// The line between the groups of the list.
+pub(in crate::ui::console) fn group_line(ui: UiColors) -> Div {
+    ui::divider(ui).my(px(5.))
+}
+
+/// A group's name and how many sessions are active in it.
+pub(in crate::ui::console) fn group_name(
+    name: impl Into<SharedString>,
+    count: usize,
+    ui: UiColors,
+) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .items_center()
+        .gap(px(7.))
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_size(px(theme::TEXT_MD))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(ui.foreground)
+                .child(name.into()),
+        )
+        .when(count > 0, |line| {
+            line.child(
+                div()
+                    .flex_none()
+                    .text_size(px(theme::TEXT_XS))
+                    .text_color(ui.text_muted)
+                    .child(count.to_string()),
+            )
+        })
+}
+
+/// What to do in an empty group, under its name.
+pub(in crate::ui::console) fn quiet_line(
+    id: impl Into<gpui::ElementId>,
+    label: &'static str,
+    ui: UiColors,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .ml(px(12.))
+        .px(px(ROW_PADDING))
+        .h(px(26.))
+        .flex()
+        .items_center()
+        .rounded(px(RADIUS_SM))
+        .cursor_pointer()
+        .text_size(px(theme::TEXT_SM))
+        .text_color(ui.text_muted)
+        .hover(move |style| style.bg(ui.hover).text_color(ui.foreground))
+        .child(label)
 }

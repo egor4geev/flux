@@ -137,6 +137,8 @@ fn apply(old: &Settings, cx: &mut App) {
         || before.light_theme != now.light_theme
         || before.dark_theme != now.dark_theme
         || before.ui_style != now.ui_style
+        || before.accent != now.accent
+        || before.syntax != now.syntax
     {
         crate::base::theme::apply(cx);
     }
@@ -154,6 +156,13 @@ fn apply(old: &Settings, cx: &mut App) {
     }
     if (before.ui_scale - now.ui_scale).abs() > f32::EPSILON {
         crate::base::ui_scale::set(now.ui_scale, cx);
+    }
+    if before.density != now.density
+        || before.ui_font != now.ui_font
+        || before.code_font != now.code_font
+        || before.code_size != now.code_size
+    {
+        crate::base::theme::apply_fonts(cx);
     }
     if before.language != now.language {
         crate::frame::appearance_settings::apply_language(cx);

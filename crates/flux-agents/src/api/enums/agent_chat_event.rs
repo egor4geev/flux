@@ -19,7 +19,13 @@ pub enum AgentChatEvent {
     },
     /// A generated or tool-returned image clicked: open directly in an `ImageView` editor tab.
     OpenImage(flux_media_ui::image_view::ImageSource),
-    /// A file compared with a text of Claude's edits (part 10.2: a turn's Review, an edit's Diff).
+    /// "Review" of the turn that ended at `turn`: the window with its changes, `path` in sight
+    /// (`AgentChat::turn_review`).
+    ReviewTurn {
+        turn: flux_agent::EntryId,
+        path: Option<PathBuf>,
+    },
+    /// A file compared with a text of Claude's edits (part 10.2: a turn's file, an edit's Diff).
     OpenCompare {
         path: PathBuf,
         left: flux_editor::diff_view::DiffSide,

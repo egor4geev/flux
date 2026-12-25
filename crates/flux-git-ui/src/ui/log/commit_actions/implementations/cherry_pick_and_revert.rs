@@ -3,9 +3,9 @@
 use flux_git::{GitError, Outcome, RepoState, ResetMode};
 use gpui::{App, Context, Entity, Task, Window};
 
-use crate::actions::SkipApplied;
 use crate::model::log::commit_actions::{Applied, is_empty_commit};
 use crate::services::log::commit_actions as commit_actions_services;
+use crate::ui::conflicts::nothing_to_apply;
 use crate::ui::log::commit_actions::{notify, notify_error};
 use crate::{self as git, GitEvent, GitStore};
 use flux_base::i18n::{tr, trn};
@@ -119,15 +119,7 @@ fn report_applied(
             let in_progress = git.read(cx).operation(repo).state;
             let stopped = matches!(in_progress, RepoState::CherryPicking | RepoState::Reverting);
             if stopped && is_empty_commit(&error) {
-                let title = if revert {
-                    tr("Nothing to revert: the changes are not on the branch")
-                } else {
-                    tr("Nothing to cherry-pick: the changes are already on the branch")
-                };
-                let notification = Notification::warning(title)
-                    .body(tr("Skip this commit, or abort the operation."))
-                    .action(tr("Skip"), SkipApplied { repo, revert })
-                    .action(abort, git::AbortRepoOperation { repo });
+                let notification = nothing_to_apply(repo, in_progress, false);
                 return notify(git, repo, notification, cx);
             }
             if let Some(blocked) = flux_git::blocked_by(&error)

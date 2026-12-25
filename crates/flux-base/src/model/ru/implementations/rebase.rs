@@ -94,14 +94,6 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
 
 pub(super) const PLURALS: &[(&str, [&str; 3])] = &[
     (
-        "Rebasing {n} commit",
-        [
-            "Rebase {n} коммита",
-            "Rebase {n} коммитов",
-            "Rebase {n} коммитов",
-        ],
-    ),
-    (
         "Rebased {n} commit",
         [
             "Rebase выполнен: {n} коммит",

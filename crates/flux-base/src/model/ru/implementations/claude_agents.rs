@@ -34,7 +34,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ),
     ("A message for the agent", "Сообщение агенту"),
     (
-        "Through Claude to the agent «{0}»",
+        "Through Claude to the agent “{0}”",
         "Через Claude агенту «{0}»",
     ),
 ];

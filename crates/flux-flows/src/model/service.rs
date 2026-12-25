@@ -34,6 +34,7 @@ mod structs {
 /// Methods, trait implementations and free functions.
 mod implementations {
     pub(super) mod approvals;
+    mod dry_runs;
     pub(super) mod flows_model;
     mod global_flows;
     pub(super) mod host;
@@ -64,7 +65,7 @@ pub use implementations::lifecycle::{
     on_power_or_thermal_changed, pending_approvals_count,
 };
 pub(crate) use implementations::notifications::{digest_reason_label, pause_reason_label};
-use implementations::notifications::{localize_notification, map_notice_kind};
+use implementations::notifications::{localize_notification, map_notice_kind, shown_in_view};
 pub(crate) use implementations::plugins::{find_plugin_store_for_cwd, flow_grants};
 use implementations::plugins::{
     flow_uses_full_autonomy, plugin_has_automations_permission, sync_plugin_subscriptions,

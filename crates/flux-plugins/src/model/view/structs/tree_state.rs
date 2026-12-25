@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use flux_plugin::api::ui::TreeRow;
-use gpui::UniformListScrollHandle;
+use gpui::{ListState, UniformListScrollHandle};
 
 use crate::base::motion::Disclosure;
 use crate::model::view::{Arrival, Visible};
@@ -28,6 +28,13 @@ pub(crate) struct TreeState {
     pub(in crate::model::view) column: usize,
     pub(crate) selected: Option<String>,
     pub(crate) scroll: UniformListScrollHandle,
+    /// The list of rows as tall as their texts (`look::wrapped`, API 0.12), in place of the one
+    /// with rows of one height.
+    pub(crate) list: ListState,
+    /// Every row is as tall as its texts need.
+    pub(crate) wrapped: bool,
+    /// The top rows with children are headings: always open, not to be chosen.
+    pub(crate) headings: bool,
     /// The rows are cards (`tree-spec.cards`).
     pub(crate) cards: bool,
     /// Rows of two lines, as a list of chats (`tree-spec.two-line`, API 0.5).
@@ -35,4 +42,6 @@ pub(crate) struct TreeState {
     /// Some row has tags, some has buttons: every card leaves room for them.
     pub(in crate::model::view) has_tags: bool,
     pub(crate) has_actions: bool,
+    /// Some row has an avatar or an icon.
+    pub(crate) has_pictures: bool,
 }

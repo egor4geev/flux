@@ -1,12 +1,12 @@
 //! Window-side MCP dispatch. A caller is always identified by the emitting entity.
 use super::{Workspace, subagent_worktrees};
 use crate::agents::{
-    AgentStore,
+    AgentStore, ShowSession,
     mailbox::{EnqueueOutcome, Envelope, EnvelopeKind},
     session::{AgentSession, SubagentPolicy},
     tools,
 };
-use crate::base::{dialog::Dialog, settings};
+use crate::base::{dialog::Dialog, notifications::Notification, settings};
 use crate::i18n::{tr, trf};
 use flux_agent::ToolOutput;
 use gpui::{App, AppContext, Context, Entity, EntityId, Task, Window};
@@ -100,7 +100,15 @@ pub(super) fn call(
                         return Err("Expected limit from 1 to 100.".into());
                     }
                     let offset = number(input, "offset", 0)?;
-                    json!(tools::messages(child.read(cx).model(), offset, limit))
+                    let messages = tools::messages(child.read(cx).model(), offset, limit);
+                    let texts: Vec<String> = messages
+                        .iter()
+                        .filter_map(|message| message["text"].as_str().map(str::to_owned))
+                        .collect();
+                    workspace.claude.update(cx, |store, cx| {
+                        store.answer_read(&id, &key, &texts, cx);
+                    });
+                    json!(messages)
                 }
                 "interrupt_agent" => {
                     if pending(&workspace.claude, &child, cx) {
@@ -148,6 +156,7 @@ fn envelope(parent: &AgentSession, body: &str, kind: EnvelopeKind) -> Result<Env
             .clone()
             .filter(|title| !title.trim().is_empty())
             .unwrap_or_else(|| parent.descriptor().name.clone()),
+        answer: None,
         created_at: SystemTime::now(),
         body: body.into(),
         kind,
@@ -275,6 +284,7 @@ fn cancel(store: &Entity<AgentStore>, child: &Entity<AgentSession>, error: Strin
         from_session_id: id.clone(),
         from_label: child.read(cx).title().to_string(),
         body: error.clone(),
+        answer: None,
         created_at: SystemTime::now(),
         kind: EnvelopeKind::SubagentReply,
     };
@@ -318,7 +328,7 @@ fn prepare(
         } else {
             Ok(None)
         };
-        let _ = this.update_in(cx, |_, window, cx| match result {
+        let _ = this.update_in(cx, |workspace, window, cx| match result {
             Ok(handle) if pending(&store, &child, cx) => {
                 let path = handle.as_ref().map(|h| h.path.clone());
                 if let Some(handle) = handle {
@@ -329,12 +339,18 @@ fn prepare(
                 store.update(cx, |s, cx| s.resume_mailbox(&key, cx));
             }
             Ok(Some(handle)) => subagent_worktrees::remove(handle, cx),
-            Err(error) => cancel(
-                &store,
-                &child,
-                trf("Could not create worktree. {0}", &[&error]),
-                cx,
-            ),
+            Err(error) => {
+                let failure = Notification::error(tr("The subagent didn't start"))
+                    .body(trf("Could not create worktree. {0}", &[&error]))
+                    .action(tr("Open chat"), ShowSession(child.entity_id()));
+                workspace.notify(failure, cx);
+                cancel(
+                    &store,
+                    &child,
+                    trf("Could not create worktree. {0}", &[&error]),
+                    cx,
+                )
+            }
             _ => {}
         });
     })

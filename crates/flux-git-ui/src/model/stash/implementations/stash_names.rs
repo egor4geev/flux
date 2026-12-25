@@ -2,6 +2,7 @@
 
 use flux_git::{FileChange, FileStatus, Stash};
 
+use crate::model::commit::details::ListedFile;
 use flux_base::i18n::{tr, trf};
 use flux_editor::diff_view::DiffSide;
 
@@ -32,6 +33,22 @@ pub(crate) fn stash_title(stash: &Stash) -> String {
     } else {
         message.to_string()
     }
+}
+
+/// The files of a stash for a list, by their paths.
+pub(crate) fn stashed_files(stash: &Stash, mut files: Vec<FileChange>) -> Vec<ListedFile> {
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    files
+        .into_iter()
+        .map(|change| {
+            let (left, right) = diff_sides(stash, &change);
+            ListedFile {
+                change,
+                left,
+                right,
+            }
+        })
+        .collect()
 }
 
 /// The two sides of a stashed file's diff: the commit the stash was made on (a renamed file — at

@@ -23,7 +23,7 @@ pub(in crate::services::video::windows) fn frame_rate(engine: &IMFMediaEngine) -
             // The numerator in the high 32 bits, the denominator in the low.
             let packed = value.Anonymous.uhVal;
             let (numerator, denominator) = ((packed >> 32) as f64, (packed as u32) as f64);
-            (numerator >= 1.0 && denominator >= 1.0).then(|| numerator / denominator)
+            (numerator >= 1.0 && denominator >= 1.0).then_some(numerator / denominator)
         })
     }
 }

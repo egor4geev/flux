@@ -21,10 +21,12 @@ mod model {
     pub mod icon_themes;
     pub mod icons;
     pub mod keymap;
+    pub mod landscape;
     pub mod links;
     pub mod markdown;
     pub mod motion;
     pub mod notification_center;
+    pub mod params;
     pub mod prompt_input;
     pub mod region_guard;
     mod ru;
@@ -45,15 +47,18 @@ mod ui {
     pub mod find_bar;
     pub mod input;
     pub mod input_dialog;
+    pub mod landscape;
     pub mod links;
     pub mod markdown;
     pub mod motion;
     pub mod notifications;
+    pub mod params;
     pub mod picker;
     pub mod popup;
     pub mod prompt_input;
     pub mod region_guard;
     pub mod selection;
+    pub mod sheet;
     pub mod tab_strip;
 }
 /// System motion preferences and the scenario speed override,
@@ -81,22 +86,30 @@ pub use services::{power, system_open};
 pub use ui::dragged_entry::DraggedEntry;
 
 pub use ui::{
-    components, context_menu, dialog, find_bar, input, input_dialog, notifications, picker, popup,
-    tab_strip,
+    components, context_menu, dialog, find_bar, input, input_dialog, landscape, notifications,
+    picker, popup, sheet, tab_strip,
 };
+
+/// The parameters of Settings: what they are and the rows that show them.
+pub mod params {
+    pub use super::model::params::{Choice, Control, Extra, Param, Query, same};
+    pub use super::ui::params::{
+        FocusNext, FocusPrevious, Item, Line, ParamControl, ParamList, ParamRow, Section, by_keys,
+        card, column, grid, keyboard, lead_to, link, marked, note, place, reset_button,
+    };
+}
 
 /// Markdown at its original path, from parsing to drawing.
 pub mod markdown {
     pub use super::api::{Align, CodeBlock, Table};
     pub use super::model::markdown::{
-        Block, Span, Tag, block_texts, entity, fence_start, heading_level, highlight,
+        Block, Needle, Span, Tag, block_texts, entity, fence_start, heading_level, highlight,
         highlight_code, indent_width, is_fence_end, is_rule, is_web_link, join_lines, link,
         link_target, list_marker, markup, occurrences, parse, parse_inline, parse_inline_document,
         plain, scopes, strip_indent, table_cells, table_separator, tag_at, tidy,
     };
     pub use super::ui::markdown::{
-        Marks, chat_code_block, column_fits, render, render_selectable, render_with_selection,
-        styled_parts, table_frame,
+        Marks, page_code_block, render, render_selectable, render_with_selection, styled_parts,
     };
 }
 
@@ -142,9 +155,9 @@ pub mod region_guard {
 pub mod selection {
     pub use super::api::Joint;
     pub use super::model::selection::{
-        Drawn, Point, Selection, prune, selected_text, text_at, word_at,
+        Drawn, Point, Selection, match_line, prune, selected_text, text_at, word_at,
     };
-    pub use super::ui::selection::{Collect, in_text_rows, point_at};
+    pub use super::ui::selection::{Collect, in_text_rows, place_from_end, point_at};
 }
 
 /// Link patterns, clickable text and tooltips at the original path.

@@ -19,8 +19,6 @@ use crate::view::single_line;
 /// How long the query rests before a live picker's plugin hears it.
 const QUERY_DELAY: Duration = Duration::from_millis(150);
 
-/// A menu (no search field) is as wide as its rows, within these bounds, and its rows lower — as
-/// JetBrains' list popups.
 /// A menu (no search field) is sized as Flux's context menus: their least width, their rows.
 const MENU_MIN_WIDTH: f32 = crate::base::context_menu::MENU_MIN_WIDTH;
 
@@ -34,8 +32,9 @@ const MENU_AVATAR_SIZE: f32 = 18.;
 /// A searchable picker under an element (a board's dropdown) is a dropdown, not the palette.
 const DROPDOWN_WIDTH: f32 = 440.;
 
-/// The width of a character of the interface font at the list's size, for a menu's width.
-const CHAR_WIDTH: f32 = 7.5;
+/// The width of a character of the interface font at the list's size, for a menu's width: of a
+/// Cyrillic one, wider than a Latin one on average.
+const CHAR_WIDTH: f32 = 8.;
 
 /// A row's insets, the icon and the gaps.
 const ROW_CHROME: f32 = 56.;

@@ -15,6 +15,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     // The dialog of ⌘K: the link's address.
     ("Link", "Ссылка"),
     ("Insert", "Вставить"),
+    ("Address", "Адрес"),
     ("Enter an address", "Введите адрес"),
 ];
 

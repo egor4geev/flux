@@ -1,20 +1,19 @@
 use std::sync::Arc;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, SharedString, div, px};
+use gpui::{AnyElement, Context, Pixels, SharedString, div, px};
 
 use crate::chat::AgentChat;
 use crate::model::cards::{PreviewKind, preview_lines, reason_text};
+use crate::ui::blocks::plan_steps;
 use flux_base::components as ui;
 use flux_base::i18n::trf;
 use flux_base::icons::{IconName, icon};
-use flux_base::markdown::{self, Block};
+use flux_base::markdown::Block;
 use flux_base::theme::{self, Theme, UiColors};
 
 /// How many lines of an edit's first block the card shows.
 const PREVIEW_LINES: usize = 6;
-
-const PLAN_MAX_HEIGHT: f32 = 280.;
 
 /// An edit's first changed block, as in a unified diff; or why the edit doesn't apply.
 pub(in crate::ui::cards) fn render_edit_preview(
@@ -71,9 +70,9 @@ pub(in crate::ui::cards) fn render_edit_preview(
     div()
         .py(px(4.))
         .rounded(px(ui::RADIUS_SM))
-        .bg(ui.input_background)
+        .bg(ui.editor)
         .border_1()
-        .border_color(ui.input_border)
+        .border_color(ui.divider)
         .overflow_hidden()
         .font_family(theme::code_font())
         .text_size(px(theme::TEXT_SM))
@@ -81,23 +80,21 @@ pub(in crate::ui::cards) fn render_edit_preview(
         .into_any_element()
 }
 
+/// The plan's steps; a long plan scrolls within `height`.
 pub(in crate::ui::cards) fn render_plan(
     id: &str,
     blocks: &Arc<Vec<Block>>,
-    ui: UiColors,
+    height: Pixels,
     cx: &mut Context<AgentChat>,
 ) -> AnyElement {
+    let theme = Theme::get(cx);
     div()
         .id(SharedString::from(format!("claude-plan-{id}")))
-        .max_h(px(PLAN_MAX_HEIGHT))
+        .w_full()
+        .min_w_0()
+        .max_h(height)
         .overflow_y_scroll()
-        .px(px(10.))
-        .py(px(8.))
-        .rounded(px(ui::RADIUS_SM))
-        .bg(ui.input_background)
-        .border_1()
-        .border_color(ui.input_border)
         .text_size(px(theme::TEXT_MD))
-        .child(markdown::render(blocks, ui.foreground, Theme::get(cx)))
+        .child(plan_steps(blocks, theme.ui.foreground, theme))
         .into_any_element()
 }

@@ -1,6 +1,7 @@
 /// A line with rows on screen.
 #[derive(Debug, Clone, Copy)]
 pub(in crate::ui::element) struct LineRows {
+    pub(in crate::ui::element) line: usize,
     /// The line's first display row (it may be above the screen).
     pub(in crate::ui::element) row: usize,
     /// The display rows the line takes.

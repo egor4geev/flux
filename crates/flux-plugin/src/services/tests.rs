@@ -8,6 +8,8 @@ mod structs {
 }
 /// The tests, one file per part of the API, and the fixtures and methods they share.
 mod implementations {
+    /// API 0.12: looks, the chats open in the window, a text for a chat's field.
+    mod api012;
     /// The API 0.3's new calls (part 10.3).
     mod api03;
     /// API 0.8 automations (triggers, source clamping, remote control, service tools) and API 0.9
@@ -17,6 +19,8 @@ mod implementations {
     mod compat;
     /// Frozen API 0.10 component (before agent images).
     mod compat010;
+    /// Frozen API 0.11 component (before looks and large windows).
+    mod compat011;
     /// Plugins built for the API 0.3 and 0.4 (FluxGram part 1).
     mod compat03;
     /// Plugins built for the API 0.5 (the bot, part 1).

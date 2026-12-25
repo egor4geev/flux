@@ -4,75 +4,109 @@ use flux_agent::session::{Pending, PendingKind};
 use serde_json::Value;
 
 use crate::model::cards::{Choice, Row, compact_preview};
+use crate::model::transcript::clip_chars;
 use flux_base::i18n::{tr, trf};
 
-/// The rows of a permission, an edit or a plan card (Claude's questions have their options).
+/// How much of a command or a path a button shows.
+const BUTTON_CODE_CHARS: usize = 36;
+
+/// The buttons of a permission, an edit or a plan, in the order the number keys take them
+/// (Claude's questions have their options): allow, the first "don't ask again", refuse, and the
+/// other suggestions behind "…".
 pub(crate) fn rows(pending: &Pending, cwd: &Path) -> Vec<Row> {
+    let row = |label: String, choice: Choice| Row {
+        label,
+        choice,
+        rare: false,
+    };
     let edit = matches!(pending.kind, PendingKind::Edit(_));
     match &pending.kind {
         PendingKind::Plan { .. } => vec![
-            Row {
-                label: tr("Approve").into(),
-                choice: Choice::Approve {
+            row(
+                tr("Approve").into(),
+                Choice::Approve {
                     accept_edits: false,
                 },
-                hint: Some("↵"),
-            },
-            Row {
-                label: tr("Approve, and accept edits").into(),
-                choice: Choice::Approve { accept_edits: true },
-                hint: None,
-            },
-            Row {
-                label: tr("Keep Planning…").into(),
-                choice: Choice::KeepPlanning,
-                hint: Some("Esc"),
-            },
+            ),
+            row(
+                tr("Approve, and accept edits").into(),
+                Choice::Approve { accept_edits: true },
+            ),
+            row(tr("Change the plan…").into(), Choice::KeepPlanning),
         ],
         PendingKind::Questions(_) => Vec::new(),
         PendingKind::Tool | PendingKind::Edit(_) => {
-            let mut rows = vec![Row {
-                label: if edit { tr("Accept") } else { tr("Allow") }.into(),
-                choice: Choice::Allow {
+            let remembered = |suggestion: &Value| {
+                let remember = vec![suggestion.clone()];
+                button_label(suggestion, cwd, edit)
+                    .map(|label| row(label, Choice::Allow { remember }))
+            };
+            let offered = match pending.suppress_always_allow {
+                true => &[][..],
+                false => &pending.suggestions[..],
+            };
+            let mut always = offered.iter().filter_map(remembered);
+            let allow = if edit { tr("Accept") } else { tr("Allow") };
+            let mut rows = vec![row(
+                allow.into(),
+                Choice::Allow {
                     remember: Vec::new(),
                 },
-                hint: Some(if pending.default_to_no { "" } else { "↵" }).filter(|h| !h.is_empty()),
-            }];
-            if !pending.suppress_always_allow {
-                for suggestion in &pending.suggestions {
-                    if let Some(label) = suggestion_label(suggestion, cwd, edit) {
-                        rows.push(Row {
-                            label,
-                            choice: Choice::Allow {
-                                remember: vec![suggestion.clone()],
-                            },
-                            hint: None,
-                        });
-                    }
-                }
-            }
-            rows.push(Row {
-                label: if edit { tr("Reject…") } else { tr("Deny…") }.into(),
-                choice: Choice::Deny,
-                hint: Some("Esc"),
-            });
+            )];
+            rows.extend(always.next());
+            rows.push(row(tr("Deny").into(), Choice::Deny));
+            rows.extend(always.map(|row| Row { rare: true, ..row }));
             rows
         }
+    }
+}
+
+/// A suggestion on a button: "Always allow “cargo update” in this project"; the kinds without
+/// rules read as in [`suggestion_label`].
+fn button_label(suggestion: &Value, cwd: &Path, edit: bool) -> Option<String> {
+    let rules = suggestion["rules"].as_array();
+    let label = suggestion_label(suggestion, cwd, edit)?;
+    let Some(rules) = rules.filter(|_| suggestion["type"] == "addRules") else {
+        return Some(quoted(&label));
+    };
+    let names: Vec<String> = rules
+        .iter()
+        .filter_map(|rule| rule_label(rule, cwd))
+        .collect();
+    let template = match edit {
+        true => "Always accept {0} {1}",
+        false => "Always allow {0} {1}",
+    };
+    let place = place_label(suggestion["destination"].as_str().unwrap_or("session"));
+    let label = trf(template, &[&quoted(&names.join(", ")), &place]);
+    Some(label.trim_end().to_string())
+}
+
+/// `code` in quotes for a button, without the "and whatever follows" of a rule: `cargo update:*`.
+fn quoted(label: &str) -> String {
+    let parts = label.split('`').enumerate().map(|(index, part)| {
+        if index % 2 == 0 {
+            return part.to_string();
+        }
+        let code = part.trim_end_matches(":*").trim_end_matches(" *");
+        trf("“{0}”", &[&clip_chars(code, BUTTON_CODE_CHARS)])
+    });
+    parts.collect()
+}
+
+fn place_label(destination: &str) -> &'static str {
+    match destination {
+        "session" => tr("in this session"),
+        "localSettings" => tr("in this project"),
+        "projectSettings" => tr("in this project, for everyone"),
+        "userSettings" => tr("in all projects"),
+        _ => "",
     }
 }
 
 /// A "don't ask again" suggestion of the CLI (a `PermissionUpdate`) as a row: "Allow, and don't
 /// ask again for `touch:*` in this project". `None` — a kind the card doesn't offer.
 pub(crate) fn suggestion_label(suggestion: &Value, cwd: &Path, edit: bool) -> Option<String> {
-    let place = |destination: &str| -> String {
-        match destination {
-            "session" => tr("in this session").into(),
-            "localSettings" => tr("in this project").into(),
-            "projectSettings" => tr("in this project, for everyone").into(),
-            "userSettings" => tr("in all projects").into(),
-            _ => String::new(),
-        }
-    };
     let destination = suggestion["destination"].as_str().unwrap_or("session");
     let label = match suggestion["type"].as_str()? {
         "setMode" => match suggestion["mode"].as_str()? {
@@ -96,7 +130,7 @@ pub(crate) fn suggestion_label(suggestion: &Value, cwd: &Path, edit: bool) -> Op
             } else {
                 "Allow, and don't ask again for {0} {1}"
             };
-            trf(template, &[&rules.join(", "), &place(destination)])
+            trf(template, &[&rules.join(", "), &place_label(destination)])
                 .trim_end()
                 .to_string()
         }
@@ -116,7 +150,7 @@ pub(crate) fn suggestion_label(suggestion: &Value, cwd: &Path, edit: bool) -> Op
             }
             trf(
                 "Allow, and allow access to {0} {1}",
-                &[&dirs.join(", "), &place(destination)],
+                &[&dirs.join(", "), &place_label(destination)],
             )
             .trim_end()
             .to_string()
@@ -190,7 +224,7 @@ pub(crate) fn short_path(path: &str, cwd: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::cards::{new_card, space_toggles};
+    use crate::model::cards::space_toggles;
     use flux_agent::session::Question;
     use serde_json::json;
 
@@ -263,45 +297,48 @@ mod tests {
     }
 
     #[test]
-    fn permission_rows_end_with_deny() {
-        let suggestion =
-            json!({"type": "setMode", "mode": "acceptEdits", "destination": "session"});
-        let rows = rows(
-            &pending("Bash", PendingKind::Tool, vec![suggestion.clone()]),
-            Path::new("/p"),
-        );
-        assert_eq!(rows.len(), 3);
-        assert_eq!(rows[0].choice, Choice::Allow { remember: vec![] });
+    fn the_buttons_keep_the_rare_answers_apart() {
+        let rule = |command: &str, destination: &str| {
+            json!({"type": "addRules", "behavior": "allow", "destination": destination,
+                "rules": [{"toolName": "Bash", "ruleContent": command}]})
+        };
+        let mode = json!({"type": "setMode", "mode": "acceptEdits", "destination": "session"});
+        let suggestions = vec![
+            rule("cargo update:*", "localSettings"),
+            rule("cargo update:*", "userSettings"),
+            mode,
+        ];
+        let mut call = pending("Bash", PendingKind::Tool, suggestions);
+        let shown = |call: &Pending| -> Vec<(String, bool)> {
+            rows(call, Path::new("/p"))
+                .into_iter()
+                .map(|row| (row.label, row.rare))
+                .collect()
+        };
+        let row = |label: &str, rare: bool| (label.to_string(), rare);
         assert_eq!(
-            rows[1].choice,
-            Choice::Allow {
-                remember: vec![suggestion.clone()]
-            }
+            shown(&call),
+            [
+                row("Allow", false),
+                row("Always allow “cargo update” in this project", false),
+                row("Deny", false),
+                row("Always allow “cargo update” in all projects", true),
+                row("Allow, and accept edits in this session", true),
+            ]
         );
-        assert_eq!(rows[2].choice, Choice::Deny);
-        let mut hidden = pending("Bash", PendingKind::Tool, vec![suggestion]);
-        hidden.suppress_always_allow = true;
-        assert_eq!(rows_len(&hidden), 2);
-        let plan = pending(
-            "ExitPlanMode",
-            PendingKind::Plan {
-                plan: "x".into(),
-                path: None,
-            },
-            vec![],
+        call.suppress_always_allow = true;
+        assert_eq!(shown(&call), [row("Allow", false), row("Deny", false)]);
+        let plan = PendingKind::Plan {
+            plan: "x".into(),
+            path: None,
+        };
+        let plan = rows(&pending("ExitPlanMode", plan, vec![]), Path::new("/p"));
+        let choices: Vec<_> = plan.into_iter().map(|row| row.choice).collect();
+        let approve = |accept_edits| Choice::Approve { accept_edits };
+        assert_eq!(
+            choices,
+            [approve(false), approve(true), Choice::KeepPlanning]
         );
-        assert_eq!(rows_len(&plan), 3);
-    }
-
-    fn rows_len(pending: &Pending) -> usize {
-        rows(pending, Path::new("/p")).len()
-    }
-
-    #[test]
-    fn a_default_no_card_starts_on_deny() {
-        let mut card = pending("Bash", PendingKind::Tool, vec![]);
-        card.default_to_no = true;
-        assert_eq!(new_card(&card).highlighted, 1);
     }
 
     #[test]

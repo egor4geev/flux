@@ -1,9 +1,9 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
-use flux_agent::Status;
+use flux_agent::{EntryKind, Status};
 use gpui::prelude::*;
 use gpui::{AnyElement, App, Context, Div, Entity, WeakEntity, Window, div, list, px};
 
@@ -25,7 +25,7 @@ use flux_base::theme::Theme;
 
 /// The conversation's column: centered, at most this wide (the chat as an editor tab); the field
 /// and the cards under it keep to the same column.
-pub const COLUMN_MAX_WIDTH: f32 = 780.;
+const COLUMN_MAX_WIDTH: f32 = 780.;
 
 /// The column's inset from the island's edges.
 pub const COLUMN_INSET: f32 = 14.;
@@ -35,16 +35,66 @@ const CHAT_TEXT: f32 = 13.5;
 
 // --- The view ---
 
-/// The conversation's column around `child`: centered, at most [`COLUMN_MAX_WIDTH`] wide, inset
-/// from the island's edges. The chat puts its cards and field in the same column.
+/// The conversation's column around `child`: centered, at most `COLUMN_MAX_WIDTH` wide, inset
+/// from the island's edges. The chat puts its cards in the same column.
 pub fn column(child: impl IntoElement) -> Div {
-    div().w_full().flex().justify_center().child(
-        div()
-            .w_full()
-            .max_w(px(COLUMN_MAX_WIDTH))
-            .px(px(COLUMN_INSET))
-            .child(child),
-    )
+    column_inset(child, COLUMN_INSET)
+}
+
+/// [`column()`] with an inset of its own: the message field's is smaller.
+pub fn column_inset(child: impl IntoElement, inset: f32) -> Div {
+    // The content in a flex column of its own: a block measures its child at the width of its
+    // text, and a row that wraps would keep that width.
+    let content = div().w_full().min_w_0().flex().flex_col().child(child);
+    #[cfg(feature = "scenario")]
+    let content = watch_size(content, 0.);
+    let column = widest_box(inset).child(content);
+    #[cfg(feature = "scenario")]
+    let column = watch_size(column, inset);
+    div().w_full().child(column)
+}
+
+/// The box that keeps the column at [`COLUMN_MAX_WIDTH`]: a block, never a flex container.
+///
+/// The layout first asks a box for its narrowest size. A flex container answers with the widest
+/// width it may have and the height of texts that don't wrap; once the box really is that wide, the
+/// layout takes that height for the real one, and the next message is drawn over this one. A block
+/// lays its content out at the width it answers with. The margins center it: a row around it would
+/// ask for the narrowest size too.
+fn widest_box(inset: f32) -> Div {
+    div()
+        .w_full()
+        .min_w_0()
+        .max_w(px(COLUMN_MAX_WIDTH))
+        .mx_auto()
+        .px(px(inset))
+}
+
+/// Says when what is in `parent` is drawn in another size than the layout measured it: it then
+/// lies over what follows, leaves an empty space there or runs out of the column.
+#[cfg(feature = "scenario")]
+fn watch_size(parent: Div, inset: f32) -> Div {
+    let whole = gpui::canvas(|_, _, _| {}, |_, _, _, _| {});
+    parent
+        .relative()
+        .child(whole.absolute().inset_0())
+        .on_children_prepainted(move |children, _, _| {
+            let [content, whole] = children.as_slice() else {
+                return;
+            };
+            let (content, mut place) = (content.size, whole.size);
+            place.width -= px(2. * inset);
+            if (content.height - place.height).abs() > px(1.) || content.width > place.width + px(1.)
+            {
+                eprintln!(
+                    "flux: scenario: error: a column of the chat is {:.0}x{:.0}, its content {:.0}x{:.0}",
+                    place.width.to_f64(),
+                    place.height.to_f64(),
+                    content.width.to_f64(),
+                    content.height.to_f64(),
+                );
+            }
+        })
 }
 
 /// The conversation filling the chat (the "↓" button over it while scrolled up), and the line of
@@ -53,8 +103,8 @@ pub fn render(chat: &AgentChat, window: &mut Window, cx: &mut Context<AgentChat>
     let ui = Theme::ui(cx);
     let weak = cx.weak_entity();
     let state = chat.shown_transcript();
-    // A glide steps each frame (in `sync`) while it runs.
-    if state.glide.get().is_some() {
+    // A glide steps each frame (in `sync`) while it runs; so does the way to a match.
+    if state.glide.get().is_some() || state.seek.is_some() {
         window.request_animation_frame();
     }
     state.frame.set(state.frame.get() + 1);
@@ -239,11 +289,16 @@ fn item_element(
         root: &model.info.cwd,
         tasks: &model.tasks,
         agent: agent.is_some(),
+        last_turn: !entries[item.range().end..]
+            .iter()
+            .any(|entry| matches!(entry.kind, EntryKind::User(_))),
         block: chat_view.region_refusal().map(|refusal| LiveBlock {
             refusal: refusal.clone(),
             checking: region_guard::verdict_for(session_ref.agent_id().as_str(), cx)
                 == Verdict::Checking,
         }),
+        limit_reset: crate::limits_for(session_ref.agent_id().as_str(), cx)
+            .and_then(|limits| crate::spent_until(limits, SystemTime::now())),
         marks: RefCell::new(HashMap::new()),
         redraw: Cell::new(Redraw::None),
     };
@@ -277,4 +332,23 @@ fn item_element(
         .when(last, |item| item.pb(px(12.)))
         .into_any_element();
     (element, renderer.redraw.get(), pending)
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{Display, Length, Styled};
+
+    use super::{COLUMN_INSET, widest_box};
+
+    /// As a flex container it made the messages lie over each other in a chat wider than the
+    /// column (0.10.0-beta.2); centered by a row, it was measured the same way.
+    #[test]
+    fn the_box_with_the_widest_width_is_a_block_centered_by_its_margins() {
+        let mut widest = widest_box(COLUMN_INSET);
+        let style = widest.style();
+        assert!(style.max_size.width.is_some());
+        assert!(matches!(style.display, None | Some(Display::Block)));
+        assert!(matches!(style.margin.left, Some(Length::Auto)));
+        assert!(matches!(style.margin.right, Some(Length::Auto)));
+    }
 }

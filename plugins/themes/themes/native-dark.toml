@@ -1,0 +1,134 @@
+# Native Dark — a silver frame, calm panels and one blue accent. One of the palettes of Flux (`flux.themes`):
+# the light and the dark theme of a palette go together, and every palette has the same tokens.
+# The dark theme Flux starts with.
+# Tokens: `docs/themes.md`.
+name = "Native Dark"
+appearance = "dark"
+
+[ui]
+# Surfaces
+frame = "#20242beb"
+frame_glow = "#569fff24"
+island = "#282e36c4"
+editor = "#1e2229"
+island_border = "#e8ebf01a"
+sheen = "#ffffff00"
+elevated = "#333b45"
+elevated_border = "#e8ebf024"
+shadow = "#00000055"
+backdrop = "#0a0f1a66"
+divider = "#e8ebf01a"
+# Text
+foreground = "#e8ebf0"
+text_soft = "#bec1c7"
+text_muted = "#a1abb8"
+dim = "#8c96a2"
+text_disabled = "#6b737e"
+# Interaction
+accent = "#569fff"
+accent_text = "#85baff"
+accent_soft = "#569fff26"
+on_accent = "#161717"
+hover = "#e8ebf00f"
+pressed = "#e8ebf01a"
+list_selected = "#569fff2e"
+list_selected_inactive = "#569fff1c"
+input_background = "#1e2229"
+input_border = "#e8ebf024"
+focus_border = "#569fffb2"
+focus_ring = "#569fff2e"
+drop_target = "#569fff26"
+keycap = "#e8ebf00f"
+keycap_border = "#e8ebf01f"
+# States
+success = "#85c99c"
+warning = "#e4b47e"
+error = "#e38c8b"
+info = "#6aabff"
+modified = "#e4b47e"
+# Editor
+current_line = "#e8ebf00f"
+selection = "#569fff4c"
+cursor = "#569fff"
+match_text = "#85baff"
+search_match = "#e4b47e47"
+search_match_active = "#e4b47e8f"
+# Version control: names in the tree, the tabs, the commit window
+vcs_modified = "#6aabff"
+vcs_added = "#85c99c"
+vcs_deleted = "#959eab"
+vcs_renamed = "#70dad1"
+vcs_untracked = "#faad7c"
+vcs_conflict = "#e38c8b"
+# Diffs: gutter markers, blocks, changed words; the merge tool
+diff_added = "#85c99c"
+diff_modified = "#6aabff"
+diff_deleted = "#e28a89"
+diff_added_bg = "#85c99c21"
+diff_modified_bg = "#6aabff1c"
+diff_deleted_bg = "#e28a8921"
+diff_added_word = "#85c99c45"
+diff_modified_word = "#6aabff45"
+diff_deleted_word = "#e28a8940"
+diff_conflict = "#e28a89"
+diff_conflict_bg = "#e28a891c"
+diff_conflict_word = "#e28a8947"
+diff_resolved_bg = "#959eab14"
+# Git history
+graph_lanes = ["#6aabff", "#85c99c", "#bfa1fc", "#faad7c", "#83d7fb", "#fa96c3", "#e4b47e", "#70dad1"]
+blame_recent = "#569fff2e"
+# Shades: meaning, not decoration (file types, categories, counters)
+blue = "#6aabff"
+indigo = "#99a2fc"
+violet = "#bfa1fc"
+pink = "#fa96c3"
+red = "#e28a89"
+orange = "#faad7c"
+amber = "#e4b47e"
+lime = "#c8e498"
+green = "#85c99c"
+teal = "#70dad1"
+cyan = "#83d7fb"
+folder = "#569fff"
+# Claude's own orange: its avatar in the chat
+claude = "#db795d"
+
+[syntax]
+attribute = "#c7a3ff"
+boolean = "#79c0ff"
+comment = { color = "#8c96a2", italic = true }
+constant = "#79c0ff"
+constructor = "#ffa76c"
+# Code inside `${…}` and f-strings is not a string.
+embedded = "#e8ebf0"
+escape = "#79c0ff"
+function = "#c7a3ff"
+keyword = "#ff858a"
+label = "#ffa76c"
+number = "#79c0ff"
+operator = "#e8ebf0"
+property = "#e8ebf0"
+punctuation = "#e8ebf0"
+"punctuation.special" = "#ff858a"
+string = "#a5d6ff"
+"string.escape" = "#79c0ff"
+"string.special" = "#85c99c"
+tag = "#85c99c"
+"text.literal" = "#79c0ff"
+"text.reference" = "#a5d6ff"
+"text.title" = { color = "#c7a3ff", bold = true }
+"text.uri" = "#a5d6ff"
+type = "#ffa76c"
+"type.builtin" = "#ffa76c"
+variable = "#e8ebf0"
+"variable.builtin" = "#ff858a"
+"variable.parameter" = "#e8ebf0"
+
+[terminal]
+foreground = "#e8ebf0"
+background = "#1e2229"
+cursor = "#569fff"
+ansi = [
+    "#606670", "#e28a89", "#85c99c", "#e4b47e", "#6aabff", "#bfa1fc", "#70dad1", "#bec1c7",
+    "#8c96a2", "#eaa8a8", "#a5d7b6", "#ebc8a0", "#91c1ff", "#d0b9fd", "#95e4dd", "#f6f7f9",
+]

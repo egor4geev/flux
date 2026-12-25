@@ -108,7 +108,27 @@ impl Workspace {
                     this.close_claude_chat(chat, window, cx)
                 }
             }))
+            .map(|root| Self::chat_tab_actions(root, cx))
         })
+    }
+
+    /// The current chat's place among the tabs and in the console: its tab's menu.
+    fn chat_tab_actions(root: gpui::Div, cx: &mut Context<Self>) -> gpui::Div {
+        root.on_action(cx.listener(
+            |this, action: &agents::actions::MoveChatToFolder, window, cx| {
+                this.move_chat_to_folder(action.0.as_deref(), window, cx)
+            },
+        ))
+        .on_action(
+            cx.listener(|this, _: &agents::actions::CloseOtherChats, window, cx| {
+                this.close_other_chats(window, cx)
+            }),
+        )
+        .on_action(
+            cx.listener(|this, _: &agents::actions::ShowInConsole, window, cx| {
+                this.show_in_console(window, cx)
+            }),
+        )
     }
 
     /// Every chat of the window: the editor's tabs of sessions.
@@ -149,13 +169,15 @@ impl Workspace {
         }
     }
 
-    /// The chat is on the screen and the window is active: no notification about it is needed.
-    /// Behind Automations it isn't on the screen.
+    /// The chat is on the screen, in any of the areas, and the window is active: no notification
+    /// about it is needed.
+    /// Behind the start page or Automations it isn't on the screen.
     fn claude_chat_in_sight(&self, chat: &Entity<AgentChat>, window: &Window, cx: &App) -> bool {
         let _ = cx;
-        window.is_window_active()
-            && !self.flows_open
-            && matches!(self.active_item(), Some(TabItem::Agent(active)) if &active == chat)
+        let drawn = |tab: &Tab| {
+            tab.item.claude() == Some(chat) && self.areas.in_view(tab.area, tab.item.entity_id())
+        };
+        window.is_window_active() && !self.covered() && self.tabs.iter().any(drawn)
     }
 
     /// Whether the session's chat is on the screen (a session without a tab never is).
@@ -172,7 +194,7 @@ impl Workspace {
     /// ⌘Esc (part «Пульт Claude»): from the console — back to the last chat (else the editor);
     /// from anywhere else the console comes with the focus.
     fn toggle_claude(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.leave_flows(window, cx);
+        self.uncover(window, cx);
         if self.left.console_open() && self.claude_console.read(cx).contains_focus(window, cx) {
             return self.back_from_console(window, cx);
         }
@@ -182,7 +204,7 @@ impl Workspace {
     /// The launchpad's Claude icon: the console shows, or goes when shown.
     fn toggle_claude_icon(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Behind Automations: the console comes into sight as it was.
-        if self.leave_flows(window, cx) && self.left.console_open() {
+        if self.uncover(window, cx) && self.left.console_open() {
             return self.show_console(window, cx);
         }
         if self.left.console_open() {
@@ -195,7 +217,7 @@ impl Workspace {
 
     /// The console in the left island, in place of the tree or the commit window, with the focus.
     pub(super) fn show_console(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.leave_flows(window, cx);
+        self.uncover(window, cx);
         if self.left.show_console() {
             self.claude.update(cx, |store, cx| {
                 store.refresh_saved(cx);
@@ -216,7 +238,7 @@ impl Workspace {
     }
 
     /// The console goes; the tree or the commit window it replaced comes back.
-    fn hide_console(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn hide_console(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let focused = self.claude_console.read(cx).contains_focus(window, cx);
         self.left
             .hide_console(self.file_tree.is_some(), self.commit_panel.is_some());
@@ -286,11 +308,18 @@ impl Workspace {
 
     /// A notification's "Show", the status bar: the session's tab (opened when it has none).
     fn show_claude_session(&mut self, id: EntityId, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(session) = self.claude.read(cx).session(id).cloned() else {
+        let store = self.claude.read(cx);
+        let Some(session) = store.session(id).cloned() else {
+            // Closed since: it opens again.
+            if let Some(saved) = store.closed_session(id) {
+                window.activate_window();
+                self.open_session_ref(&SessionRef::Saved(saved), window, cx);
+            }
             return;
         };
         window.activate_window();
-        self.open_claude_session(&session, window, cx);
+        let chat = self.open_claude_session(&session, window, cx);
+        chat.update(cx, |chat, cx| chat.show_waiting(window, cx));
     }
 
     /// A live session's chat in its tab, brought forward with the focus in the message field: a
@@ -622,6 +651,10 @@ impl Workspace {
             self.claude.update(cx, |store, cx| store.mark_seen(id, cx));
             return ControlFlow::Break(());
         }
+        // The user stopped it: nothing to tell.
+        if !is_error && agents::last_turn_stopped(session, cx) {
+            return ControlFlow::Continue(());
+        }
         let (title, agent_name) = {
             let s = session.read(cx);
             (s.title(), s.descriptor().name.clone())
@@ -755,15 +788,28 @@ impl Workspace {
         // (part 10.3). A chat whose history loads for seconds (ChatGPT) may come after the user
         // opened Automations: they stay.
         let first = self.tabs.is_empty();
+        // Back to the area it stood in, in sight there as it was; the keyboard stays where it is.
+        let place = session
+            .read(cx)
+            .session_id()
+            .and_then(|id| self.areas.take_chat(id));
+        let area = place.as_ref().map(|place| place.area).unwrap_or_default();
+        let pinned = place.as_ref().is_some_and(|place| place.pinned);
+        if place.is_some_and(|place| place.shown) && area != self.areas.focused() {
+            self.areas.show(area, item.entity_id());
+        }
         self.tabs.push(Tab {
             item,
+            area,
+            pinned,
             _subscriptions: subscriptions,
         });
+        let index = self.pins_first(Some(self.tabs.len() - 1));
         if first {
             self.notice = None;
         }
-        if first || active {
-            self.activate_unless_flows(self.tabs.len() - 1, window, cx);
+        if let Some(index) = index.filter(|_| first || active) {
+            self.activate_unless_covered(index, window, cx);
         }
         self.update_claude_context(cx);
         cx.notify();
@@ -837,6 +883,9 @@ impl Workspace {
                 super::media::open_image_popup(self, pictures.clone(), *index, window, cx)
             }
             AgentChatEvent::OpenImage(source) => self.open_image(source.clone(), true, window, cx),
+            AgentChatEvent::ReviewTurn { turn, path } => {
+                self.open_turn_review(chat, *turn, path.clone(), window, cx)
+            }
             AgentChatEvent::OpenCompare { path, left, right } => {
                 let repo = self.git.read(cx).repo_index(path).unwrap_or(0);
                 self.open_compare(path.clone(), repo, left.clone(), right.clone(), window, cx)

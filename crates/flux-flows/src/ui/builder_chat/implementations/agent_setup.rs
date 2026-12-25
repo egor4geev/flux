@@ -34,18 +34,19 @@ pub(in crate::ui::builder_chat) fn builder_dir() -> PathBuf {
 }
 
 /// The agent the builder talks to: a deterministic fake in headless scenarios
-/// (`FLUX_FLOW_FAKE_AGENT=1`), otherwise the default builder agent.
-pub(in crate::ui::builder_chat) fn builder_factory(cx: &App) -> Option<Arc<dyn AgentFactory>> {
-    let factory = crate::view::ai_builder::default_builder_factory(cx);
+/// (`FLUX_FLOW_FAKE_AGENT=1`), otherwise the `chosen` one, while it is on, or the default one.
+pub(in crate::ui::builder_chat) fn builder_factory(
+    chosen: Option<&str>,
+    cx: &App,
+) -> Option<Arc<dyn AgentFactory>> {
+    let factory = flux_base::agent_registry::enabled_factories(cx)
+        .into_iter()
+        .find(|factory| Some(factory.descriptor().id.as_str()) == chosen)
+        .or_else(|| crate::view::ai_builder::default_builder_factory(cx));
     #[cfg(feature = "scenario")]
     if std::env::var("FLUX_FLOW_FAKE_AGENT").as_deref() == Ok("1") {
         let inner = factory?;
         return Some(crate::view::builder_fake::wrap(inner));
     }
     factory
-}
-
-/// The short name of an agent in the builder's texts.
-pub(in crate::ui) fn agent_short_name(factory: &Arc<dyn AgentFactory>) -> String {
-    factory.descriptor().name.clone()
 }

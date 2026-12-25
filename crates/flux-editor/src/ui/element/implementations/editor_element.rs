@@ -8,8 +8,10 @@ use gpui::{
 };
 
 use crate::ui::blame;
+use crate::ui::element::gutter;
+use crate::ui::element::implementations::line_numbers::line_numbers;
+use crate::ui::element::implementations::sharing::share_layout;
 use crate::ui::element::{EditorElement, LayoutCache, LineRows, PrepaintState, RowLayout};
-use crate::wrap::WrapParams;
 use crate::{Autoscroll, Editor, Glide, diagnostics};
 use flux_base::display::{display_line, display_range, row_spans, text_runs};
 use flux_base::motion;
@@ -69,23 +71,22 @@ impl Element for EditorElement {
         cx: &mut App,
     ) -> PrepaintState {
         let font = font(theme::code_font());
-        let font_size = px(theme::FONT_SIZE);
-        let line_height = px(theme::LINE_HEIGHT);
+        let font_size = px(theme::font_size());
+        let line_height = px(theme::line_height());
         let text_system = window.text_system().clone();
-        let em = text_system
-            .em_advance(text_system.resolve_font(&font), font_size)
-            .unwrap_or(px(8.));
+        let em = gutter::em(window);
 
         // The text area: past the gutter (a commit message field has none), before the
         // scrollbar's lane.
         let (gutter_width, blame_width, text_bounds) = {
             let editor = self.editor.read(cx);
-            let digits = editor.document.text().len_lines().to_string().len().max(3);
-            let blame_width = blame::column_width(&editor.blame, em, window);
-            let gutter_width = if editor.message.is_some() {
-                px(0.)
-            } else {
-                em * (digits + 2) as f32 + blame_width
+            let blame_width = match editor.is_hosted() {
+                true => px(0.),
+                false => blame::column_width(&editor.blame, window),
+            };
+            let gutter_width = match editor.message {
+                Some(_) => px(0.),
+                None => gutter::width(editor, em) + blame_width,
             };
             let text_bounds = Bounds::from_corners(
                 point(bounds.left() + gutter_width, bounds.top()),
@@ -97,26 +98,21 @@ impl Element for EditorElement {
             (gutter_width, blame_width, text_bounds)
         };
 
-        // Soft wraps: the rows at this width, before anything is placed on them. The text ends a
-        // character before the edge: room for the caret and the wrap sign.
-        let settings = flux_base::settings::editor(cx);
-        let params = WrapParams {
-            width: f32::from(text_bounds.size.width) - theme::TEXT_PADDING - f32::from(em) * 1.5,
-            space: f32::from(em),
-            keep_indent: settings.soft_wrap_indent,
-            extra_indent: settings.soft_wrap_extra_indent,
-        };
+        // Soft wraps: the rows at this width, before anything is placed on them.
+        let params = gutter::wrap_params(text_bounds.size.width, em, cx);
         let visible_rows = (bounds.size.height / line_height).ceil() as usize + 1;
         let pending = self.editor.update(cx, |editor, cx| {
-            crate::wrap::update(
-                editor,
-                params,
-                visible_rows,
-                &text_system,
-                &font,
-                font_size,
-                cx,
-            );
+            if !editor.host_wraps {
+                crate::wrap::update(
+                    editor,
+                    params,
+                    visible_rows,
+                    &text_system,
+                    &font,
+                    font_size,
+                    cx,
+                );
+            }
             editor.wrap.pending()
         });
         // A long document still wrapping at a new width: more of it in the next frame.
@@ -138,7 +134,7 @@ impl Element for EditorElement {
         let total_lines = text.len_lines();
         let total_rows = wrap.row_count();
         let height = f32::from(bounds.size.height);
-        let lh = theme::LINE_HEIGHT;
+        let lh = theme::line_height();
 
         let primary = selection.primary();
         let head_line = text.char_to_line(primary.head);
@@ -215,9 +211,6 @@ impl Element for EditorElement {
 
         // The rows on screen: highlighting of their lines in character columns → bytes of the
         // displayed text of each row.
-        let highlights = editor
-            .highlighter
-            .highlight_lines(&text, first_line..last_line);
         let base = run(0, ui.foreground);
         // ⌃⌥W: the rewrapped text fades in.
         let rewrap_fade = editor
@@ -225,15 +218,19 @@ impl Element for EditorElement {
             .map(|since| motion::animate(since, motion::FADE, window))
             .filter(|value| *value < 1.);
         let mut rows = Vec::with_capacity(last_row.saturating_sub(first_row));
-        let mut lines = Vec::with_capacity(last_line - first_line);
+        let mut lines = Vec::with_capacity(visible_rows);
         let mut max_width = px(0.);
-        for line in first_line..last_line {
-            let spans = highlights
-                .get(line - first_line)
-                .map_or(&[][..], Vec::as_slice);
+        let runs = wrap.shown_runs(first_line..last_line);
+        let highlighted = runs.into_iter().flat_map(|lines| {
+            let highlights = editor.highlighter.highlight_lines(&text, lines.clone());
+            lines.zip(highlights.into_iter().chain(std::iter::repeat(Vec::new())))
+        });
+        for (line, spans) in highlighted {
+            let spans = spans.as_slice();
             let line_row = wrap.line_to_row(line);
             let count = wrap.line_rows(line);
             let mut entry = LineRows {
+                line,
                 row: line_row,
                 count,
                 first: rows.len(),
@@ -264,6 +261,7 @@ impl Element for EditorElement {
                 let shaped = text_system.shape_line(display.into(), font_size, &runs, None);
                 max_width = max_width.max(shaped.width);
                 rows.push(RowLayout {
+                    row,
                     line,
                     index,
                     start: span.start,
@@ -290,10 +288,11 @@ impl Element for EditorElement {
             let gliding_x = editor.glide_x.filter(|glide| glide.shown == scroll.x);
             let destination_x = gliding_x.map_or(scroll.x, |glide| glide.to);
             scroll.x = destination_x;
-            let mut widest = f32::from(max_width);
+            let mut widest = f32::from(max_width).max(editor.reach);
             if autoscroll.is_some() {
                 // The caret's line may not be on screen yet: a gliding jump starts a screen away.
-                let x = match lines.get(head_line.wrapping_sub(first_line)) {
+                let head = lines.binary_search_by_key(&head_line, |entry| entry.line);
+                let x = match head.ok().map(|index| &lines[index]) {
                     Some(entry) if entry.shown > 0 => {
                         Some(f32::from(rows[entry.first].x_for_column(head_column)))
                     }
@@ -350,18 +349,23 @@ impl Element for EditorElement {
             lines,
         };
 
-        // The caret's line, all its rows.
-        let current_line = (selection.len() == 1 && primary.is_empty() && editor.message.is_none())
-            .then(|| {
-                let top = layout.line_top(head_line);
-                fill(
-                    Bounds::from_corners(
-                        point(bounds.left(), top),
-                        point(bounds.right(), layout.line_bottom(head_line)),
-                    ),
-                    ui.current_line,
-                )
-            });
+        // The caret's line, all its rows; a host's, while the keyboard is in it.
+        let marks_line = match editor.is_hosted() {
+            true => {
+                !editor.behind && !wrap.hides(head_line) && editor.focus_handle.is_focused(window)
+            }
+            false => editor.message.is_none(),
+        };
+        let current_line = (selection.len() == 1 && primary.is_empty() && marks_line).then(|| {
+            let top = layout.line_top(head_line);
+            fill(
+                Bounds::from_corners(
+                    point(bounds.left(), top),
+                    point(bounds.right(), layout.line_bottom(head_line)),
+                ),
+                ui.current_line,
+            )
+        });
 
         let mut highlights = Vec::new();
         let newline_width = em * 0.5;
@@ -447,9 +451,10 @@ impl Element for EditorElement {
             .collect();
 
         // Soft-wrap signs: on the caret's lines only, unless Settings → Editor shows them all
-        // (JetBrains: "Only show soft-wrap indicators for the current line").
+        // (JetBrains: "Only show soft-wrap indicators for the current line"). Not in a diff.
+        let settings = flux_base::settings::editor(cx);
         let mut wrap_signs = Vec::new();
-        if wrapped && editor.message.is_none() {
+        if wrapped && editor.message.is_none() && !editor.is_hosted() {
             let caret_lines: Vec<usize> = selection
                 .iter()
                 .map(|range| text.char_to_line(range.head.min(text.len_chars())))
@@ -462,11 +467,11 @@ impl Element for EditorElement {
             };
             let (end_sign, go_on_sign) = (sign(WRAP_SIGN), sign(CONTINUATION_SIGN));
             let gap = em * 0.2;
-            for (index, row) in layout.rows.iter().enumerate() {
+            for row in &layout.rows {
                 if !shown(row.line) {
                     continue;
                 }
-                let top = layout.row_top(first_row + index);
+                let top = layout.row_top(row.row);
                 if row.wraps {
                     let x = layout.origin.x + row.right() + gap;
                     wrap_signs.push((end_sign.clone(), point(x, top)));
@@ -484,15 +489,18 @@ impl Element for EditorElement {
             bounds.origin,
             point(bounds.left() + gutter_width, bounds.bottom()),
         );
-        let git = crate::git_gutter::prepaint(
-            &editor.git,
-            &layout,
-            last_line,
-            gutter_bounds,
-            em,
-            &ui,
-            window,
-        );
+        let git = match editor.is_hosted() {
+            true => Default::default(),
+            false => crate::git_gutter::prepaint(
+                &editor.git,
+                &layout,
+                last_line,
+                gutter_bounds,
+                em,
+                &ui,
+                window,
+            ),
+        };
         let blame_column = Bounds::new(bounds.origin, size(blame_width, bounds.size.height));
         let blame = blame::prepaint(&editor.blame, &layout, last_line, blame_column, &ui, window);
         let placeholder = editor
@@ -505,30 +513,7 @@ impl Element for EditorElement {
                 (shaped, layout.origin)
             });
 
-        // Line numbers: on the first row of each line (its wrapped parts have none, as in
-        // JetBrains IDEs).
-        let gutter = if gutter_width > px(0.) {
-            (first_line..last_line)
-                .filter_map(|line| {
-                    let rows = layout.line_rows(line)?;
-                    if rows.row < first_row {
-                        return None;
-                    }
-                    let number = (line + 1).to_string();
-                    let color = match diagnostics.number_color(line) {
-                        Some(color) => color,
-                        None if line == head_line => ui.foreground,
-                        None => ui.dim,
-                    };
-                    let runs = [run(number.len(), color)];
-                    let shaped = text_system.shape_line(number.into(), font_size, &runs, None);
-                    let x = bounds.left() + gutter_width - em - shaped.width;
-                    Some((shaped, point(x, layout.row_top(rows.row))))
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let gutter = line_numbers(editor, &layout, head_line, &diagnostics, em, &ui, window);
 
         let decorations = self.editor.update(cx, |editor, _| {
             editor.scroll = scroll;
@@ -548,13 +533,14 @@ impl Element for EditorElement {
             if rewrap_fade.is_none() {
                 editor.rewrapped = None;
             }
-            editor.blame.column = (blame_width > px(0.)).then_some(blame_column);
+            editor.gutter_placed(blame_column);
             editor.frame_decorations.take()
         });
         let decorations = crate::diff_view::prepaint_decorations(
             decorations.as_deref(),
             &text,
             &layout,
+            &self.editor.read(cx).wrap,
             last_line,
             bounds,
             &ui,
@@ -588,12 +574,15 @@ impl Element for EditorElement {
         let editor = self.editor.read(cx);
         let focus_handle = editor.focus_handle.clone();
         // Cursors: only when focused and in the "visible" phase of the blink.
-        let show_cursors = editor.cursor_visible && focus_handle.is_focused(window);
-        window.handle_input(
-            &focus_handle,
-            ElementInputHandler::new(bounds, self.editor.clone()),
-            cx,
-        );
+        let has_keyboard = !editor.behind && focus_handle.is_focused(window);
+        let show_cursors = editor.cursor_visible && has_keyboard;
+        if !editor.behind {
+            window.handle_input(
+                &focus_handle,
+                ElementInputHandler::new(bounds, self.editor.clone()),
+                cx,
+            );
+        }
 
         let layout = state
             .layout
@@ -608,8 +597,9 @@ impl Element for EditorElement {
         for (number, origin) in &state.gutter {
             number.paint(*origin, line_height, window, cx).ok();
         }
-        state.git.paint(window);
+        // The markers are over the annotations: both start at the left edge.
         state.blame.paint(line_height, window, cx);
+        state.git.paint(window);
 
         let mask = ContentMask {
             bounds: layout.text_bounds,
@@ -622,11 +612,8 @@ impl Element for EditorElement {
             for quad in state.highlights.drain(..) {
                 window.paint_quad(quad);
             }
-            for (index, row) in layout.rows.iter().enumerate() {
-                let origin = point(
-                    layout.origin.x + row.x,
-                    layout.row_top(layout.first_row + index),
-                );
+            for row in &layout.rows {
+                let origin = point(layout.origin.x + row.x, layout.row_top(row.row));
                 row.shaped.paint(origin, line_height, window, cx).ok();
             }
             for (sign, origin) in &state.wrap_signs {
@@ -640,7 +627,7 @@ impl Element for EditorElement {
             }
         });
 
-        self.editor
-            .update(cx, |editor, _| editor.layout = Some(layout));
+        state.decorations.paint_veils(window);
+        share_layout(&self.editor, layout, bounds, window, cx);
     }
 }

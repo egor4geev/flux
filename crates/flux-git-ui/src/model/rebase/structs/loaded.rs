@@ -5,4 +5,6 @@ use crate::model::rebase::Row;
 pub struct Loaded {
     pub(crate) rows: Vec<Row>,
     pub(crate) onto: Option<String>,
+    /// The branch it goes onto, when it was asked for by name.
+    pub(crate) onto_name: Option<String>,
 }

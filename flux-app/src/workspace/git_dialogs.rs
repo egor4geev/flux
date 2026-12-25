@@ -2,20 +2,24 @@
 //! actions, and interactive rebase.
 
 use gpui::prelude::*;
-use gpui::{AnyElement, ClipboardItem, Context, Div, Pixels, Point, Window};
+use gpui::{AnyElement, App, ClipboardItem, Context, Div, Pixels, Point, WeakEntity, Window};
 
 use super::Workspace;
+use crate::frame::title_bar::branch_chip;
 use crate::git;
-use crate::git::actions::{CopyRevisionNumber, NewBranchNamed, OpenCommitFile, SkipApplied};
-use crate::git::branch_dialogs::{
-    NewBranchDialog, checkout_and_rebase, checkout_detached, checkout_ref,
-    checkout_revision_dialog, current_repo, delete_ref, initial_branch_name, merge, rebase,
-    rename_dialog, restore_ref,
+use crate::git::actions::{
+    CopyRevisionNumber, InteractiveRebaseOnto, NewBranchNamed, OpenCommitFile, SkipApplied,
 };
-use crate::git::branches_popup::{BranchesPopup, WIDTH as BRANCHES_WIDTH, branch_chip};
+use crate::git::branch_dialogs::{
+    MergeDialog, NewBranchDialog, RebaseOntoDialog, checkout_and_rebase, checkout_detached,
+    checkout_ref, checkout_revision_dialog, choose_merge, choose_rebase, current_repo, delete_ref,
+    initial_branch_name, rename_dialog, restore_ref,
+};
+use crate::git::branches_popup::{BranchesPopup, WIDTH as BRANCHES_WIDTH, place};
 use crate::git::log_actions::{ResetDialog, apply, new_tag_dialog, run_skip_applied, undo_commit};
 use crate::git::rebase_dialog::{
     Loaded, MessageDialog, RebaseDialog, drop_commits, edit_message, meld, open_interactive,
+    open_interactive_onto,
 };
 use crate::git::sync::{
     PullDialog, UpdateDialog, fetch_all, pull_ref, update_branch, update_project,
@@ -33,23 +37,29 @@ impl Workspace {
         let git = self.git().clone();
         let anchor =
             anchor.unwrap_or_else(|| Self::where_the_work_is(self, BRANCHES_WIDTH, window, cx));
+        let anchor = place(anchor, window.viewport_size());
         let active = self.active_path(cx);
         let current_repo = git.read(cx).current_repo(active.as_deref());
         self.toggle_modal(window, cx, move |window, cx| {
-            BranchesPopup::new(git, current_repo, window, cx)
+            BranchesPopup::new(git, current_repo, anchor, window, cx)
         });
         // A second ⇧⌘B closed the popup: then there is nothing to place.
         self.anchor_modal(anchor);
     }
 
-    /// Title-bar branch chip for the active file's repository.
-    pub(super) fn render_branch_chip(&self, cx: &Context<Self>) -> Option<AnyElement> {
+    /// Title-bar branch chip for the active file's repository; `label_width` — the longest name.
+    pub(super) fn render_branch_chip(
+        &self,
+        label_width: Option<f32>,
+        cx: &Context<Self>,
+    ) -> Option<AnyElement> {
         let active = self.active_path(cx);
         let is_open_ws = cx.weak_entity();
         let open_ws = cx.weak_entity();
         branch_chip(
             self.git().read(cx),
             active.as_deref(),
+            label_width,
             move |cx| {
                 is_open_ws
                     .upgrade()
@@ -82,6 +92,48 @@ impl Workspace {
         self.toggle_dialog(window, cx, move |window, cx| {
             NewBranchDialog::new(git, repo, start, &initial, window, cx)
         });
+    }
+
+    /// What the branch brings is read first; the window then asks how to merge it.
+    fn open_merge_dialog(
+        &mut self,
+        repo: usize,
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let git = self.git().clone();
+        let ws = cx.weak_entity();
+        let (dialog_git, merged) = (git.clone(), name.clone());
+        let open = move |into, commits, window: &mut Window, cx: &mut App| {
+            after_this_action(ws, window, cx, move |this, window, cx| {
+                this.toggle_dialog(window, cx, move |_, cx| {
+                    MergeDialog::new(dialog_git, repo, merged, into, commits, cx)
+                });
+            })
+        };
+        choose_merge(git, repo, name, open, window, cx);
+    }
+
+    /// The branch's own commits are read first; the window shows what moves.
+    fn open_rebase_dialog(
+        &mut self,
+        repo: usize,
+        onto: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let git = self.git().clone();
+        let ws = cx.weak_entity();
+        let (dialog_git, base) = (git.clone(), onto.clone());
+        let open = move |branch, commits, window: &mut Window, cx: &mut App| {
+            after_this_action(ws, window, cx, move |this, window, cx| {
+                this.toggle_dialog(window, cx, move |_, cx| {
+                    RebaseOntoDialog::new(dialog_git, repo, branch, base, commits, cx)
+                });
+            })
+        };
+        choose_rebase(git, repo, onto, open, window, cx);
     }
 
     fn open_pull_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -222,22 +274,10 @@ fn branch_ref_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
         )
     }))
     .on_action(cx.listener(|this, action: &git::MergeRef, window, cx| {
-        merge(
-            this.git().clone(),
-            action.repo,
-            action.name.clone(),
-            window,
-            cx,
-        )
+        this.open_merge_dialog(action.repo, action.name.clone(), window, cx)
     }))
     .on_action(cx.listener(|this, action: &git::RebaseOnto, window, cx| {
-        rebase(
-            this.git().clone(),
-            action.repo,
-            action.onto.clone(),
-            window,
-            cx,
-        )
+        this.open_rebase_dialog(action.repo, action.onto.clone(), window, cx)
     }))
     .on_action(
         cx.listener(|this, action: &git::CheckoutAndRebase, window, cx| {
@@ -253,6 +293,21 @@ fn branch_ref_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
     )
 }
 
+/// Runs `act` on the workspace once the action that is running is over. Until then the workspace is on
+/// loan to that action: a Git function the action calls can't update it, gpui panics.
+pub(super) fn after_this_action(
+    workspace: WeakEntity<Workspace>,
+    window: &Window,
+    cx: &mut App,
+    act: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static,
+) {
+    window.defer(cx, move |window, cx| {
+        workspace
+            .update(cx, |workspace, cx| act(workspace, window, cx))
+            .ok();
+    });
+}
+
 /// Window-level sync actions: Update Project, Pull, Fetch, PullRef, UpdateBranch, PushBranch.
 pub(super) fn sync_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
     root.on_action(cx.listener(|this, _: &git::UpdateProject, window, cx| {
@@ -262,8 +317,9 @@ pub(super) fn sync_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
             git,
             None,
             move |repos, window, cx| {
-                ws.update(cx, |this, cx| this.open_update_dialog(repos, window, cx))
-                    .ok();
+                after_this_action(ws, window, cx, |this, window, cx| {
+                    this.open_update_dialog(repos, window, cx)
+                });
             },
             window,
             cx,
@@ -291,8 +347,9 @@ pub(super) fn sync_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
             action.repo,
             action.name.clone(),
             move |repos, window, cx| {
-                ws.update(cx, |this, cx| this.open_update_dialog(repos, window, cx))
-                    .ok();
+                after_this_action(ws, window, cx, |this, window, cx| {
+                    this.open_update_dialog(repos, window, cx)
+                });
             },
             window,
             cx,
@@ -377,10 +434,32 @@ pub(super) fn commit_and_rebase_actions(root: Div, cx: &mut Context<Workspace>) 
     .on_action(cx.listener(|this, action: &OpenCommitFile, window, cx| {
         this.open_file(action.path.clone(), true, window, cx)
     }))
+    .on_action(
+        cx.listener(|this, action: &git::actions::OpenSource, window, cx| {
+            this.open_location(action.location.clone(), true, window, cx)
+        }),
+    )
     .on_action(cx.listener(|this, action: &SkipApplied, window, cx| {
         run_skip_applied(this.git().clone(), action.repo, action.revert, window, cx)
     }))
     .map(|root| rebase_actions(root, cx))
+}
+
+/// Opens the interactive rebase of a repository once its commits are read.
+fn plan_opener(
+    repo: usize,
+    cx: &mut Context<Workspace>,
+) -> impl FnOnce(String, Loaded, &mut Window, &mut App) + 'static {
+    let ws = cx.weak_entity();
+    move |branch, loaded, window, cx| {
+        ws.update(cx, |this, cx| {
+            let git = this.git().clone();
+            this.toggle_dialog(window, cx, move |window, cx| {
+                RebaseDialog::new(git, repo, branch, loaded, window, cx)
+            });
+        })
+        .ok();
+    }
 }
 
 fn rebase_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
@@ -388,23 +467,16 @@ fn rebase_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
         cx.listener(|this, action: &git::InteractiveRebase, window, cx| {
             let git = this.git().clone();
             let repo = action.repo;
-            let dialog_git = git.clone();
-            let ws = cx.weak_entity();
-            open_interactive(
-                git,
-                repo,
-                action.oid.clone(),
-                move |branch, loaded: Loaded, window, cx| {
-                    ws.update(cx, |this, cx| {
-                        this.toggle_dialog(window, cx, move |window, cx| {
-                            RebaseDialog::new(dialog_git, repo, branch, loaded, window, cx)
-                        });
-                    })
-                    .ok();
-                },
-                window,
-                cx,
-            );
+            let open_plan = plan_opener(repo, cx);
+            open_interactive(git, repo, action.oid.clone(), open_plan, window, cx);
+        }),
+    )
+    .on_action(
+        cx.listener(|this, action: &InteractiveRebaseOnto, window, cx| {
+            let git = this.git().clone();
+            let repo = action.repo;
+            let open_plan = plan_opener(repo, cx);
+            open_interactive_onto(git, repo, action.onto.clone(), open_plan, window, cx);
         }),
     )
     .on_action(

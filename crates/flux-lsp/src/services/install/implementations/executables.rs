@@ -67,6 +67,10 @@ mod tests {
             windows_asset("ruff-{arch}-apple-darwin.tar.gz").as_deref(),
             Some("ruff-{arch}-pc-windows-msvc.zip")
         );
+        assert_eq!(
+            windows_asset("clangd-mac-{tag}.zip").as_deref(),
+            Some("clangd-windows-{tag}.zip")
+        );
         assert_eq!(windows_asset("taplo-darwin-{arch}.gz"), None);
         assert_eq!(windows_asset("shellcheck-{tag}.darwin.{arch}.tar.xz"), None);
 

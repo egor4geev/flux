@@ -20,10 +20,12 @@ mod enums {
 }
 mod implementations {
     pub(super) mod calendar;
+    pub(super) mod file_size;
     pub(super) mod language;
 }
 pub use enums::lang::Lang;
 pub use implementations::calendar::month_label;
+pub use implementations::file_size::file_size;
 pub use implementations::language::{
     apply_choice, init, lang, lang_code, lang_name, override_lang, system_lang, system_languages,
     tr, trf, trn,

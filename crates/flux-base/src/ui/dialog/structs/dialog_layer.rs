@@ -15,6 +15,8 @@ pub(in crate::ui::dialog) struct DialogLayer {
     /// The focused button of the shown dialog.
     pub(in crate::ui::dialog) selected: Option<usize>,
     pub(in crate::ui::dialog) dont_ask_again: bool,
+    /// The folded details of the shown dialog were opened.
+    pub(in crate::ui::dialog) unfolded: bool,
     pub(in crate::ui::dialog) details_scroll: ScrollHandle,
     /// The details were just copied: the Copy button says so.
     pub(in crate::ui::dialog) copied: ui::Copied,

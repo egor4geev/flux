@@ -112,7 +112,7 @@ One plugin may bring several sets — an `[[icon-themes]]` each. Read Flux's own
 [`flux.toml`](../plugins/icons/icon-themes/flux.toml) for a complete monochrome set; the catalog's
 **Flux Tiles** is a full-color one (white glyphs on colored tiles).
 
-**Trying it out.** Settings → Plugins → ⚙ → **Install Plugin from Disk…** and pick the folder: it
+**Trying it out.** Settings → Plugins → … → **Install Plugin from Disk…** and pick the folder: it
 becomes a plugin under development, and the set appears in Settings → Appearance → File Icons. Edit
 the set file and the icons follow: Flux reads a plugin under development again when its files change
 (**Reload Dev Plugins** in the same menu does it at once). An SVG edited in place may stay cached

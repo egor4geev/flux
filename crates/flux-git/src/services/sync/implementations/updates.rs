@@ -89,8 +89,9 @@ pub fn update(
             .args(["merge", "--no-edit", "--autostash"]),
         UpdateMethod::Rebase => repo.git().no_editor().args(["rebase", "--autostash"]),
     };
+    // The short name goes into the merge's message and the conflicts' markers.
     let integrated = command
-        .arg(&upstream.full)
+        .arg(&upstream.short)
         .run(Some(cancel), |_| {})
         .map(drop);
     result.outcome = integration_outcome(repo, before.as_deref(), integrated)?;
@@ -208,6 +209,10 @@ pub(in crate::services::sync) mod tests {
             ("main", "origin/main")
         );
         assert_eq!(read(&repo, "a.txt"), "one\ntwo\nthree\nlocal\n");
+        assert_eq!(
+            git(&repo, &["log", "--format=%s", "-1"]).trim(),
+            "Merge remote-tracking branch 'origin/main'"
+        );
         let parents = git(&repo, &["rev-list", "--parents", "-n1", "HEAD"]);
         assert_eq!(parents.split_whitespace().count(), 3);
 

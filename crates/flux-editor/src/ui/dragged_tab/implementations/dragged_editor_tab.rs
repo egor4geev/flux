@@ -28,7 +28,7 @@ impl Render for DraggedEditorTab {
             .border_1()
             .border_color(ui.elevated_border)
             .shadow(ui::popover_shadow(ui))
-            .font_family(theme::UI_FONT)
+            .font_family(theme::ui_font())
             .text_size(px(theme::TEXT_MD))
             .text_color(ui.foreground)
             .child(file.render().size(px(14.)))

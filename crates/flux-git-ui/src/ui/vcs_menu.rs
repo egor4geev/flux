@@ -1,9 +1,7 @@
-//! The menu of version control operations (⌃V), as the VCS Operations popup of JetBrains IDEs, in
-//! its order: Commit, Push, Update Project, Pull, Fetch; Branches, New Branch, Checkout Tag or
-//! Revision; Stash, Unstash; what concludes or undoes an operation in progress (Resolve Conflicts,
-//! Continue / Skip / Abort); Show Diff, Rollback, Show History (of the file, of the selection) and
-//! Annotate of the active file; Show Changes, Refresh — what
-//! doesn't apply right now is dimmed.
+//! The menu of version control operations (⌃V): Commit, Push, Update Project, Pull, Fetch; Branches, New Branch,
+//! Checkout Tag or Revision, the log; Stash, Unstash; what concludes or undoes an operation in progress (Resolve
+//! Conflicts, Continue / Skip / Abort); Show Diff, Rollback, Show History (of the file, of the selection) and Annotate of
+//! the active file; Show Changes, Refresh. What doesn't apply right now is dimmed (`model::vcs_menu`).
 
 use std::path::Path;
 
@@ -11,15 +9,17 @@ use flux_git::RepoState;
 use gpui::{App, Context, Entity, Window, actions};
 
 use crate::commit_panel::confirm_rollback;
+use crate::model::vcs_menu::{Available, Facts};
 use crate::{self as git, GitEvent, GitStore};
 use flux_base::context_menu::ContextMenu;
 use flux_base::i18n::tr;
+use flux_base::icons::IconName;
 use flux_editor::blame;
 
 // In the `git` namespace: the palette shows it as "Git: Rollback File".
 actions!(git, [RollbackFile]);
 
-/// Builds the VCS Operations context menu for the current repository state and active file.
+/// Builds the menu for the current repository state and active file.
 pub fn build_menu(
     git: &Entity<GitStore>,
     active: Option<&Path>,
@@ -28,119 +28,124 @@ pub fn build_menu(
     window: &mut Window,
     cx: &mut Context<ContextMenu>,
 ) -> ContextMenu {
-    let (has_repo, has_changes, has_conflicts, states, file_changed, file_tracked, has_history) = {
+    let (facts, branch) = {
         let git = git.read(cx);
-        let has_repo = !git.repos().is_empty();
-        let has_changes = !git.changes().is_empty();
-        let has_conflicts = !git.conflicts().is_empty();
-        let states: Vec<RepoState> = git
-            .repos_in_progress()
-            .into_iter()
-            .map(|repo| git.operation(repo).state)
-            .collect();
-        let file_status = active.and_then(|path| git.status_of(path));
-        let file_changed = file_status.is_some();
-        let file_tracked =
-            file_status.is_some_and(|status| status != flux_git::FileStatus::Untracked);
-        // History and annotations: a file of a repository that isn't new.
-        let in_repo = active.is_some_and(|path| git.repo_index(path).is_some());
-        let has_history = in_repo
-            && !matches!(
-                file_status,
-                Some(flux_git::FileStatus::Untracked | flux_git::FileStatus::Added)
-            );
         (
-            has_repo,
-            has_changes,
-            has_conflicts,
-            states,
-            file_changed,
-            file_tracked,
-            has_history,
+            facts(git, active, has_selection),
+            current_branch(git, active),
         )
     };
+    let on = Available::of(&facts);
+    let title = match branch {
+        Some(branch) => format!("{} · {branch}", tr("Git")),
+        None => tr("Git").to_string(),
+    };
     let mut menu = ContextMenu::new(window, cx)
-        .title(tr("Git"))
-        .entry_if(has_repo, tr("Commit…"), git::Commit)
-        .entry_if(has_repo, tr("Push…"), git::Push)
-        .entry_if(has_repo, tr("Update Project…"), git::UpdateProject)
-        .entry_if(has_repo, tr("Pull…"), git::Pull)
-        .entry_if(has_repo, tr("Fetch"), git::Fetch)
+        .title(title)
+        .entry_if(on.repo, tr("Commit…"), git::Commit)
+        .icon(IconName::Commit)
+        .entry_if(on.branch, tr("Push…"), git::Push)
+        .icon(IconName::Push)
+        .entry_if(on.branch, tr("Update Project…"), git::UpdateProject)
+        .icon(IconName::Update)
+        .entry_if(on.branch, tr("Pull…"), git::Pull)
+        .icon(IconName::Pull)
+        .entry_if(on.repo, tr("Fetch"), git::Fetch)
+        .icon(IconName::Refresh)
         .separator()
-        .entry_if(has_repo, tr("Branches…"), git::Branches)
-        .entry_if(has_repo, tr("New Branch…"), git::NewBranch)
+        .entry_if(on.repo, tr("Branches…"), git::Branches)
+        .icon(IconName::Branch)
+        .entry_if(on.repo, tr("New Branch…"), git::NewBranch)
+        .icon(IconName::Plus)
         .entry_if(
-            has_repo,
+            on.repo,
             tr("Checkout Tag or Revision…"),
             git::CheckoutRevision,
         )
+        .icon(IconName::Tag)
+        .entry_if(on.repo, tr("Git Log"), git::ToggleGitWindow)
+        .icon(IconName::GitLog)
         .separator()
-        .entry_if(
-            has_repo && has_changes,
-            tr("Stash Changes…"),
-            git::StashChanges,
-        )
-        .entry_if(has_repo, tr("Unstash Changes…"), git::UnstashChanges);
-    if has_conflicts || !states.is_empty() {
-        menu = operation_entries(menu, has_conflicts, &states);
+        .entry_if(on.changes, tr("Stash Changes…"), git::StashChanges)
+        .icon(IconName::Stash)
+        .entry_if(on.repo, tr("Unstash Changes…"), git::UnstashChanges);
+    if on.resolve || facts.operation().is_some() {
+        menu = operation_entries(menu, facts.operation(), on);
     }
     menu = menu
         .separator()
-        .entry_if(file_changed, tr("Show Diff"), git::ShowDiff)
-        .entry_if(file_tracked, tr("Rollback…"), RollbackFile)
-        .entry_if(has_history, tr("Show History"), git::ShowFileHistory)
+        .entry_if(on.diff, tr("Show Diff"), git::ShowDiff)
+        .icon(IconName::Diff)
+        .entry_if(on.rollback, tr("Rollback…"), RollbackFile)
+        .icon(IconName::Rollback)
+        .entry_if(on.history, tr("Show History"), git::ShowFileHistory)
+        .icon(IconName::History)
         .entry_if(
-            has_history && has_selection,
+            on.selection_history,
             tr("Show History for Selection"),
             git::ShowSelectionHistory,
         );
     menu = match annotated {
         true => menu.entry(tr("Close Annotations"), blame::CloseAnnotations),
-        false => menu.entry_if(has_history, tr("Annotate with Git Blame"), git::Annotate),
+        false => menu.entry_if(on.history, tr("Annotate with Git Blame"), git::Annotate),
     };
     menu.separator()
-        .entry_if(
-            has_repo && has_changes,
-            tr("Show Changes"),
-            git::ToggleCommitWindow,
-        )
-        .entry_if(has_repo, tr("Refresh"), git::Refresh)
+        .entry_if(on.changes, tr("Show Changes"), git::ToggleCommitWindow)
+        .entry_if(on.repo, tr("Refresh"), git::Refresh)
+}
+
+fn facts(git: &GitStore, active: Option<&Path>, has_selection: bool) -> Facts {
+    let heads = git.repos().iter().map(|repo| &repo.status.branch.head);
+    Facts {
+        has_repo: !git.repos().is_empty(),
+        on_branch: heads.into_iter().any(Option::is_some),
+        has_changes: !git.changes().is_empty(),
+        has_conflicts: !git.conflicts().is_empty(),
+        operations: git
+            .repos_in_progress()
+            .into_iter()
+            .map(|repo| git.operation(repo).state)
+            .collect(),
+        file_in_repo: active.is_some_and(|path| git.repo_index(path).is_some()),
+        file_status: active.and_then(|path| git.status_of(path)),
+        has_selection,
+    }
+}
+
+/// The branch of the active file's repository, or of the first one.
+fn current_branch(git: &GitStore, active: Option<&Path>) -> Option<String> {
+    let index = active.and_then(|path| git.repo_index(path)).unwrap_or(0);
+    let status = &git.repos().get(index)?.status.branch;
+    Some(
+        status
+            .head
+            .clone()
+            .unwrap_or_else(|| tr("detached HEAD").to_string()),
+    )
 }
 
 /// Entries that resolve, conclude or undo an operation in progress.
-fn operation_entries(menu: ContextMenu, has_conflicts: bool, states: &[RepoState]) -> ContextMenu {
-    let menu = menu.separator().entry_if(
-        has_conflicts,
-        tr("Resolve Conflicts…"),
-        git::ResolveConflicts,
-    );
-    if states.contains(&RepoState::Rebasing) {
-        menu.entry_if(
-            !has_conflicts,
-            tr("Continue Rebase"),
-            git::ContinueOperation,
-        )
-        .entry(tr("Skip Commit"), git::SkipCommit)
-        .entry(tr("Abort Rebase"), git::AbortOperation)
-    } else if states.contains(&RepoState::Merging) {
-        menu.entry(tr("Abort Merge"), git::AbortOperation)
-    } else if states.contains(&RepoState::CherryPicking) {
-        menu.entry_if(
-            !has_conflicts,
-            tr("Continue Cherry-Pick"),
-            git::ContinueOperation,
-        )
-        .entry(tr("Abort Cherry-Pick"), git::AbortOperation)
-    } else if states.contains(&RepoState::Reverting) {
-        menu.entry_if(
-            !has_conflicts,
-            tr("Continue Revert"),
-            git::ContinueOperation,
-        )
-        .entry(tr("Abort Revert"), git::AbortOperation)
-    } else {
-        menu
+fn operation_entries(menu: ContextMenu, state: Option<RepoState>, on: Available) -> ContextMenu {
+    let mut menu = menu
+        .separator()
+        .entry_if(on.resolve, tr("Resolve Conflicts…"), git::ResolveConflicts)
+        .icon(IconName::Warning);
+    let (proceed, abort) = match state {
+        Some(RepoState::Rebasing) => (Some(tr("Continue Rebase")), tr("Abort Rebase")),
+        Some(RepoState::Merging) => (None, tr("Abort Merge")),
+        Some(RepoState::CherryPicking) => {
+            (Some(tr("Continue Cherry-Pick")), tr("Abort Cherry-Pick"))
+        }
+        Some(RepoState::Reverting) => (Some(tr("Continue Revert")), tr("Abort Revert")),
+        _ => return menu,
+    };
+    if let Some(proceed) = proceed {
+        menu = menu.entry_if(on.proceed, proceed, git::ContinueOperation);
     }
+    if state == Some(RepoState::Rebasing) {
+        menu = menu.entry(tr("Skip Commit"), git::SkipCommit);
+    }
+    menu.entry(abort, git::AbortOperation).danger()
 }
 
 /// Rollback… for `path`: the same confirmation flow as in the commit window.

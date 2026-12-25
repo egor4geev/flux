@@ -1,0 +1,10 @@
+id = "static-site"
+group = "web"
+title = "Static Site"
+brief = "HTML, CSS and JavaScript"
+description = "A page with no bundler and no dependencies."
+badge = "</>"
+hue = "orange"
+entry = "index.html"
+# Not a command: a sentence of the interface, translated.
+hint = "Open index.html in a browser"

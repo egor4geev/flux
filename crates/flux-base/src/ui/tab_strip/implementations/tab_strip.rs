@@ -231,9 +231,9 @@ impl TabStrip {
                             size(px(width), px(place.height)),
                         ),
                         px(radius),
-                        ui.pressed,
-                        px(1.),
-                        ui.island_border,
+                        ui.accent_soft,
+                        px(0.),
+                        gpui::transparent_black(),
                         gpui::BorderStyle::Solid,
                     )
                 });

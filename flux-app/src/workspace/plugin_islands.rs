@@ -1,13 +1,17 @@
 use gpui::{
     App, Context, Div, Entity, Focusable, MouseButton, Stateful, Subscription, Window, div,
-    prelude::*, px,
+    prelude::*, px, relative,
 };
 
-use super::{IslandLook, LeftTool, RightTool, TabItem, Workspace};
+use super::{LeftTool, RightTool, TabItem, Workspace};
 use crate::base::notification_center::NotificationCenter;
+use crate::base::theme::UiColors;
 use crate::frame::notifications_panel::NotificationsPanel;
 use crate::plugins::{PluginStore, PluginStoreEvent, ToolKey};
 use crate::{base::components as ui, frame::notifications_panel};
+
+/// The width of the notifications at the bell.
+const JOURNAL_WIDTH: f32 = 390.;
 
 impl Workspace {
     /// The tab of a plugin's window in the editor.
@@ -102,17 +106,18 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (openable, left) = self
-            .plugins
-            .read(cx)
-            .tool_window(key)
-            .map_or((false, false), |tool| (tool.openable(), tool.on_left()));
+        let store = self.plugins.read(cx);
         // A window with tabs is opened by its plugin only.
-        if !openable {
+        let Some(tool) = store.tool_window(key).filter(|tool| tool.openable()) else {
             return;
+        };
+        let (left, large) = (tool.on_left(), tool.is_large());
+        // A large window (API 0.12) is over everything, Automations too.
+        if large {
+            return super::plugin_dialog::toggle(self, key, window, cx);
         }
         // Behind Automations: the window comes into sight as it was, not hidden by the toggle.
-        if self.leave_flows(window, cx) && self.plugin_tool_open(key) {
+        if self.uncover(window, cx) && self.plugin_tool_open(key, cx) {
             if let Some(view) = self.plugin_tool_view(key, cx) {
                 window.focus(&view.focus_handle(cx));
             }
@@ -137,20 +142,20 @@ impl Workspace {
         self.show_right(RightTool::Plugin(key), window, cx);
     }
 
-    /// Whether a plugin's tool window is shown: its launchpad icon is highlighted (not while
-    /// Automations cover it).
-    pub(crate) fn plugin_tool_open(&self, key: ToolKey) -> bool {
-        !self.flows_open
-            && (self.right_tool == Some(RightTool::Plugin(key))
-                || self.left_tool() == Some(LeftTool::Plugin(key)))
+    /// Whether a plugin's tool window is shown: its launchpad icon is highlighted (not while it is
+    /// covered).
+    pub(crate) fn plugin_tool_open(&self, key: ToolKey, cx: &App) -> bool {
+        let in_island = self.right_tool == Some(RightTool::Plugin(key))
+            || self.left_tool() == Some(LeftTool::Plugin(key));
+        (in_island && !self.covered()) || super::plugin_dialog::is_open(self, key, cx)
     }
 
-    /// Whether a plugin's tool window is a dialog (API 0.5).
-    fn plugin_tool_in_dialog(&self, key: ToolKey, cx: &App) -> bool {
+    /// Whether a plugin's tool window is over the app: a dialog (API 0.5), a large window (0.12).
+    fn plugin_tool_over_the_app(&self, key: ToolKey, cx: &App) -> bool {
         self.plugins
             .read(cx)
             .tool_window(key)
-            .is_some_and(|tool| tool.in_dialog())
+            .is_some_and(|tool| tool.over_the_app())
     }
 
     /// Whether a plugin's tool window lives in the island on the left (API 0.5).
@@ -188,6 +193,58 @@ impl Workspace {
             .map(|tool| tool.view.clone())
     }
 
+    /// Plugins came, went or turned off: what the window shows of theirs goes with them.
+    fn plugins_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A plugin that went away takes its tool window with it.
+        if let Some(RightTool::Plugin(key)) = self.right_tool
+            && self.plugin_tool_view(key, cx).is_none()
+        {
+            self.right_tool = None;
+            self.focus_active(window, cx);
+        }
+        if let Some(key) = self.left.plugin()
+            && self.plugin_tool_view(key, cx).is_none()
+        {
+            self.hide_left_plugin(window, cx);
+        }
+        // And its dialog (API 0.5), its large window (API 0.12).
+        for key in super::plugin_dialog::shown(self, cx) {
+            if self.plugin_tool_view(key, cx).is_none() {
+                super::plugin_dialog::hide(self, key, window, cx);
+            }
+        }
+        // The window the project's state had on the left, once the plugins are found.
+        if self.plugins.read(cx).scanned()
+            && let Some((plugin, id)) = self.left.take_pending_plugin()
+            && self.left_tool().is_none()
+        {
+            let key = self
+                .plugins
+                .read(cx)
+                .tool_windows()
+                .iter()
+                .find(|tool| tool.plugin == plugin && tool.id == id && tool.on_left())
+                .map(|tool| tool.key);
+            // Hiding it brings the tree; a window that is gone leaves the tree.
+            self.left.set_tree(self.file_tree.is_some());
+            if let Some(key) = key {
+                self.show_left_plugin(key, false, window, cx);
+            }
+        }
+        // And its tabs in the editor (turned off, uninstalled, a window gone from the
+        // manifest of a plugin under development).
+        let gone: Vec<ToolKey> = self
+            .tabs
+            .iter()
+            .filter_map(|tab| tab.item.plugin_tool())
+            .filter(|key| self.plugin_tool_view(*key, cx).is_none())
+            .collect();
+        for key in gone {
+            self.hide_plugin_tab(key, window, cx);
+        }
+        cx.notify();
+    }
+
     /// What the plugins hub tells the window.
     pub(super) fn on_plugin_store_event(
         &mut self,
@@ -197,61 +254,12 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         match event {
-            PluginStoreEvent::Changed => {
-                // A plugin that went away takes its tool window with it.
-                if let Some(RightTool::Plugin(key)) = self.right_tool
-                    && self.plugin_tool_view(key, cx).is_none()
-                {
-                    self.right_tool = None;
-                    self.focus_active(window, cx);
-                }
-                if let Some(key) = self.left.plugin()
-                    && self.plugin_tool_view(key, cx).is_none()
-                {
-                    self.hide_left_plugin(window, cx);
-                }
-                // And its dialog (API 0.5).
-                if let Some(key) = super::plugin_dialog::shown(self, cx)
-                    && self.plugin_tool_view(key, cx).is_none()
-                {
-                    super::plugin_dialog::hide(self, key, window, cx);
-                }
-                // The window the project's state had on the left, once the plugins are found.
-                if self.plugins.read(cx).scanned()
-                    && let Some((plugin, id)) = self.left.take_pending_plugin()
-                    && self.left_tool().is_none()
-                {
-                    let key = self
-                        .plugins
-                        .read(cx)
-                        .tool_windows()
-                        .iter()
-                        .find(|tool| tool.plugin == plugin && tool.id == id && tool.on_left())
-                        .map(|tool| tool.key);
-                    // Hiding it brings the tree; a window that is gone leaves the tree.
-                    self.left.set_tree(self.file_tree.is_some());
-                    if let Some(key) = key {
-                        self.show_left_plugin(key, false, window, cx);
-                    }
-                }
-                // And its tabs in the editor (turned off, uninstalled, a window gone from the
-                // manifest of a plugin under development).
-                let gone: Vec<ToolKey> = self
-                    .tabs
-                    .iter()
-                    .filter_map(|tab| tab.item.plugin_tool())
-                    .filter(|key| self.plugin_tool_view(*key, cx).is_none())
-                    .collect();
-                for key in gone {
-                    self.hide_plugin_tab(key, window, cx);
-                }
-                cx.notify();
-            }
-            // A dialog (API 0.5): over everything, Settings too.
-            PluginStoreEvent::ShowToolWindow(key) if self.plugin_tool_in_dialog(*key, cx) => {
+            PluginStoreEvent::Changed => self.plugins_changed(window, cx),
+            // A dialog (API 0.5), a large window (0.12): over everything.
+            PluginStoreEvent::ShowToolWindow(key) if self.plugin_tool_over_the_app(*key, cx) => {
                 super::plugin_dialog::show(self, *key, window, cx)
             }
-            PluginStoreEvent::HideToolWindow(key) if self.plugin_tool_in_dialog(*key, cx) => {
+            PluginStoreEvent::HideToolWindow(key) if self.plugin_tool_over_the_app(*key, cx) => {
                 super::plugin_dialog::hide(self, *key, window, cx)
             }
             PluginStoreEvent::ShowToolWindow(key) if self.plugin_tool_on_left(*key, cx) => {
@@ -281,6 +289,7 @@ impl Workspace {
                     self.hide_right(window, cx);
                 }
             }
+            PluginStoreEvent::ProblemsChanged(paths) => self.closed_files_checked(paths, cx),
             PluginStoreEvent::Call { plugin, call } => {
                 super::plugin_requests::handle_call(self, plugin, call, window, cx)
             }
@@ -294,7 +303,7 @@ impl Workspace {
     }
 
     fn show_right(&mut self, tool: RightTool, window: &mut Window, cx: &mut Context<Self>) {
-        self.leave_flows(window, cx);
+        self.uncover(window, cx);
         // One window at a time in the island: the one shown before goes.
         if self.right_tool.is_some_and(|shown| shown != tool) {
             self.hide_right(window, cx);
@@ -341,31 +350,32 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The journal over everything on the right; a click beside it hides it.
+    /// The notifications at the bell of the status bar, over everything; a click beside them hides
+    /// them.
     pub(super) fn render_journal(
         &self,
-        look: IslandLook,
+        ui: UiColors,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
-        let IslandLook { ui, style, gap, .. } = look;
         self.journal_open.then(|| {
             div()
                 .id("journal-backdrop")
                 .absolute()
                 .inset_0()
+                // The press that closes them doesn't reach the bell, which would open them again.
+                .occlude()
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, window, cx| this.close_journal(window, cx)),
                 )
                 .child(
-                    ui::island(ui, style)
+                    ui::popover(ui)
                         .id("journal")
                         .absolute()
-                        .top(px(ui::TITLE_BAR_HEIGHT + gap))
-                        .right(px(gap))
-                        .bottom(px(ui::STATUS_BAR_HEIGHT + gap))
-                        .w(px(self.right_width.get()))
-                        .shadow_lg()
+                        .right(px(ui::GAP))
+                        .bottom(px(ui::metrics(cx).status_bar + 4.))
+                        .w(px(JOURNAL_WIDTH))
+                        .max_w(relative(0.94))
                         .overflow_hidden()
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_action(cx.listener(

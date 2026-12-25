@@ -1,6 +1,6 @@
 //! Merging and rebasing onto a branch, and their report.
 
-use flux_git::{GitError, Outcome};
+use flux_git::{GitError, MergeHow, Outcome};
 use gpui::{App, Entity, Task, Window};
 
 use crate::ui::branches::dialogs::{
@@ -12,15 +12,26 @@ use flux_base::notifications::Notification;
 
 // --- Merge and rebase ---
 
-/// Merges `name` into the current branch.
-pub fn merge(git: Entity<GitStore>, repo: usize, name: String, window: &mut Window, cx: &mut App) {
+/// Merges `name` into the current branch the way `how` says.
+pub fn merge(
+    git: Entity<GitStore>,
+    repo: usize,
+    name: String,
+    how: MergeHow,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let into = current_label(git.read(cx), repo);
-    let task = git.update(cx, |git, cx| git.merge(repo, &name, cx));
+    let task = git.update(cx, |git, cx| git.merge(repo, name.clone(), how, cx));
     integrate(
         git,
         task,
         repo,
-        Integration::Merge { name, into },
+        Integration::Merge {
+            name,
+            into,
+            squash: how == MergeHow::Squash,
+        },
         window,
         cx,
     );
@@ -67,6 +78,12 @@ pub fn checkout_and_rebase(
     );
 }
 
+/// A squash that ran into conflicts: git says so on the way out, the repository is as it was.
+fn is_conflict(error: &GitError) -> bool {
+    let words = error.to_string() + error.details().unwrap_or_default();
+    words.contains("CONFLICT") || words.contains("fix conflicts")
+}
+
 /// Waits for a merge or a rebase and tells how it went.
 pub(in crate::ui::branches::dialogs) fn integrate(
     git: Entity<GitStore>,
@@ -101,6 +118,13 @@ fn report_integration(
             {
                 return untracked_in_the_way(&blocked.untracked, window, cx);
             }
+            if matches!(kind, Integration::Merge { squash: true, .. }) && is_conflict(&error) {
+                let title = tr("The branch can't be merged as one commit").to_string();
+                let notification = Notification::warning(titled(git.read(cx), repo, title)).body(tr(
+                    "It conflicts with the current branch, and nothing was changed. An ordinary merge stops at the conflicts and lets you resolve them.",
+                ));
+                return notify(git, notification, cx);
+            }
             let title = match kind {
                 Integration::Merge { .. } => tr("Merge failed"),
                 Integration::Rebase { .. } => tr("Rebase failed"),
@@ -111,28 +135,7 @@ fn report_integration(
     };
     if outcome == Outcome::Conflicts {
         git.update(cx, |git, cx| git.report(GitEvent::ShowConflicts, cx));
-        let (title, body, abort) = match &kind {
-            Integration::Rebase { branch, onto } => (
-                trf(
-                    "Rebase of '{0}' onto '{1}' stopped on conflicts",
-                    &[branch, onto],
-                ),
-                tr("Resolve the conflicts, then continue the rebase."),
-                tr("Abort Rebase"),
-            ),
-            Integration::Merge { name, into }
-            | Integration::Update {
-                name: into,
-                from: name,
-            } => (
-                trf(
-                    "Merge of '{0}' into '{1}' stopped on conflicts",
-                    &[name, into],
-                ),
-                tr("Resolve the conflicts, then commit the merge."),
-                tr("Abort Merge"),
-            ),
-        };
+        let (title, body, abort) = stopped_on_conflicts(&kind);
         let title = titled(git.read(cx), repo, title);
         let notification = Notification::warning(title)
             .body(body)
@@ -140,21 +143,69 @@ fn report_integration(
             .action(abort, git::AbortRepoOperation { repo });
         return notify(git, notification, cx);
     }
-    let notification = match (&kind, outcome) {
+    let notification = done(&kind, outcome);
+    let title = titled(git.read(cx), repo, notification.title.to_string());
+    notify(
+        git,
+        Notification {
+            title: title.into(),
+            ..notification
+        },
+        cx,
+    );
+}
+
+/// What is said of an operation that stopped on conflicts: the title, what to do, the button that undoes it.
+fn stopped_on_conflicts(kind: &Integration) -> (String, &'static str, &'static str) {
+    match kind {
+        Integration::Rebase { branch, onto } => (
+            trf(
+                "Rebase of '{0}' onto '{1}' stopped on conflicts",
+                &[branch, onto],
+            ),
+            tr("Resolve the conflicts, then continue the rebase."),
+            tr("Abort Rebase"),
+        ),
+        Integration::Merge { name, into, .. }
+        | Integration::Update {
+            name: into,
+            from: name,
+        } => (
+            trf(
+                "Merge of '{0}' into '{1}' stopped on conflicts",
+                &[name, into],
+            ),
+            tr("Resolve the conflicts, then commit the merge."),
+            tr("Abort Merge"),
+        ),
+    }
+}
+
+/// What is said of an operation that is done.
+fn done(kind: &Integration, outcome: Outcome) -> Notification {
+    match (kind, outcome) {
         (Integration::Update { name, from }, _) => Notification::success(trf(
             "Checked out '{0}' and updated it from '{1}'",
             &[name, from],
         )),
-        (Integration::Merge { name, into }, Outcome::UpToDate) => {
+        (Integration::Merge { name, into, .. }, Outcome::UpToDate) => {
             Notification::info(tr("Already up to date")).body(trf(
                 "'{0}' already has everything from '{1}'",
                 &[into, name],
             ))
         }
-        (Integration::Merge { name, into }, Outcome::FastForward) => {
+        (Integration::Merge { name, into, .. }, Outcome::FastForward) => {
             Notification::success(trf("Fast-forwarded '{0}' to '{1}'", &[into, name]))
         }
-        (Integration::Merge { name, into }, _) => {
+        (
+            Integration::Merge {
+                name,
+                into,
+                squash: true,
+            },
+            _,
+        ) => Notification::success(trf("Merged '{0}' into '{1}' as one commit", &[name, into])),
+        (Integration::Merge { name, into, .. }, _) => {
             Notification::success(trf("Merged '{0}' into '{1}'", &[name, into]))
         }
         (Integration::Rebase { branch, onto }, Outcome::UpToDate) => {
@@ -167,14 +218,5 @@ fn report_integration(
         (Integration::Rebase { branch, onto }, _) => {
             Notification::success(trf("Rebased '{0}' onto '{1}'", &[branch, onto]))
         }
-    };
-    let title = titled(git.read(cx), repo, notification.title.to_string());
-    notify(
-        git,
-        Notification {
-            title: title.into(),
-            ..notification
-        },
-        cx,
-    );
+    }
 }

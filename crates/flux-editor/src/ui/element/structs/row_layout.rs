@@ -2,6 +2,8 @@ use gpui::{Pixels, ShapedLine};
 
 /// A display row on screen: a line, or a part of it between soft wraps.
 pub struct RowLayout {
+    /// The display row it is.
+    pub row: usize,
     pub line: usize,
     /// The row's place in its line: 0 — the line's first row.
     pub index: usize,

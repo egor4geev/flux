@@ -34,6 +34,11 @@ impl PluginServices {
         true
     }
 
+    /// The plugin of a service that runs or has stopped.
+    pub(crate) fn entry(&self, plugin: &str) -> Option<&Arc<PluginEntry>> {
+        self.services.get(plugin).map(|service| &service.entry)
+    }
+
     pub(crate) fn log_service_line(&self, plugin: &str, level: Level, text: &str) {
         if let Some(service) = self.services.get(plugin) {
             service.log.write(level, text);
@@ -142,7 +147,7 @@ impl PluginServices {
                 service.stopped = Some((error.clone().into(), details.into()));
                 let name = service.name.clone();
                 let id: SharedString = plugin.to_string().into();
-                let notification = Notification::error(trf("Plugin «{0}» stopped", &[&name]))
+                let notification = Notification::error(trf("Plugin “{0}” stopped", &[&name]))
                     .body(error)
                     .group(NotificationGroup::Plugins)
                     .action(tr("Restart"), RestartPlugin(id.clone()))

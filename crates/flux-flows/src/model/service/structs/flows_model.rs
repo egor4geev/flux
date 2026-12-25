@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use flux_flow::{
@@ -20,7 +20,8 @@ pub struct FlowsModel {
     pub(in crate::model::service) snapshot: EngineSnapshot,
     pub(in crate::model::service) recent_runs: Vec<RunLogEntry>,
     pub(in crate::model::service) dry_runs: HashMap<FlowId, DryRunReport>,
-    pub(in crate::model::service) dry_run_busy: HashSet<FlowId>,
+    /// The test runs that go now, each with the wait for its answer: stopping one drops it.
+    pub(in crate::model::service) dry_run_busy: HashMap<FlowId, Task<()>>,
     pub(in crate::model::service) live_traces: HashMap<FlowId, LiveFlowTrace>,
     pub(in crate::model::service) run_io_cache: VecDeque<RunIoSnapshot>,
     pub(in crate::model::service) last_error: Option<String>,

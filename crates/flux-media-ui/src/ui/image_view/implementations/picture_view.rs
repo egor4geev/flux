@@ -6,33 +6,25 @@ use std::time::Instant;
 
 use gpui::prelude::*;
 use gpui::{
-    App, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, PinchEvent, Pixels, Point,
-    RenderImage, ScrollHandle, ScrollWheelEvent, SharedString, Size, Window, canvas, div, img, px,
-    size,
+    App, Context, EventEmitter, FocusHandle, Focusable, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, ObjectFit, PinchEvent, Pixels, Point, RenderImage, ScrollHandle,
+    ScrollWheelEvent, SharedString, Size, Window, canvas, div, img, px, size,
 };
 
 use crate::api::ImageViewEvent;
 use crate::model::image_view::{
     Decoded, HandZoom, ImageSource, Loaded, MAX_ZOOM, MIN_ZOOM, PADDING, Pan, Span,
-    centered_offset, details, fit_scale, is_svg, middle, pan_offset, pinch_zoom, wheel_zoom,
-    zoom_offset, zoom_step,
+    centered_offset, fit_scale, is_svg, middle, pan_offset, pinch_zoom, wheel_zoom, zoom_offset,
+    zoom_step,
 };
 use crate::services::image_view::{MAX_RASTER, draw_svg, modified, read};
 use crate::ui::image_view::{
-    ActualSize, CONTEXT, FitToWindow, ImageView, Load, Picture, Place, ShowText, Zoom, ZoomGlide,
-    ZoomIn, ZoomOut, checkerboard, message, svg_switch,
+    ActualSize, CONTEXT, FitToWindow, ImageView, Load, Picture, Place, ShowText, TAB_RADIUS, Zoom,
+    ZoomGlide, ZoomIn, ZoomOut, checkerboard, message, tab_frame,
 };
 use flux_base::i18n::tr;
-use flux_base::icons::IconName;
-use flux_base::theme::{self, Theme, UiColors};
-use flux_base::{components as ui, motion};
-
-/// Room around the picture in the popup: the popup's toolbar and arrows sit in it.
-const POPUP_MARGIN: f32 = 64.;
-
-/// The rounding of the picture in the popup.
-const POPUP_RADIUS: f32 = ui::RADIUS_MD;
+use flux_base::motion;
+use flux_base::theme::Theme;
 
 /// How often a view holding a picture looks whether it is still drawn.
 const WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
@@ -51,6 +43,11 @@ impl ImageView {
     /// A picture of the popup ([`Place::Popup`]).
     pub fn popup(source: ImageSource, cx: &mut Context<Self>) -> Self {
         Self::at(source, Place::Popup, cx)
+    }
+
+    /// One of two versions beside each other ([`Place::Side`]).
+    pub fn side(source: ImageSource, cx: &mut Context<Self>) -> Self {
+        Self::at(source, Place::Side, cx)
     }
 
     fn at(source: ImageSource, place: Place, cx: &mut Context<Self>) -> Self {
@@ -331,7 +328,7 @@ impl ImageView {
     }
 
     /// The picture's own size: pixels, or the SVG's units.
-    fn natural_size(&self) -> Option<(f32, f32)> {
+    pub(in crate::ui::image_view) fn natural_size(&self) -> Option<(f32, f32)> {
         match &self.load {
             Load::Ready(Picture::Raster { width, height, .. }) => {
                 Some((*width as f32, *height as f32))
@@ -355,8 +352,8 @@ impl ImageView {
     /// The room around the picture.
     fn padding(&self) -> f32 {
         match self.place {
-            Place::Tab => PADDING,
-            Place::Popup => POPUP_MARGIN,
+            Place::Tab | Place::Side => PADDING,
+            Place::Popup => 0.,
         }
     }
 
@@ -370,7 +367,7 @@ impl ImageView {
     }
 
     /// The zoom the toolbar shows: where a glide goes.
-    fn target_zoom(&self) -> Zoom {
+    pub(in crate::ui::image_view) fn target_zoom(&self) -> Zoom {
         self.glide.as_ref().map_or(self.zoom, |glide| glide.target)
     }
 
@@ -479,7 +476,7 @@ impl ImageView {
     }
 
     /// The scale zoom steps count from: where a glide goes, so quick presses don't lag behind.
-    fn step_base(&self) -> f32 {
+    pub(in crate::ui::image_view) fn step_base(&self) -> f32 {
         match &self.glide {
             Some(glide) => glide.to,
             None => self.scale(self.viewport.get()),
@@ -537,17 +534,15 @@ impl ImageView {
         window.refresh();
     }
 
-    /// A press starts a drag: anywhere in the tab, on the picture in the popup (the popup keeps the
-    /// focus, and the press doesn't reach the area beside the picture, which would close it).
+    /// A press starts a drag, wherever in the view it is. The popup keeps its focus.
     fn on_mouse_down(
         &mut self,
         event: &MouseDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        match self.place {
-            Place::Tab => window.focus(&self.focus_handle),
-            Place::Popup => cx.stop_propagation(),
+        if self.place != Place::Popup {
+            window.focus(&self.focus_handle);
         }
         self.settle_zoom();
         self.pan = Some(Pan {
@@ -624,163 +619,6 @@ impl ImageView {
             cx.emit(ImageViewEvent::EditAsText(path.to_path_buf()));
         }
     }
-
-    /// What the toolbar says of the picture: its size, the file's (or the bytes') size and the
-    /// format — "1280 × 800 px · 245 KB · PNG".
-    pub fn details(&self) -> String {
-        details(self.natural_size(), self.bytes, self.format)
-    }
-
-    /// The scale a toolbar shows when it is drawn before the picture (the popup's): where a zoom
-    /// glide goes, as the glide's last frame redraws only the picture.
-    pub fn target_scale(&self) -> f32 {
-        self.step_base()
-    }
-
-    /// Fit, 1:1 and − 100 % + of `view` (this one): the tab's toolbar and the popup's. `scale` is
-    /// the zoom the percent shows.
-    pub fn zoom_controls(
-        &self,
-        view: &Entity<Self>,
-        scale: f32,
-        ui: UiColors,
-        cx: &App,
-    ) -> [gpui::AnyElement; 6] {
-        let zoom = self.target_zoom();
-        let fit = zoom == Zoom::Fit;
-        let actual = zoom == Zoom::Scale(1.);
-        let percent = format!("{}%", (scale * 100.).round());
-        let on = |view: &Entity<Self>, act: fn(&mut Self, &mut Window, &mut Context<Self>)| {
-            let view = view.clone();
-            move |_: &gpui::ClickEvent, window: &mut Window, cx: &mut App| {
-                view.update(cx, |view, cx| act(view, window, cx))
-            }
-        };
-        [
-            ui::toggle_button("image-fit", IconName::Fit, fit, ui)
-                .tooltip(ui::tooltip(tr("Fit to Window"), None))
-                .on_click(on(view, |view, window, cx| {
-                    view.fit_to_window(&FitToWindow, window, cx)
-                }))
-                .into_any_element(),
-            div()
-                .id("image-actual-size")
-                .flex_none()
-                .h(px(ui::ICON_BUTTON_SIZE))
-                .px_2()
-                .flex()
-                .items_center()
-                .rounded(px(ui::RADIUS_SM))
-                .text_color(if actual {
-                    ui.accent_text
-                } else {
-                    ui.text_muted
-                })
-                .when(actual, |button| button.bg(ui.accent_soft))
-                .when(!actual, |button| {
-                    button.hover(move |style| style.bg(ui.hover))
-                })
-                .cursor_pointer()
-                .child("1:1")
-                .tooltip(ui::tooltip(tr("Actual Size"), None))
-                .on_click(on(view, |view, window, cx| {
-                    view.actual_size(&ActualSize, window, cx)
-                }))
-                .into_any_element(),
-            div()
-                .w(px(1.))
-                .h(px(16.))
-                .mx_1()
-                .bg(ui.divider)
-                .into_any_element(),
-            ui::icon_button("image-zoom-out", IconName::Minus, ui)
-                .tooltip(ui::tooltip(tr("Zoom Out"), ui::shortcut_for(&ZoomOut, cx)))
-                .on_click(on(view, |view, window, cx| {
-                    view.zoom_out(&ZoomOut, window, cx)
-                }))
-                .into_any_element(),
-            // On one line whatever the interface's scale: "200%" mustn't wrap onto the details.
-            div()
-                .flex_none()
-                .min_w(px(44.))
-                .flex()
-                .justify_center()
-                .whitespace_nowrap()
-                .text_color(ui.text_muted)
-                .child(percent)
-                .into_any_element(),
-            ui::icon_button("image-zoom-in", IconName::Plus, ui)
-                .tooltip(ui::tooltip(tr("Zoom In"), ui::shortcut_for(&ZoomIn, cx)))
-                .on_click(on(view, |view, window, cx| {
-                    view.zoom_in(&ZoomIn, window, cx)
-                }))
-                .into_any_element(),
-        ]
-    }
-
-    fn render_toolbar(&self, scale: f32, ui: UiColors, cx: &mut Context<Self>) -> impl IntoElement {
-        let file_path = self.path().map(Path::to_path_buf);
-        let svg_file = file_path.as_ref().filter(|path| is_svg(path)).cloned();
-        let reveal_label = if cfg!(target_os = "windows") {
-            tr("Show in Explorer")
-        } else {
-            tr("Show in Finder")
-        };
-        div()
-            .flex_none()
-            .h(px(34.))
-            .px_2()
-            .flex()
-            .items_center()
-            .gap_1()
-            .border_b_1()
-            .border_color(ui.divider)
-            .text_size(px(theme::TEXT_SM))
-            .children(self.zoom_controls(&cx.entity(), scale, ui, cx))
-            .child(div().flex_1())
-            .child(
-                div()
-                    .text_color(ui.dim)
-                    .whitespace_nowrap()
-                    .child(self.details()),
-            )
-            .child(div().w_1())
-            .child(
-                ui::icon_button("image-tab-save", IconName::Download, ui)
-                    .tooltip(ui::tooltip(tr("Save As…"), None))
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                        this.source.clone().save_as(window, cx)
-                    })),
-            )
-            .when_some(file_path, |bar, path| {
-                let reveal_path = path.clone();
-                bar.child(
-                    ui::icon_button("image-tab-reveal", IconName::FolderOpen, ui)
-                        .tooltip(ui::tooltip(reveal_label, None))
-                        .on_click(move |_, _, cx| {
-                            flux_base::system_open::reveal_path(&reveal_path, cx);
-                        }),
-                )
-                .child(
-                    ui::icon_button("image-tab-open", IconName::LayoutEditor, ui)
-                        .tooltip(ui::tooltip(tr("Open"), None))
-                        .on_click(move |_, _, cx| {
-                            flux_base::system_open::open_with_system(&path, cx);
-                        }),
-                )
-            })
-            .when_some(svg_file, |bar, path| {
-                bar.child(div().w_2()).child(svg_switch(
-                    "image-svg",
-                    false,
-                    ui,
-                    cx.listener(move |_, _, _, cx| {
-                        cx.emit(ImageViewEvent::EditAsText(path.clone()))
-                    }),
-                    |_, _, _| {},
-                ))
-            })
-    }
 }
 
 impl Focusable for ImageView {
@@ -830,25 +668,15 @@ impl Render for ImageView {
             Load::Ready(_) => {
                 let (width, height) = self.natural_size().unwrap_or((1., 1.));
                 let shown = size(px(width * scale), px(height * scale));
+                // While a zoom glides, the larger end decides: the picture is read or drawn once.
+                let sharp = self
+                    .glide
+                    .as_ref()
+                    .map_or(scale, |glide| glide.from.max(glide.to));
+                let device = sharp * window.scale_factor();
                 let image = match &self.load {
-                    Load::Ready(Picture::Raster { .. }) => {
-                        // While a zoom glides, the larger end decides.
-                        let sharp = self
-                            .glide
-                            .as_ref()
-                            .map_or(scale, |glide| glide.from.max(glide.to));
-                        self.raster_image(width * sharp * window.scale_factor(), cx)
-                    }
-                    _ => {
-                        // While a zoom glides, the SVG is drawn once, for the larger end.
-                        let sharp = self
-                            .glide
-                            .as_ref()
-                            .map_or(scale, |glide| glide.from.max(glide.to));
-                        let device = (sharp * window.scale_factor())
-                            .min(MAX_RASTER / width.max(height).max(1.));
-                        self.svg_image(device, cx)
-                    }
+                    Load::Ready(Picture::Raster { .. }) => self.raster_image(width * device, cx),
+                    _ => self.svg_image(device.min(MAX_RASTER / width.max(height).max(1.)), cx),
                 };
                 let padding = self.padding();
                 let content = size(
@@ -862,25 +690,16 @@ impl Render for ImageView {
                     (true, false) => element.cursor_grab(),
                     (true, true) => element.cursor_grabbing(),
                 };
+                // In the popup the picture goes up to the window's edges, without a frame.
                 let popup = self.place == Place::Popup;
-                // In the popup the picture is a card of its own: rounded, over the popover's
-                // surface (a transparent picture shows that, not the shadow), lifted by its shadow.
-                let rounded = if popup { POPUP_RADIUS } else { 0. };
+                let rounded = if popup { 0. } else { TAB_RADIUS };
                 let crossfade = previous.is_some();
                 let picture = div()
                     .relative()
                     .flex_none()
                     .w(shown.width)
                     .h(shown.height)
-                    .when(popup, |picture| {
-                        grab(
-                            picture
-                                .rounded(px(rounded))
-                                .bg(ui.elevated)
-                                .shadow(ui::popover_shadow(ui)),
-                        )
-                        .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
-                    })
+                    .when(!popup, |picture| tab_frame(picture, ui))
                     .when(appear < 1. && !crossfade, |picture| picture.opacity(appear))
                     .child(checkerboard(ui, rounded).absolute().size_full())
                     .children(previous.map(|image| {
@@ -899,7 +718,7 @@ impl Render for ImageView {
                             .object_fit(ObjectFit::Fill)
                             .when(crossfade, |image| image.opacity(appear))
                     }));
-                let content = div()
+                let content = grab(div())
                     .w(content.width)
                     .h(content.height)
                     .flex()
@@ -907,17 +726,9 @@ impl Render for ImageView {
                     .justify_center()
                     .on_scroll_wheel(cx.listener(Self::on_wheel))
                     .on_pinch(cx.listener(Self::on_pinch))
+                    .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
                     .on_mouse_move(cx.listener(Self::on_mouse_move))
                     .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up));
-                // The tab drags the picture from anywhere; the popup closes on a press beside it.
-                let content = if popup {
-                    content.on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|_, _, _, cx| cx.emit(ImageViewEvent::Dismiss)),
-                    )
-                } else {
-                    grab(content).on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
-                };
                 div()
                     .id("image-scroll")
                     .absolute()
@@ -943,9 +754,6 @@ impl Render for ImageView {
             .flex()
             .flex_col()
             .text_color(ui.foreground)
-            .when(self.place == Place::Tab, |view| {
-                view.child(self.render_toolbar(scale, ui, cx))
-            })
             .child(
                 div()
                     .relative()
@@ -966,5 +774,8 @@ impl Render for ImageView {
                     )
                     .child(body),
             )
+            .when(self.place != Place::Popup, |view| {
+                view.child(self.render_bar(scale, ui, cx))
+            })
     }
 }

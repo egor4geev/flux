@@ -14,6 +14,8 @@ pub struct PromptInput {
     /// Text currently being typed through the IME (not yet committed).
     pub(in crate::ui::prompt_input::field) marked_range: Option<std::ops::Range<usize>>,
     pub(in crate::ui::prompt_input::field) max_rows: usize,
+    /// A page's text, not a message: larger letters, the field takes the height it is given.
+    pub(in crate::ui::prompt_input::field) page: bool,
     /// The vertical scroll of a field taller than `max_rows`.
     pub(in crate::ui::prompt_input::field) scroll_y: Pixels,
     /// The caret moved or the text changed: the next frame scrolls the caret into view.

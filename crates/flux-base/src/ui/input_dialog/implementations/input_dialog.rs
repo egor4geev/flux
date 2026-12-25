@@ -1,38 +1,49 @@
 use gpui::prelude::*;
 use gpui::{
-    App, ClickEvent, Context, DismissEvent, EventEmitter, FocusHandle, Focusable, FontWeight,
-    Render, SharedString, Window, div, px,
+    App, ClickEvent, Context, DismissEvent, EventEmitter, FocusHandle, Focusable, Render,
+    SharedString, Window,
 };
 
-use crate::components::{self as ui, CheckState};
 use crate::i18n::tr;
+use crate::icons::IconName;
 use crate::input::{InputEvent, TextInput};
-use crate::theme::{self, Theme};
+use crate::theme::Theme;
 use crate::ui::input_dialog::{Confirm, Dismiss, InputDialog};
-
-const WIDTH: f32 = 440.;
+use crate::ui::sheet::{self, Sheet, SheetButton};
 
 impl EventEmitter<DismissEvent> for InputDialog {}
 
 impl InputDialog {
+    /// `label` — what the text is ("Branch name"), over the field.
     pub fn new(
+        icon: IconName,
         title: impl Into<SharedString>,
-        placeholder: impl Into<SharedString>,
+        label: impl Into<SharedString>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let placeholder = placeholder.into();
-        let input = cx.new(|cx| TextInput::new(placeholder, cx).code());
+        let input = cx.new(|cx| TextInput::new("", cx).code().in_dialog());
         let subscription = cx.subscribe_in(&input, window, |this, _, event, _, cx| match event {
             InputEvent::Changed => {
                 this.edited = true;
                 this.check(cx);
             }
         });
+        // The dialog passes the focus on to its field: when it opens and after a click beside the controls.
+        let focus = cx.focus_handle();
+        cx.on_focus(&focus, window, |this, window, cx| {
+            window.focus(&this.input.focus_handle(cx))
+        })
+        .detach();
+        let field = input.focus_handle(cx);
+        window.defer(cx, move |window, _| window.focus(&field));
         Self {
+            icon,
             title: title.into(),
-            subtitle: None,
+            note: None,
+            label: label.into(),
             input,
+            focus,
             checkboxes: Vec::new(),
             confirm_label: tr("OK").into(),
             validate: None,
@@ -43,8 +54,17 @@ impl InputDialog {
         }
     }
 
-    pub fn subtitle(mut self, subtitle: impl Into<SharedString>) -> Self {
-        self.subtitle = Some(subtitle.into());
+    /// What the empty field says: how such a text looks ("feature/…").
+    pub fn placeholder(self, placeholder: impl Into<SharedString>, cx: &mut Context<Self>) -> Self {
+        self.input
+            .update(cx, |input, cx| input.set_placeholder(placeholder, cx));
+        self
+    }
+
+    /// A line over the field about what the dialog works with; `names` in it stand out.
+    pub fn note(mut self, text: impl Into<SharedString>, names: &[&str]) -> Self {
+        let names = names.iter().map(|name| name.to_string().into()).collect();
+        self.note = Some((text.into(), names));
         self
     }
 
@@ -126,117 +146,58 @@ impl InputDialog {
     }
 }
 
-// Focus is the field's: nothing else in the dialog takes it, so clicks on the checkboxes and buttons
-// keep typing in the field (and don't count as leaving the dialog).
 impl Focusable for InputDialog {
-    fn focus_handle(&self, cx: &App) -> FocusHandle {
-        self.input.focus_handle(cx)
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
     }
 }
 
 impl Render for InputDialog {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::ui(cx);
-        let valid = self.error.is_none();
         let error = self.error.clone().filter(|_| self.edited);
-        let checkboxes: Vec<_> = self
+        let checks: Vec<_> = self
             .checkboxes
             .iter()
             .enumerate()
             .map(|(index, (label, checked))| {
-                div()
-                    .id(("input-dialog-check", index))
-                    .flex()
-                    .items_center()
-                    .gap_1p5()
-                    .cursor_pointer()
-                    .text_size(px(theme::TEXT_SM))
-                    .text_color(ui.text_muted)
-                    .hover(move |style| style.text_color(ui.foreground))
-                    .on_click(
-                        cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle(index, cx)),
-                    )
-                    .child(ui::checkbox(
-                        ("input-dialog-box", index),
-                        CheckState::from_bool(*checked),
-                        ui,
-                    ))
-                    .child(label.clone())
+                sheet::check(
+                    ("input-dialog-check", index),
+                    label.clone(),
+                    None,
+                    *checked,
+                    ui,
+                )
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle(index, cx)))
             })
             .collect();
-        ui::popover(ui)
-            .key_context("InputDialog")
+        let note = self.note.as_ref().map(|(text, names)| {
+            let names: Vec<&str> = names.iter().map(|name| name.as_ref()).collect();
+            sheet::note(text.clone(), &names, ui)
+        });
+        Sheet::new(self.icon, self.title.clone())
+            .keys("InputDialog", &self.focus)
+            .children(note)
+            .child(sheet::field(
+                self.label.clone(),
+                self.input.clone(),
+                error,
+                ui,
+            ))
+            .children(checks)
+            .cancel(
+                tr("Cancel"),
+                cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(DismissEvent)),
+            )
+            .button(
+                SheetButton::main(
+                    self.confirm_label.clone(),
+                    cx.listener(|this, _: &ClickEvent, window, cx| this.confirm(window, cx)),
+                )
+                .enabled(self.error.is_none()),
+            )
+            .draw(window, cx)
             .on_action(cx.listener(|this, _: &Confirm, window, cx| this.confirm(window, cx)))
             .on_action(cx.listener(|_, _: &Dismiss, _, cx| cx.emit(DismissEvent)))
-            .w(px(WIDTH))
-            .p_4()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_0p5()
-                    .child(
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(self.title.clone()),
-                    )
-                    .children(self.subtitle.clone().map(|subtitle| {
-                        div()
-                            .text_size(px(theme::TEXT_SM))
-                            .text_color(ui.dim)
-                            .child(subtitle)
-                    })),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .child(self.input.clone())
-                    // The dialog grows to a message, which fades in (another one too), and shrinks
-                    // back when it goes.
-                    .child(crate::motion::glide_height(
-                        "input-dialog-error",
-                        div().children(error.map(|error| {
-                            let key = SharedString::from(error.to_string());
-                            crate::motion::Appear::fade().apply(
-                                key,
-                                div()
-                                    .pt_1()
-                                    .text_size(px(theme::TEXT_SM))
-                                    .text_color(ui.error)
-                                    .child(error),
-                            )
-                        })),
-                    )),
-            )
-            .when(!checkboxes.is_empty(), |dialog| {
-                dialog.child(div().flex().flex_col().gap_1p5().children(checkboxes))
-            })
-            .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap_2()
-                    .child(
-                        ui::text_button("input-dialog-cancel", tr("Cancel"), false, ui)
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(DismissEvent))),
-                    )
-                    .child(
-                        ui::primary_button(
-                            "input-dialog-ok",
-                            self.confirm_label.clone(),
-                            valid,
-                            ui,
-                        )
-                        .when(valid, |button| {
-                            button.on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                                this.confirm(window, cx)
-                            }))
-                        }),
-                    ),
-            )
     }
 }

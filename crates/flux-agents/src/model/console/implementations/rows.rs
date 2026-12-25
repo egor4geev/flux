@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::SystemTime;
 
-use flux_agent::{PendingKind, SavedSession};
+use flux_agent::{PendingKind, SavedSession, Status};
 use gpui::{App, Entity};
 
 use crate::api::SessionRef;
@@ -10,7 +10,7 @@ use crate::model::console::{
 };
 use crate::model::store::{AgentStore, ConsoleItem};
 use crate::session::AgentSession;
-use crate::status::{self, GlanceState};
+use crate::status;
 
 /// The names of a row in its group: a saved session by its id, a live one by its entity and its
 /// id once it has one — a session resumed in place, or one that has just got its id, is the
@@ -26,57 +26,36 @@ pub(crate) fn row_names(row: &ProjectedRow, cx: &App) -> Vec<(Section, RowId)> {
     names
 }
 
-/// Projects the full console tree (folders, active sessions, nested subagents, history, and All)
-/// from `store`.
+/// Projects the full console tree (folders, active sessions, nested subagents and histories) from
+/// `store`.
 pub(crate) fn build_console_tree(
     store: &AgentStore,
     cx: &App,
     opts: &TreeOptions,
 ) -> TreeProjection {
-    let saved_opt = store.saved_sessions();
-    let saved_list = saved_opt.unwrap_or_default();
+    let saved_list = store.saved_sessions().unwrap_or_default();
     let saved_by_id: HashMap<&str, &SavedSession> = saved_list
         .iter()
         .map(|saved| (saved.id.as_str(), saved))
         .collect();
 
     let (nodes, session_refs) = collect_nodes(store, saved_list, &saved_by_id, cx);
-    let mut effective_opts = opts.clone();
-    if saved_opt.is_none() {
-        effective_opts.all_open = false;
-    }
-    let pure = project_tree(store.folders(), &nodes, &effective_opts, SystemTime::now());
+    let pure = project_tree(store.folders(), &nodes, opts, SystemTime::now());
     let rows = pure
         .rows
         .into_iter()
-        .map(|row| {
-            let item = if row.key.section == Section::All {
-                match &row.key.id {
-                    RowId::Saved(sid) => saved_by_id
-                        .get(sid.as_str())
-                        .map(|saved| SessionRef::Saved((*saved).clone()))
-                        .or_else(|| row.node_index.map(|idx| session_refs[idx].clone())),
-                    _ => row.node_index.map(|idx| session_refs[idx].clone()),
-                }
-            } else {
-                row.node_index.map(|idx| session_refs[idx].clone())
-            };
-            ProjectedRow {
-                key: row.key,
-                kind: row.kind,
-                item,
-            }
+        .map(|row| ProjectedRow {
+            key: row.key,
+            kind: row.kind,
+            item: row.node_index.map(|index| session_refs[index].clone()),
         })
         .collect();
 
     TreeProjection {
         rows,
         has_any_folders: pure.has_any_folders,
-        total_active_count: pure.total_active_count,
+        now_count: pure.now_count,
         now_aggregate: pure.now_aggregate,
-        root_recent_count: pure.root_recent_count,
-        root_week_count: pure.root_week_count,
-        all_count: saved_opt.map(|_| pure.all_count),
     }
 }
 
@@ -127,7 +106,7 @@ fn live_session_node(
         is_working: glance.is_live(),
         waiting_permission,
         waiting_question,
-        unseen: store.is_unseen(entity_id) && glance.state == GlanceState::Idle,
+        unseen: store.is_unseen(entity_id) && matches!(model.status, Status::Draft | Status::Idle),
     }
 }
 

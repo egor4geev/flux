@@ -90,24 +90,17 @@ pub(in crate::ui::scrollbar) fn block_marks(
 ) -> Vec<LineMark> {
     let last = text.len_lines().saturating_sub(1);
     let target = |line: usize| line_start(text, line.min(last));
-    decorations
-        .lines
+    let blocks = match decorations.marks.is_empty() {
+        true => &decorations.lines,
+        false => &decorations.marks,
+    };
+    blocks
         .iter()
         .map(|(lines, color)| LineMark {
             kind: MarkKind::Block(*color),
             lines: lines.clone(),
             target: target(lines.start),
         })
-        .chain(
-            decorations
-                .boundaries
-                .iter()
-                .map(|&(line, color)| LineMark {
-                    kind: MarkKind::Block(color),
-                    lines: line..line,
-                    target: target(line),
-                }),
-        )
         .collect()
 }
 

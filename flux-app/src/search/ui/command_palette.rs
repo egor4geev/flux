@@ -35,7 +35,8 @@ use implementations::key_labels::keys_label;
 
 use implementations::row_groups::grouped_rows;
 use implementations::titles::{
-    PLUGIN_NAMESPACE, humanize_action_name, namespace_color, own_title, own_title_for, title_case,
+    PLUGIN_NAMESPACE, humanize_action_name, is_agents, namespace_color, own_title, own_title_for,
+    title_case,
 };
 use structs::command::Command;
 use structs::label_parts::LabelParts;

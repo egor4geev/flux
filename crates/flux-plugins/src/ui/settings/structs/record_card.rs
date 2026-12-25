@@ -1,9 +1,9 @@
-use crate::ui::settings::RecordInput;
+use gpui::FocusHandle;
 
-/// A record of a `records` setting: its card.
+/// How a record of a `records` setting looks; the record itself is in the settings, at the same place.
 pub(in crate::ui::settings) struct RecordCard {
     pub(in crate::ui::settings) id: u64,
-    /// A field's input per field of the setting, in its order.
-    pub(in crate::ui::settings) inputs: Vec<RecordInput>,
     pub(in crate::ui::settings) expanded: bool,
+    /// The keyboard at its header.
+    pub(in crate::ui::settings) focus: FocusHandle,
 }

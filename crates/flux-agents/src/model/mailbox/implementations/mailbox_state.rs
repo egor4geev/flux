@@ -142,6 +142,13 @@ impl MailboxState {
         None
     }
 
+    /// Takes out the waiting envelopes the session has no need of. Returns `true` if any was.
+    pub fn discard(&mut self, needless: impl Fn(&Envelope) -> bool) -> bool {
+        let before = self.queue.len();
+        self.queue.retain(|envelope| !needless(envelope));
+        self.queue.len() != before
+    }
+
     /// Empties all queued envelopes without changing pause flags or exchange counters.
     pub fn clear(&mut self) {
         self.queue.clear();
@@ -160,6 +167,7 @@ mod tests {
             from_session_id: "sender-1".into(),
             from_label: "Sender".into(),
             body: body.into(),
+            answer: None,
             created_at: SystemTime::UNIX_EPOCH,
             kind: EnvelopeKind::ParentFollowUp,
         }
@@ -231,6 +239,24 @@ mod tests {
         assert_eq!(state.auto_exchanges(), 0);
         assert_eq!(state.try_take_next().unwrap().unwrap().body, "third");
         assert!(state.is_empty());
+    }
+
+    #[test]
+    fn an_answer_the_parent_has_read_leaves_the_queue_and_the_rest_waits() {
+        let mut state = MailboxState::new();
+        let report = Envelope {
+            answer: Some("The report".into()),
+            ..sample_envelope("On it.\n\nThe report")
+        };
+        state.enqueue(report);
+        state.enqueue(sample_envelope("[Turn ended with error]"));
+        let read = |letter: &Envelope| letter.answer.as_deref() == Some("The report");
+        assert!(state.discard(read));
+        assert!(!state.discard(read));
+        // What was dropped doesn't count as an exchange.
+        assert_eq!(state.auto_exchanges(), 0);
+        let next = state.try_take_next().unwrap().unwrap();
+        assert_eq!(next.body, "[Turn ended with error]");
     }
 
     #[test]

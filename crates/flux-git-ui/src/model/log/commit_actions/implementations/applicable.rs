@@ -18,6 +18,7 @@ pub(crate) fn applicable(selection: &LogSelection, git: &GitStore) -> Applicable
         on_branch: branch.is_some_and(|branch| branch.head.is_some()),
         has_merge: selection.commits.iter().any(|c| c.parents.len() > 1),
         is_head: selection.commits.len() == 1 && first.map(|c| &c.oid) == head.as_ref(),
+        in_head: selection.in_head,
         has_parent: first.is_some_and(|c| !c.parents.is_empty()),
     }
 }

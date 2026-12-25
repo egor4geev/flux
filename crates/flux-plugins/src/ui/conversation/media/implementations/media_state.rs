@@ -1,4 +1,3 @@
-use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -6,37 +5,23 @@ use std::time::Duration;
 
 use flux_media::Playback;
 use flux_media::video::VideoOptions;
-use flux_plugin::api::ui::{ImageShape, ImageSpec, VideoKind, VideoSpec, VoiceSpec};
+use flux_plugin::api::ui::ImageSpec;
 use futures::StreamExt;
 use futures::channel::mpsc;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, Context, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, ObjectFit, Pixels, SharedString, Window, canvas, div, fill, img, point, px, size,
+    AnyElement, App, ClickEvent, Context, MouseButton, MouseDownEvent, ObjectFit, SharedString,
+    Window, canvas, div, img, px,
 };
 
-use crate::base::icons::{IconName, icon};
-use crate::base::theme::{self, Theme, UiColors};
-use crate::i18n::tr;
 use crate::media::image_memory::Tally;
 use crate::media::now_playing;
 use crate::model::conversation::media::{
-    CROWD, MIN_TICK, Playing, Video, Voice, Want, clock, fraction_at, resample, select_players,
-    video_size,
+    CROWD, MIN_TICK, Playing, Video, Voice, Want, select_players,
 };
 use crate::services::conversation::media::start_video;
-use crate::ui::conversation::media::{Media, draw_frame, pause_glyph, play_glyph, ring};
+use crate::ui::conversation::media::{Media, draw_frame};
 use crate::ui::conversation::view::{Conversation, render_picture, window_active};
-use crate::ui::conversation::view::{PHOTO_HEIGHT, PHOTO_WIDTH};
-
-/// A voice message's ▶ / ⏸.
-const VOICE_BUTTON: f32 = 36.;
-
-const WAVE_HEIGHT: f32 = 22.;
-
-const WAVE_BAR: f32 = 2.;
-
-const WAVE_GAP: f32 = 2.;
 
 /// How often a voice message's place is drawn again while it plays: in sight, and out of it
 /// (only the status bar's line, by the second).
@@ -75,7 +60,7 @@ impl Media {
     }
 
     /// A media file the plugin may play: in its folders, as its pictures.
-    pub(in crate::ui::conversation::media) fn allowed(
+    pub(in crate::ui::conversation) fn allowed(
         &self,
         path: Option<&str>,
         cx: &mut App,
@@ -387,392 +372,6 @@ impl Media {
 
     // --- Drawing ---
 
-    /// A voice message's part, `width` wide at most, with an optional trailing `→A` button.
-    #[allow(clippy::too_many_arguments)]
-    pub(in crate::ui::conversation) fn render_voice(
-        &self,
-        message: &str,
-        part: usize,
-        spec: &VoiceSpec,
-        outgoing: bool,
-        width: f32,
-        transcript_button: Option<AnyElement>,
-        window: &mut Window,
-        cx: &mut Context<Conversation>,
-    ) -> AnyElement {
-        let _ = (outgoing, window);
-        let ui = Theme::ui(cx);
-        let current = self.current_voice(message, part);
-        let playing = current.is_some_and(|voice| voice.player.state() == Playback::Playing);
-        let length = Duration::from_secs(spec.duration.into());
-        let duration = current
-            .map(|voice| voice.player.duration())
-            .filter(|duration| !duration.is_zero())
-            .unwrap_or(length);
-        let position = current.map(|voice| voice.player.position());
-        let fraction = position.map_or(0., |position| {
-            (position.as_secs_f32() / duration.as_secs_f32().max(0.001)).clamp(0., 1.)
-        });
-        let downloaded = self.allowed(spec.path.as_deref(), cx).is_some();
-        let downloading = !downloaded && spec.progress.is_some();
-        let failed = self.failed.get(&(message.to_string(), part)).cloned();
-
-        let glyph = if downloading {
-            icon(IconName::Close, ui.on_accent)
-                .size(px(14.))
-                .into_any_element()
-        } else if playing {
-            pause_glyph(14., ui.on_accent).into_any_element()
-        } else {
-            play_glyph(VOICE_BUTTON, ui.on_accent)
-        };
-        let button_message = message.to_string();
-        let button = div()
-            .id(SharedString::from(format!(
-                "fg-voice-play-{message}-{part}"
-            )))
-            .relative()
-            .flex_none()
-            .size(px(VOICE_BUTTON))
-            .rounded_full()
-            .bg(ui.accent)
-            .flex()
-            .items_center()
-            .justify_center()
-            .cursor_pointer()
-            .hover(|style| style.opacity(0.9))
-            .child(glyph)
-            .children(spec.progress.filter(|_| downloading).map(|done| {
-                div().absolute().top(px(-3.)).left(px(-3.)).child(ring(
-                    VOICE_BUTTON + 6.,
-                    2.,
-                    done,
-                    ui.accent,
-                    ui.divider,
-                ))
-            }))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.click_voice(&button_message, part, cx)
-            }));
-
-        let has_transcript_button = transcript_button.is_some();
-        let waveform = spec.waveform.clone();
-        let dim = UiColors::tint(ui.foreground, 0.28);
-        let accent = ui.accent;
-        let wave_bounds: Rc<Cell<Option<Bounds<Pixels>>>> = Rc::default();
-        let (down_bounds, move_bounds) = (wave_bounds.clone(), wave_bounds.clone());
-        let (down_message, move_message) = (message.to_string(), message.to_string());
-        let wave = div()
-            .id(SharedString::from(format!(
-                "fg-voice-wave-{message}-{part}"
-            )))
-            .relative()
-            .w_full()
-            .min_w_0()
-            .h(px(WAVE_HEIGHT))
-            // The bars in one paint: as boxes they were ~60 more elements to lay out per voice
-            // message, every frame something plays in the feed. Sizing from the painted bounds
-            // keeps the waveform and trailing `→A` button inside narrow / high-scale bubbles.
-            .child(
-                canvas(
-                    move |bounds, _, _| wave_bounds.set(Some(bounds)),
-                    move |bounds, _, window, _| {
-                        let avail = f32::from(bounds.size.width);
-                        let bars =
-                            (((avail + WAVE_GAP) / (WAVE_BAR + WAVE_GAP)).floor() as usize).max(1);
-                        let levels = resample(&waveform, bars);
-                        let played = (fraction * bars as f32).round() as usize;
-                        for (index, level) in levels.iter().enumerate() {
-                            let height = px((WAVE_HEIGHT * *level as f32 / 31.).max(2.));
-                            let origin = point(
-                                bounds.origin.x + px(index as f32 * (WAVE_BAR + WAVE_GAP)),
-                                bounds.origin.y + (bounds.size.height - height) / 2.,
-                            );
-                            let color = if index < played { accent } else { dim };
-                            let bar = Bounds::new(origin, size(px(WAVE_BAR), height));
-                            window.paint_quad(fill(bar, color).corner_radii(px(1.)));
-                        }
-                    },
-                )
-                .absolute()
-                .size_full(),
-            )
-            .when(downloaded, |wave| {
-                wave.cursor_pointer()
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                            cx.stop_propagation();
-                            let Some(at) = fraction_at(down_bounds.get(), event.position.x) else {
-                                return;
-                            };
-                            this.media.seeking = Some((down_message.clone(), part));
-                            this.seek_voice(&down_message, part, at, cx);
-                        }),
-                    )
-                    .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
-                        let dragging = event.pressed_button == Some(MouseButton::Left)
-                            && this.media.seeking.as_ref() == Some(&(move_message.clone(), part));
-                        if let (true, Some(at)) =
-                            (dragging, fraction_at(move_bounds.get(), event.position.x))
-                        {
-                            this.seek_voice(&move_message, part, at, cx);
-                        }
-                    }))
-                    .on_mouse_up(
-                        MouseButton::Left,
-                        cx.listener(|this, _: &MouseUpEvent, _, _| this.media.seeking = None),
-                    )
-            });
-
-        let time = match (position, &failed) {
-            (_, Some(error)) => error.to_string(),
-            (Some(position), None) => format!("{} / {}", clock(position), clock(duration)),
-            (None, None) => clock(length),
-        };
-        let details = div()
-            .min_w_0()
-            .overflow_hidden()
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .h(px(16.))
-            .text_size(px(theme::TEXT_XS))
-            .text_color(if failed.is_some() {
-                ui.error
-            } else {
-                ui.text_muted
-            })
-            .child(div().whitespace_nowrap().child(time))
-            .when(spec.unheard, |details| {
-                details.child(div().flex_none().size(px(6.)).rounded_full().bg(ui.accent))
-            });
-
-        div()
-            .id(SharedString::from(format!("fg-voice-{message}-{part}")))
-            .w_full()
-            .max_w(px(width.min(280.)))
-            .min_w_0()
-            .flex()
-            .items_center()
-            .gap(px(if has_transcript_button { 8. } else { 10. }))
-            .py(px(2.))
-            .child(button)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(3.))
-                    .child(wave)
-                    .child(details),
-            )
-            .children(transcript_button)
-            .into_any_element()
-    }
-
-    /// A video's part: a GIF, a round message, a video; `width` — the bubble's inner width.
-    #[allow(clippy::too_many_arguments)]
-    pub(in crate::ui::conversation) fn render_video(
-        &self,
-        message: &str,
-        part: usize,
-        spec: &VideoSpec,
-        width: f32,
-        transcript_button: Option<AnyElement>,
-        window: &mut Window,
-        cx: &mut Context<Conversation>,
-    ) -> AnyElement {
-        let ui = Theme::ui(cx);
-        let key = format!("{message}/{part}");
-        let round = spec.kind == VideoKind::Round;
-        let loud = self.is_loud(message, part);
-        let size = video_size(spec, loud, width, PHOTO_WIDTH, PHOTO_HEIGHT);
-        let path = self.allowed(spec.path.as_deref(), cx);
-        let downloading = path.is_none() && spec.poster.progress.is_some();
-        let plays_by_itself =
-            spec.kind != VideoKind::Video && (spec.autoplay || self.started.contains(&key));
-        if let Some(path) = &path
-            && (plays_by_itself || loud)
-        {
-            self.sightings.want(
-                &key,
-                Want::Video {
-                    path: path.clone(),
-                    loud,
-                },
-            );
-        }
-        let video = self.videos.get(&key);
-        let playing = video.is_some_and(|video| video.player.state() == Playback::Playing);
-        let radius = if round {
-            px(size.0 / 2.)
-        } else {
-            px(crate::ui::conversation::view::PICTURE_RADIUS)
-        };
-        let picture = match video.and_then(|video| video.frame.as_ref()) {
-            Some(frame) => draw_frame(frame, size, radius, round),
-            None => {
-                let mut poster = spec.poster.clone();
-                // The pill, ▶ and the download are drawn here.
-                poster.label = None;
-                poster.play = false;
-                poster.progress = None;
-                if round {
-                    poster.shape = ImageShape::Circle;
-                }
-                render_picture(&poster, size, &self.plugin, cx.entity_id(), window, cx)
-            }
-        };
-        let shade = |alpha: f32| gpui::black().opacity(alpha);
-        let failed = self.failed.get(&(message.to_string(), part)).cloned();
-        // ▶ where a click plays: a video, a GIF or a round message that doesn't play by itself.
-        let play = !downloading && !playing && (spec.kind == VideoKind::Video || !plays_by_itself)
-            || (loud && !playing);
-        let center = if downloading {
-            Some(
-                div()
-                    .relative()
-                    .size(px(44.))
-                    .rounded_full()
-                    .bg(shade(0.45))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(icon(IconName::Close, gpui::white()).size(px(16.)))
-                    .child(div().absolute().inset_0().child(ring(
-                        44.,
-                        2.5,
-                        spec.poster.progress.unwrap_or(0.),
-                        gpui::white(),
-                        shade(0.2),
-                    )))
-                    .into_any_element(),
-            )
-        } else if play {
-            let side = (size.0.min(size.1) * 0.28).clamp(32., 48.);
-            Some(
-                div()
-                    .size(px(side))
-                    .rounded_full()
-                    .bg(shade(0.45))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(play_glyph(side, gpui::white()))
-                    .into_any_element(),
-            )
-        } else {
-            None
-        };
-        let length = Duration::from_secs(spec.duration.into());
-        let label = match spec.kind {
-            VideoKind::Gif => tr("GIF").to_string(),
-            VideoKind::Video => clock(length),
-            VideoKind::Round => match video.filter(|_| loud) {
-                Some(video) => format!(
-                    "{} / {}",
-                    clock(video.player.position()),
-                    clock(
-                        Some(video.player.duration())
-                            .filter(|duration| !duration.is_zero())
-                            .unwrap_or(length)
-                    )
-                ),
-                None => clock(length),
-            },
-        };
-        let label = match &failed {
-            Some(error) => error.to_string(),
-            None => label,
-        };
-        let pill = div()
-            .h(px(18.))
-            .px(px(6.))
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .rounded_full()
-            .bg(shade(0.55))
-            .text_size(px(theme::TEXT_XS))
-            .font_weight(gpui::FontWeight::MEDIUM)
-            .text_color(gpui::white())
-            .whitespace_nowrap()
-            .child(label)
-            .when(round && spec.unheard, |pill| {
-                pill.child(div().size(px(6.)).rounded_full().bg(ui.accent))
-            });
-        let pill = match round {
-            true => div()
-                .absolute()
-                .left_0()
-                .right_0()
-                .bottom(px((size.1 * 0.08).max(6.)))
-                .flex()
-                .justify_center()
-                .child(pill),
-            false => div().absolute().top(px(6.)).left(px(6.)).child(pill),
-        };
-        // A round message with sound: its progress around it.
-        let progress = video.filter(|_| loud).map(|video| {
-            let duration = video.player.duration().as_secs_f32().max(0.001);
-            let done = (video.player.position().as_secs_f32() / duration).clamp(0., 1.);
-            div().absolute().top(px(-4.)).left(px(-4.)).child(ring(
-                size.0 + 8.,
-                3.,
-                done,
-                ui.accent,
-                ui.divider,
-            ))
-        });
-        let (click_message, menu_message) = (message.to_string(), message.to_string());
-        div()
-            .id(SharedString::from(format!("fg-video-{message}-{part}")))
-            .relative()
-            .flex_none()
-            .w(px(size.0))
-            .h(px(size.1))
-            .cursor_pointer()
-            .child(
-                div()
-                    .size_full()
-                    .rounded(radius)
-                    .overflow_hidden()
-                    .child(picture),
-            )
-            .children(progress)
-            .children(center.map(|center| {
-                div()
-                    .absolute()
-                    .inset_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(center)
-            }))
-            .child(pill)
-            .child(self.sighting(&key, cx))
-            .children(
-                transcript_button
-                    .filter(|_| round)
-                    .map(|button| div().absolute().right(px(4.)).bottom(px(4.)).child(button)),
-            )
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                this.click_video(&click_message, part, window, cx)
-            }))
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    this.open_menu(menu_message.clone(), Some(part), event.position, window, cx)
-                }),
-            )
-            .into_any_element()
-    }
-
     /// An animated sticker of a message (`spec.animation` is there): a click and the menu as a
     /// picture's.
     pub(in crate::ui::conversation) fn render_sticker(
@@ -893,7 +492,11 @@ impl Media {
     /// An empty element over a media element that records, as it is laid out, whether it is on
     /// screen — within the area it is clipped to (the feed's, the panel's); a change brings the
     /// next frame, which starts or stops its player.
-    fn sighting(&self, key: &str, cx: &mut Context<Conversation>) -> impl IntoElement + use<> {
+    pub(in crate::ui::conversation::media) fn sighting(
+        &self,
+        key: &str,
+        cx: &mut Context<Conversation>,
+    ) -> impl IntoElement + use<> {
         let sightings = self.sightings.clone();
         let key = key.to_string();
         let view = cx.entity_id();

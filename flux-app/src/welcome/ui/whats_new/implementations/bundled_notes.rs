@@ -1,5 +1,5 @@
 use crate::base::icons::IconName;
-use crate::welcome::ui::whats_new::{Item, Notes, Text};
+use crate::welcome::ui::whats_new::{Item, Notes, Text, Way};
 
 /// The notes of every version that has them: `assets/whats-new/<version>.toml`.
 const NOTES: &[&str] = &[
@@ -12,6 +12,7 @@ const NOTES: &[&str] = &[
     include_str!("../../../../../assets/whats-new/0.7.0.toml"),
     include_str!("../../../../../assets/whats-new/0.8.0.toml"),
     include_str!("../../../../../assets/whats-new/0.9.0.toml"),
+    include_str!("../../../../../assets/whats-new/0.10.0.toml"),
 ];
 
 /// Every bundled version's notes; a file that can't be read is left out (and said so in the log).
@@ -66,6 +67,16 @@ pub(in crate::welcome::ui::whats_new) fn parse_version(version: &str) -> Option<
     Some((major, minor, patch))
 }
 
+/// Where Try It of an item leads: its `action` or its page of `settings`.
+fn way_of(item: &toml::Table) -> Result<Option<Way>, String> {
+    let named = |key: &str| item.get(key).and_then(|value| value.as_str());
+    if let Some(page) = named("settings") {
+        let way = Way::to_settings(page).ok_or_else(|| format!("no page of settings `{page}`"))?;
+        return Ok(Some(way));
+    }
+    Ok(named("action").map(|action| Way::Action(action.to_string())))
+}
+
 /// Reads a version's notes file.
 fn parse_notes(text: &str) -> Result<Notes, String> {
     let table: toml::Table = text
@@ -106,10 +117,7 @@ fn parse_notes(text: &str) -> Result<Notes, String> {
                     en: string(item, "text")?,
                     ru: translated("text"),
                 },
-                action: item
-                    .get("action")
-                    .and_then(|action| action.as_str())
-                    .map(str::to_string),
+                way: way_of(item)?,
             })
         })
         .collect::<Result<Vec<Item>, String>>()?;
@@ -123,6 +131,7 @@ fn parse_notes(text: &str) -> Result<Notes, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::frame::settings_view::Section;
     use crate::i18n::Lang;
     use crate::welcome::ui::whats_new::date_label;
 
@@ -138,8 +147,8 @@ mod tests {
                 notes.date
             );
             assert!(
-                (3..=5).contains(&notes.items.len()),
-                "3 to 5 items: {}",
+                (3..=14).contains(&notes.items.len()),
+                "3 to 14 items: {}",
                 notes.version
             );
             for item in &notes.items {
@@ -152,6 +161,19 @@ mod tests {
         }
         // The running version's notes are there (Help → What's New never comes up empty).
         assert!(Notes::current().is_some());
+    }
+
+    /// A card doesn't offer what isn't in Flux any more.
+    #[test]
+    fn every_try_it_of_this_version_leads_somewhere() {
+        let known: Vec<&str> = gpui::generate_list_of_all_registered_actions()
+            .map(|action| action.name)
+            .collect();
+        for item in &Notes::current().unwrap().items {
+            if let Some(Way::Action(name)) = &item.way {
+                assert!(known.contains(&name.as_str()), "no action `{name}`");
+            }
+        }
     }
 
     #[test]
@@ -170,10 +192,23 @@ mod tests {
         assert_eq!(notes.items[0].title.get(Lang::Ru), "Т");
         // No Russian — English.
         assert_eq!(notes.items[0].text.get(Lang::Ru), "X");
-        assert_eq!(notes.items[0].action, None);
+        assert_eq!(notes.items[0].way, None);
+        let chat = Way::Action("claude::ToggleClaude".to_string());
+        assert_eq!(notes.items[1].way, Some(chat));
+        let page = file("0.2.0").replace(
+            "action = \"claude::ToggleClaude\"",
+            "settings = \"agents#a.b\"",
+        );
+        let page = parse_notes(&page).unwrap().items.remove(1).way;
         assert_eq!(
-            notes.items[1].action.as_deref(),
-            Some("claude::ToggleClaude")
+            page,
+            Some(Way::Settings(Section::Agents, Some("a.b".to_string())))
+        );
+        assert!(
+            parse_notes(
+                &file("0.2.0").replace("action = \"claude::ToggleClaude\"", "settings = \"none\"")
+            )
+            .is_err()
         );
         assert_eq!(notes.short_version(), "0.2");
         assert!(parse_notes("version = \"0.2.0\"").is_err());

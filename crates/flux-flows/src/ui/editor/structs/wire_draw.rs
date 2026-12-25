@@ -1,5 +1,4 @@
 use flux_flow::NodeId;
-use gpui::Hsla;
 
 use crate::view::geometry::{ConnectReject, Pt};
 
@@ -8,7 +7,6 @@ use crate::view::geometry::{ConnectReject, Pt};
 pub(in crate::ui) struct WireDraw {
     pub from_node: NodeId,
     pub from_port: String,
-    pub from_color: Hsla,
     pub start_world: Pt,
     pub cursor_world: Pt,
     pub snap_target: Option<NodeId>,

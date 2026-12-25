@@ -48,6 +48,9 @@ pub struct AgentStore {
     pub(in crate::model::store) _restores: HashMap<String, Task<()>>,
     /// What was last saved for the root: an unchanged state isn't written again.
     pub(in crate::model::store) saved_open: Option<OpenSessions>,
+    /// The ids of the sessions closed in this window, by what they were known as while open: a
+    /// notification about one still leads to it.
+    pub(in crate::model::store) closed: HashMap<EntityId, String>,
     /// When each session last finished its work: "Done · 2 min ago" in its status tooltip.
     pub(in crate::model::store) finished: HashMap<EntityId, Instant>,
     /// Redraws the window each second while a session works: the clocks on the sessions' badges.

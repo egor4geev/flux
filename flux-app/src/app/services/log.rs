@@ -51,7 +51,6 @@ pub use implementations::crash_notice::ShowLog;
 pub use implementations::crash_notice::init;
 #[cfg(test)]
 use implementations::crash_notice::notice;
-pub use implementations::crash_reports::take_unreported_crash;
 use implementations::crash_reports::{
     HOME, KEEP_CRASHES, LIVE, MACHINE, clip, first_line, mark_offered, prune_crashes, read_report,
     set_panic_hook,
@@ -61,6 +60,7 @@ use implementations::crash_reports::{
     LOG_TAIL, MAX_BACKTRACE, crash_reports, follows_a_panic, log_tail, offered_marker,
     parse_report, report_text,
 };
+pub use implementations::crash_reports::{kept_crashes, take_unreported_crash};
 #[cfg(test)]
 use implementations::crash_reports::{take_unreported_in, tilde, trim_backtrace, write_report};
 #[cfg(doc)]

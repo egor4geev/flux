@@ -8,7 +8,7 @@
 # The version is the bundle's (CFBundleShortVersionString), the processor its binary's (aarch64 or
 # x86_64). The zip is made by ditto, which keeps what the signature covers (extended attributes,
 # symlinks, modes); the disk image is compressed (ULMO, readable since macOS 10.15) and opens as
-# "Flux <version>" with Flux next to a shortcut to Applications. Prints the two paths.
+# "Flux <version>": Flux, an arrow, Applications over the mountains (scripts/dmg). Prints the two paths.
 set -euo pipefail
 
 if [ $# -ne 2 ]; then
@@ -38,13 +38,58 @@ ZIP=$OUT/$NAME.zip
 rm -f "$ZIP"
 ditto -c -k --keepParent --sequesterRsrc "$APP" "$ZIP"
 
-STAGE=$(mktemp -d "${TMPDIR:-/tmp}/flux-dmg.XXXXXX")
-trap 'rm -rf "$STAGE"' EXIT
+DMG=$OUT/$NAME.dmg
+VOLUME="Flux $VERSION"
+HERE=$(cd "$(dirname "$0")" && pwd)
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/flux-dmg.XXXXXX")
+MOUNT=
+cleanup() {
+    [ -z "$MOUNT" ] || hdiutil detach -quiet -force "$MOUNT" || true
+    rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+# Virus scanners and Spotlight look into a new image and hold it for a moment ("Resource busy").
+again() {
+    local try
+    for try in 1 2 3 4 5 6; do
+        "$@" && return 0
+        sleep "$try"
+    done
+    echo "error: $* failed" >&2
+    return 1
+}
+
+STAGE=$WORK/stage
+mkdir -p "$STAGE/.background"
 ditto "$APP" "$STAGE/Flux.app"
 ln -s /Applications "$STAGE/Applications"
-DMG=$OUT/$NAME.dmg
+cp "$HERE/dmg/background.tiff" "$STAGE/.background/"
+ICON=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$APP/Contents/Info.plist")
+cp "$APP/Contents/Resources/${ICON%.icns}.icns" "$STAGE/.VolumeIcon.icns"
+# The place for the window's layout: the image is made as large as its files.
+mkfile 64k "$STAGE/.DS_Store"
+
+# A writable image first: the layout names the picture by its place on the mounted volume.
+again hdiutil create -quiet -volname "$VOLUME" -srcfolder "$STAGE" -fs HFS+ -format UDRW -ov "$WORK/rw.dmg"
+again hdiutil attach "$WORK/rw.dmg" -nobrowse -noautoopen -readwrite -plist >"$WORK/mounted.plist" 2>"$WORK/attach.txt" || {
+    cat "$WORK/attach.txt" >&2
+    exit 1
+}
+MOUNT=$(python3 -c 'import plistlib, sys
+print(next(e["mount-point"] for e in plistlib.load(open(sys.argv[1], "rb"))["system-entities"] if "mount-point" in e))' "$WORK/mounted.plist")
+if [ "$MOUNT" != "/Volumes/$VOLUME" ]; then
+    echo "error: another volume named «$VOLUME» is mounted: eject it" >&2
+    exit 1
+fi
+python3 "$HERE/dmg/layout.py" "$MOUNT"
+python3 "$HERE/dmg/layout.py" "$MOUNT" --check >"$WORK/layout.txt"
+rm -rf "$MOUNT/.fseventsd" "$MOUNT/.Trashes"
+sync
+again hdiutil detach -quiet "$MOUNT"
+MOUNT=
 rm -f "$DMG"
-hdiutil create -quiet -volname "Flux $VERSION" -srcfolder "$STAGE" -fs HFS+ -format ULMO -ov "$DMG"
+again hdiutil convert "$WORK/rw.dmg" -quiet -format ULMO -ov -o "$DMG"
 
 echo "$ZIP"
 echo "$DMG"

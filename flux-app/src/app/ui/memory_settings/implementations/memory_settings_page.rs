@@ -1,19 +1,21 @@
+use std::collections::HashSet;
 use std::time::Duration;
 
 use flux_platform::paths::tilde;
 use gpui::prelude::*;
 use gpui::{
-    ClickEvent, ClipboardItem, Context, Div, FontWeight, IntoElement, Render, Window, div, px,
+    AnyElement, ClickEvent, ClipboardItem, Context, Div, FontWeight, IntoElement, Render, Window,
+    div, px,
 };
 
 use crate::app::memory_report::{self, MemoryReport};
 use crate::app::ui::memory_settings::{
-    MemorySettingsPage, file_name, grammars_card, graphics_card, heap_card, parts_card,
-    pictures_card, plugins_card, programs_card, screens_card, tile, today,
+    Folded, MemorySettingsPage, Part, file_name, folded, params, tile, today,
 };
-use crate::app::update_settings::{card, switch_row};
-use crate::base::theme::{self, Theme};
-use crate::base::{components as ui, settings};
+use crate::base::components as ui;
+use crate::base::icons::{IconName, icon};
+use crate::base::params::{ParamList, Section, card, column, note};
+use crate::base::theme::{self, Theme, UiColors};
 use crate::i18n::{tr, trf};
 
 /// How often the page asks for a new report while it shows.
@@ -24,6 +26,7 @@ impl MemorySettingsPage {
         Self {
             report: None,
             refresh: None,
+            open: HashSet::from([Part::Consists]),
             copied: ui::Copied::default(),
             saved: None,
         }
@@ -99,16 +102,15 @@ impl MemorySettingsPage {
         .detach();
     }
 
-    /// The numbers on top, the buttons and the time the report took.
-    fn render_summary(&self, cx: &mut Context<Self>) -> Div {
-        let ui = Theme::ui(cx);
+    /// The numbers on top.
+    fn render_tiles(&self, ui: UiColors) -> Div {
         let report = self.report.as_ref();
         let process = report.and_then(|report| report.process.as_ref());
         let mut tiles = vec![
             tile(tr("Flux now"), process.map(|p| p.total), true, ui),
             tile(tr("Peak"), process.and_then(|p| p.peak), false, ui),
             tile(
-                tr("Flux and its programs"),
+                tr("With its programs"),
                 report.and_then(MemoryReport::with_programs),
                 false,
                 ui,
@@ -117,125 +119,145 @@ impl MemorySettingsPage {
         if let Some(committed) = process.and_then(|p| p.committed) {
             tiles.push(tile(tr("Committed"), Some(committed), false, ui));
         }
-        if let Some(video) = process.and_then(|p| p.video) {
+        // macOS doesn't tell it of the process: what Metal has given Flux.
+        let video = process.and_then(|p| p.video).or_else(|| {
+            let graphics = report.and_then(MemoryReport::window_graphics)?;
+            graphics.device
+        });
+        if let Some(video) = video {
             tiles.push(tile(tr("Video memory"), Some(video), false, ui));
         }
-        let unavailable = report.is_some_and(|report| report.process.is_none());
-        let saved = self.saved.as_ref().map(|saved| {
-            let (text, color) = match saved {
-                Ok(path) => (trf("Saved: {0}", &[&tilde(path)]), ui.dim),
-                Err(error) => (trf("Couldn't save: {0}", &[error]), ui.error),
-            };
+        // They wrap in a narrow window: every tile has its lines, those at the card's edges are cut off.
+        let tiles = tiles
+            .into_iter()
+            .map(|tile| tile.border_l_1().border_t_1().border_color(ui.divider));
+        div().w_full().overflow_hidden().child(
             div()
-                .px_3()
-                .text_size(px(theme::TEXT_SM))
-                .text_color(color)
-                .child(text)
-        });
-        let took = report.map(|report| {
-            trf(
-                "Collected in {0}",
-                &[&crate::agents::transcript::format_duration(report.took)],
+                .ml(px(-1.))
+                .mt(px(-1.))
+                .flex()
+                .flex_wrap()
+                .children(tiles),
+        )
+    }
+
+    /// A part: its line folds and unfolds it.
+    fn render_part(&self, part: Folded, cx: &Context<Self>) -> AnyElement {
+        let ui = Theme::ui(cx);
+        let open = self.open.contains(&part.part);
+        let arrow = match open {
+            true => IconName::ChevronDown,
+            false => IconName::ChevronRight,
+        };
+        let key = part.part;
+        let head = div()
+            .id(("memory-part", key as usize))
+            .w_full()
+            .min_h(px(42.))
+            .flex()
+            .items_center()
+            .gap(px(9.))
+            .px(px(14.))
+            .cursor_pointer()
+            .hover(move |head| head.bg(ui.hover))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                if !this.open.remove(&key) {
+                    this.open.insert(key);
+                }
+                cx.notify();
+            }))
+            .child(icon(arrow, ui.text_muted).flex_none().size(px(12.)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(part.title),
             )
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(px(theme::TEXT_SM))
+                    .text_color(ui.text_muted)
+                    .child(part.summary),
+            );
+        div()
+            .w_full()
+            .child(head)
+            .when(open, |row| row.child(part.body))
+            .into_any_element()
+    }
+
+    /// Copy, Save to File… and how long the report took.
+    fn render_buttons(&self, cx: &Context<Self>) -> Div {
+        let ui = Theme::ui(cx);
+        let ready = self.report.is_some();
+        let copy = ui::copy_text_button("memory-copy", &self.copied, tr("Copy Report"), ui);
+        let copy = copy.tooltip(ui::tooltip(
+            tr("The report as text, with the version and the system — for a bug report"),
+            None,
+        ));
+        let save = ui::text_icon_button("memory-save", IconName::Download, tr("Save to File…"), ui);
+        let took = self.report.as_ref().map(|report| {
+            let took = crate::agents::transcript::format_duration(report.took);
+            trf("Collected in {0}", &[&took])
         });
-        let buttons = div()
+        let (words, color) = match &self.saved {
+            Some(Ok(path)) => (Some(trf("Saved: {0}", &[&tilde(path)])), ui.dim),
+            Some(Err(error)) => (Some(trf("Couldn't save: {0}", &[error])), ui.error),
+            None => (took, ui.dim),
+        };
+        div()
+            .w_full()
             .flex()
             .flex_wrap()
             .items_center()
             .gap_2()
-            .px_3()
-            .pt_1()
-            .pb_2()
+            .child(ui::available(copy, ready).when(ready, |button| {
+                button.on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy(cx)))
+            }))
+            .child(ui::available(save, ready).when(ready, |button| {
+                button.on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.save(cx)))
+            }))
             .child(
-                ui::copy_button("memory-copy", &self.copied, ui)
-                    .tooltip(ui::tooltip(
-                        tr("The report as text, with the version and the system — for a bug report"),
-                        None,
-                    ))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy(cx))),
-            )
-            .child(
-                ui::text_button("memory-save", tr("Save to File…"), false, ui)
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.save(cx))),
-            )
-            .child(div().flex_1())
-            .children(took.map(|took| {
                 div()
+                    .flex_1()
+                    .min_w(px(140.))
+                    .flex()
+                    .justify_end()
                     .text_size(px(theme::TEXT_SM))
-                    .text_color(ui.dim)
-                    .child(took)
-            }));
-        card(ui)
-            .child(div().flex().flex_wrap().gap_1().children(tiles))
-            .when(unavailable, |card| {
-                card.child(
-                    div()
-                        .px_3()
-                        .text_size(px(theme::TEXT_SM))
-                        .text_color(ui.dim)
-                        .child(tr("This system doesn't tell how much memory Flux takes.")),
-                )
-            })
-            .child(buttons)
-            .children(saved.map(|saved| saved.pb_2()))
-    }
-
-    fn render_status_switch(&self, cx: &mut Context<Self>) -> Div {
-        let ui = Theme::ui(cx);
-        let on = settings::memory_in_status_bar(cx);
-        card(ui).child(
-            switch_row(
-                "memory-status-bar",
-                tr("Show memory in the status bar"),
-                tr("Flux's memory in every window, updated every 5 seconds. A click opens this report."),
-                on,
-                ui,
+                    .text_color(color)
+                    .children(words.map(|words| div().truncate().child(words))),
             )
-            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                settings::set_memory_in_status_bar(!on, cx);
-                cx.notify();
-            })),
-        )
     }
 }
 
 impl Render for MemorySettingsPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::ui(cx);
-        let header = div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(
-                div()
-                    .text_size(px(theme::TEXT_LG))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(tr("Memory")),
-            )
-            .child(div().text_color(ui.text_muted).child(tr(
-                "How much memory Flux takes and what holds it. The numbers refresh every 2 seconds while this page is open.",
-            )));
-        let details = self.report.as_ref().map(|report| {
-            div()
-                .flex()
-                .flex_col()
-                .gap_4()
-                .children(parts_card(report, ui))
-                .children(heap_card(report, ui))
-                .children(graphics_card(report, ui))
-                .child(programs_card(&report.children, ui))
-                .child(plugins_card(&report.plugins, ui))
-                .child(pictures_card(&report.facts.images, ui))
-                .child(grammars_card(report.stores, &report.grammars, ui))
-                .child(screens_card(report, ui))
-        });
-        div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(header)
-            .child(self.render_summary(cx))
-            .child(self.render_status_switch(cx))
-            .children(details)
+        let unavailable = self
+            .report
+            .as_ref()
+            .is_some_and(|report| report.process.is_none());
+        let parts = match &self.report {
+            Some(report) => folded(report, ui),
+            None => Vec::new(),
+        };
+        let parts: Vec<AnyElement> = parts
+            .into_iter()
+            .map(|part| self.render_part(part, cx))
+            .collect();
+        let report = Section::new("")
+            .child(card([self.render_tiles(ui).into_any_element()], ui))
+            .when(unavailable, |section| {
+                section.child(note(
+                    tr("This system doesn't tell how much memory Flux takes."),
+                    ui,
+                ))
+            })
+            .when(!parts.is_empty(), |section| section.child(card(parts, ui)))
+            .child(self.render_buttons(cx));
+        column().child(report).child(ParamList::new(params(cx)))
     }
 }

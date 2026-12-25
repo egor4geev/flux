@@ -1,15 +1,13 @@
-use std::cmp::Reverse;
 use std::collections::HashSet;
 use std::time::{Instant, SystemTime};
 
 use gpui::prelude::*;
 use gpui::{
-    Action, AnyElement, App, ClickEvent, Context, DismissEvent, DragMoveEvent, Entity, FocusHandle,
-    Focusable, FontWeight, MouseButton, Pixels, Point, Render, ScrollHandle, SharedString, Window,
-    div, px,
+    Action, AnyElement, App, ClickEvent, Context, DismissEvent, Entity, FocusHandle, Focusable,
+    FontWeight, MouseButton, Pixels, Point, Render, ScrollHandle, SharedString, Window, div, px,
 };
 
-use crate::base::components::{self as ui, GAP, RADIUS_MD, RADIUS_SM};
+use crate::base::components::{self as ui, RADIUS_MD, RADIUS_SM, RADIUS_XS};
 use crate::base::context_menu::ContextMenu;
 use crate::base::icons::{IconName, icon};
 use crate::base::motion::{self, Leaving, TransitionExt};
@@ -17,11 +15,12 @@ use crate::base::notification_center::{
     Entry, NotificationCenter, NotificationCenterEvent, NotificationGroup, NotificationId,
 };
 use crate::base::notifications::kind_icon;
+use crate::base::settings;
 use crate::base::theme::{self, Theme, UiColors};
 use crate::frame::ui::notifications_panel::{
-    ClearAll, DraggedEdge, Hide, Look, MarkAllAsRead, Menu, NotificationsPanel, OpenSettings,
-    Remove, Removed, RunAction, SelectNext, SelectPrevious, SetFilter, arrival, format_time,
-    leaving_row, resize_handle, still_leaving,
+    ClearAll, Hide, Look, MarkAllAsRead, Menu, NotificationsPanel, OpenSettings, Remove, Removed,
+    RunAction, SelectNext, SelectPrevious, SetFilter, arrival, format_time, leaving_row,
+    sort_by_group, still_leaving,
 };
 use crate::i18n::tr;
 
@@ -33,12 +32,8 @@ const HEADER_HEIGHT: f32 = 40.;
 const ROW_INSET: f32 = 6.;
 
 impl NotificationsPanel {
-    pub fn new(
-        center: Entity<NotificationCenter>,
-        width: ui::RightIslandWidth,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let subscription = cx.subscribe(&center, |this, _, _: &NotificationCenterEvent, cx| {
+    pub fn new(center: &Entity<NotificationCenter>, cx: &mut Context<Self>) -> Self {
+        let subscription = cx.subscribe(center, |this, _, _: &NotificationCenterEvent, cx| {
             if this.visible {
                 this.absorb_unread(cx);
             }
@@ -51,15 +46,13 @@ impl NotificationsPanel {
             cx.notify();
         });
         Self {
-            center,
-            width,
+            center: center.clone(),
             focus_handle: cx.focus_handle(),
             visible: false,
             fresh: HashSet::new(),
             selected: None,
             filter: None,
             scroll: ScrollHandle::new(),
-            resizing: false,
             menu: None,
             leaving: Vec::new(),
             list_in: None,
@@ -108,16 +101,18 @@ impl NotificationsPanel {
             .update(cx, |center, cx| center.mark_all_read(cx));
     }
 
-    /// The ids shown, newest first.
+    /// The ids shown, group by group.
     fn rows(&self, cx: &App) -> Vec<NotificationId> {
-        self.center
+        let mut rows: Vec<_> = self
+            .center
             .read(cx)
             .entries()
             .iter()
-            .rev()
             .filter(|entry| self.passes(entry))
-            .map(|entry| entry.id)
-            .collect()
+            .map(|entry| (entry.notification.group.clone(), entry.id))
+            .collect();
+        sort_by_group(&mut rows, Clone::clone);
+        rows.into_iter().map(|(_, id)| id).collect()
     }
 
     fn passes(&self, entry: &Entry) -> bool {
@@ -146,15 +141,18 @@ impl NotificationsPanel {
     }
 
     /// Where row `id` is among the list's children: the removed rows on their way out keep their
-    /// places (newest first, as the rest).
+    /// places among the rest.
     fn child_index(&self, id: NotificationId, cx: &App) -> Option<usize> {
-        let index = self.rows(cx).iter().position(|row| *row == id)?;
-        let above = self
-            .leaving
+        let center = self.center.read(cx);
+        let mut rows: Vec<_> = center
+            .entries()
             .iter()
-            .filter(|removed| removed.value.entry.id > id)
-            .count();
-        Some(index + above)
+            .filter(|entry| self.passes(entry))
+            .chain(self.leaving.iter().map(|removed| &removed.value.entry))
+            .map(|entry| (entry.notification.group.clone(), entry.id))
+            .collect();
+        sort_by_group(&mut rows, Clone::clone);
+        rows.iter().position(|(_, row)| *row == id)
     }
 
     fn look(&self, entry: &Entry) -> Look {
@@ -350,15 +348,59 @@ impl NotificationsPanel {
         cx.notify();
     }
 
+    /// The rows, scrolling once the window has no more height for them.
+    fn render_list(&self, rows: Vec<AnyElement>, window: &Window) -> impl IntoElement + use<> {
+        div()
+            .id("notifications-list")
+            .w_full()
+            .max_h(window.viewport_size().height - px(CHROME))
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .pt_0p5()
+            .pb_2()
+            .children(rows)
+    }
+
+    /// The group the window shows, or all: opens the menu of groups.
+    fn render_filter(&self, ui: UiColors, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let filter_label: SharedString = match &self.filter {
+            Some(group) => group.title(),
+            None => tr("All").into(),
+        };
+        div()
+            .id("notifications-filter")
+            .ml_2()
+            .h(px(22.))
+            .px_1p5()
+            .flex()
+            .items_center()
+            .gap_0p5()
+            .rounded(px(RADIUS_SM))
+            .text_size(px(theme::TEXT_SM))
+            .text_color(if self.filter.is_some() {
+                ui.accent_text
+            } else {
+                ui.text_muted
+            })
+            .cursor_pointer()
+            .hover(move |style| style.bg(ui.hover))
+            .tooltip(ui::tooltip(tr("Filter by Group"), None))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.open_filter_menu(event.position, window, cx)
+                }),
+            )
+            .child(div().max_w(px(140.)).truncate().child(filter_label))
+            .child(icon(IconName::ChevronDown, ui.dim).size(px(11.)))
+    }
+
     fn render_header(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let ui = Theme::ui(cx);
         let (any, any_unread_fresh) = {
             let center = self.center.read(cx);
             (!center.entries().is_empty(), !self.fresh.is_empty())
-        };
-        let filter_label: SharedString = match &self.filter {
-            Some(group) => group.title(),
-            None => tr("All").into(),
         };
         let button =
             |id: &'static str, glyph: IconName, label: &'static str, action: Box<dyn Action>| {
@@ -375,37 +417,20 @@ impl NotificationsPanel {
             .flex()
             .items_center()
             .gap_0p5()
-            .child(ui::section_label(tr("Notifications"), ui).flex_none())
             .child(
                 div()
-                    .id("notifications-filter")
-                    .ml_2()
-                    .h(px(22.))
-                    .px_1p5()
-                    .flex()
-                    .items_center()
-                    .gap_0p5()
-                    .rounded(px(RADIUS_SM))
-                    .text_size(px(theme::TEXT_SM))
-                    .text_color(if self.filter.is_some() {
-                        ui.accent_text
-                    } else {
-                        ui.text_muted
-                    })
-                    .cursor_pointer()
-                    .hover(move |style| style.bg(ui.hover))
-                    .tooltip(ui::tooltip(tr("Filter by Group"), None))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
-                            cx.stop_propagation();
-                            this.open_filter_menu(event.position, window, cx)
-                        }),
-                    )
-                    .child(div().max_w(px(140.)).truncate().child(filter_label))
-                    .child(icon(IconName::ChevronDown, ui.dim).size(px(11.))),
+                    .flex_none()
+                    .text_size(px(14.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(tr("Notifications")),
+            )
+            // One group needs no filter; a filter chosen stays until it is changed.
+            .children(
+                (self.filter.is_some() || self.groups(cx).len() > 1)
+                    .then(|| self.render_filter(ui, cx)),
             )
             .child(div().flex_1())
+            .child(quiet_button(ui, cx))
             .when(any_unread_fresh || any, |header| {
                 header
                     .child(button(
@@ -428,7 +453,7 @@ impl NotificationsPanel {
                 Box::new(OpenSettings),
             ))
             .child(
-                ui::icon_button("notifications-hide", IconName::ChevronRight, ui)
+                ui::icon_button("notifications-hide", IconName::Close, ui)
                     .tooltip(ui::tooltip(
                         tr("Hide"),
                         ui::shortcut_in(&Hide, &self.focus_handle, window, cx),
@@ -451,16 +476,6 @@ impl NotificationsPanel {
         let Look { selected, fresh } = look;
         let (glyph, color) = kind_icon(notification.kind, ui);
         let group = format!("notification-entry-{id}");
-        let title_only = notification.body.is_none() && notification.actions.is_empty();
-        let group_title = notification.group.title();
-        let group_label = || {
-            div()
-                .flex_none()
-                .pt(px(2.))
-                .text_size(px(theme::TEXT_XS))
-                .text_color(ui.dim)
-                .child(group_title.clone())
-        };
         let actions: Vec<AnyElement> = notification
             .actions
             .iter()
@@ -468,16 +483,22 @@ impl NotificationsPanel {
             .map(|(index, (label, _))| {
                 let link = div()
                     .id(("notification-entry-action", id as usize * 16 + index))
-                    .px_1()
-                    .py_0p5()
-                    .rounded(px(RADIUS_SM))
+                    .h(px(24.))
+                    .px_2()
+                    .flex()
+                    .items_center()
+                    .rounded(px(RADIUS_XS))
+                    .border_1()
+                    .border_color(ui.input_border)
+                    .bg(ui.input_background)
                     .child(label.clone());
                 if entry.expired {
                     link.text_color(ui.text_disabled).into_any_element()
                 } else {
                     link.cursor_pointer()
-                        .text_color(ui.accent_text)
-                        .hover(move |style| style.bg(ui.hover))
+                        .text_color(ui.foreground)
+                        .hover(move |style| style.border_color(ui.accent))
+                        .active(motion::press)
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             cx.stop_propagation();
                             this.run_action(id, index, window, cx)
@@ -540,7 +561,12 @@ impl NotificationsPanel {
                     .child(
                         div()
                             .flex_none()
-                            .pt(px(1.))
+                            .size(px(26.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(RADIUS_SM))
+                            .bg(UiColors::tint(color, 0.13))
                             .child(icon(glyph, color).size(px(15.))),
                     )
                     .child(
@@ -572,7 +598,6 @@ impl NotificationsPanel {
                                             })
                                             .child(notification.title.clone()),
                                     )
-                                    .when(title_only, |row| row.child(group_label()))
                                     // The time; on hover, the close button fades in in its
                                     // place as the time fades out (ids keep the fades).
                                     .child(
@@ -636,8 +661,6 @@ impl NotificationsPanel {
                                             ),
                                     ),
                             )
-                            // The group goes on the last line: the actions', the body's, or the
-                            // title's.
                             .children(notification.body.clone().map(|body| {
                                 div()
                                     .flex()
@@ -646,7 +669,6 @@ impl NotificationsPanel {
                                     .text_size(px(theme::TEXT_SM))
                                     .text_color(ui.text_muted)
                                     .child(div().flex_1().min_w_0().child(body))
-                                    .when(actions.is_empty(), |line| line.child(group_label()))
                             }))
                             .when(!actions.is_empty(), |column| {
                                 column.child(
@@ -654,12 +676,10 @@ impl NotificationsPanel {
                                         .flex()
                                         .items_center()
                                         .flex_wrap()
-                                        .gap_x_2()
-                                        .ml(px(-4.))
+                                        .gap_1p5()
+                                        .pt_0p5()
                                         .text_size(px(theme::TEXT_SM))
-                                        .children(actions)
-                                        .child(div().flex_1())
-                                        .child(group_label()),
+                                        .children(actions),
                                 )
                             }),
                     ),
@@ -669,30 +689,20 @@ impl NotificationsPanel {
 
     fn render_empty(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let ui = Theme::ui(cx);
-        let filtered = self.filter.is_some();
-        div()
-            .size_full()
-            .px_6()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap_2()
-            .text_center()
-            .child(icon(IconName::Bell, ui.dim).size(px(28.)))
-            .child(div().text_color(ui.text_muted).child(if filtered {
-                tr("No notifications in this group")
-            } else {
-                tr("No notifications")
-            }))
-            .child(
-                div()
-                    .text_size(px(theme::TEXT_SM))
-                    .text_color(ui.dim)
-                    .child(tr(
-                        "Results of Git operations, errors and messages of Flux will appear here",
-                    )),
-            )
+        if self.filter.is_some() {
+            return ui::empty_state(
+                IconName::Bell,
+                tr("No notifications in this group"),
+                SharedString::default(),
+                ui,
+            );
+        }
+        ui::empty_state(
+            IconName::Bell,
+            tr("No notifications"),
+            tr("Agents' answers, results of Git operations and updates will appear here"),
+            ui,
+        )
     }
 }
 
@@ -705,7 +715,6 @@ impl Focusable for NotificationsPanel {
 impl Render for NotificationsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::ui(cx);
-        self.resizing &= cx.has_active_drag();
         let now = SystemTime::now();
         let entries: Vec<Entry> = self
             .center
@@ -739,7 +748,7 @@ impl Render for NotificationsPanel {
             self.list_in = None;
         }
         let focused = self.focus_handle.contains_focused(window, cx);
-        // Newest first; a removed row keeps its place among the rest.
+        // Group by group; a removed row keeps its place among the rest.
         let mut order: Vec<(NotificationId, Result<&Entry, &Leaving<Removed>>)> = entries
             .iter()
             .map(|entry| (entry.id, Ok(entry)))
@@ -749,56 +758,64 @@ impl Render for NotificationsPanel {
                     .map(|removed| (removed.value.entry.id, Err(removed))),
             )
             .collect();
-        order.sort_by_key(|(id, _)| Reverse(*id));
+        let group_of = |row: &Result<&Entry, &Leaving<Removed>>| match row {
+            Ok(entry) => entry.notification.group.clone(),
+            Err(removed) => removed.value.entry.notification.group.clone(),
+        };
+        sort_by_group(&mut order, |(id, row)| (group_of(row), *id));
+        let mut last_group = None;
         let rows: Vec<AnyElement> = order
             .into_iter()
-            .map(|(_, row)| match row {
-                Ok(entry) => {
-                    let row = self.render_entry(entry, self.look(entry), now, focused, cx);
-                    let value = arrival(entry.at, window);
-                    if value >= 1. {
-                        return row;
+            .map(|(_, row)| {
+                // The title of a group goes with its first row: the list has a child per row.
+                let group = group_of(&row);
+                let heading =
+                    (last_group.as_ref() != Some(&group)).then(|| group_heading(&group, ui));
+                last_group = Some(group);
+                let row = match row {
+                    Ok(entry) => {
+                        let row = self.render_entry(entry, self.look(entry), now, focused, cx);
+                        let value = arrival(entry.at, window);
+                        if value >= 1. {
+                            row
+                        } else {
+                            motion::Appear::slide(0., -ARRIVAL_DROP)
+                                .curve(motion::SMOOTH)
+                                .style(div().child(row), value)
+                                .into_any_element()
+                        }
                     }
-                    motion::Appear::slide(0., -ARRIVAL_DROP)
-                        .curve(motion::SMOOTH)
-                        .style(div().child(row), value)
-                        .into_any_element()
-                }
-                Err(removed) => {
-                    let row = self.render_entry(
-                        &removed.value.entry,
-                        removed.value.look,
-                        now,
-                        focused,
-                        cx,
-                    );
-                    leaving_row(removed, row, close_up, window)
-                }
+                    Err(removed) => {
+                        let row = self.render_entry(
+                            &removed.value.entry,
+                            removed.value.look,
+                            now,
+                            focused,
+                            cx,
+                        );
+                        leaving_row(removed, row, close_up, window)
+                    }
+                };
+                div()
+                    .w_full()
+                    .children(heading)
+                    .child(row)
+                    .into_any_element()
             })
             .collect();
         let list = if rows.is_empty() {
             self.render_empty(cx).into_any_element()
         } else {
-            div()
-                .id("notifications-list")
-                .size_full()
-                .overflow_y_scroll()
-                .track_scroll(&self.scroll)
-                .pt_0p5()
-                .pb_2()
-                .children(rows)
-                .into_any_element()
+            self.render_list(rows, window).into_any_element()
         };
         div()
             .key_context(CONTEXT)
             .track_focus(&self.focus_handle)
             .relative()
-            .flex_none()
-            .w(px(self.width.get()))
-            .h_full()
+            .w_full()
             .flex()
             .flex_col()
-            .font_family(theme::UI_FONT)
+            .font_family(theme::ui_font())
             .text_size(px(theme::TEXT_MD))
             .text_color(ui.foreground)
             .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.move_selection(1, cx)))
@@ -839,22 +856,13 @@ impl Render for NotificationsPanel {
                 this.scroll.set_offset(gpui::point(px(0.), px(0.)));
                 cx.notify();
             }))
-            .on_drag_move(
-                cx.listener(|this, event: &DragMoveEvent<DraggedEdge>, _, cx| {
-                    // The handle sits in the gap to the left of the edge.
-                    let width = f32::from(event.bounds.right() - event.event.position.x)
-                        - ui::resize_handle_center(ui::style(cx));
-                    this.width.set(width);
-                    this.resizing = true;
-                    cx.notify();
-                }),
-            )
             .child(self.render_header(window, cx))
-            .child(ui::divider(ui).mx(px(GAP)))
+            .when(settings::do_not_disturb(cx), |panel| {
+                panel.child(quiet_note(ui))
+            })
             .child(
                 div()
-                    .flex_1()
-                    .min_h_0()
+                    .w_full()
                     .when(list_in < 1., |content| content.opacity(list_in))
                     .on_mouse_down(
                         MouseButton::Left,
@@ -862,11 +870,6 @@ impl Render for NotificationsPanel {
                     )
                     .child(list),
             )
-            .child(resize_handle(
-                self.resizing,
-                ui::resize_handle_center(ui::style(cx)),
-                ui,
-            ))
             .child(ContextMenu::slot(
                 "notifications-menu",
                 self.menu.as_ref().map(|menu| (&menu.menu, menu.position)),
@@ -874,7 +877,68 @@ impl Render for NotificationsPanel {
     }
 }
 
-/// The time of a notification as the journal shows it: "10:42" today, "Yesterday 10:42", else
-/// "2026-10-07 10:42" (local time).
 /// How far a new entry drops into place as it fades in.
 const ARRIVAL_DROP: f32 = 8.;
+
+/// What the window leaves to the title bar, the status bar, the header and the gaps around.
+const CHROME: f32 = 200.;
+
+/// The title over the rows of a group.
+fn group_heading(group: &NotificationGroup, ui: UiColors) -> impl IntoElement + use<> {
+    div()
+        .px(px(ROW_INSET + 8.))
+        .pt_2()
+        .pb_1()
+        .text_size(px(theme::TEXT_XS))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(ui.text_muted)
+        .child(group.title())
+}
+
+/// Do Not Disturb, on or off.
+fn quiet_button(ui: UiColors, cx: &mut Context<NotificationsPanel>) -> impl IntoElement + use<> {
+    let quiet = settings::do_not_disturb(cx);
+
+    ui::toggle_button(
+        "notifications-quiet",
+        if quiet {
+            IconName::VolumeOff
+        } else {
+            IconName::Volume
+        },
+        quiet,
+        ui,
+    )
+    .tooltip(ui::tooltip(
+        if quiet {
+            tr("Turn Off Do Not Disturb")
+        } else {
+            tr("Do Not Disturb")
+        },
+        None,
+    ))
+    .on_click(cx.listener(move |_, _, _, cx| {
+        settings::set_do_not_disturb(!quiet, cx);
+        cx.notify();
+    }))
+}
+
+/// Do Not Disturb is on: why nothing pops up.
+fn quiet_note(ui: UiColors) -> impl IntoElement {
+    div()
+        .mx(px(ROW_INSET + 4.))
+        .mb_1p5()
+        .px(px(9.))
+        .py(px(7.))
+        .flex()
+        .items_center()
+        .gap_2()
+        .rounded(px(RADIUS_SM))
+        .bg(ui.hover)
+        .text_size(px(theme::TEXT_SM))
+        .text_color(ui.text_soft)
+        .child(icon(IconName::VolumeOff, ui.text_muted).size(px(14.)))
+        .child(div().flex_1().min_w_0().child(tr(
+            "Do Not Disturb: notifications gather here, no cards pop up.",
+        )))
+}

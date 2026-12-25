@@ -1,8 +1,8 @@
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use flux_plugin::api::ui::TreeSpec;
-use gpui::UniformListScrollHandle;
+use flux_plugin::api::ui::{Look, TreeSpec};
+use gpui::{ListAlignment, ListOffset, ListState, ScrollStrategy, UniformListScrollHandle, px};
 
 use crate::base::motion::{self, Disclosure};
 use crate::model::view::{
@@ -14,6 +14,9 @@ use crate::model::view::{
 const ARRIVAL_STEP: Duration = Duration::from_millis(16);
 
 const ARRIVAL_CAP: usize = 12;
+
+/// A list of rows of their own heights measures them this far past its edges.
+const LIST_OVERDRAW: f32 = 300.;
 
 impl TreeState {
     pub(in crate::model::view) fn new() -> Self {
@@ -29,10 +32,14 @@ impl TreeState {
             column: 0,
             selected: None,
             scroll: UniformListScrollHandle::new(),
+            list: ListState::new(0, ListAlignment::Top, px(LIST_OVERDRAW)),
+            wrapped: false,
+            headings: false,
             cards: false,
             two_line: false,
             has_tags: false,
             has_actions: false,
+            has_pictures: false,
         }
     }
 
@@ -49,12 +56,19 @@ impl TreeState {
 
     /// The plugin's new rows. A parent must come before its children; a row pointing elsewhere
     /// goes to the top level.
-    pub(in crate::model::view) fn update(&mut self, spec: TreeSpec) {
+    pub(in crate::model::view) fn update(&mut self, spec: TreeSpec, look: Option<Look>) {
+        self.wrapped = look == Some(Look::Wrapped);
+        self.headings = matches!(look, Some(Look::Headings | Look::Wrapped)) && !spec.cards;
+        let top = self.top_row();
         self.cards = spec.cards;
         self.two_line = spec.two_line && !spec.cards;
         self.rows = spec.rows;
         self.has_tags = self.rows.iter().any(|row| !row.tags.is_empty());
         self.has_actions = self.rows.iter().any(|row| !row.actions.is_empty());
+        self.has_pictures = self
+            .rows
+            .iter()
+            .any(|row| row.avatar.is_some() || row.icon.is_some());
         self.children = vec![Vec::new(); self.rows.len()];
         self.roots.clear();
         self.parents = vec![None; self.rows.len()];
@@ -82,9 +96,77 @@ impl TreeState {
             self.selected = None;
         }
         self.recompute();
+        self.keep_top_row(top);
+    }
+
+    /// A top row over its children that is their heading: small letters, always open, not to be
+    /// chosen. One with an icon stays a row — a file over its places.
+    pub(crate) fn is_heading(&self, row: usize) -> bool {
+        self.headings
+            && self.parents[row].is_none()
+            && !self.children[row].is_empty()
+            && self.rows[row].icon.is_none()
+    }
+
+    /// How many rows are under it.
+    pub(crate) fn children_count(&self, row: usize) -> usize {
+        self.children[row].len()
+    }
+
+    /// The drawn row nearest to `index` that can be chosen: farther on in the direction of the
+    /// movement, else back.
+    pub(crate) fn selectable(&self, index: usize, forward: bool) -> Option<usize> {
+        let can = |at: &usize| !self.is_heading(self.visible[*at].row);
+        let index = index.min(self.visible.len().checked_sub(1)?);
+        let on = (index..self.visible.len()).find(can);
+        let back = (0..=index).rev().find(can);
+        match forward {
+            true => on.or(back),
+            false => back.or(on),
+        }
+    }
+
+    /// Scrolls the drawn row at `index` into view.
+    pub(crate) fn reveal(&self, index: usize, strategy: ScrollStrategy) {
+        match self.wrapped {
+            // A heading over the first row comes with it.
+            true if index == 1 && self.is_heading(self.visible[0].row) => {
+                self.list.scroll_to_reveal_item(0);
+                self.list.scroll_to_reveal_item(1);
+            }
+            true => self.list.scroll_to_reveal_item(index),
+            false => self.scroll.scroll_to_item(index, strategy),
+        }
+    }
+
+    /// The row at the list's top and how far it is scrolled: the place to come back to when the
+    /// rows change.
+    fn top_row(&self) -> Option<(String, ListOffset)> {
+        let top = self.list.logical_scroll_top();
+        let row = self.visible.get(top.item_ix)?.row;
+        Some((self.rows[row].key.clone(), top))
+    }
+
+    /// The rows changed: their heights are measured anew, the row that was at the top stays there.
+    fn keep_top_row(&self, top: Option<(String, ListOffset)>) {
+        self.list.reset(self.visible.len());
+        let Some((key, offset)) = top else {
+            return;
+        };
+        let now = self
+            .visible
+            .iter()
+            .position(|visible| self.rows[visible.row].key == key);
+        self.list.scroll_to(ListOffset {
+            item_ix: now.unwrap_or(offset.item_ix),
+            ..offset
+        });
     }
 
     pub(crate) fn is_expanded(&self, row: usize) -> bool {
+        if self.is_heading(row) {
+            return true;
+        }
         self.expanded
             .get(&self.rows[row].key)
             .copied()
@@ -196,7 +278,9 @@ impl TreeState {
     pub(crate) fn toggle(&mut self, row: usize) -> bool {
         let expanded = !self.is_expanded(row);
         self.expanded.insert(self.rows[row].key.clone(), expanded);
+        let top = self.top_row();
         self.recompute();
+        self.keep_top_row(top);
         expanded
     }
 
@@ -236,6 +320,9 @@ impl TreeState {
         let Some(at) = self.visible.iter().position(|v| v.row == parent) else {
             return TreeMove::None;
         };
+        if self.is_heading(parent) {
+            return TreeMove::None;
+        }
         match self.select(at) {
             Some(key) => TreeMove::Selected(at, key),
             None => TreeMove::None,
@@ -246,7 +333,7 @@ impl TreeState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::view::{another_screen, came_in, holds_cards, holds_tree};
+    use crate::model::view::{Styles, another_screen, came_in, holds_cards, holds_tree};
     use flux_plugin::api::ui::{BadgeSpec, Element, ElementKind, Span, Tone, TreeRow, View};
 
     fn row(key: &str, parent: Option<u32>, expanded: bool) -> TreeRow {
@@ -301,6 +388,7 @@ mod tests {
             &mut trees,
             "lane",
             &mut cards,
+            None,
             true,
             &HashMap::new(),
             2,
@@ -322,7 +410,7 @@ mod tests {
     #[test]
     fn rows_under_collapsed_parents_are_hidden() {
         let mut tree = TreeState::new();
-        tree.update(spec());
+        tree.update(spec(), None);
         assert_eq!(keys(&tree), ["a.rs", "a.rs:1", "a.rs:2", "b.rs"]);
         assert_eq!(tree.visible[1].depth, 1);
         assert!(tree.visible[0].has_children && !tree.visible[1].has_children);
@@ -331,24 +419,55 @@ mod tests {
     #[test]
     fn the_users_expansion_wins_over_the_plugins() {
         let mut tree = TreeState::new();
-        tree.update(spec());
+        tree.update(spec(), None);
         assert!(!tree.toggle(0));
         assert!(tree.toggle(3));
         // The plugin sends the same rows again, with its own idea of what is expanded.
-        tree.update(spec());
+        tree.update(spec(), None);
         assert_eq!(keys(&tree), ["a.rs", "b.rs", "b.rs:7"]);
         // A key gone and back is new again: the plugin's choice.
         let mut without_b = spec();
         without_b.rows.truncate(3);
-        tree.update(without_b);
-        tree.update(spec());
+        tree.update(without_b, None);
+        tree.update(spec(), None);
         assert_eq!(keys(&tree), ["a.rs", "b.rs"]);
+    }
+
+    #[test]
+    fn headings_stay_open_and_are_passed_over() {
+        let mut tree = TreeState::new();
+        tree.update(spec(), Some(Look::Wrapped));
+        // Both files have places: their rows are there though the second came collapsed.
+        assert_eq!(keys(&tree), ["a.rs", "a.rs:1", "a.rs:2", "b.rs", "b.rs:7"]);
+        assert!(tree.is_heading(0) && !tree.is_heading(1));
+        assert_eq!(tree.children_count(0), 2);
+        assert_eq!(tree.selectable(0, true), Some(1));
+        assert_eq!(tree.selectable(3, true), Some(4));
+        assert_eq!(tree.selectable(3, false), Some(2));
+        // Nothing over the first row to choose: it stays chosen.
+        assert_eq!(tree.selectable(0, false), Some(1));
+        tree.select(1);
+        assert_eq!(tree.collapse_selected(), TreeMove::None);
+        assert_eq!(tree.list.item_count(), 5);
+
+        // A file with an icon is a row: it closes and can be chosen.
+        let mut files = spec();
+        files.rows[0].icon = Some("file".to_string());
+        files.rows[3].icon = Some("file".to_string());
+        tree.update(files, Some(Look::Wrapped));
+        assert!(!tree.is_heading(0));
+        assert_eq!(keys(&tree), ["a.rs", "a.rs:1", "a.rs:2", "b.rs"]);
+        // Cards have no headings.
+        let mut cards = spec();
+        cards.cards = true;
+        tree.update(cards, Some(Look::Wrapped));
+        assert!(!tree.is_heading(0));
     }
 
     #[test]
     fn keys_move_the_selection_and_expand() {
         let mut tree = TreeState::new();
-        tree.update(spec());
+        tree.update(spec(), None);
         assert_eq!(tree.select(3), Some("b.rs".to_string()));
         assert_eq!(tree.select(3), None);
         assert_eq!(
@@ -374,18 +493,21 @@ mod tests {
     #[test]
     fn a_hidden_selection_goes_to_the_visible_parent() {
         let mut tree = TreeState::new();
-        tree.update(spec());
+        tree.update(spec(), None);
         tree.select(2);
         tree.toggle(0);
         assert_eq!(tree.selected.as_deref(), Some("a.rs"));
         // A selected row the plugin no longer sends is no longer selected.
         tree.select(1);
-        tree.update(TreeSpec {
-            rows: vec![row("c.rs", None, false)],
-            empty_text: None,
-            cards: false,
-            two_line: false,
-        });
+        tree.update(
+            TreeSpec {
+                rows: vec![row("c.rs", None, false)],
+                empty_text: None,
+                cards: false,
+                two_line: false,
+            },
+            None,
+        );
         assert_eq!(tree.selected, None);
     }
 
@@ -420,7 +542,7 @@ mod tests {
     #[test]
     fn arrivals_come_one_after_another_and_leave_with_their_rows() {
         let mut tree = TreeState::new();
-        tree.update(spec());
+        tree.update(spec(), None);
         let now = Instant::now();
         tree.arrive(vec![("a.rs:1".into(), 0.), ("b.rs".into(), -1.)], now);
         assert_eq!(tree.arrivals["a.rs:1"].since, now);
@@ -429,7 +551,7 @@ mod tests {
         // A row the plugin no longer sends no longer arrives.
         let mut without_b = spec();
         without_b.rows.truncate(3);
-        tree.update(without_b);
+        tree.update(without_b, None);
         assert!(!tree.arrivals.contains_key("b.rs"));
     }
 
@@ -466,16 +588,19 @@ mod tests {
     #[test]
     fn bad_parents_go_to_the_top_level() {
         let mut tree = TreeState::new();
-        tree.update(TreeSpec {
-            rows: vec![
-                row("self", Some(0), true),
-                row("later", Some(2), true),
-                row("far", Some(99), true),
-            ],
-            empty_text: None,
-            cards: false,
-            two_line: false,
-        });
+        tree.update(
+            TreeSpec {
+                rows: vec![
+                    row("self", Some(0), true),
+                    row("later", Some(2), true),
+                    row("far", Some(99), true),
+                ],
+                empty_text: None,
+                cards: false,
+                two_line: false,
+            },
+            None,
+        );
         assert_eq!(keys(&tree), ["self", "later", "far"]);
         assert!(tree.visible.iter().all(|v| v.depth == 0));
     }
@@ -502,9 +627,12 @@ mod tests {
             element("inner", ElementKind::Column, vec![3, 0]),
             element("items", tree, vec![]),
         ];
-        assert_eq!(holds_tree(&elements), [true, false, true, true]);
+        assert_eq!(
+            holds_tree(&elements, &Styles::new()),
+            [true, false, true, true]
+        );
         let looped = vec![element("a", ElementKind::Column, vec![0, 5])];
-        assert_eq!(holds_tree(&looped), [false]);
+        assert_eq!(holds_tree(&looped, &Styles::new()), [false]);
     }
 
     #[test]
@@ -529,7 +657,7 @@ mod tests {
             element("done-tree", tree(), vec![]),
         ];
         assert_eq!(
-            holds_tree(&elements),
+            holds_tree(&elements, &Styles::new()),
             [true, false, true, true, false, true, true, true]
         );
         // Lists, not cards: the row doesn't scroll sideways.
@@ -560,12 +688,15 @@ mod tests {
             [true, false, true, true, true, true, true]
         );
         let mut tree = TreeState::new();
-        tree.update(TreeSpec {
-            rows: vec![row("TRACK-1", None, false)],
-            empty_text: None,
-            cards: true,
-            two_line: false,
-        });
+        tree.update(
+            TreeSpec {
+                rows: vec![row("TRACK-1", None, false)],
+                empty_text: None,
+                cards: true,
+                two_line: false,
+            },
+            None,
+        );
         assert_eq!(tree.row_height(), card_height(false, false));
     }
 
@@ -588,22 +719,28 @@ mod tests {
         let mut tagged = row("TRACK-1", None, false);
         tagged.tags = vec![tag];
         let mut plain = row("TRACK-2", None, false);
-        tree.update(TreeSpec {
-            rows: vec![tagged.clone(), plain.clone()],
-            empty_text: None,
-            cards: true,
-            two_line: false,
-        });
+        tree.update(
+            TreeSpec {
+                rows: vec![tagged.clone(), plain.clone()],
+                empty_text: None,
+                cards: true,
+                two_line: false,
+            },
+            None,
+        );
         // One height for the whole column: the plain card keeps the tags' line empty.
         assert_eq!(tree.row_height(), card_height(true, false));
         assert!(card_height(true, false) > card_height(false, false));
         plain.actions = vec![take];
-        tree.update(TreeSpec {
-            rows: vec![tagged, plain],
-            empty_text: None,
-            cards: true,
-            two_line: false,
-        });
+        tree.update(
+            TreeSpec {
+                rows: vec![tagged, plain],
+                empty_text: None,
+                cards: true,
+                two_line: false,
+            },
+            None,
+        );
         assert_eq!(tree.row_height(), card_height(true, true));
         assert!(card_height(true, true) > card_height(true, false));
         // A list's rows keep their height whatever they carry.

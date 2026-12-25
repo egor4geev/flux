@@ -17,4 +17,7 @@ pub enum Chrome {
     /// page scrolls. A tree in it is as tall as its rows; two-line rows are cards with their
     /// buttons always shown (the accounts and their Sign Out).
     Settings,
+    /// A large window over the app (API 0.12, `location = "window"`): the frame (`crate::dialog`)
+    /// has the icon, the title, the view's first toolbar and ×; the view takes the height left.
+    Window,
 }

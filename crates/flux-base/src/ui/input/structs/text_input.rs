@@ -26,6 +26,10 @@ pub struct TextInput {
     pub(in crate::ui::input) borderless: bool,
     /// Large font size: the query in the header of the palette, file search, and go to line.
     pub(in crate::ui::input) large: bool,
+    /// A page's title to edit: semibold letters larger than the rest of the page, no frame.
+    pub(in crate::ui::input) title: bool,
+    /// The field of a dialog, taller than the one of a bar.
+    pub(in crate::ui::input) tall: bool,
     /// A password or a token (a plugin's secret setting): dots instead of the characters, and the
     /// text can't be copied or cut.
     pub(in crate::ui::input) masked: bool,

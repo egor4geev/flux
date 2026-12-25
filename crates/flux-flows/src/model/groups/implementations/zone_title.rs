@@ -1,23 +1,14 @@
-use crate::model::zones::ZONE_TITLE_H;
-
-/// The title strip's text size, colour dot and height at zoom `z`.
-pub(crate) fn zone_title_metrics(z: f32) -> (f32, f32, f32) {
-    (
-        (10.0 * z).clamp(7.0, 14.0),
-        (6.0 * z).clamp(4.0, 9.0),
-        (ZONE_TITLE_H * z).max(16.0),
-    )
+/// The text size and the height of a group's title strip at this zoom.
+pub(crate) fn zone_title_metrics(zoom: f32) -> (f32, f32) {
+    ((12.0 * zoom).clamp(8.0, 15.0), (34.0 * zoom).max(16.0))
 }
 
-/// The screen size a group's title takes in its strip (padding, dot, the uppercase title), so the
-/// canvas can keep two groups' titles apart. The text width is estimated, not measured.
-pub(crate) fn zone_title_size(title: &str, z: f32) -> (f32, f32) {
-    let (font_px, dot_px, strip_h) = zone_title_metrics(z);
-    let text = title.chars().count() as f32 * font_px * 0.7;
-    (
-        14.0 * z + dot_px + (6.0 * z).max(3.0) + text + 10.0 * z,
-        strip_h,
-    )
+/// The room a group's title takes on the screen, so that the canvas keeps two titles apart. The
+/// text's width is estimated, not measured.
+pub(crate) fn zone_title_size(title: &str, zoom: f32) -> (f32, f32) {
+    let (font, height) = zone_title_metrics(zoom);
+    let text = title.chars().count() as f32 * font * 0.6;
+    (28.0 * zoom + text, height)
 }
 
 #[cfg(test)]

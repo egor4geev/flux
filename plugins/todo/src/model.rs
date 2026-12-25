@@ -30,7 +30,7 @@ pub struct Item {
     /// The first match in the real line, columns in characters: opening the item selects it.
     pub start: u32,
     pub end: u32,
-    /// The line from the first match on, as JetBrains IDEs show it: «TODO: handle errors».
+    /// The line from the first match on, «TODO: handle errors».
     pub label: String,
     /// The matches within `label`, columns in characters.
     pub highlights: Vec<(u32, u32)>,
@@ -115,7 +115,7 @@ fn item(line: Line) -> Item {
 }
 
 /// The text without the end of a block comment it closes (`*/`, `-->`) and trailing spaces:
-/// the item is the comment's text, as JetBrains IDEs show it.
+/// the item is the comment's text.
 fn without_comment_end(text: &str) -> &str {
     let text = text.trim_end();
     ["*/", "-->"]
@@ -162,26 +162,35 @@ pub fn item_key(path: &str, item: &Item) -> String {
     format!("i:{path}:{}:{}", item.line, item.start)
 }
 
-/// The label split into plain and highlighted pieces, in order: `(text, highlighted)`.
-pub fn pieces(item: &Item) -> Vec<(String, bool)> {
-    let chars: Vec<char> = item.label.chars().collect();
-    let mut pieces = Vec::new();
-    let mut at = 0usize;
-    for &(start, end) in &item.highlights {
-        let (start, end) = (start as usize, end as usize);
-        if start < at || end > chars.len() {
-            continue;
-        }
-        if start > at {
-            pieces.push((chars[at..start].iter().collect(), false));
-        }
-        pieces.push((chars[start..end].iter().collect(), true));
-        at = end;
+/// A longer match isn't a mark but a text: the row shows it with the rest of the line.
+const MAX_MARK: usize = 16;
+
+/// The item's mark — what the pattern found, "TODO" — and the text after it, without the colon
+/// between them; no mark when the match is as long as a text.
+pub fn marked(item: &Item) -> (Option<String>, String) {
+    let whole = || (None, item.label.clone());
+    let Some(&(0, end)) = item.highlights.first() else {
+        return whole();
+    };
+    let end = end as usize;
+    if end > MAX_MARK {
+        return whole();
     }
-    if at < chars.len() {
-        pieces.push((chars[at..].iter().collect(), false));
-    }
-    pieces
+    let mark: String = item.label.chars().take(end).collect();
+    let text: String = item.label.chars().skip(end).collect();
+    let text = text.trim_start_matches([':', ' ', '\t']);
+    (Some(mark.trim().to_string()), text.to_string())
+}
+
+/// The words the patterns look for: `\bTODO\b` → "TODO"; none when one of them is more than a word.
+pub fn words(patterns: &[String]) -> Option<Vec<String>> {
+    let words: Vec<String> = patterns
+        .iter()
+        .map(|pattern| pattern.replace("\\b", "").trim().to_string())
+        .filter(|word| !word.is_empty())
+        .collect();
+    let plain = |word: &String| word.chars().all(|char| char.is_alphanumeric());
+    (!words.is_empty() && words.iter().all(plain)).then_some(words)
 }
 
 #[cfg(test)]
@@ -224,11 +233,8 @@ mod tests {
         assert_eq!(item.highlights, [(0, 4)]);
         assert_eq!((item.line, item.start, item.end), (11, 18, 22));
         assert_eq!(
-            pieces(item),
-            [
-                ("TODO".to_string(), true),
-                (": handle errors".to_string(), false)
-            ]
+            marked(item),
+            (Some("TODO".to_string()), "handle errors".to_string())
         );
     }
 
@@ -244,12 +250,8 @@ mod tests {
         assert_eq!(item.highlights, [(0, 5), (8, 12)]);
         assert_eq!((item.start, item.end), (105, 110));
         assert_eq!(
-            pieces(&item),
-            [
-                ("FIXME".to_string(), true),
-                (" и ".to_string(), false),
-                ("TODO".to_string(), true)
-            ]
+            marked(&item),
+            (Some("FIXME".to_string()), "и TODO".to_string())
         );
     }
 
@@ -268,6 +270,25 @@ mod tests {
         let item = item(line(0, "  todo!()  ", &[]));
         assert_eq!(item.label, "todo!()");
         assert!(item.highlights.is_empty());
+        assert_eq!(marked(&item), (None, "todo!()".to_string()));
+    }
+
+    #[test]
+    fn a_long_match_is_a_text() {
+        let item = item(line(0, "TODO(anna, before the release): x", &[(0, 30)]));
+        assert_eq!(marked(&item), (None, item.label.clone()));
+    }
+
+    #[test]
+    fn words_of_the_patterns() {
+        let of =
+            |patterns: &[&str]| words(&patterns.iter().map(|p| p.to_string()).collect::<Vec<_>>());
+        assert_eq!(
+            of(&["\\bTODO\\b", " ", "FIXME"]),
+            Some(vec!["TODO".to_string(), "FIXME".to_string()])
+        );
+        assert_eq!(of(&["TODO\\(.*\\)"]), None);
+        assert_eq!(of(&[]), None);
     }
 
     #[test]

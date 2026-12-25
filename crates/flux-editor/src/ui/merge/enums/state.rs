@@ -2,7 +2,7 @@ use gpui::SharedString;
 
 use crate::ui::merge::Panes;
 
-/// What the tab shows.
+/// What the window shows.
 pub(in crate::ui::merge) enum State {
     /// The versions are being read.
     Loading,

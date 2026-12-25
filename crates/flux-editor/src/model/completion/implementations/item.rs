@@ -1,7 +1,7 @@
 use flux_lsp::Lines;
 use flux_lsp::lsp_types::{CompletionItem, CompletionItemTag, CompletionTextEdit};
 
-use crate::model::completion::Item;
+use crate::model::completion::{Item, signature_of};
 
 impl Item {
     pub fn new(lsp: CompletionItem, source: usize, lines: &Lines, resolved: bool) -> Self {
@@ -39,6 +39,24 @@ impl Item {
             .and_then(|text| text.lines().next())
             .filter(|text| !text.is_empty())
             .map(str::to_string)
+    }
+
+    pub fn signature(&self) -> Option<&str> {
+        signature_of(&self.lsp)
+    }
+
+    /// Where the item comes from (the file or module it is imported from), when the server says so
+    /// apart from the signature.
+    pub fn origin(&self) -> Option<&str> {
+        self.lsp
+            .label_details
+            .as_ref()
+            .and_then(|details| details.description.as_deref())
+            .filter(|description| !description.is_empty())
+            .filter(|description| {
+                self.signature()
+                    .is_none_or(|signature| !signature.contains(description))
+            })
     }
 
     pub fn deprecated(&self) -> bool {

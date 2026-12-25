@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use flux_core::Document;
-use gpui::{App, Context, Entity, PathPromptOptions, Subscription, Window, div, prelude::*, px};
+use gpui::{App, Context, Entity, PathPromptOptions, Subscription, Window, prelude::*};
 
 use super::enums::source::Source;
 use super::structs::open_error::OpenError;
@@ -11,7 +11,6 @@ use super::{
 };
 use crate::base::notification_center::NotificationGroup;
 use crate::base::notifications::Notification;
-use crate::base::theme::Theme;
 use crate::editor::Editor;
 use crate::i18n::{tr, trf};
 use crate::media::image_view::{self, ImageSource, ImageView, ImageViewEvent};
@@ -80,21 +79,17 @@ impl Workspace {
 
     /// A file shown as a picture rather than as text: an image file — except an SVG whose text is
     /// open in a tab (the user is editing it; Preview in its bar shows the picture).
-    fn shows_as_image(&self, path: &Path, cx: &App) -> bool {
+    pub(super) fn shows_as_image(&self, path: &Path, cx: &App) -> bool {
         if !image_view::is_image(path) || path.is_dir() {
             return false;
         }
         !(image_view::is_svg(path) && self.text_tab_of(path, cx).is_some())
     }
 
-    /// The editor tab of a file, if one is open.
+    /// The editor of a file, if it has a tab.
     pub(super) fn text_tab_of(&self, path: &Path, cx: &App) -> Option<Entity<Editor>> {
-        let target = canonical(path);
-        self.tabs.iter().find_map(|tab| {
-            let editor = tab.item.editor()?;
-            let path = editor.read(cx).document().path().map(canonical)?;
-            (path == target).then(|| editor.clone())
-        })
+        let index = self.index_of_text(path, cx)?;
+        self.tabs[index].item.editor().cloned()
     }
 
     /// Shows a picture in its tab: the tab it already has comes forward (the same file, the same
@@ -140,8 +135,6 @@ impl Workspace {
                 window,
                 |this, _, event: &ImageViewEvent, window, cx| match event {
                     ImageViewEvent::EditAsText(path) => this.open_text(path.clone(), window, cx),
-                    // Only the popup's pictures send it.
-                    ImageViewEvent::Dismiss => {}
                 },
             ),
             cx.observe(view, |_, _, cx| cx.notify()),
@@ -149,7 +142,7 @@ impl Workspace {
     }
 
     /// An SVG file as text: its editor tab, opened or brought forward.
-    fn open_text(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_text(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         if self.activate_path(&path, window, cx) {
             return;
         }
@@ -178,39 +171,6 @@ impl Workspace {
             .filter(|editor| is_modified(editor, cx))
             .map(|editor| editor.read(cx).document().text().to_string());
         view.update(cx, |view, cx| view.set_text(text, cx));
-    }
-
-    /// The bar over an SVG's text: Text | Preview, as JetBrains IDEs have it.
-    pub(super) fn svg_bar(
-        &self,
-        editor: &Entity<Editor>,
-        cx: &Context<Self>,
-    ) -> Option<impl IntoElement> {
-        let path = editor.read(cx).document().path()?.to_path_buf();
-        if !image_view::is_svg(&path) {
-            return None;
-        }
-        let ui = Theme::ui(cx);
-        Some(
-            div()
-                .flex_none()
-                .h(px(34.))
-                .px_2()
-                .flex()
-                .items_center()
-                .justify_end()
-                .border_b_1()
-                .border_color(ui.divider)
-                .child(image_view::svg_switch(
-                    "svg-editor",
-                    true,
-                    ui,
-                    |_, _, _| {},
-                    cx.listener(move |this, _, window, cx| {
-                        this.open_image(ImageSource::File(path.clone()), true, window, cx)
-                    }),
-                )),
-        )
     }
 
     /// The active tab is a Claude chat: what Claude opens shouldn't cover it (part 10.2).
@@ -281,18 +241,17 @@ impl Workspace {
         subscriptions: Vec<Subscription>,
         cx: &mut Context<Self>,
     ) {
-        let index = if self.tabs.is_empty() {
-            0
-        } else {
-            (self.active + 1).min(self.tabs.len())
-        };
+        let (index, area) = self.opening_place(&item);
         self.tabs.insert(
             index,
             Tab {
                 item,
+                area,
+                pinned: false,
                 _subscriptions: subscriptions,
             },
         );
+        self.pins_first(None);
         cx.notify();
     }
 
@@ -335,7 +294,7 @@ impl Workspace {
     }
 
     /// Selects a location in the active editor.
-    fn select_location(&mut self, location: &Location, cx: &mut Context<Self>) {
+    pub(super) fn select_location(&mut self, location: &Location, cx: &mut Context<Self>) {
         if let Some(editor) = self.active_editor() {
             editor.update(cx, |editor, cx| {
                 let start = editor.position(location.line, location.start);
@@ -382,21 +341,35 @@ impl Workspace {
         .detach();
     }
 
-    /// If the file is already open (compared by canonical paths), activates its tab.
-    fn activate_path(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let target = canonical(path);
-        let found = self.tabs.iter().position(|tab| {
-            tab.item.editor().is_some_and(|editor| {
-                let document = editor.read(cx).document();
-                document
-                    .path()
-                    .is_some_and(|path| canonical(path) == target)
+    /// The tab of a file, if it is open: its text or, without it, its picture.
+    pub(super) fn index_of_path(&self, path: &Path, cx: &App) -> Option<usize> {
+        self.index_of_text(path, cx).or_else(|| {
+            let target = canonical(path);
+            self.tabs.iter().position(|tab| {
+                let picture = tab.item.image().and_then(|view| view.read(cx).path());
+                picture == Some(target.as_path())
             })
-        });
-        if let Some(index) = found {
+        })
+    }
+
+    /// The tab of a file's text, if it is open (compared by canonical paths).
+    fn index_of_text(&self, path: &Path, cx: &App) -> Option<usize> {
+        let target = canonical(path);
+        self.tabs.iter().position(|tab| {
+            let editor = tab.item.editor();
+            let path = editor.and_then(|editor| editor.read(cx).document().path());
+            path.is_some_and(|path| canonical(path) == target)
+        })
+    }
+
+    /// If the file's text is already open, activates its tab, whatever area it is in. An SVG's picture
+    /// doesn't count: its text is wanted.
+    fn activate_path(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if let Some(index) = self.index_of_text(path, cx) {
             self.activate(index, window, cx);
             return true;
         }
+        let target = canonical(path);
         // The working copy of a diff, opened without a tab: it gets its own tab, the same editor.
         let owned = self.tabs.iter().find_map(|tab| {
             let view = tab.item.diff()?;
@@ -412,7 +385,7 @@ impl Workspace {
         false
     }
 
-    fn finish_open(
+    pub(super) fn finish_open(
         &mut self,
         results: Vec<Result<Document, OpenError>>,
         source: Source,
@@ -463,11 +436,16 @@ impl Workspace {
         }
     }
 
-    /// The picture tabs of the window (the memory report).
-    pub(crate) fn image_views(&self) -> Vec<Entity<ImageView>> {
-        self.tabs
+    /// The pictures in the window's tabs, those of the diffs too.
+    pub(crate) fn image_views(&self, cx: &App) -> Vec<Entity<ImageView>> {
+        let mut views: Vec<_> = self
+            .tabs
             .iter()
             .filter_map(|tab| tab.item.image().cloned())
-            .collect()
+            .collect();
+        for diff in self.tabs.iter().filter_map(|tab| tab.item.diff()) {
+            views.extend(diff.read(cx).image_views().cloned());
+        }
+        views
     }
 }

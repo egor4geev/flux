@@ -8,6 +8,7 @@ pub(in crate::welcome::ui::languages) const EVERYWHERE: &[&str] = &["flux.markdo
 const TOOLCHAINS: &[(&str, &[&str])] = &[
     ("flux.rust", &["cargo", "rustc", "rustup"]),
     ("flux.go", &["go"]),
+    ("flux.cpp", &["cmake", "ninja", "meson"]),
     (
         "flux.python",
         &["python3", "python", "uv", "poetry", "pyenv"],
@@ -171,6 +172,12 @@ mod tests {
             assert!(chosen.contains(id), "{id} isn't chosen");
         }
         assert!(!chosen.contains("flux.go"));
+        assert!(!chosen.contains("flux.cpp"));
+        // CMake / Ninja / Meson select C · C++; Apple's clang alone does not.
+        program("clang", true);
+        assert!(!found_on_this_mac(std::slice::from_ref(&bin), is_program).contains("flux.cpp"));
+        program("cmake", true);
+        assert!(found_on_this_mac(std::slice::from_ref(&bin), is_program).contains("flux.cpp"));
         std::fs::remove_dir_all(&root).ok();
     }
 

@@ -82,7 +82,7 @@ pub fn prepaint(
                 left + em
             };
             underline(
-                layout.row_top(layout.first_row + index),
+                layout.row_top(row.row),
                 layout.origin.x + left,
                 layout.origin.x + right.max(left + px(2.)),
             );

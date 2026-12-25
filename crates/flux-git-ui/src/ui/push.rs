@@ -17,10 +17,12 @@ mod structs {
 }
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
+    mod commit_files;
     pub(super) mod push_dialog;
     pub(super) mod push_elements;
     pub(super) mod push_keys;
     pub(super) mod push_repo;
+    pub(super) mod push_view;
     pub(super) mod pushing;
 }
 

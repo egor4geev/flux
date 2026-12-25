@@ -275,7 +275,7 @@ impl AgentSession {
             launch: Default::default(),
             turn_read_foreign_text: false,
             turn_initiator: TurnInitiator::User,
-            turn_interrupted: false,
+            interrupted_by: None,
             pending_parent_reply: false,
             model,
             options,
@@ -851,7 +851,7 @@ impl AgentSession {
             .title
             .clone()
             .map(SharedString::from)
-            .unwrap_or_else(|| tr("New Session").into())
+            .unwrap_or_else(|| tr("New chat").into())
     }
 
     pub fn session_id(&self) -> Option<&str> {

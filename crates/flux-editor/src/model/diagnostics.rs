@@ -35,8 +35,10 @@ mod implementations {
 pub use enums::severity::Severity;
 pub use implementations::plugin_owners::is_plugin_owner;
 pub use implementations::plugin_owners::plugin_owner;
+pub use implementations::problem::document_problems;
 pub use implementations::problem_keys::NextProblem;
 pub use implementations::problem_keys::PreviousProblem;
+pub use implementations::problem_keys::ToggleProblems;
 pub use implementations::problem_keys::actions;
 pub use implementations::problem_keys::init;
 pub use implementations::problem_status::status_item;

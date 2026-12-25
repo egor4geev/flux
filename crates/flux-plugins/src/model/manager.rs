@@ -3,6 +3,7 @@
 /// The enums, one per file.
 mod enums {
     pub(super) mod page;
+    pub(super) mod place;
     pub(super) mod tab;
 }
 mod structs {
@@ -17,6 +18,7 @@ mod implementations {
     pub(super) mod log;
     mod page;
     pub(super) mod permissions;
+    pub(super) mod place;
     mod plugin_report;
     mod shown;
     pub(super) mod status;
@@ -24,6 +26,7 @@ mod implementations {
 }
 
 pub use enums::page::Page;
+pub(crate) use enums::place::Place;
 pub(crate) use enums::tab::Tab;
 pub(crate) use implementations::contributions::{
     icon_theme_names, install_label, language_label, theme_names,
@@ -39,6 +42,8 @@ pub(crate) use implementations::log::clock;
 #[cfg(test)]
 use implementations::permissions::permission_lines;
 pub(crate) use implementations::permissions::{manifest_lines, translated};
+pub use implementations::place::manager_params;
+pub(crate) use implementations::place::{CHECK_UPDATES, MENU, extras, place_of};
 pub(crate) use implementations::status::unavailable_reason;
 pub(crate) use structs::contribution_names::ContributionNames;
 use structs::permission_line::PermissionLine;

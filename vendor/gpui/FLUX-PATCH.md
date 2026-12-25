@@ -54,6 +54,8 @@ workspace's `Cargo.toml`. Every change is marked in the code with a `Flux patch`
   offscreen (`PlatformWindow::render_to_image`, default `None`; mac: `MetalRenderer::render_to_image`
   into a texture of the drawable's size, read back as RGBA with premultiplied alpha). For that
   `draw_primitives` and `new_command_encoder` take the target texture instead of the drawable.
+  `Window::headless_activate` makes a window the active one, or not, as the platform's callback
+  does: a headless window never becomes key, and without it nothing heard that the focus had left.
 
 - **Quitting from the Dock and at the end of the session** (part 10.5, `crates/flux-app/src/workspace.rs`):
   gpui 0.2.2's app delegate had no `applicationShouldTerminate:`, so Quit in the Dock or its menu,
@@ -129,7 +131,8 @@ workspace's `Cargo.toml`. Every change is marked in the code with a `Flux patch`
     (`src/elements/div.rs`; `None`, the default — stock behaviour). A tooltip asked for while
     another one shows, or less than `handoff` after one went because the mouse left its element,
     shows without the 500 ms delay (`handle_tooltip_mouse_move`, `Window::tooltip_warm`); not
-    after a click or the wheel hid one (`tooltip_dismissed`). The builder sees
+    after a click or the wheel hid one (`tooltip_dismissed`). A press cancels one still on its
+    way (2026-12-23), so it never covers the menu the press opens. The builder sees
     `Window::tooltip_handoff()` — Flux's tooltip then only fades in. `src/window.rs`: the tooltip
     drawn last frame is kept (`shown_tooltip`); once it is gone it fades out for `exit` where it
     was, inert (`prepaint_leaving_tooltip`, painted with its opacity); a new tooltip, a prompt or
@@ -446,6 +449,32 @@ workspace's `Cargo.toml`. Every change is marked in the code with a `Flux patch`
   shader of the renderer and the emoji rasterizer as at run time; Flux's Windows CI calls it in the
   test `the_windows_shaders_compile` (`crates/flux-app/src/main.rs`). It guards the path atlas for
   Windows («Path textures cover the paths»), which is written there blind.
+- **The app's own appearance** (2026-12-23, release 0.10.0, `src/window.rs`): Flux sets the
+  appearance of the app (light or dark) with its theme, while the app is being updated, and AppKit
+  tells every window at once. The window's update failed then ("RefCell already borrowed" in the
+  log) and it kept the old appearance; it hears of the change right after now.
+- **Decorations of aligned text** (2026-12-24, release 0.10.0, `src/text_system/line.rs`): in centered
+  or right-aligned text a background, an underline or a strikethrough that ran up to the end ended
+  where the text of a left-aligned line would, and after a wrap it began at the block's left edge
+  (seen as search matches beside the words in a table's aligned columns). Both ends now come from
+  `aligned_origin_x`, like the glyphs.
+- **Focused bounds** (2026-12-24, release 0.10.0, `crates/flux-base/src/ui/params/implementations/keys.rs`):
+  `Window::focused_bounds()` tells where the focused element was drawn, also out of sight: Tab in the
+  settings leads to a control below the page's edge, and the page scrolls to it.
+- **No-break spaces** (2026-12-24, release 0.10.0, `src/text_system/line_wrapper.rs`): the wrapper
+  took U+00A0, U+2007, U+202F and U+2060 for places to break a line at. They are parts of a word
+  now, so “14 px” joined by one stays together, and the padding inside a pill of the Markdown
+  preview (`crates/flux-editor/src/model/markdown_preview/implementations/pills.rs`) never leaves
+  the words it surrounds.
+- **Quick clicks on links** (2026-12-24, release 0.10.0, `src/elements/text.rs`): `InteractiveText`
+  started to listen for the release of the button only in the frame after the press. A tap on a
+  trackpad can press and release within one frame: the click was lost, and the next one counted from
+  the lost one's place. It listens for both at once now; a release outside the text forgets the press.
+- **Texts of several lines** (2026-12-25, release 0.10.0, `src/elements/text.rs`): `line_clamp` with
+  `text_ellipsis` cut the text to the clamp's lines times the width, counted without the breaks
+  between words: the last line went on past the edge without its “…”. The text is cut now where the
+  last line in sight ends — whole words, then “…” — as `line-clamp` of CSS (`TextSource::clamp`).
+  Test: `a_text_of_several_lines_ends_with_the_suffix_on_the_last_one`.
 
 ## Moving to a newer gpui
 
@@ -480,4 +509,4 @@ workspace's `Cargo.toml`. Every change is marked in the code with a `Flux patch`
    connectors, an agent composer's context ring and an Automations canvas's edges with their
    gradients, also after resizing the window and scrolling them to its edges. Claude's question
    card with a long question that wraps shows its options across the card, with labels and
-   descriptions readable.
+   descriptions readable. A quick tap on a link in a chat and in the Markdown preview opens it.

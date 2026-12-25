@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use flux_agent::UserInput;
 use gpui::prelude::*;
-use gpui::{App, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, Window, div, px};
+use gpui::{App, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, Window, div};
 
 use crate::agent_view;
 use crate::api::AgentChatEvent;
@@ -13,13 +13,11 @@ use crate::search::{self, SearchSlide};
 use crate::session::{AgentSession, SessionEvent};
 use crate::transcript::{self, TranscriptState};
 use crate::ui::chat::{
-    AgentChat, TICK, draft_screen, next_tick, render_no_agents, without_entries,
+    AgentChat, TICK, frame, next_tick, over_scenery, render_loading, scenery, without_entries,
 };
 use flux_base::DraggedEntry;
-use flux_base::components::{self as ui, RADIUS_MD, RADIUS_SM};
-use flux_base::i18n::{tr, trf};
-use flux_base::region_guard::{self, Refusal, Verdict};
-use flux_base::theme::{self, Theme, UiColors};
+use flux_base::region_guard::{self, Refusal};
+use flux_base::theme::Theme;
 use flux_editor::DraggedEditorTab;
 
 impl EventEmitter<AgentChatEvent> for AgentChat {}
@@ -27,39 +25,43 @@ impl EventEmitter<AgentChatEvent> for AgentChat {}
 impl AgentChat {
     pub fn new(session: Entity<AgentSession>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let composer = cx.new(|cx| Composer::new(session.clone(), window, cx));
-        let subscriptions = vec![cx.subscribe_in(
-            &session,
-            window,
-            |this: &mut Self, session, event: &SessionEvent, window, cx| {
-                this.invalidate_transcripts();
-                this.update_ticker(cx);
-                this.watch_sight(cx);
-                let agent_id = session.read(cx).agent_id().clone();
-                follow_block(
-                    &mut this.region_refusal,
-                    &region_guard::verdict_for(agent_id.as_str(), cx),
-                );
-                match event {
-                    // A question takes the keyboard, unless the user is typing a message. Not
-                    // in a subagent's view: the questions aren't drawn there.
-                    SessionEvent::PendingAdded(_)
-                        if this.agents.is_empty() && this.composer.read(cx).is_empty(cx) =>
-                    {
-                        cards::take_focus(&mut this.cards, session.read(cx).model(), window)
+        let replies = cx.subscribe_in(&composer, window, Self::on_composer_event);
+        let subscriptions = vec![
+            replies,
+            cx.subscribe_in(
+                &session,
+                window,
+                |this: &mut Self, session, event: &SessionEvent, window, cx| {
+                    this.invalidate_transcripts();
+                    this.update_ticker(cx);
+                    this.watch_sight(cx);
+                    let agent_id = session.read(cx).agent_id().clone();
+                    follow_block(
+                        &mut this.region_refusal,
+                        &region_guard::verdict_for(agent_id.as_str(), cx),
+                    );
+                    match event {
+                        // A question takes the keyboard, unless the user is typing a message. Not
+                        // in a subagent's view: the questions aren't drawn there.
+                        SessionEvent::PendingAdded(_)
+                            if this.agents.is_empty() && this.composer.read(cx).is_empty(cx) =>
+                        {
+                            cards::take_focus(&mut this.cards, session.read(cx).model(), window)
+                        }
+                        // The last one answered: back to the message field.
+                        SessionEvent::PendingRemoved(_)
+                            if session.read(cx).model().pending.is_empty()
+                                && cards::has_focus(&this.cards, window) =>
+                        {
+                            this.focus_composer(window, cx)
+                        }
+                        SessionEvent::Unsent(inputs) => this.put_back(inputs, cx),
+                        _ => {}
                     }
-                    // The last one answered: back to the message field.
-                    SessionEvent::PendingRemoved(_)
-                        if session.read(cx).model().pending.is_empty()
-                            && cards::has_focus(&this.cards, window) =>
-                    {
-                        this.focus_composer(window, cx)
-                    }
-                    SessionEvent::Unsent(inputs) => this.put_back(inputs, cx),
-                    _ => {}
-                }
-                cx.notify();
-            },
-        )];
+                    cx.notify();
+                },
+            ),
+        ];
         // The chat's tab is a cached view: the notes of the conversation follow the country check
         // by themselves (part «Флаг страны»).
         let mut subscriptions = subscriptions;
@@ -203,6 +205,13 @@ impl AgentChat {
             .update(cx, |composer, cx| composer.insert(text, window, cx));
     }
 
+    /// A plugin's text for the message (API 0.12): at the end of the field, a blank line after what
+    /// is typed.
+    pub fn add_to_draft(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.composer
+            .update(cx, |composer, cx| composer.add_to_draft(text, window, cx));
+    }
+
     /// Messages the country check sent back: into the field in sight (a subagent's own, when its
     /// view is open), each as its field remembers it was written.
     fn put_back(&mut self, inputs: &[UserInput], cx: &mut Context<Self>) {
@@ -239,225 +248,20 @@ impl AgentChat {
         self.focus_composer(window, cx);
     }
 
-    /// Pre-start draft screen ("Choose an agent before starting", mockup `01b`). It offers only
-    /// the connected agents (the author's call, 2026-12-03): none — to connect one; only the
-    /// draft's own — no choice to make.
-    fn render_draft(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let ui = Theme::ui(cx);
-        let session = self.session.read(cx);
-        let current_id = session.agent_id().as_str().to_string();
-        let caps = *session.capabilities();
-        let default_id = flux_base::agent_registry::default_factory(cx)
-            .descriptor()
-            .id
-            .as_str()
-            .to_string();
-        let factories = crate::connected_factories(cx);
-        if factories.is_empty() {
-            return render_no_agents(ui);
-        }
-        let alone =
-            matches!(factories.as_slice(), [only] if only.descriptor().id.as_str() == current_id);
-
-        let mut switcher = div()
-            .p(px(4.))
-            .rounded(px(ui::RADIUS_LG))
-            .bg(ui.input_background)
-            .border_1()
-            .border_color(ui.island_border)
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .justify_center()
-            .gap(px(4.));
-
-        for factory in &factories {
-            let desc = factory.descriptor().clone();
-            let id = desc.id.as_str().to_string();
-            let selected = id == current_id;
-            let is_default = id == default_id;
-            let five_h = crate::limits_for(&id, cx)
-                .and_then(|l| l.five_hour)
-                .map(|w| format!("{} {}%", tr("5h"), crate::percent(w.utilization)));
-            let id_for_click = id.clone();
-            switcher = switcher.child(
-                div()
-                    .id(gpui::SharedString::from(format!("draft-agent-{id}")))
-                    .h(px(34.))
-                    .px(px(12.))
-                    .rounded(px(RADIUS_MD))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .when(selected, |btn| {
-                        btn.bg(ui.accent_soft)
-                            .border_1()
-                            .border_color(UiColors::tint(ui.accent, 0.45))
-                            .text_color(ui.foreground)
-                            .font_weight(gpui::FontWeight::MEDIUM)
-                    })
-                    // The draft's own agent isn't switched to again: that would reset its choices.
-                    .when(!selected, |btn| {
-                        btn.border_1()
-                            .border_color(gpui::transparent_black())
-                            .text_color(ui.text_muted)
-                            .cursor_pointer()
-                            .hover(move |s| s.bg(ui.hover))
-                            .on_click(cx.listener(move |this, _: &gpui::ClickEvent, window, cx| {
-                                cx.emit(AgentChatEvent::SwitchAgent(id_for_click.clone()));
-                                this.focus_composer(window, cx);
-                            }))
-                    })
-                    .child(flux_base::icons::agent_brand_icon(&desc, 14., ui))
-                    .child(desc.name.clone())
-                    .when(is_default, |btn| {
-                        btn.child(
-                            div()
-                                .px(px(6.))
-                                .py(px(1.))
-                                .rounded(px(RADIUS_SM))
-                                .bg(UiColors::tint(ui.accent, 0.2))
-                                .text_size(px(theme::TEXT_XS))
-                                .text_color(ui.accent_text)
-                                .child(tr("Default")),
-                        )
-                    })
-                    .children(five_h.map(|text| {
-                        div()
-                            .px(px(6.))
-                            .py(px(1.))
-                            .rounded(px(RADIUS_SM))
-                            .bg(UiColors::tint(ui.foreground, 0.06))
-                            .text_size(px(theme::TEXT_XS))
-                            .text_color(ui.dim)
-                            .child(text)
-                    })),
-            );
-        }
-
-        // Capability & region status chips for the currently chosen agent.
-        let chip = |text: String, bg: gpui::Hsla, border: gpui::Hsla, fg: gpui::Hsla| {
-            div()
-                .px(px(9.))
-                .py(px(4.))
-                .rounded(px(RADIUS_SM))
-                .bg(bg)
-                .border_1()
-                .border_color(border)
-                .text_size(px(theme::TEXT_XS))
-                .text_color(fg)
-                .child(text)
-        };
-        let neutral_bg = UiColors::tint(ui.foreground, 0.05);
-        let mut info_chips: Vec<gpui::AnyElement> = Vec::new();
-        if flux_base::settings::agents(cx).flux_tools && caps.mcp_tools {
-            info_chips.push(
-                chip(
-                    tr("Flux tools").to_string(),
-                    neutral_bg,
-                    ui.island_border,
-                    ui.text_muted,
-                )
-                .into_any_element(),
-            );
-        }
-        if caps.images || caps.context_usage {
-            info_chips.push(
-                chip(
-                    tr("Images & context").to_string(),
-                    neutral_bg,
-                    ui.island_border,
-                    ui.text_muted,
-                )
-                .into_any_element(),
-            );
-        }
-        let verdict = region_guard::verdict_for(&current_id, cx);
-        match &verdict {
-            Verdict::Allowed(check) => {
-                info_chips.push(
-                    chip(
-                        trf("Region {0} ✓", &[&check.location.country]),
-                        UiColors::tint(ui.success, 0.14),
-                        UiColors::tint(ui.success, 0.3),
-                        ui.success,
-                    )
-                    .into_any_element(),
+    /// Says how long the chat took from the first frame to its conversation.
+    #[cfg(feature = "scenario")]
+    fn note_loading(&mut self, loading: bool) {
+        match (loading, self.loading_since) {
+            (true, None) => self.loading_since = Some(std::time::Instant::now()),
+            (false, Some(since)) => {
+                self.loading_since = None;
+                eprintln!(
+                    "flux: scenario: chat shown → drawn in {} ms",
+                    since.elapsed().as_millis()
                 );
             }
-            Verdict::Blocked(check) => {
-                info_chips.push(
-                    chip(
-                        trf("Region {0} — blocked", &[&check.location.country]),
-                        UiColors::tint(ui.error, 0.16),
-                        UiColors::tint(ui.error, 0.34),
-                        ui.error,
-                    )
-                    .into_any_element(),
-                );
-            }
-            Verdict::Unknown(_) => {
-                info_chips.push(
-                    chip(
-                        tr("Region unknown").to_string(),
-                        UiColors::tint(ui.error, 0.16),
-                        UiColors::tint(ui.error, 0.34),
-                        ui.error,
-                    )
-                    .into_any_element(),
-                );
-            }
-            Verdict::Checking | Verdict::Off => {}
+            _ => {}
         }
-
-        draft_screen(
-            div()
-                .child(
-                    div()
-                        .text_size(px(theme::TEXT_XS))
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(ui.dim)
-                        .child(tr("NEW SESSION · DRAFT")),
-                )
-                .child(
-                    div()
-                        .text_size(px(theme::TEXT_XL))
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(ui.foreground)
-                        .text_center()
-                        .child(if alone {
-                        trf("Write to {0} to start", &[&session.descriptor().name])
-                    } else {
-                        tr("Choose an agent before starting").to_string()
-                    }),
-            )
-            .child(
-                div()
-                    .max_w(px(460.))
-                    .text_size(px(theme::TEXT_SM))
-                    .text_color(ui.text_muted)
-                    .text_center()
-                    .line_height(px(20.))
-                    .child(if alone {
-                        tr("The process and history entry appear only on your first message.")
-                    } else {
-                        tr(
-                            "The process and history entry appear only on your first message — you can switch agents freely here.",
-                        )
-                    }),
-            )
-            .child(div().mt_2().child(switcher))
-            .child(
-                div()
-                    .mt_1()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_center()
-                    .gap_1p5()
-                    .children(info_chips),
-            ),
-        )
     }
 
     pub fn contains_focus(&self, window: &Window, cx: &App) -> bool {
@@ -520,42 +324,24 @@ impl Render for AgentChat {
             session.is_loading() && session.model().entries.is_empty()
         };
         #[cfg(feature = "scenario")]
-        match (loading, self.loading_since) {
-            (true, None) => self.loading_since = Some(std::time::Instant::now()),
-            (false, Some(since)) => {
-                self.loading_since = None;
-                eprintln!(
-                    "flux: scenario: chat shown → drawn in {} ms",
-                    since.elapsed().as_millis()
-                );
-            }
-            _ => {}
-        }
+        self.note_loading(loading);
+        self.sync_reply(cx);
         self.refresh_search(cx);
         let session = self.session.clone();
         transcript::sync(self.shown_transcript_mut(), &session, cx);
         let is_draft = session.read(cx).is_draft();
+        let in_agent = !self.agents.is_empty();
         let transcript = if loading {
-            div()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_size(px(theme::TEXT_SM))
-                .text_color(ui.dim)
-                .child(tr("Loading…"))
-                .into_any_element()
-        } else if is_draft && self.agents.is_empty() {
-            self.render_draft(cx)
+            render_loading(ui)
+        } else if is_draft && !in_agent {
+            self.render_greeting(cx)
         } else {
             transcript::render(self, window, cx)
         };
+        let scenery = scenery(is_draft && !in_agent, window, cx);
         let search_bar = search::render_bar(self, window, cx);
-        // A subagent in sight: its bar on top, its line at the bottom, no cards, its own field.
+        // A subagent in sight: its card on top, no cards of the session, its own field.
         let agent_header = self.render_header(cx);
-        let agent_footer = agent_view::render_footer(self, cx);
-        let in_agent = !self.agents.is_empty();
         let field = if self.view_only {
             None
         } else if in_agent {
@@ -573,15 +359,14 @@ impl Render for AgentChat {
         // in the message (the field takes the Finder's itself, pictures as pictures).
         let drop_style = move |style: gpui::StyleRefinement| style.bg(ui.drop_target);
         let root = crate::turns::scenario_actions(div(), cx)
-            .key_context(if in_agent {
+            .key_context(if in_agent || session.read(cx).is_subagent() {
                 "ClaudeChat ClaudeAgentView"
             } else {
                 "ClaudeChat"
             })
             .track_focus(&self.focus_handle)
+            .relative()
             .size_full()
-            .flex()
-            .flex_col()
             .text_color(ui.foreground)
             .drag_over::<DraggedEntry>(move |style, _, _, _| drop_style(style))
             .drag_over::<DraggedEditorTab>(move |style, _, _, _| drop_style(style))
@@ -614,23 +399,17 @@ impl Render for AgentChat {
             .on_action(cx.listener(|_, action: &ChooseAgent, _, cx| {
                 cx.emit(AgentChatEvent::SwitchAgent(action.agent_id.to_string()));
             }));
-        let root = crate::ui::selection::actions(root, cx);
-        search::actions(root, cx)
+        let root = transcript::typing_actions(crate::ui::selection::actions(root, cx), cx);
+        let content = frame()
             .children(agent_header)
             .children(search_bar)
-            .child(transcript)
-            // The cards and the field keep to the conversation's column (centered, at most
-            // `COLUMN_MAX_WIDTH` wide in an editor tab); the field's own inset is 10 px.
+            .child(over_scenery(scenery, transcript))
+            // The cards and the field keep to the conversation's column; the field's own inset
+            // is 10 px.
             .children(cards.map(|cards| transcript::column(cards).flex_none()))
-            .children(agent_footer)
             .children(field.map(|field| {
-                div().flex_none().w_full().flex().justify_center().child(
-                    div()
-                        .w_full()
-                        .max_w(px(transcript::COLUMN_MAX_WIDTH))
-                        .px(px(transcript::COLUMN_INSET - 10.))
-                        .child(field),
-                )
-            }))
+                transcript::column_inset(field, transcript::COLUMN_INSET - 10.).flex_none()
+            }));
+        search::actions(root, cx).child(content)
     }
 }

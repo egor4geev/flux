@@ -30,11 +30,14 @@ impl MarkdownState {
             glide: None,
             switched: None,
             pictures: Rc::new(RefCell::new(HashMap::new())),
+            tables: Rc::default(),
+            segments: Rc::default(),
         }
     }
 
     /// Takes a newly parsed document: only the blocks that differ are measured again.
     pub(in crate::ui::markdown_preview) fn replace(&mut self, doc: Doc) {
+        self.tables.borrow_mut().clear();
         let old = &self.doc.blocks;
         let new = &doc.blocks;
         let same = |a: &DocBlock, b: &DocBlock| a.kind == b.kind && a.centered == b.centered;

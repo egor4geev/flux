@@ -68,7 +68,9 @@ impl Workspace {
     /// (`@src/main.rs#L10-20`): the current chat, else the last one, else one in a tab; without
     /// any, a new session takes it once it starts.
     pub(super) fn add_selection_to_claude(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(editor) = self.active_editor() else {
+        // From a chat's tab: the editor the user came from.
+        let last = || self.claude_last_editor.as_ref()?.upgrade();
+        let Some(editor) = self.active_editor().or_else(last) else {
             return;
         };
         let Some(context) = self.editor_context_of(&editor, cx) else {

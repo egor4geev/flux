@@ -22,6 +22,6 @@ mod implementations {
 
 pub use enums::template_kind::TemplateKind;
 pub(crate) use implementations::creation::{
-    create_blank_flow, create_template_flow, default_candidates, unique_flow_id,
+    copy_flow, create_blank_flow, create_template_flow, default_candidates, unique_flow_id,
 };
 pub(crate) use implementations::events::{synthetic_event_for_flow, trigger_choices_for_plugin};

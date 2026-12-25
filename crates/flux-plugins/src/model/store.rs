@@ -49,6 +49,7 @@ mod implementations {
     mod plugin_state;
     pub(super) mod plugin_store;
     mod plugins_changed;
+    mod published_problems;
     pub(super) mod registration;
     mod tool_window;
 }

@@ -23,6 +23,7 @@ mod implementations {
     pub(super) mod branch_row;
     pub(super) mod branch_submenu;
     pub(super) mod branch_tree;
+    pub(super) mod dir;
     pub(super) mod node_key;
     pub(super) mod row;
     pub(super) mod section;

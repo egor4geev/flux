@@ -2,7 +2,9 @@
 
 use serde_json::{Value, json};
 
-use crate::model::settings::{AgentsSettings, EditorSettings, Settings, restore_unknown};
+use crate::model::settings::{
+    AgentsSettings, EditorSettings, PanelsSettings, Settings, ToolZone, restore_unknown,
+};
 
 fn editor_json(editor: &EditorSettings) -> Value {
     json!({
@@ -10,7 +12,35 @@ fn editor_json(editor: &EditorSettings) -> Value {
         "soft_wrap_indent": editor.soft_wrap_indent,
         "soft_wrap_extra_indent": editor.soft_wrap_extra_indent,
         "soft_wrap_signs_current_line_only": editor.soft_wrap_signs_current_line_only,
+        "close_brackets_and_quotes": editor.close_brackets_and_quotes,
     })
+}
+
+fn panels_json(panels: &PanelsSettings) -> Value {
+    let zones: serde_json::Map<String, Value> = ToolZone::ALL
+        .into_iter()
+        .map(|zone| (zone.key().to_string(), Value::from(panels.tools.zone(zone))))
+        .collect();
+    json!({
+        "first": panels.first.key(),
+        "console": panels.console,
+        "title_button": panels.title_button,
+        "strips": panels.strips,
+        "status_bar": panels.status_bar,
+        "breadcrumbs": panels.breadcrumbs,
+        "tools": zones,
+        "status": panels.status,
+    })
+}
+
+/// A size as it was typed: 12.5, not the f32's own digits.
+fn size_json(size: f32) -> Value {
+    let size = (f64::from(size) * 100.).round() / 100.;
+    if size.fract() == 0. {
+        Value::from(size as i64)
+    } else {
+        Value::from(size)
+    }
 }
 
 fn proxy_json(proxy: &flux_agent::ProxyConfig) -> Value {
@@ -45,6 +75,11 @@ fn agents_json(agents: &AgentsSettings) -> Value {
         "system_notifications".into(),
         Value::from(agents.system_notifications),
     );
+    map.insert("typing".into(), Value::from(agents.typing));
+    map.insert(
+        "typing_speed".into(),
+        Value::from(f64::from(agents.typing_speed.factor())),
+    );
     for (id, cfg) in &agents.overrides {
         map.insert(
             id.clone(),
@@ -74,8 +109,13 @@ pub(in crate::model::settings) fn to_json(settings: &Settings) -> String {
 /// What the struct writes: every key Flux knows.
 pub(in crate::model::settings) fn known_json(settings: &Settings) -> Value {
     json!({
+        "profile": settings.profile,
         "language_servers": { "auto_install": settings.auto_install_servers },
-        "git": { "update_method": settings.update_method.key() },
+        "git": {
+            "update_method": settings.update_method.key(),
+            "log_branches": settings.log_branches,
+            "group_changed_files": settings.group_changed_files,
+        },
         "notifications": {
             "do_not_disturb": settings.do_not_disturb,
             "groups": settings
@@ -102,13 +142,26 @@ pub(in crate::model::settings) fn known_json(settings: &Settings) -> Value {
             "sync_with_os": settings.appearance.sync_with_os,
             "light_theme": settings.appearance.light_theme,
             "dark_theme": settings.appearance.dark_theme,
+            "accent": settings.appearance.accent.key(),
+            "syntax": settings.appearance.syntax,
             "icon_theme": settings.appearance.icon_theme,
             "language": settings.appearance.language.key(),
             "ui_style": settings.appearance.ui_style.key(),
             // 0.9, not the f32's 0.8999999761581421.
             "ui_scale": (f64::from(settings.appearance.ui_scale) * 100.).round() / 100.,
+            "density": settings.appearance.density.key(),
+            "icon_size": size_json(settings.appearance.icon_size),
+            "ui_font": settings.appearance.ui_font,
+            "code_font": settings.appearance.code_font,
+            "code_size": settings.appearance.code_size.map(size_json),
             "animations": settings.appearance.animations,
         },
+        "landscape": {
+            "scene": settings.landscape.scene.key(),
+            "time": settings.landscape.time.key(),
+            "motion": settings.landscape.motion,
+        },
+        "panels": panels_json(&settings.panels),
         "claude": {
             "enabled": settings.claude.enabled,
             "path": settings.claude.path.as_ref().map(|path| path.to_string_lossy()),

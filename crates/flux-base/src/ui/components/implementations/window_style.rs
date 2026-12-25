@@ -1,11 +1,14 @@
 //! The window's style (glass or flat), the gaps between islands, the resize handles.
 
 use gpui::prelude::*;
-use gpui::{App, CursorStyle, IntoElement, Window, WindowBackgroundAppearance, div, px};
+use gpui::{
+    App, CursorStyle, IntoElement, MouseButton, MouseDownEvent, Window, WindowBackgroundAppearance,
+    div, px,
+};
 
 use crate::settings::{self, UiStyle};
 use crate::theme::{self, UiColors};
-use crate::ui::components::{DraggedLeftIslandEdge, GAP, RADIUS_LG};
+use crate::ui::components::{DraggedBottomIslandEdge, DraggedLeftIslandEdge, GAP, RADIUS_LG};
 
 // --- The look of the window (Settings → Appearance → Interface, part 10.4) ---
 
@@ -67,6 +70,12 @@ pub fn resize_handle_center(style: UiStyle) -> f32 {
     }
 }
 
+/// A press on a resize handle leaves the keyboard where it was: without it the window's root, which
+/// takes the clicks nobody claimed, would take it from the panel being resized.
+pub fn keep_focus(_: &MouseDownEvent, window: &mut Window, _: &mut App) {
+    window.prevent_default();
+}
+
 /// The right edge of a left-island tool, with a resize cursor and an accent line while hovered
 /// or dragged.
 pub fn left_island_resize_handle(
@@ -87,6 +96,7 @@ pub fn left_island_resize_handle(
         .flex()
         .justify_center()
         .cursor(CursorStyle::ResizeLeftRight)
+        .on_mouse_down(MouseButton::Left, keep_focus)
         .on_drag(DraggedLeftIslandEdge, |_, _, _, cx| {
             cx.new(|_| DraggedLeftIslandEdge)
         })
@@ -95,6 +105,43 @@ pub fn left_island_resize_handle(
                 .id("resize-line")
                 .w(px(2.))
                 .h_full()
+                .rounded(px(1.))
+                .bg(ui.focus_border)
+                .when(!resizing, |line| {
+                    line.opacity(0.).group_hover(id, |style| style.opacity(1.))
+                }),
+        )
+}
+
+/// The top edge of a tool under the editor: a resize cursor and an accent line while hovered or
+/// dragged.
+pub fn bottom_island_resize_handle(
+    id: &'static str,
+    resizing: bool,
+    center: f32,
+    ui: UiColors,
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .group(id)
+        .absolute()
+        .top(px(-(center + RESIZE_HANDLE / 2.)))
+        .left_0()
+        .right_0()
+        .h(px(RESIZE_HANDLE))
+        .px(px(RADIUS_LG))
+        .flex()
+        .items_center()
+        .cursor(CursorStyle::ResizeUpDown)
+        .on_mouse_down(MouseButton::Left, keep_focus)
+        .on_drag(DraggedBottomIslandEdge, |_, _, _, cx| {
+            cx.new(|_| DraggedBottomIslandEdge)
+        })
+        .child(
+            div()
+                .id("resize-line")
+                .w_full()
+                .h(px(2.))
                 .rounded(px(1.))
                 .bg(ui.focus_border)
                 .when(!resizing, |line| {

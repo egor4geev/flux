@@ -1,4 +1,4 @@
-use gpui::{App, ContentMask, CursorStyle, Pixels, Window};
+use gpui::{App, Bounds, ContentMask, CursorStyle, Pixels, Window, point};
 
 use crate::ui::blame::BlamePaint;
 
@@ -11,8 +11,14 @@ impl BlamePaint {
             for quad in self.quads.drain(..) {
                 window.paint_quad(quad);
             }
-            for (label, origin) in &self.labels {
-                label.paint(*origin, line_height, window, cx).ok();
+            for (label, origin, right) in &self.labels {
+                let room = Bounds::from_corners(
+                    point(origin.x, bounds.top()),
+                    point(*right, bounds.bottom()),
+                );
+                window.with_content_mask(Some(ContentMask { bounds: room }), |window| {
+                    label.paint(*origin, line_height, window, cx).ok();
+                });
             }
         });
         if let Some(hitbox) = &self.hitbox {

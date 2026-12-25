@@ -1,4 +1,5 @@
-pub(crate) const TWO_LINE_HEIGHT: f32 = 60.;
+/// A row of two lines (a chat of a list) with the gap under it.
+pub(crate) const TWO_LINE_HEIGHT: f32 = 55.;
 
 /// Rows of a tree, as in the file tree: inset from the island's edges, the highlight is a rounded
 /// box inside the row.

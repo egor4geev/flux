@@ -3,21 +3,18 @@ use gpui::Entity;
 use crate::agents::chat::AgentChat;
 use crate::editor::Editor;
 use crate::editor::diff_view::DiffView;
-use crate::editor::merge_view::MergeView;
 use crate::git::log::GitLogView;
 use crate::media::image_view::ImageView;
 use crate::plugins::ToolKey;
 use crate::plugins::view::PluginView;
 use crate::terminal::TerminalGroup;
 
-/// What a tab shows: a document, a terminal tab brought over from the panel, a diff, or the merge
-/// tool of a conflicted file.
+/// What a tab shows: a document, a terminal tab brought over from the panel, a diff.
 #[derive(Clone, PartialEq)]
 pub(in crate::workspace) enum TabItem {
     Editor(Entity<Editor>),
     Terminal(Entity<TerminalGroup>),
     Diff(Entity<DiffView>),
-    Merge(Entity<MergeView>),
     /// A tab of the Git window (the log, a history) brought over from it.
     Log(Entity<GitLogView>),
     /// An agent session's chat (chats live only in tabs).

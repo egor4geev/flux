@@ -8,6 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use flux_flow::{PauseReason, WorkKind};
 
+use crate::model::flow_list::weekday_label;
 use crate::service::pause_reason_label;
 use flux_base::i18n::{month_label, tr, trf, trn};
 
@@ -246,6 +247,24 @@ fn clock_label(at: u64, now: u64) -> String {
     }
 }
 
+/// When something in the past happened, by the local clock: «today, 09:00», «yesterday, 18:20»,
+/// «Fri, 18:00» within a week, «12 декабря, 10:00» before that.
+pub(crate) fn past_time_label(at: u64, now: u64) -> String {
+    let (at_day, (_, month, day, hour, minute, _)) = local_day(at);
+    let (now_day, _) = local_day(now);
+    let time = format!("{hour:02}:{minute:02}");
+    match now_day - at_day {
+        0 => trf("today, {0}", &[&time]),
+        1 => trf("yesterday, {0}", &[&time]),
+        // The first day of the epoch was a Thursday.
+        2..=6 => match weekday_label((at_day + 4).rem_euclid(7) as u32) {
+            Some(weekday) => format!("{weekday}, {time}"),
+            None => time,
+        },
+        _ => trf("{0} {1}, {2}", &[&month_label(month), &day, &time]),
+    }
+}
+
 /// The local calendar day number of `unix` and its civil date and time.
 fn local_day(unix: u64) -> (i64, (i64, u32, u32, u32, u32, u32)) {
     let seconds = i64::try_from(unix).unwrap_or(i64::MAX);
@@ -253,7 +272,7 @@ fn local_day(unix: u64) -> (i64, (i64, u32, u32, u32, u32, u32)) {
     (local.div_euclid(86_400), flux_platform::time::civil(local))
 }
 
-fn now_unix() -> u64 {
+pub(crate) fn now_unix() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
@@ -297,6 +316,22 @@ mod tests {
                 ends_at_unix: 1_796_882_400,
             },
         ]
+    }
+
+    #[test]
+    fn past_times_name_the_day_the_shorter_the_closer() {
+        // Noon of a local day, so the days around it are the same in every time zone.
+        let offset = i64::from(flux_platform::time::local_utc_offset(1_796_806_800));
+        let noon = (((1_796_806_800 + offset) / 86_400) * 86_400 + 43_200 - offset) as u64;
+        let day = 86_400;
+        assert_eq!(past_time_label(noon, noon), "today, 12:00");
+        assert_eq!(past_time_label(noon - day, noon), "yesterday, 12:00");
+        let week = past_time_label(noon - 3 * day, noon);
+        assert!(
+            week.ends_with(", 12:00") && week.len() == "Fri, 12:00".len(),
+            "{week}"
+        );
+        assert!(past_time_label(noon - 30 * day, noon).len() > week.len());
     }
 
     #[test]

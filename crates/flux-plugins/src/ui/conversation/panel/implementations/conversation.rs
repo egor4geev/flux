@@ -317,7 +317,7 @@ impl Conversation {
         }));
     }
 
-    /// The panel over the feed while it is open, by the field's right edge (a popover drawn
+    /// The panel over the feed while it is open, over its ☺ in the field (a popover drawn
     /// above everything; its keys are the conversation's, not the field's).
     pub(in crate::ui::conversation) fn render_panel(
         &self,
@@ -330,8 +330,9 @@ impl Conversation {
         let field = self.field_bounds.get()?;
         let tabs = self.spec.composer.as_ref()?.panel.clone();
         let ui = Theme::ui(cx);
-        let corner = point(field.right(), field.top() - px(GAP));
         let button = self.panel.button.clone();
+        let left = button.get().map_or(field.left(), |at| at.left());
+        let corner = point(left, field.top() - px(GAP));
         let weak = cx.entity().downgrade();
         let list = div()
             .flex_1()
@@ -373,7 +374,7 @@ impl Conversation {
             .child(list)
             .child(ui::divider(ui))
             .child(self.render_panel_strip(window, cx));
-        let panel = motion::Appear::pop((1., 1.)).apply_from(
+        let panel = motion::Appear::pop((0., 1.)).apply_from(
             ("fg-panel-appear", self.panel.opened as usize),
             corner,
             panel,
@@ -381,7 +382,7 @@ impl Conversation {
         Some(
             deferred(
                 anchored()
-                    .anchor(Corner::BottomRight)
+                    .anchor(Corner::BottomLeft)
                     .position(corner)
                     .snap_to_window_with_margin(px(crate::base::popup::WINDOW_MARGIN))
                     .child(panel),

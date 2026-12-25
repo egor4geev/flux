@@ -1,13 +1,16 @@
 use crate::model::geometry::{Pt, Rect, WireCubic};
 
 impl WireCubic {
-    /// Builds a smooth horizontal S-curve matching `zen-studio.js`.
-    pub fn between(p0: Pt, p3: Pt, min_handle: f32) -> Self {
-        let dx = ((p3.x - p0.x).abs() * 0.48).max(min_handle);
+    /// A wire from an output to an input at this zoom: it leaves and comes level, and one that goes
+    /// back takes a wider turn.
+    pub fn between(p0: Pt, p3: Pt, zoom: f32) -> Self {
+        let dx = p3.x - p0.x;
+        let back = if dx < 0. { 40. * zoom } else { 0. };
+        let reach = (dx.abs() * 0.5 + back).clamp(36. * zoom, 160. * zoom);
         Self {
             p0,
-            c1: Pt::new(p0.x + dx, p0.y),
-            c2: Pt::new(p3.x - dx, p3.y),
+            c1: Pt::new(p0.x + reach, p0.y),
+            c2: Pt::new(p3.x - reach, p3.y),
             p3,
         }
     }
@@ -38,19 +41,6 @@ impl WireCubic {
             max_x: self.p0.x.max(self.c1.x).max(self.c2.x).max(self.p3.x),
             max_y: self.p0.y.max(self.c1.y).max(self.c2.y).max(self.p3.y),
         }
-    }
-
-    /// CSS/GPUI linear gradient angle in degrees pointing from `p0` to `p3`.
-    ///
-    /// Matches GPUI's `shaders.metal` formula `radians = (angle - 90°) * π / 180°`, where `90°`
-    /// points strictly left-to-right `(+1, 0)`.
-    pub fn gradient_angle_deg(self) -> f32 {
-        let dx = self.p3.x - self.p0.x;
-        let dy = self.p3.y - self.p0.y;
-        if dx.abs() < 1e-3 && dy.abs() < 1e-3 {
-            return 90.0;
-        }
-        (dy.atan2(dx).to_degrees() + 90.0).rem_euclid(360.0)
     }
 
     /// Two-stage hit-test required by the canvas optimization budget:
@@ -104,11 +94,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn wire_cubic_hit_test_and_gradient_angle() {
-        let wire = WireCubic::between(Pt::new(100.0, 200.0), Pt::new(400.0, 200.0), 60.0);
-        // Horizontal left-to-right wire maps to CSS 90 degrees.
-        assert!((wire.gradient_angle_deg() - 90.0).abs() < 0.01);
-
+    fn a_wire_is_hit_near_its_curve_only() {
+        let wire = WireCubic::between(Pt::new(100.0, 200.0), Pt::new(400.0, 200.0), 1.0);
         // Point directly on midpoint hits with distance ~0.
         let mid = wire.midpoint();
         let hit = wire.hit_test(mid, 10.0).expect("midpoint must hit");
@@ -118,8 +105,20 @@ mod tests {
         assert!(wire.hit_test(Pt::new(100.0, 500.0), 10.0).is_none());
 
         // Point inside AABB of an S-curve but far from the curve itself must miss in stage 2.
-        let sloped = WireCubic::between(Pt::new(0.0, 0.0), Pt::new(300.0, 200.0), 60.0);
+        let sloped = WireCubic::between(Pt::new(0.0, 0.0), Pt::new(300.0, 200.0), 1.0);
         assert!(sloped.control_bbox().contains(Pt::new(10.0, 190.0)));
         assert!(sloped.hit_test(Pt::new(10.0, 190.0), 8.0).is_none());
+    }
+
+    #[test]
+    fn a_wire_going_back_turns_wider() {
+        let reach = |end: f32| {
+            let wire = WireCubic::between(Pt::new(0.0, 0.0), Pt::new(end, 50.0), 1.0);
+            wire.c1.x - wire.p0.x
+        };
+        assert_eq!(reach(100.0), 50.0);
+        assert_eq!(reach(-100.0), 90.0);
+        assert_eq!(reach(10.0), 36.0);
+        assert_eq!(reach(4000.0), 160.0);
     }
 }

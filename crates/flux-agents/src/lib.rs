@@ -16,6 +16,7 @@ mod model {
     pub mod cards;
     pub mod composer;
     pub mod console;
+    pub mod drafts;
     pub mod fix_request;
     pub mod history;
     pub mod hub;
@@ -31,6 +32,7 @@ mod model {
 /// the remote-work hub's settings handler.
 mod ui {
     pub mod agent_view;
+    pub mod blocks;
     pub mod cards;
     pub mod chat;
     pub mod composer;
@@ -51,6 +53,7 @@ mod ui {
 /// scenario settings and generated image files.
 mod services {
     pub mod composer;
+    pub mod drafts;
     pub mod history;
     pub mod hub;
     #[cfg(feature = "scenario")]
@@ -83,7 +86,7 @@ pub mod composer {
 /// The console at its old path `agents::console`.
 pub mod console {
     pub use super::api::{AgentConsoleEvent, SessionRef};
-    pub use super::ui::console::{AgentConsole, init};
+    pub use super::ui::console::{AgentConsole, folder_submenu, init};
 }
 
 /// The remote-work hub at its old path `agents::hub`.
@@ -142,7 +145,7 @@ pub mod history {
         save_session_title,
     };
     pub use super::services::history::{legacy_plugin_steps_path, plugin_steps_path};
-    pub use super::ui::history::{HistoryDelegate, build_picker, init};
+    pub use super::ui::history::{SessionsPopup, init};
 }
 
 /// The conversation at its old path `agents::transcript`.
@@ -154,9 +157,9 @@ pub mod transcript {
         items, scope_entries, tool_image_filename, tool_summary,
     };
     pub use super::ui::transcript::{
-        COLUMN_INSET, COLUMN_MAX_WIDTH, TranscriptState, column, init, render, sync,
+        COLUMN_INSET, TranscriptState, column, column_inset, init, render, sync,
     };
-    pub(crate) use super::ui::transcript::{REVEALED_FADE, REVEALED_HOLD};
+    pub(crate) use super::ui::transcript::{REVEALED_FADE, REVEALED_HOLD, typing_actions};
 }
 
 #[cfg(feature = "scenario")]

@@ -142,7 +142,21 @@ impl status_bar::Host for State {
 impl ui::Host for State {
     fn set_view(&mut self, window: String, view: ui::View) {
         if self.host.known_window(&window, "ui.set-view") {
-            self.host.call(HostCall::SetView { window, view });
+            self.host.call(HostCall::SetView {
+                window,
+                view,
+                styles: Vec::new(),
+            });
+        }
+    }
+
+    fn set_styled_view(&mut self, window: String, view: ui::View, styles: Vec<ui::Style>) {
+        if self.host.known_window(&window, "ui.set-styled-view") {
+            self.host.call(HostCall::SetView {
+                window,
+                view,
+                styles,
+            });
         }
     }
 

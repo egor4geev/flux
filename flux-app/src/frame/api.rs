@@ -5,4 +5,4 @@ mod structs {
     pub(super) mod start_screen;
 }
 
-pub(crate) use structs::start_screen::StartScreen;
+pub(crate) use structs::start_screen::{NewFile, StartScreen};

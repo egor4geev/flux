@@ -1,12 +1,13 @@
 use gpui::prelude::*;
-use gpui::{Context, IntoElement, actions, div, px};
+use gpui::{AnyElement, Context, Div, DragMoveEvent, Stateful, actions, div, px};
 
 use crate::base::components as ui;
-use crate::base::icons::IconName;
-use crate::base::settings::UiStyle;
+use crate::base::settings::{self, Density, ToolZone, UiStyle};
 use crate::base::theme::Theme;
-use crate::frame::ui::launchpad::{BUTTON_SIZE, Tool, plugin_tool_button, tool_button};
-use crate::i18n::tr;
+use crate::frame::ui::launchpad::{
+    DraggedTool, DropPlace, StripShape, StripTool, StripViews, Tool, available, before, drop_place,
+    has_buttons, more_button, tool_button, tools, zones,
+};
 use crate::workspace::Workspace;
 
 actions!(
@@ -19,83 +20,245 @@ actions!(
         ToggleCommit,
         /// The Terminal icon toggles the visible panel regardless of focus.
         ToggleTerminal,
+        /// The Problems icon and the counts of the status bar toggle the visible panel regardless
+        /// of focus. Not in the command palette.
+        ToggleProblems,
+        /// The window on the left goes, or the one last shown there comes back.
+        ToggleSidebar,
+        /// Every tool where it stands by default.
+        RestorePanelLayout,
     ]
 );
 
-/// Width of the strip; the buttons are centered.
-pub const WIDTH: f32 = 40.;
+/// The space before a strip's first button and after its last one.
+const INSET: f32 = 7.;
 
-/// Flat: the space between the line under the title bar and the first button.
-const FLAT_TOP_INSET: f32 = 4.;
+/// How much of the gap between the islands a strip gives back: its buttons have room of their own.
+const TIGHTER: f32 = 0.65;
 
-/// The tool strip: one button per tool; the open one gets an accent background and a marker on the
-/// left.
-pub fn render(workspace: &Workspace, cx: &Context<Workspace>) -> impl IntoElement + use<> {
+/// The tool strips at the left and the right of the islands.
+pub fn render(workspace: &mut Workspace, cx: &mut Context<Workspace>) -> StripViews {
+    if !cx.has_active_drag() {
+        workspace.strips.dragged = None;
+        workspace.strips.drop = None;
+    }
+    let tools = tools(workspace, &cx.entity(), cx);
+    let panels = settings::panels(cx);
+    let layout = panels.tools;
+    let known = available(&tools);
+    let (left, right) = (
+        panels.strips && has_buttons(&layout, &known, false),
+        panels.strips && has_buttons(&layout, &known, true),
+    );
+    let side = |is_right: bool, more: bool| {
+        let (top, bottom) = zones(is_right);
+        let of = |zone| {
+            layout
+                .arrange(zone, &known)
+                .iter()
+                .filter_map(|id| tools.iter().find(|tool| tool.id == id.as_str()).cloned())
+                .collect::<Vec<_>>()
+        };
+        // A plugin's window of the "…" menu has its button while it is open.
+        let mut visiting = of(ToolZone::Hidden);
+        visiting.retain(|tool| more && tool.open && Tool::from_id(&tool.id).is_none());
+        let (top, bottom) = (of(top), of(bottom));
+        strip(workspace, is_right, [top, visiting, bottom], more, cx)
+    };
+    let dragging = workspace.strips.dragged.is_some();
+    StripViews {
+        left: left.then(|| side(false, true)),
+        right: right.then(|| side(true, !left)),
+        vacant: [(false, left), (true, right)]
+            .into_iter()
+            .filter(|(_, shown)| dragging && !shown)
+            .map(|(is_right, _)| vacant(workspace, is_right, cx))
+            .collect(),
+    }
+}
+
+/// Whether the strips are off or have no button at all: the "…" is in the title bar then.
+pub fn all_hidden(workspace: &Workspace, cx: &Context<Workspace>) -> bool {
+    let panels = settings::panels(cx);
+    if !panels.strips {
+        return true;
+    }
+    let known = available(&tools(workspace, &cx.entity(), cx));
+    [false, true]
+        .into_iter()
+        .all(|right| !has_buttons(&panels.tools, &known, right))
+}
+
+/// From one button to the next.
+fn button_gap(cx: &Context<Workspace>) -> f32 {
+    match settings::density(cx) {
+        Density::Spacious => 6.,
+        Density::Compact => 3.,
+    }
+}
+
+fn strip(
+    workspace: &Workspace,
+    right: bool,
+    [top, visiting, bottom]: [Vec<StripTool>; 3],
+    more: bool,
+    cx: &Context<Workspace>,
+) -> AnyElement {
     let ui = Theme::ui(cx);
-    // Flat (part 10.4): a line divides the strip from the panels, and the first button keeps away
-    // from the line under the title bar.
+    let metrics = ui::metrics(cx);
     let flat = ui::style(cx) == UiStyle::Flat;
-    div()
+    let gap = button_gap(cx);
+    let shape = StripShape {
+        height: 0.,
+        inset: INSET,
+        pitch: metrics.strip_button + gap,
+        top: top.len(),
+        bottom: bottom.len(),
+    };
+    let tighter = px(-TIGHTER * metrics.gap);
+    let marker = workspace
+        .strips
+        .drop
+        .and_then(|place| marker(place, shape, metrics.strip_button, gap, right, ui.accent));
+    let column = div()
+        .id(if right { "strip-right" } else { "strip-left" })
+        .relative()
         .flex_none()
-        .w(px(WIDTH))
+        .w(px(metrics.strip))
         .h_full()
+        .py(px(INSET))
         .flex()
         .flex_col()
         .items_center()
-        .gap_1p5()
-        .pb(px(ui::GAP))
+        .gap(px(gap))
+        // Flat (part 10.4): a line divides the strip from the panels.
         .when(flat, |strip| {
-            strip
-                .pt(px(FLAT_TOP_INSET))
-                .border_r_1()
-                .border_color(ui.island_border)
+            let strip = strip.border_color(ui.island_border);
+            if right {
+                strip.border_l_1()
+            } else {
+                strip.border_r_1()
+            }
         })
-        .children(
-            Tool::ALL
-                .into_iter()
-                .filter(|tool| workspace.tool_visible(*tool, cx))
-                .map(|tool| tool_button(workspace, tool, cx)),
-        )
-        .children(
-            workspace
-                .plugins
-                .read(cx)
-                .tool_windows()
-                .iter()
-                .filter(|tool| tool.on_left())
-                .map(|tool| plugin_tool_button(workspace, tool, cx))
-                .collect::<Vec<_>>(),
-        )
-        // Settings: at the bottom of the strip, apart from the tools; above them, the windows of the
-        // right island: the plugins', then Notifications. A plugin's window among the editor's tabs
-        // has no icon here: it opens from the palette, its keys, the plugin; nor have its dialog and
-        // the blocks of its Settings page (API 0.5).
+        .when(!flat && right, |strip| strip.ml(tighter))
+        .when(!flat && !right, |strip| strip.mr(tighter))
+        .children(top.into_iter().map(|tool| tool_button(tool, cx)))
+        .children(visiting.into_iter().map(|tool| tool_button(tool, cx)))
+        .when(more, |strip| strip.child(more_button(cx)))
         .child(div().flex_1())
-        .children(
-            workspace
-                .plugins
-                .read(cx)
-                .tool_windows()
-                .iter()
-                .filter(|tool| tool.on_right())
-                .map(|tool| plugin_tool_button(workspace, tool, cx))
-                .collect::<Vec<_>>(),
-        )
-        .children(
-            Tool::BOTTOM
-                .into_iter()
-                .filter(|tool| workspace.tool_visible(*tool, cx))
-                .map(|tool| tool_button(workspace, tool, cx)),
-        )
-        .child({
-            let open = crate::frame::settings_view::is_open(workspace);
-            let keys = ui::shortcut_for(&crate::frame::settings_view::Toggle, cx);
-            ui::toggle_button("settings", IconName::Settings, open, ui)
-                .size(px(BUTTON_SIZE))
-                .rounded(px(ui::RADIUS_MD))
-                .tooltip(ui::tooltip(tr("Settings"), keys))
-                .on_click(|_, window, cx| {
-                    window.dispatch_action(Box::new(crate::frame::settings_view::Toggle), cx)
-                })
+        .children(bottom.into_iter().map(|tool| tool_button(tool, cx)))
+        .children(marker);
+    receiving(column, shape, right, cx).into_any_element()
+}
+
+/// The place a side without buttons offers while one is dragged: over the islands, so that nothing
+/// moves under the pointer.
+fn vacant(workspace: &Workspace, right: bool, cx: &Context<Workspace>) -> AnyElement {
+    let ui = Theme::ui(cx);
+    let (top, bottom) = zones(right);
+    let over = workspace
+        .strips
+        .drop
+        .is_some_and(|place| [top, bottom].contains(&place.zone));
+    let shape = StripShape {
+        height: 0.,
+        inset: INSET,
+        pitch: 1.,
+        top: 0,
+        bottom: 0,
+    };
+    let place = div()
+        .id(if right {
+            "strip-vacant-right"
+        } else {
+            "strip-vacant-left"
         })
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .when(right, |place| place.right_0())
+        .when(!right, |place| place.left_0())
+        .w(px(ui::metrics(cx).strip))
+        .rounded(px(ui::RADIUS_SM))
+        .border_1()
+        .border_dashed()
+        .border_color(ui.accent)
+        .bg(ui.accent_soft)
+        .when(!over, |place| place.opacity(0.55));
+    receiving(place, shape, right, cx).into_any_element()
+}
+
+/// A strip that takes a dragged button.
+fn receiving(
+    strip: Stateful<Div>,
+    shape: StripShape,
+    right: bool,
+    cx: &Context<Workspace>,
+) -> Stateful<Div> {
+    strip
+        .on_drag_move(cx.listener(
+            move |workspace, event: &DragMoveEvent<DraggedTool>, _, cx| {
+                let (top, bottom) = zones(right);
+                let place = event.bounds.contains(&event.event.position).then(|| {
+                    let shape = StripShape {
+                        height: event.bounds.size.height.into(),
+                        ..shape
+                    };
+                    let y = f32::from(event.event.position.y - event.bounds.top());
+                    drop_place(y, shape, right)
+                });
+                // Off this strip: its own marker goes, the other side's stays.
+                let ours = workspace
+                    .strips
+                    .drop
+                    .is_some_and(|shown| [top, bottom].contains(&shown.zone));
+                if place != workspace.strips.drop && (place.is_some() || ours) {
+                    workspace.strips.drop = place;
+                    cx.notify();
+                }
+            },
+        ))
+        .on_drop(cx.listener(|workspace, dragged: &DraggedTool, _, cx| {
+            workspace.strips.dragged = None;
+            let Some(place) = workspace.strips.drop.take() else {
+                return cx.notify();
+            };
+            let known = available(&tools(workspace, &cx.entity(), cx));
+            settings::update_panels(cx, |panels| {
+                let shown = panels.tools.arrange(place.zone, &known);
+                let next = before(&shown, place.index, &dragged.id);
+                panels.tools.place(&dragged.id, place.zone, next, &known);
+            });
+            cx.notify();
+        }))
+}
+
+/// The line where a dragged button would land, in the space between two.
+fn marker(
+    place: DropPlace,
+    shape: StripShape,
+    button: f32,
+    gap: f32,
+    right: bool,
+    color: gpui::Hsla,
+) -> Option<Div> {
+    let (top, bottom) = zones(right);
+    let line = div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .flex()
+        .justify_center()
+        .child(div().w(px(button)).h(px(2.)).rounded(px(1.)).bg(color));
+    if place.zone == top {
+        let y = shape.inset + place.index as f32 * shape.pitch - gap / 2. - 1.;
+        Some(line.top(px(y)))
+    } else if place.zone == bottom {
+        let y = shape.inset + (shape.bottom - place.index.min(shape.bottom)) as f32 * shape.pitch
+            - gap / 2.
+            - 1.;
+        Some(line.bottom(px(y)))
+    } else {
+        None
+    }
 }

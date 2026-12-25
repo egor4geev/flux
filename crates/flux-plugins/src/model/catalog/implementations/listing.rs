@@ -30,6 +30,12 @@ pub fn is_loading(cx: &App) -> bool {
         .is_some_and(|catalog| catalog.loading)
 }
 
+/// Whether the index was read from the network in this run, not only from the disk.
+pub fn is_fresh(cx: &App) -> bool {
+    cx.try_global::<Catalog>()
+        .is_some_and(|catalog| catalog.fresh)
+}
+
 /// Why the catalog couldn't be read the last time.
 pub fn error(cx: &App) -> Option<SharedString> {
     cx.try_global::<Catalog>()

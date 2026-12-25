@@ -12,6 +12,8 @@ pub struct PluginCatalog {
     pub(in crate::ui::catalog) search: Entity<TextInput>,
     pub(in crate::ui::catalog) category: Option<Category>,
     pub(in crate::ui::catalog) selected: Option<SharedString>,
+    /// A narrow window shows the card of the selected plugin in the place of the list.
+    pub(in crate::ui::catalog) opened: bool,
     pub(in crate::ui::catalog) tab: Tab,
     /// A scenario's plugin to install once the catalog has it (`FLUX_SCENARIO_CATALOG_INSTALL`).
     #[cfg(feature = "scenario")]

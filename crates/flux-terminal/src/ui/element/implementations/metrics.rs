@@ -6,8 +6,8 @@ use flux_base::theme;
 impl Metrics {
     pub(in crate::ui::element) fn new(window: &Window) -> Self {
         let font = font(theme::code_font());
-        let font_size = px(theme::TERMINAL_FONT_SIZE);
-        let line_height = px(theme::TERMINAL_LINE_HEIGHT);
+        let font_size = px(theme::terminal_font_size());
+        let line_height = px(theme::terminal_line_height());
         let text_system = window.text_system().clone();
         let cell_width = text_system
             .em_advance(text_system.resolve_font(&font), font_size)

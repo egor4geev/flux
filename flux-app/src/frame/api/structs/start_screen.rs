@@ -1,18 +1,18 @@
-//! The project and window data shown on the start screen.
+//! What the window tells the empty editor and the start page.
 
-use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
-use gpui::SharedString;
+use gpui::{App, SharedString, Window};
 
-/// What the window knows about itself, for the start screen.
+/// Starts a new file in the project's tree.
+pub type NewFile = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// What the window knows about itself, for the empty editor.
 pub struct StartScreen<'a> {
-    pub root: Option<&'a Path>,
-    /// The project's git branch.
-    pub branch: Option<&'a str>,
-    /// Recent projects, most recent first (the current one is among them too).
-    pub recent: &'a [PathBuf],
     /// Window message: file-opening errors, "Project: ~/…".
     pub notice: Option<&'a SharedString>,
     /// Files from the command line are still being read, so the screen is not shown.
     pub loading: bool,
+    /// A project without files: there is nothing to open, a file can be made ([`NewFile`]).
+    pub new_file: Option<NewFile>,
 }

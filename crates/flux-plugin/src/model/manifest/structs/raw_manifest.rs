@@ -65,4 +65,7 @@ pub(in crate::model::manifest) struct RawManifest {
     /// API 0.8.
     #[serde(default)]
     pub(in crate::model::manifest) triggers: Vec<TriggerSpec>,
+    /// API 0.12.
+    #[serde(default)]
+    pub(in crate::model::manifest) keep_secrets: bool,
 }

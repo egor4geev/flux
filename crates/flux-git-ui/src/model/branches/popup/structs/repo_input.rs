@@ -9,6 +9,8 @@ pub(crate) struct RepoInput {
     pub name: String,
     /// The current branch, or the short hash of a detached HEAD.
     pub branch: Option<String>,
+    /// No commit yet: there is no branch to start another from.
+    pub unborn: bool,
     pub refs: Arc<Refs>,
     pub favorites: HashSet<String>,
 }

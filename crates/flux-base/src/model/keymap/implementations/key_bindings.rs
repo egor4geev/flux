@@ -87,9 +87,10 @@ pub const WINDOWS_KEYS: &[(&str, &str, &[&str])] = &[
         &["ctrl-alt-s"],
     ),
     ("claude::OpenSettings", "cmd-,", &["ctrl-alt-s"]),
-    // JetBrains: tool windows ⌘1 Project, ⌘9 Git, ⌘0 Commit — Alt+1, Alt+9, Alt+0.
+    // JetBrains: tool windows ⌘1 Project, ⌘9 Git, ⌘6 Problems, ⌘0 Commit — Alt+1, Alt+9, Alt+6, Alt+0.
     ("file_tree::ToggleOpen", "cmd-1", &["alt-1"]),
     ("git::ToggleGitWindow", "cmd-9", &["alt-9"]),
+    ("diagnostics::ToggleProblems", "cmd-6", &["alt-6"]),
     ("git::ToggleCommitWindow", "cmd-0", &["alt-0"]),
     // JetBrains: VCS Operations Popup (⌃V) — Alt+`. The terminal's ⌃V guard isn't needed then:
     // Ctrl+V pastes there.
@@ -238,6 +239,8 @@ pub const WINDOWS_KEYS: &[(&str, &str, &[&str])] = &[
     ),
     // JetBrains: Delete Line (⌘⌫) — Ctrl+Y; Redo stays Ctrl+Shift+Z.
     ("editor::DeleteLine", "cmd-backspace", &["ctrl-y"]),
+    // JetBrains: Block Comment (⌥⌘/) — Ctrl+Shift+/; Line Comment (⌘/) maps to Ctrl+/ by rule.
+    ("editor::ToggleBlockComment", "alt-cmd-/", &["ctrl-shift-/"]),
     ("input::MoveWordLeft", "alt-left", &["ctrl-left"]),
     ("input::MoveWordRight", "alt-right", &["ctrl-right"]),
     (
@@ -543,6 +546,14 @@ mod tests {
         assert_eq!(full_name(delete_line), "editor::DeleteLine");
         assert_eq!(delete_line.keys, "cmd-backspace");
         assert_eq!(delete_line.context, "context");
+        assert_eq!(
+            windows_keys("editor::ToggleLineComment", "cmd-/"),
+            vec!["ctrl-/"]
+        );
+        assert_eq!(
+            windows_keys("editor::ToggleBlockComment", "alt-cmd-/"),
+            vec!["ctrl-shift-/"]
+        );
     }
 
     /// No Windows binding of Flux holds the Windows key or a key Windows keeps for itself, each

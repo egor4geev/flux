@@ -48,15 +48,15 @@ fn default_display(group: &NotificationGroup, cx: &App) -> Display {
     }
 }
 
-/// Whether `notification` gets a card, and for how long: none in Do Not Disturb or for a group
-/// shown only in the journal; a sticky group's, an error's (unless made transient) and a running
+/// Whether `notification` gets a card, and for how long: none in Do Not Disturb, for a quiet one or
+/// for a group shown only in the journal; a sticky group's, an error's (unless made transient) and a running
 /// task's stay; the rest go after a few seconds — longer when they offer actions.
 pub fn card_life(
     notification: &Notification,
     display: Display,
     do_not_disturb: bool,
 ) -> Option<CardLife> {
-    if do_not_disturb {
+    if do_not_disturb || notification.quiet {
         return None;
     }
     match display {

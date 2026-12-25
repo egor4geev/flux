@@ -30,6 +30,7 @@ pub struct ShowServerLog(pub ServerKey);
 
 use crate::api::DiffSide;
 use crate::diagnostics::Problem;
+use crate::model::code_actions::ServerFix;
 use std::path::PathBuf;
 
 /// Opens a file in a tab of the active window (e.g. a relative link from Markdown preview).
@@ -57,3 +58,8 @@ pub struct FixProblemsWithClaude {
     pub path: PathBuf,
     pub problems: Vec<Problem>,
 }
+
+/// A server's quick fix picked in the hover: applied as if from the context actions.
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = editor, no_json)]
+pub struct RunServerFix(pub ServerFix);

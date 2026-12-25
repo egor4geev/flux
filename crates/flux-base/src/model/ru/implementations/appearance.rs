@@ -3,8 +3,8 @@
 pub(super) const STRINGS: &[(&str, &str)] = &[
     // Settings → Appearance → Theme.
     (
-        "The colors of the window and of the code. Themes come with plugins: Flux has Flux Night and Flux Day, more are in the Marketplace.",
-        "Цвета окна и кода. Темы приносят плагины: во Flux есть Flux Night и Flux Day, другие — в Marketplace.",
+        "The colors of the window and of the code. Flux has the palettes Native, Graphite, Carbon and Warm Gray, more themes are in the Marketplace.",
+        "Цвета окна и кода. Во Flux есть палитры Native, Graphite, Carbon и Warm Gray, другие темы — в Marketplace.",
     ),
     ("Dark themes", "Тёмные темы"),
     ("Light themes", "Светлые темы"),

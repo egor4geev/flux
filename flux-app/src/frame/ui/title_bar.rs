@@ -27,13 +27,21 @@
 mod enums {
     pub(super) mod window_button;
 }
+/// The structs, one per file.
+mod structs {
+    pub(super) mod header_fit;
+}
 /// Methods, trait implementations and free functions.
 mod implementations {
+    pub(super) mod branch_chip;
     pub(super) mod buttons;
+    mod header_fit;
     pub(super) mod layout;
     mod window_button;
 }
 
 pub(crate) use enums::window_button::WindowButton;
+pub(crate) use implementations::branch_chip::branch_chip;
 pub(crate) use implementations::buttons::*;
 pub(crate) use implementations::layout::*;
+pub(crate) use structs::header_fit::HeaderFit;

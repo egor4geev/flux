@@ -6,6 +6,8 @@ use flux_plugin_api::{CommandContext, Event, Plugin, notify, register_plugin, se
 
 /// Commands `v3:…`: the API 0.3's new calls (part 10.3).
 mod api03;
+/// Commands `v12:…`: looks, the chats open in the window, a text for a chat's field (API 0.12).
+mod api12;
 /// Commands `auto:…`: API 0.8 automations.
 mod auto;
 /// Commands `media:…`: API 0.10 offline media, trigger attachments, tool images, transcripts.
@@ -20,6 +22,16 @@ mod remote;
 mod svc;
 
 struct Probe;
+
+/// What runs the commands of an API version's new calls, and the command without its prefix.
+fn version_command(command: &str) -> Option<(fn(&str, &CommandContext), &str)> {
+    let (version, command) = command.split_once(':')?;
+    match version {
+        "v3" => Some((|command, _| api03::run(command), command)),
+        "v12" => Some((api12::run, command)),
+        _ => None,
+    }
+}
 
 impl Plugin for Probe {
     fn new() -> Self {
@@ -42,8 +54,8 @@ impl Plugin for Probe {
         if let Some(command) = command.strip_prefix("proc:") {
             return processes::run(command);
         }
-        if let Some(command) = command.strip_prefix("v3:") {
-            return api03::run(command);
+        if let Some((version, command)) = version_command(command) {
+            return version(command, context);
         }
         if let Some(command) = command.strip_prefix("svc:") {
             return svc::run(command, context);

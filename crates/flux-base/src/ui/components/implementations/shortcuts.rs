@@ -10,27 +10,36 @@ use crate::keymap::{self, KeyOs};
 use crate::theme::{self, UiColors};
 use crate::ui::components::RADIUS_XS;
 
-/// Shortcut keys: "⇧⌘F" → ⇧ ⌘ F, "⌘K ⌘S" → two groups. Modifiers get one key each; the rest of a
-/// group is a single key. A label written in macOS symbols reads the system's way on Windows
+/// Shortcut keys as a quiet label: "⇧⌘F" → ⇧ ⌘ F, "⌘K ⌘S" → two groups. Modifiers get a sign each;
+/// the rest of a group is a single key. A key in a box of its own is a [`keycap`]. A label written in macOS symbols reads the system's way on Windows
 /// ("Ctrl+Shift+F" → Ctrl Shift F, [`keymap::label`]).
 pub fn keys(label: &str, ui: UiColors) -> Div {
     let os = KeyOs::current();
     let label = keymap::label(os, label);
-    div().flex().flex_none().items_center().gap_1p5().children(
-        label
-            .split(' ')
-            .filter(|group| !group.is_empty())
-            .map(|group| {
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_0p5()
-                    .children(split_keys(os, group).into_iter().map(|key| keycap(key, ui)))
-            }),
-    )
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_1p5()
+        .whitespace_nowrap()
+        .font_family(theme::ui_font())
+        .text_size(px(theme::TEXT_XS + 0.5))
+        .text_color(ui.text_muted)
+        .children(
+            label
+                .split(' ')
+                .filter(|group| !group.is_empty())
+                .map(|group| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(2.))
+                        .children(split_keys(os, group))
+                }),
+        )
 }
 
-/// A single key: a small rounded square with a monospaced symbol.
+/// A single key: a small rounded box with its symbol.
 pub fn keycap(key: impl Into<SharedString>, ui: UiColors) -> Div {
     div()
         .flex_none()
@@ -44,7 +53,7 @@ pub fn keycap(key: impl Into<SharedString>, ui: UiColors) -> Div {
         .bg(ui.keycap)
         .border_1()
         .border_color(ui.keycap_border)
-        .font_family(theme::UI_FONT)
+        .font_family(theme::ui_font())
         .text_size(px(theme::TEXT_XS))
         .text_color(ui.text_muted)
         .child(key.into())

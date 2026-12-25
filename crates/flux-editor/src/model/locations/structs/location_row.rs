@@ -1,8 +1,10 @@
 use std::ops::Range;
 
+use flux_syntax::HighlightSpan;
+
 use crate::api::NavTarget;
 
-/// A row of the list.
+/// A place of the list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocationRow {
     pub target: NavTarget,
@@ -10,7 +12,12 @@ pub struct LocationRow {
     pub text: String,
     /// The symbol within `text`, in characters.
     pub symbol: Range<usize>,
-    /// "src/main.rs:12" — the path relative to the project root (`~` outside it) and the line.
-    pub place: String,
+    /// The syntax colors of `text`.
+    pub highlights: Vec<HighlightSpan>,
+    /// Counting from one.
+    pub line: usize,
     pub file_name: String,
+    /// The file's folder relative to the project root (`~` outside it), shortened; empty for a
+    /// file in the root.
+    pub folder: String,
 }

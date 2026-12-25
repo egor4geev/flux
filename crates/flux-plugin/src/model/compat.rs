@@ -17,6 +17,8 @@
 mod api_detection;
 /// Plugins built for the API 0.10.
 pub(crate) mod v010;
+/// Plugins built for the API 0.11.
+pub(crate) mod v011;
 /// Plugins built for the API 0.2.
 pub(crate) mod v02;
 /// Plugins built for the API 0.3 and 0.4.

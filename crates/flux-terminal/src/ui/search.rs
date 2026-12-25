@@ -34,6 +34,6 @@ use enums::counter::Counter;
 use enums::mode::Mode;
 use enums::status::Status;
 pub(crate) use implementations::search_bar::render_bar;
-pub(crate) use implementations::search_flow::{actions, output_changed};
+pub(crate) use implementations::search_flow::{actions, deploy, output_changed};
 use implementations::search_flow::{close, step, toggle};
 pub(crate) use structs::search_state::SearchState;

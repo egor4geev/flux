@@ -2,8 +2,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, FontWeight, Hsla, SharedString, div, px};
 
 use crate::model::transcript::clip_lines;
-use crate::ui::transcript::{CLIP_LINES, ROW_HEIGHT, code_box};
-use flux_base::components::{self as ui, RADIUS_MD};
+use crate::ui::transcript::{CARD_RADIUS, CLIP_LINES, ROW_HEIGHT, code_box};
 use flux_base::icons::{IconName, icon};
 use flux_base::theme::{self, UiColors};
 
@@ -20,26 +19,43 @@ pub(in crate::ui::transcript) fn notice_row(
     color: Hsla,
     ui: UiColors,
 ) -> AnyElement {
+    let text = if color == ui.dim {
+        ui.dim
+    } else {
+        ui.text_muted
+    };
+    notice_line(
+        icon(name, color).size(px(13.)).into_any_element(),
+        label,
+        text,
+    )
+}
+
+/// A quiet line of what happened: a mark (an icon, a country's flag) and the words.
+pub(in crate::ui::transcript) fn notice_line(
+    mark: AnyElement,
+    label: impl Into<SharedString>,
+    color: Hsla,
+) -> AnyElement {
     div()
+        .w_full()
+        .min_w_0()
         .min_h(px(ROW_HEIGHT))
         .flex()
         .items_center()
         .gap(px(6.))
         .text_size(px(theme::TEXT_SM))
-        .text_color(if color == ui.dim {
-            ui.dim
-        } else {
-            ui.text_muted
-        })
+        .text_color(color)
         .child(
             div()
                 .flex_none()
                 .w(px(16.))
                 .flex()
                 .justify_center()
-                .child(icon(name, color).size(px(13.))),
+                .child(mark),
         )
-        .child(div().min_w_0().child(label.into()))
+        // The row's rest: a long text wraps in it instead of running out of the row.
+        .child(div().flex_1().min_w_0().child(label.into()))
         .into_any_element()
 }
 
@@ -57,37 +73,8 @@ pub(in crate::ui::transcript) fn separator(label: String, ui: UiColors) -> AnyEl
         .into_any_element()
 }
 
-/// A button of a notice: its label and the action it dispatches.
-pub(in crate::ui::transcript) type NoticeAction = Option<(SharedString, Box<dyn gpui::Action>)>;
-
-/// A box for something that went wrong: a title, an explanation, details in the code font, an
-/// action button.
-pub(in crate::ui::transcript) fn callout(
-    name: IconName,
-    title: String,
-    body: Option<SharedString>,
-    details: Option<String>,
-    color: Hsla,
-    action: NoticeAction,
-    ui: UiColors,
-) -> AnyElement {
-    let action = action.map(|(label, action)| {
-        ui::primary_button("claude-notice-action", label, true, ui)
-            .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
-            .into_any_element()
-    });
-    callout_box(
-        icon(name, color).size(px(14.)).into_any_element(),
-        title,
-        body,
-        details,
-        color,
-        action,
-        ui,
-    )
-}
-
-/// [`callout`] with any mark before the title (a country's flag) and any button.
+/// A box for something that went wrong: a mark (a country's flag) and a title, an explanation,
+/// details in the code font, buttons.
 pub(in crate::ui::transcript) fn callout_box(
     lead: AnyElement,
     title: String,
@@ -101,8 +88,9 @@ pub(in crate::ui::transcript) fn callout_box(
         .flex()
         .flex_col()
         .gap_1p5()
-        .p(px(10.))
-        .rounded(px(RADIUS_MD))
+        .px(px(12.))
+        .py(px(10.))
+        .rounded(px(CARD_RADIUS))
         .bg(UiColors::tint(color, 0.08))
         .border_1()
         .border_color(UiColors::tint(color, 0.3))

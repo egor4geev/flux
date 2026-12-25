@@ -5,40 +5,22 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use flux_search::{BufferMatches, QueryError, SearchQuery, find_all, replacement_for};
-use gpui::prelude::*;
-use gpui::{
-    Action, App, AppContext, ClickEvent, Context, Entity, FocusHandle, Focusable, Render, Window,
-    div, px,
-};
+use gpui::{App, AppContext, Context, Entity, Focusable, Window};
 
 use crate::ui::find_bar::{
-    Counter, DeployReplace, Dismiss, FindBar, FocusNextField, ReplaceAll, ReplaceNext, SearchMode,
-    SelectAllMatches, SelectNextMatch, SelectPreviousMatch, Status, ToggleCaseSensitive,
-    ToggleRegex, ToggleWholeWord, counter_label, escape_regex, exact_match, match_around,
-    next_match, replaced_label, step_index,
+    Counter, FindBar, SearchMode, Status, counter_label, escape_regex, exact_match, find_field,
+    match_around, next_match, replaced_label, step_index,
 };
 use crate::{Editor, EditorEvent};
-use flux_base::components::{self as ui, GAP, ICON_BUTTON_SIZE};
 use flux_base::i18n::tr;
-use flux_base::icons::{IconName, icon};
-use flux_base::input::{InputEvent, TextInput};
+use flux_base::icons::IconName;
+use flux_base::input::InputEvent;
 use flux_base::motion;
-use flux_base::theme::{self, Theme};
-
-/// Width of the query and replace fields.
-const INPUT_WIDTH: f32 = 380.;
-
-/// A query error message is no wider than this.
-const COUNTER_MAX_WIDTH: f32 = 320.;
 
 impl FindBar {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let query = cx.new(|cx| TextInput::new(tr("Find"), cx).code().icon(IconName::Search));
-        let replacement = cx.new(|cx| {
-            TextInput::new(tr("Replace"), cx)
-                .code()
-                .icon(IconName::Replace)
-        });
+        let query = cx.new(|cx| find_field(tr("Find"), IconName::Search, cx));
+        let replacement = cx.new(|cx| find_field(tr("Replace"), IconName::Replace, cx));
         let subscriptions = vec![cx.subscribe_in(
             &query,
             window,
@@ -86,14 +68,14 @@ impl FindBar {
     }
 
     /// How far the slide has come (0 → 1) and how much of the bar shows.
-    fn revealed(&self) -> (f32, f32) {
+    pub(in crate::ui::find_bar) fn revealed(&self) -> (f32, f32) {
         let (from, to, since) = self.reveal;
         let (t, _) = motion::SMOOTH.at(since.elapsed());
         (t, motion::lerp(from, to, t))
     }
 
     /// How far the Replace row's unfolding has come (0 → 1) and how much of it shows.
-    fn replace_revealed(&self) -> (f32, f32) {
+    pub(in crate::ui::find_bar) fn replace_revealed(&self) -> (f32, f32) {
         let (from, to, since) = self.replace_reveal;
         let (t, _) = motion::SMOOTH.at(since.elapsed());
         (t, motion::lerp(from, to, t))
@@ -357,7 +339,7 @@ impl FindBar {
     }
 
     /// The next or previous match from the selection (based on the matches already found).
-    fn step(&mut self, backward: bool, cx: &mut Context<Self>) {
+    pub(in crate::ui::find_bar) fn step(&mut self, backward: bool, cx: &mut Context<Self>) {
         let Some(editor) = self.editor() else {
             return;
         };
@@ -376,7 +358,11 @@ impl FindBar {
     }
 
     /// Alt+Enter: all matches become selections (multi-cursor), focus goes to the editor.
-    fn select_all_matches(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::ui::find_bar) fn select_all_matches(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(editor) = self.editor() else {
             return;
         };
@@ -395,7 +381,7 @@ impl FindBar {
 
     /// Replaces the current match if exactly that one is selected, then moves to the next;
     /// otherwise just moves to the next.
-    fn replace_next(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::ui::find_bar) fn replace_next(&mut self, cx: &mut Context<Self>) {
         let Some(editor) = self.editor() else {
             return;
         };
@@ -432,7 +418,7 @@ impl FindBar {
 
     /// Replaces all matches in a single edit (one undo step). Computed in the background; if the
     /// document changed in the meantime or the tab changed, does nothing.
-    fn replace_all(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::ui::find_bar) fn replace_all(&mut self, cx: &mut Context<Self>) {
         let Some(editor) = self.editor() else {
             return;
         };
@@ -489,7 +475,11 @@ impl FindBar {
         cx.notify();
     }
 
-    fn toggle_replace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::ui::find_bar) fn toggle_replace(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.set_replace_open(!self.replace_open, true);
         if !self.replace_open && self.replacement.focus_handle(cx).is_focused(window) {
             window.focus(&self.query.focus_handle(cx));
@@ -498,7 +488,11 @@ impl FindBar {
     }
 
     /// Tab: switches between the query and replace fields (if replace is open).
-    fn focus_next_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::ui::find_bar) fn focus_next_field(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !self.replace_open {
             return;
         }
@@ -511,7 +505,11 @@ impl FindBar {
         window.focus(&target.focus_handle(cx));
     }
 
-    fn toggle_option(&mut self, option: fn(&mut Self) -> &mut bool, cx: &mut Context<Self>) {
+    pub(in crate::ui::find_bar) fn toggle_option(
+        &mut self,
+        option: fn(&mut Self) -> &mut bool,
+        cx: &mut Context<Self>,
+    ) {
         let flag = option(self);
         *flag = !*flag;
         self.search(SearchMode::Incremental, cx);
@@ -519,7 +517,7 @@ impl FindBar {
     }
 
     /// What to show after the toggles: the match counter or a query error.
-    fn counter(&self, cx: &App) -> Counter {
+    pub(in crate::ui::find_bar) fn counter(&self, cx: &App) -> Counter {
         match &self.status {
             Status::Idle => Counter::None,
             Status::Error(message) => Counter::Error(message.clone()),
@@ -537,270 +535,4 @@ impl FindBar {
             }
         }
     }
-}
-
-impl Render for FindBar {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let ui = Theme::ui(cx);
-        // Tooltips show shortcuts as if focus were in the field: they are correct when focus is in
-        // the text, too.
-        let query_focus = self.query.focus_handle(cx);
-        let replace_focus = self.replacement.focus_handle(cx);
-        let tip = |label: &'static str, action: &dyn Action, focus: &FocusHandle| {
-            ui::tooltip(label, ui::shortcut_in(action, focus, window, cx))
-        };
-        let row = || div().flex().items_center().gap_1p5();
-        let counter = match self.counter(cx) {
-            Counter::None => None,
-            Counter::Found(label) => Some(ui::badge(label, ui.accent_text).into_any_element()),
-            Counter::Error(message) => Some(
-                div()
-                    .flex_none()
-                    .max_w(px(COUNTER_MAX_WIDTH))
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .text_color(ui.error)
-                    .child(icon(IconName::Warning, ui.error).size(px(13.)))
-                    .child(div().min_w_0().truncate().child(message))
-                    .into_any_element(),
-            ),
-        };
-        let (replace_t, replace_shown) = self.replace_revealed();
-        let find_row = row()
-            .child(
-                chevron_button("toggle-replace", replace_shown, ui)
-                    .tooltip(tip(tr("Toggle Replace"), &DeployReplace, &query_focus))
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                        this.toggle_replace(window, cx)
-                    })),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(INPUT_WIDTH))
-                    .child(self.query.clone()),
-            )
-            .child(
-                ui::toggle_button("case", IconName::CaseSensitive, self.case_sensitive, ui)
-                    .tooltip(tip(tr("Match Case"), &ToggleCaseSensitive, &query_focus))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.toggle_option(|this| &mut this.case_sensitive, cx)
-                    })),
-            )
-            .child(
-                ui::toggle_button("word", IconName::WholeWord, self.whole_word, ui)
-                    .tooltip(tip(tr("Whole Word"), &ToggleWholeWord, &query_focus))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.toggle_option(|this| &mut this.whole_word, cx)
-                    })),
-            )
-            .child(
-                ui::toggle_button("regex", IconName::Regex, self.regex, ui)
-                    .tooltip(tip(tr("Regular Expression"), &ToggleRegex, &query_focus))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.toggle_option(|this| &mut this.regex, cx)
-                    })),
-            )
-            .child(div().flex_none().w(px(2.)))
-            .children(counter)
-            .child(
-                ui::icon_button("previous", IconName::ArrowUp, ui)
-                    .tooltip(tip(
-                        tr("Previous Match"),
-                        &SelectPreviousMatch,
-                        &query_focus,
-                    ))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.step(true, cx))),
-            )
-            .child(
-                ui::icon_button("next", IconName::ArrowDown, ui)
-                    .tooltip(tip(tr("Next Match"), &SelectNextMatch, &query_focus))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.step(false, cx))),
-            )
-            .child(div().flex_1())
-            .child(
-                ui::icon_button("close", IconName::Close, ui)
-                    .tooltip(tip(tr("Close"), &Dismiss, &query_focus))
-                    .on_click(
-                        cx.listener(|this, _: &ClickEvent, window, cx| this.close(window, cx)),
-                    ),
-            );
-        let replace_row = (self.replace_open || replace_shown > 0.).then(|| {
-            row()
-                // Nothing under the chevron: the fields are stacked one under the other.
-                .child(div().flex_none().w(px(ICON_BUTTON_SIZE)))
-                .child(
-                    div()
-                        .key_context("ReplaceField")
-                        .flex_none()
-                        .w(px(INPUT_WIDTH))
-                        .child(self.replacement.clone()),
-                )
-                .child(
-                    ui::icon_button("replace", IconName::Replace, ui)
-                        .tooltip(tip(tr("Replace"), &ReplaceNext, &replace_focus))
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.replace_next(cx))),
-                )
-                .child(
-                    ui::icon_button("replace-all", IconName::ReplaceAll, ui)
-                        .tooltip(tip(tr("Replace All"), &ReplaceAll, &replace_focus))
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.replace_all(cx))),
-                )
-        });
-        // Unfolding or folding, the row shows within a clip that grows from nothing (the gap above
-        // it included), so the text below moves with it instead of jumping a row; folded, it takes
-        // no input.
-        let replace_row = replace_row.map(|replace_row| {
-            if replace_t >= 1. {
-                return replace_row.into_any_element();
-            }
-            window.request_animation_frame();
-            let height = self.replace_height.clone();
-            let gap = 0.375 * f32::from(window.rem_size());
-            let unfolding = div()
-                .relative()
-                .flex_none()
-                .pt(px(gap))
-                .child(replace_row)
-                .child(
-                    gpui::canvas(
-                        move |bounds, window, _| {
-                            let measured = f32::from(bounds.size.height);
-                            if height.replace(measured) != measured {
-                                window.request_animation_frame();
-                            }
-                        },
-                        |_, _, _, _| {},
-                    )
-                    .absolute()
-                    .size_full(),
-                )
-                .opacity(replace_shown.clamp(0., 1.));
-            let clip = div()
-                .relative()
-                .flex_none()
-                .flex()
-                .flex_col()
-                .overflow_hidden()
-                .mt(px(-gap))
-                .h(px(self.replace_height.get() * replace_shown))
-                .child(unfolding);
-            if self.replace_open {
-                clip.into_any_element()
-            } else {
-                motion::inert(clip).into_any_element()
-            }
-        });
-
-        let bar =
-            div()
-                .key_context("FindBar")
-                .relative()
-                .flex_none()
-                .flex()
-                .flex_col()
-                .gap_1p5()
-                .px_2()
-                .py_2()
-                .font_family(theme::UI_FONT)
-                .text_size(px(theme::TEXT_SM))
-                .text_color(ui.foreground)
-                .on_action(cx.listener(|this, _: &SelectNextMatch, _, cx| this.step(false, cx)))
-                .on_action(cx.listener(|this, _: &SelectPreviousMatch, _, cx| this.step(true, cx)))
-                .on_action(cx.listener(|this, _: &SelectAllMatches, window, cx| {
-                    this.select_all_matches(window, cx)
-                }))
-                .on_action(cx.listener(|this, _: &Dismiss, window, cx| this.close(window, cx)))
-                .on_action(cx.listener(|this, _: &FocusNextField, window, cx| {
-                    this.focus_next_field(window, cx)
-                }))
-                .on_action(cx.listener(|this, _: &ToggleCaseSensitive, _, cx| {
-                    this.toggle_option(|this| &mut this.case_sensitive, cx)
-                }))
-                .on_action(cx.listener(|this, _: &ToggleWholeWord, _, cx| {
-                    this.toggle_option(|this| &mut this.whole_word, cx)
-                }))
-                .on_action(cx.listener(|this, _: &ToggleRegex, _, cx| {
-                    this.toggle_option(|this| &mut this.regex, cx)
-                }))
-                .on_action(cx.listener(|this, _: &ReplaceNext, _, cx| this.replace_next(cx)))
-                .on_action(cx.listener(|this, _: &ReplaceAll, _, cx| this.replace_all(cx)))
-                .child(find_row)
-                .children(replace_row)
-                // The divider under the bar runs from edge to edge of the island, inset from the
-                // rounded corners.
-                .child(
-                    div()
-                        .absolute()
-                        .left(px(GAP))
-                        .right(px(GAP))
-                        .bottom_0()
-                        .h(px(1.))
-                        .bg(ui.divider),
-                )
-                // Its height, for the slide (the first slide starts from the frame that measured it).
-                .child({
-                    let height = self.height.clone();
-                    gpui::canvas(
-                        move |bounds, window, _| {
-                            let measured = f32::from(bounds.size.height);
-                            if height.replace(measured) != measured {
-                                window.request_animation_frame();
-                            }
-                        },
-                        |_, _, _, _| {},
-                    )
-                    .absolute()
-                    .size_full()
-                });
-        // Sliding down from under the tabs: the room it takes grows, the bar comes down within it,
-        // fading in over the first half; closing, it slides back up. At rest, it lays out as is.
-        let (t, shown) = self.revealed();
-        if t >= 1. {
-            return bar.into_any_element();
-        }
-        window.request_animation_frame();
-        let height = self.height.get();
-        div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .overflow_hidden()
-            .h(px(height * shown))
-            .child(
-                bar.opacity((shown / 0.5).clamp(0., 1.))
-                    .transform_translate(px(0.), px(-height * (1. - shown))),
-            )
-            .into_any_element()
-    }
-}
-
-/// [`ui::icon_button`] with a chevron that turns as the Replace row unfolds (`openness`, 0 → 1:
-/// pointing right → down).
-fn chevron_button(
-    id: &'static str,
-    openness: f32,
-    colors: theme::UiColors,
-) -> gpui::Stateful<gpui::Div> {
-    // The same group as `ui::icon_button`'s: the icon lights up under the mouse.
-    const GROUP: &str = "icon-button";
-    div()
-        .id(id)
-        .group(GROUP)
-        .flex_none()
-        .size(px(ICON_BUTTON_SIZE))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(ui::RADIUS_SM))
-        .cursor_pointer()
-        .active(move |style| motion::press(style.bg(colors.pressed)))
-        .hover(move |style| style.bg(colors.hover))
-        .child(
-            flux_base::icons::chevron(openness, colors.text_muted)
-                .size(px(15.))
-                .id("icon")
-                .group_hover(GROUP, move |style| style.text_color(colors.foreground)),
-        )
 }

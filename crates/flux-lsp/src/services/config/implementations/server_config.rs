@@ -28,15 +28,25 @@ impl ServerConfig {
         if self.uses_server_dir() {
             return None;
         }
+        self.resolve_command_in(
+            search_path(),
+            flux_platform::process::is_macos_dev_tool_stub,
+        )
+    }
+
+    fn resolve_command_in(
+        &self,
+        dirs: impl IntoIterator<Item = PathBuf>,
+        is_stub: impl Fn(&Path) -> bool,
+    ) -> Option<PathBuf> {
         let command = Path::new(&self.command);
         if command.components().count() > 1 {
-            return is_executable(command).then(|| command.to_path_buf());
+            return (is_executable(command) && !is_stub(command)).then(|| command.to_path_buf());
         }
         // On Windows a bare name is a `.exe` or a `.cmd`: `PATHEXT` says which.
-        search_path()
-            .into_iter()
+        dirs.into_iter()
             .flat_map(|dir| flux_platform::process::program_files(&dir, &self.command))
-            .find(|path| is_executable(path))
+            .find(|path| is_executable(path) && !is_stub(path))
             .filter(|path| !self.is_bare_rustup_proxy(path))
     }
 
@@ -109,5 +119,55 @@ mod tests {
         assert_eq!(config("no-such-server-flux").resolve_command(), None);
         // A directory is not an executable.
         assert_eq!(config("/bin").resolve_command(), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn skips_dev_tool_stubs_when_developer_tools_are_missing() {
+        use std::fs;
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = tempfile::tempdir().unwrap();
+        let stub_dir = root.path().join("usr-bin");
+        let brew_dir = root.path().join("brew-bin");
+        fs::create_dir_all(&stub_dir).unwrap();
+        fs::create_dir_all(&brew_dir).unwrap();
+
+        let make_bin = |dir: &Path, name: &str| {
+            let path = dir.join(name);
+            fs::write(&path, "#!/bin/sh\n").unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            path
+        };
+        let stub_clangd = make_bin(&stub_dir, "clangd");
+        let brew_clangd = make_bin(&brew_dir, "clangd");
+
+        let config = server("clangd", "clangd", &[], &[], &[]);
+        // Without developer tools: skips stub_dir and finds brew_dir (or None if only stub_dir).
+        let no_tools =
+            |p: &Path| flux_platform::process::is_dev_tool_stub_in(p, &stub_dir, || false);
+        assert_eq!(
+            config.resolve_command_in([stub_dir.clone()], no_tools),
+            None
+        );
+        assert_eq!(
+            config.resolve_command_in([stub_dir.clone(), brew_dir.clone()], no_tools),
+            Some(brew_clangd)
+        );
+        // Explicit path to stub is also rejected without developer tools.
+        let explicit = server("clangd", &stub_clangd.to_string_lossy(), &[], &[], &[]);
+        assert_eq!(explicit.resolve_command_in([], no_tools), None);
+
+        // With developer tools present: stub_dir binary is accepted.
+        let with_tools =
+            |p: &Path| flux_platform::process::is_dev_tool_stub_in(p, &stub_dir, || true);
+        assert_eq!(
+            config.resolve_command_in([stub_dir.clone(), brew_dir], with_tools),
+            Some(stub_clangd.clone())
+        );
+        assert_eq!(
+            explicit.resolve_command_in([], with_tools),
+            Some(stub_clangd)
+        );
     }
 }

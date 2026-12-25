@@ -7,8 +7,8 @@ use flux_flow::{Flow, FlowId};
 use gpui::{App, AppContext as _, Context, Focusable as _, Window};
 
 use crate::ui::builder_chat::{
-    BuilderChat, BuilderLink, StepChat, agent_short_name, builder_dir, builder_effort,
-    builder_factory, flow_json, hidden_context, short_reason, trn_blocks,
+    BuilderChat, BuilderLink, StepChat, builder_dir, builder_effort, builder_factory, flow_json,
+    hidden_context, short_reason, trn_blocks,
 };
 use crate::ui::editor::FlowsView;
 use crate::view::ai_builder::{
@@ -56,14 +56,13 @@ impl FlowsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(factory) = builder_factory(cx) else {
+        let Some(factory) = builder_factory(self.builder_agent.as_deref(), cx) else {
             self.ai_builder_error =
                 Some(tr("Enable an agent in Settings → Agents first.").to_string());
             cx.notify();
             return;
         };
         let agent_id = factory.descriptor().id.as_str().to_string();
-        let agent_name = agent_short_name(&factory);
         // An empty workflow is filled in rather than left beside a new one.
         let base_flow = self
             .current_flow(cx)
@@ -150,7 +149,6 @@ impl FlowsView {
         let builder = BuilderChat {
             chat: chat.clone(),
             session: session.clone(),
-            agent_name,
             link,
             agent_models,
             handled_upto: None,
@@ -371,7 +369,7 @@ impl FlowsView {
             self.builder_show_new = false;
             self.select_flow(id, cx);
             self.fit_view(cx);
-            trf("Created the workflow «{0}»", &[&name])
+            trf("Created the workflow “{0}”", &[&name])
         }
     }
 

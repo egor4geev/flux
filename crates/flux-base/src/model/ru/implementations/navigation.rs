@@ -37,7 +37,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("No usages found", "Использований не найдено"),
     // The list of places.
     ("Filter definitions…", "Фильтр определений…"),
-    ("Filter usages of {0}…", "Фильтр использований {0}…"),
+    ("Filter usages of “{0}”…", "Фильтр использований «{0}»…"),
     ("Filter usages…", "Фильтр использований…"),
     ("No matching places", "Подходящих мест нет"),
     // Reformat.

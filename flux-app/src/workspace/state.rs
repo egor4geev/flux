@@ -4,10 +4,13 @@ use std::time::Duration;
 use flux_core::{Document, Selection};
 use gpui::{App, AppContext, Context, Window, point};
 
+use super::areas::read_working_copy;
+use super::islands::BottomTool;
 use super::structs::layout_key::LayoutKey;
 use super::windows::{other_project_windows, remember_open_projects};
 use super::{OpenError, Source, Tab, TabItem, Workspace, canonical, is_modified, read_document};
 use crate::agents;
+use crate::base::settings::FirstPanel;
 use crate::base::theme;
 use crate::media::image_view::{self, ImageSource, ImageView};
 use crate::project::state::{
@@ -18,6 +21,19 @@ use crate::project::state::{
 /// The project's state is saved this long after its tabs or layout changed (part 10.1): a burst of
 /// changes is one write, and a crash loses little.
 const STATE_SAVE_DELAY: Duration = Duration::from_millis(1500);
+
+/// A saved tab's file; a picture isn't read as a document: `restore_tabs` opens it in its tab.
+fn read_tab(path: PathBuf) -> Result<Document, OpenError> {
+    if image_view::is_image(&path) {
+        let reason = "a picture".into();
+        return Err(OpenError {
+            path,
+            reason,
+            binary: true,
+        });
+    }
+    read_document(path)
+}
 
 impl Workspace {
     /// Brings the project's window back as it was left (part 10.1): the islands at once, the
@@ -32,45 +48,42 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let Some(state) = state else {
+            self.first_layout(cx);
             if !files.is_empty() {
                 self.open_paths(files, source, window, cx);
             }
             return;
         };
         self.restore_layout(&state, window, cx);
-        if state.tabs.is_empty() {
+        self.areas
+            .restore(state.focused_area, state.area_widths, state.chats);
+        if state.tabs.is_empty() && state.diffs.is_empty() {
             self.restore_plugin_tabs(&state.plugin_tabs, window, cx);
             if !files.is_empty() {
                 self.open_paths(files, source, window, cx);
             }
             return;
         }
-        let plugin_tabs = state.plugin_tabs;
+        let (plugin_tabs, diffs) = (state.plugin_tabs, state.diffs);
         self.restoring = true;
         self.loading += 1;
         let tabs = state.tabs;
         let active = state.active;
         let paths: Vec<PathBuf> = tabs.iter().map(|tab| tab.path.clone()).collect();
-        // Pictures aren't read as documents: `restore_tabs` opens them in their tabs.
+        let changed: Vec<PathBuf> = diffs.iter().map(|diff| diff.path.clone()).collect();
         let read = cx.background_executor().spawn(async move {
-            paths
-                .into_iter()
-                .map(|path| {
-                    if image_view::is_image(&path) {
-                        let reason = "a picture".into();
-                        return Err(OpenError { path, reason });
-                    }
-                    read_document(path)
-                })
-                .collect::<Vec<_>>()
+            let documents: Vec<_> = paths.into_iter().map(read_tab).collect();
+            let copies: Vec<_> = changed.iter().map(|path| read_working_copy(path)).collect();
+            (documents, copies)
         });
         cx.spawn_in(window, async move |this, cx| {
-            let results = read.await;
+            let (results, copies) = read.await;
             this.update_in(cx, |this, window, cx| {
                 this.loading -= 1;
                 this.restoring = false;
                 this.restore_tabs(&tabs, active, results, window, cx);
                 this.restore_plugin_tabs(&plugin_tabs, window, cx);
+                this.restore_diffs(&diffs, copies, window, cx);
                 if !files.is_empty() {
                     this.open_paths(files, source, window, cx);
                 }
@@ -78,6 +91,37 @@ impl Workspace {
             .ok();
         })
         .detach();
+    }
+
+    /// A project with no state of its own opens as the settings say: with the console of the
+    /// agents on the left, over the tree, or with its files.
+    fn first_layout(&mut self, cx: &App) {
+        let panels = crate::base::settings::panels(cx);
+        if self.root.is_none() || panels.first != FirstPanel::Agents || !agents::enabled(cx) {
+            return;
+        }
+        if panels.console {
+            self.left.restore_console();
+        } else {
+            self.left.set_tree(false);
+        }
+    }
+
+    /// The user has just chosen what a project opens with (What's New): the window shows it now, what
+    /// is open in it stays.
+    pub(crate) fn lay_out_as_chosen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let panels = crate::base::settings::panels(cx);
+        let agents = panels.first == FirstPanel::Agents && agents::enabled(cx);
+        if agents && panels.console {
+            return self.show_console(window, cx);
+        }
+        if self.left.console_open() {
+            self.hide_console(window, cx);
+        }
+        if self.file_tree.is_some() && (agents || self.left_tool().is_none()) {
+            self.left.set_tree(!agents);
+        }
+        cx.notify();
     }
 
     /// The islands as they were: the tree or the commit window, the terminal panel (a new shell in
@@ -108,12 +152,15 @@ impl Workspace {
             }
         }
         if state.terminal && !self.terminal_open {
-            self.terminal_open = true;
-            self.git_open = false;
+            self.open_bottom(BottomTool::Terminal);
             if self.terminal_panel.read(cx).is_empty() {
                 self.terminal_panel
                     .update(cx, |panel, cx| panel.new_terminal(window, cx));
             }
+        }
+        // Over the terminals: they are what it leaves when it hides.
+        if state.problems {
+            self.open_bottom(BottomTool::Problems);
         }
         if state.right == Some(RightIsland::Notifications) {
             self.open_journal(window, cx)
@@ -133,7 +180,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let first = self.tabs.len();
         let mut activate = None;
+        // The chat that had the keyboard is back before the documents: they come behind it.
+        let chat_forward = active.is_none() && self.areas.untouched() && self.chat_in_front();
         for (index, (saved, result)) in tabs.iter().zip(results).enumerate() {
             if image_view::is_image(&saved.path) {
                 if !saved.path.is_file() {
@@ -150,11 +200,16 @@ impl Workspace {
                 }
                 let view = cx.new(|cx| ImageView::new(source, cx));
                 let subscriptions = self.image_tab_subscriptions(&view, window, cx);
+                if saved.shown {
+                    self.areas.show(saved.area, view.entity_id());
+                }
                 self.tabs.push(Tab {
                     item: TabItem::Image(view),
+                    area: saved.area,
+                    pinned: saved.pinned,
                     _subscriptions: subscriptions,
                 });
-                if active == Some(index) || activate.is_none() {
+                if active == Some(index) {
                     activate = Some(self.tabs.len() - 1);
                 }
                 continue;
@@ -177,23 +232,29 @@ impl Workspace {
                 editor
                     .document_mut()
                     .set_selection(Selection::point(position));
-                editor.set_scroll_offset(point(0., saved.scroll * theme::LINE_HEIGHT));
+                editor.set_scroll_offset(point(0., saved.scroll * theme::line_height()));
                 editor.clear_autoscroll();
                 cx.notify();
             });
             let subscriptions = self.editor_tab_subscriptions(&editor, cx);
+            if saved.shown {
+                self.areas.show(saved.area, editor.entity_id());
+            }
             self.tabs.push(Tab {
                 item: TabItem::Editor(editor),
+                area: saved.area,
+                pinned: saved.pinned,
                 _subscriptions: subscriptions,
             });
-            if active == Some(index) || activate.is_none() {
+            if active == Some(index) {
                 activate = Some(self.tabs.len() - 1);
             }
         }
-        if let Some(index) = activate {
+        let index = activate.or_else(|| self.areas.starting_tab(&self.tab_places(), first));
+        let index = self.pins_first(index);
+        if let Some(index) = index.filter(|_| !chat_forward) {
             self.notice = None;
-            self.activate_unless_flows(index, window, cx);
-            self.retry_tab_scroll(window, cx);
+            self.activate_unless_covered(index, window, cx);
         }
         cx.notify();
     }
@@ -228,10 +289,15 @@ impl Workspace {
             if !was_empty && at <= self.active {
                 self.active += 1;
             }
+            if tab.shown {
+                self.areas.show(tab.area, view.entity_id());
+            }
             self.tabs.insert(
                 at,
                 Tab {
                     item: TabItem::Plugin(key, view),
+                    area: tab.area,
+                    pinned: tab.pinned,
                     _subscriptions: Vec::new(),
                 },
             );
@@ -241,10 +307,11 @@ impl Workspace {
         }
         let index = activate
             .and_then(|key| self.index_of_plugin_tab(key))
-            .or_else(|| was_empty.then_some(0));
-        if let Some(index) = index.filter(|index| *index < self.tabs.len()) {
+            .or_else(|| self.come_into_sight(was_empty));
+        let index = self.pins_first(index);
+        if let Some(index) = index {
             self.notice = None;
-            self.activate_unless_flows(index, window, cx);
+            self.activate_unless_covered(index, window, cx);
         }
         cx.notify();
     }
@@ -255,6 +322,9 @@ impl Workspace {
         let mut active = None;
         let mut plugin_tabs = Vec::new();
         for (index, tab) in self.tabs.iter().enumerate() {
+            let area = tab.area;
+            // The active tab says it by itself; the rest is written only with several areas.
+            let shown = index != self.active && self.areas.is_shown(area, tab.item.entity_id());
             // A tab of a plugin's window with tabs: its plugin, its name and its title.
             if let Some(key) = tab.item.plugin_tool() {
                 let store = self.plugins.read(cx);
@@ -271,6 +341,9 @@ impl Workspace {
                         title: tool.title.to_string(),
                         index: tabs.len() + plugin_tabs.len(),
                         active: index == self.active,
+                        area,
+                        shown,
+                        pinned: tab.pinned,
                     });
                 }
                 continue;
@@ -282,9 +355,10 @@ impl Workspace {
                 }
                 tabs.push(SavedTab {
                     path: path.to_path_buf(),
-                    line: 0,
-                    column: 0,
-                    scroll: 0.,
+                    area,
+                    shown,
+                    pinned: tab.pinned,
+                    ..Default::default()
                 });
                 continue;
             }
@@ -310,7 +384,10 @@ impl Workspace {
                 path: path.to_path_buf(),
                 line,
                 column: head - text.line_to_char(line),
-                scroll: (editor.scroll_offset().y / theme::LINE_HEIGHT).max(0.),
+                scroll: (editor.scroll_offset().y / theme::line_height()).max(0.),
+                area,
+                shown,
+                pinned: tab.pinned,
             });
         }
         let left_plugin = self.left.plugin().and_then(|key| {
@@ -324,11 +401,16 @@ impl Workspace {
         let right = self.journal_open.then_some(RightIsland::Notifications);
         ProjectState {
             tabs,
+            diffs: self.saved_diffs(cx),
             active,
+            focused_area: self.areas.focused(),
+            area_widths: self.areas.widths(),
+            chats: self.chat_places(cx),
             left,
             left_plugin: left_plugin.filter(|_| left == LeftIsland::Plugin),
             plugin_tabs,
             terminal: self.terminal_open && !self.git_open,
+            problems: self.problems_open,
             right,
             bounds: self.window_bounds.map(SavedBounds::from_window),
         }
@@ -411,18 +493,9 @@ impl Workspace {
         }
         self.loading += 1;
         let paths: Vec<PathBuf> = tabs.iter().map(|tab| tab.path.clone()).collect();
-        let read = cx.background_executor().spawn(async move {
-            paths
-                .into_iter()
-                .map(|path| {
-                    if image_view::is_image(&path) {
-                        let reason = "a picture".into();
-                        return Err(OpenError { path, reason });
-                    }
-                    read_document(path)
-                })
-                .collect::<Vec<_>>()
-        });
+        let read = cx
+            .background_executor()
+            .spawn(async move { paths.into_iter().map(read_tab).collect::<Vec<_>>() });
         cx.spawn_in(window, async move |this, cx| {
             let results = read.await;
             this.update_in(cx, |this, window, cx| {
@@ -437,7 +510,7 @@ impl Workspace {
                     })
                 });
                 if let Some(index) = chat {
-                    this.activate_unless_flows(index, window, cx);
+                    this.activate_unless_covered(index, window, cx);
                 }
                 this.schedule_state_save(cx);
             })
@@ -448,14 +521,18 @@ impl Workspace {
 
     pub(super) fn layout_key(&self) -> LayoutKey {
         LayoutKey {
-            tabs: self.tabs.iter().map(|tab| tab.item.entity_id()).collect(),
+            tabs: self.tab_places(),
+            pinned: self.tabs.iter().map(|tab| tab.pinned).collect(),
             active: self.active,
+            shown: self.areas.in_sight(),
+            widths: self.areas.widths(),
             islands: [
                 self.left.tree_open(),
                 self.left.commit_open(),
                 self.left.console_open(),
                 self.terminal_open,
                 self.git_open,
+                self.problems_open,
             ],
             left: self.left.plugin(),
             right: self.right_tool,

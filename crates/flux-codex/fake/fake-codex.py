@@ -637,6 +637,9 @@ class FakeAppServer:
         try:
             if os.environ.get("FLUX_FAKE_DELEGATION"):
                 self._scenario_mcp(thread, turn_id, recorded_items, prompt_text)
+                if turn_state["interrupted"]:
+                    self._finish_turn(thread, turn_id, "interrupted", recorded_items)
+                    return
             elif "edit-all" in prompt_text:
                 self._scenario_edit_all(thread, turn_id, cwd, approval_policy, recorded_items)
             elif "run-chain" in prompt_text:

@@ -132,8 +132,21 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "The revert stopped on conflicts",
         "Revert остановился на конфликтах",
     ),
-    ("The rebase paused", "Rebase приостановлен"),
-    ("The operation paused", "Операция приостановлена"),
+    (
+        "The joined commit has no changes left",
+        "В объединённом коммите не осталось изменений",
+    ),
+    (
+        "The commits joined into it undo each other.",
+        "Объединённые коммиты отменяют друг друга.",
+    ),
+    ("Drop the Commit", "Убрать коммит"),
+    ("Keep It Empty", "Оставить пустым"),
+    (
+        "The commit has no changes left",
+        "В коммите не осталось изменений",
+    ),
+    ("The rebase stopped", "Rebase остановился"),
     ("Rebase finished", "Rebase завершён"),
     ("{0} is on top of {1}", "{0} теперь поверх {1}"),
     ("Cherry-pick finished", "Cherry-pick завершён"),

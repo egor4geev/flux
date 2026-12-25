@@ -5,7 +5,7 @@ use flux_flow::{NodeKind, RunStatus};
 use gpui::App;
 
 use crate::model::catalog::plugin_display_name;
-use flux_base::i18n::{tr, trf};
+use flux_base::i18n::{Lang, lang, tr, trf};
 
 // --- Shared localization, condition, parameter, and formatting helpers ---
 
@@ -75,7 +75,11 @@ pub(crate) fn format_duration_ms(ms: u64) -> String {
         trf("{0} ms", &[&ms.to_string()])
     } else if ms < 60_000 {
         let secs = ms as f64 / 1000.0;
-        trf("{0} s", &[&format!("{secs:.1}")])
+        let secs = match lang() {
+            Lang::En => format!("{secs:.1}"),
+            Lang::Ru => format!("{secs:.1}").replace('.', ","),
+        };
+        trf("{0} s", &[&secs])
     } else {
         let mins = ms / 60_000;
         let rem_secs = (ms % 60_000) / 1000;

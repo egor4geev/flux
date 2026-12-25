@@ -5,7 +5,7 @@ use gpui::{App, Context, Div, InteractiveElement, KeyBinding, actions};
 use crate::Editor;
 use flux_base::i18n::tr;
 
-actions!(diagnostics, [NextProblem, PreviousProblem]);
+actions!(diagnostics, [NextProblem, PreviousProblem, ToggleProblems]);
 
 pub fn init(cx: &mut App) {
     let context = Some("Editor");
@@ -15,6 +15,8 @@ pub fn init(cx: &mut App) {
             // As in JetBrains: Next / Previous Highlighted Error.
             KeyBinding::new("f2", NextProblem, context),
             KeyBinding::new("shift-f2", PreviousProblem, context),
+            // The Problems panel, as in JetBrains.
+            KeyBinding::new("cmd-6", ToggleProblems, Some("Workspace")),
         ],
     );
 }

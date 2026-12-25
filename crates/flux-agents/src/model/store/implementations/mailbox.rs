@@ -7,6 +7,7 @@ use crate::api::AgentStoreEvent;
 use crate::history::SessionPlace;
 use crate::model::mailbox::{
     EnqueueOutcome, Envelope, MailboxAction, MailboxState, PauseReason, TargetAvailability,
+    already_read,
 };
 use crate::model::store::AgentStore;
 use crate::session::{AgentSession, SessionEvent, SubagentPolicy};
@@ -119,6 +120,47 @@ impl AgentStore {
         self.mailboxes.pause_reason(session_id)
     }
 
+    /// The parent has read `texts`, messages of its subagent `child`: an answer among them that
+    /// still waits for the parent's turn to end isn't sent again.
+    pub fn answer_read(
+        &mut self,
+        parent: &str,
+        child: &str,
+        texts: &[String],
+        cx: &mut Context<Self>,
+    ) {
+        let read = |letter: &Envelope| {
+            letter.from_session_id == child
+                && letter
+                    .answer
+                    .as_ref()
+                    .is_some_and(|answer| texts.iter().any(|text| text.trim() == answer))
+        };
+        if self.mailboxes.discard(parent, read) {
+            cx.emit(AgentStoreEvent::Changed);
+            cx.notify();
+        }
+    }
+
+    /// Drops the answers `session_id` has found by itself while they waited, with a command or in a
+    /// file: each would only start a turn about what is already done.
+    fn drop_known_answers(&mut self, session_id: &str, cx: &mut Context<Self>) {
+        let Some(session) = self.mailbox_session(session_id, cx) else {
+            return;
+        };
+        let entries = &session.read(cx).model().entries;
+        let known = |letter: &Envelope| {
+            letter
+                .answer
+                .as_ref()
+                .is_some_and(|answer| already_read(entries, answer))
+        };
+        if self.mailboxes.discard(session_id, known) {
+            cx.emit(AgentStoreEvent::Changed);
+            cx.notify();
+        }
+    }
+
     /// Empties queued envelopes for `session_id`.
     pub fn clear_mailbox(&mut self, session_id: &str, cx: &mut Context<Self>) {
         if self.mailboxes.clear(session_id) {
@@ -213,6 +255,11 @@ impl AgentStore {
                     cx.emit(AgentStoreEvent::Changed);
                 }
             }
+            SessionEvent::TurnFinished { .. }
+                if session.read(cx).owes_parent_before_user_turn() =>
+            {
+                Self::reply_to_parent(session, false, cx)
+            }
             SessionEvent::Idle => {
                 let should_reply = was_busy && session.read(cx).has_pending_parent_reply();
                 let has_queued = session_id
@@ -242,26 +289,30 @@ impl AgentStore {
                     });
                 });
             }
-            SessionEvent::Exited | SessionEvent::Unsent(_) => {
-                if !session.read(cx).has_pending_parent_reply() {
-                    return;
-                }
-                let store = cx.entity().downgrade();
-                let session = session.downgrade();
-                cx.defer(move |cx| {
-                    let reply = session
-                        .update(cx, |s, _| s.take_parent_reply(true))
-                        .ok()
-                        .flatten();
-                    if let Some((parent_id, envelope)) = reply {
-                        let _ = store.update(cx, |store, cx| {
-                            let _ = store.enqueue_mailbox(&parent_id, envelope, cx);
-                        });
-                    }
-                });
+            SessionEvent::Exited | SessionEvent::Unsent(_)
+                if session.read(cx).has_pending_parent_reply() =>
+            {
+                Self::reply_to_parent(session, true, cx)
             }
             _ => {}
         }
+    }
+
+    /// Sends `session`'s answer to its parent once the event at hand is over.
+    fn reply_to_parent(session: &Entity<AgentSession>, is_error: bool, cx: &mut Context<Self>) {
+        let store = cx.entity().downgrade();
+        let session = session.downgrade();
+        cx.defer(move |cx| {
+            let reply = session
+                .update(cx, |s, _| s.take_parent_reply(is_error))
+                .ok()
+                .flatten();
+            if let Some((parent_id, envelope)) = reply {
+                let _ = store.update(cx, |store, cx| {
+                    let _ = store.enqueue_mailbox(&parent_id, envelope, cx);
+                });
+            }
+        });
     }
 
     /// Pumps the next queued envelope for `session_id` if the session is ready and not paused.
@@ -274,6 +325,9 @@ impl AgentStore {
             return false;
         }
         let availability = self.mailbox_availability(session_id, cx);
+        if availability == TargetAvailability::ReadyNow {
+            self.drop_known_answers(session_id, cx);
+        }
         let Some(action) = self.mailboxes.poll_delivery(session_id, availability) else {
             return false;
         };

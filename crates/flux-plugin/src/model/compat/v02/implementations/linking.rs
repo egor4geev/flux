@@ -4,7 +4,7 @@ use wasmtime::component::{HasSelf, Linker};
 
 use crate::api::bindings::flux::plugin as current;
 use crate::model::compat::v02::bindings::flux::plugin as v2;
-use crate::model::compat::{v03, v05, v06, v07, v08, v09, v010};
+use crate::model::compat::{v03, v05, v06, v07, v08, v09, v010, v011};
 use crate::runtime::State;
 
 /// The version this module answers.
@@ -54,5 +54,6 @@ pub(crate) fn add_to_linker(linker: &mut Linker<State>) -> wasmtime::Result<()> 
     v07::add_to_linker(linker)?;
     v08::add_to_linker(linker)?;
     v09::add_to_linker(linker)?;
-    v010::add_to_linker(linker)
+    v010::add_to_linker(linker)?;
+    v011::add_to_linker(linker)
 }

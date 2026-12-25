@@ -1,16 +1,18 @@
 //! Checkout of a branch, a remote branch or a revision, smart checkout when changes are in the way.
 
-use flux_git::{GitError, Outcome, RefKind};
+use flux_git::{FileStatus, GitError, MergeHow, Outcome, RefKind};
 use gpui::{App, Entity, Window};
 
-use crate::model::branches::dialogs::{in_the_way, listed, short};
+use crate::model::branches::dialogs::{in_the_way, short};
 use crate::ui::branches::dialogs::{
     DECLINED, Done, Integration, Then, integrate, local_name, notify, notify_error, rebase, titled,
 };
+use crate::ui::rows;
 use crate::{self as git, CheckoutDone, CheckoutMode, CheckoutTarget, GitEvent, GitStore};
 use flux_base::dialog::Dialog;
 use flux_base::i18n::{tr, trf};
 use flux_base::notifications::Notification;
+use flux_base::theme::Theme;
 
 // --- Checkout ---
 
@@ -218,14 +220,22 @@ fn ask_smart_checkout(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let answer = Dialog::warning(trf(
-        "Your local changes would be overwritten by checkout of '{0}'",
-        &[&target.name()],
-    ))
+    let ui = Theme::ui(cx);
+    let changes = git.read(cx).changes();
+    let files: Vec<_> = files
+        .iter()
+        .map(|path| {
+            let mut changes = changes.iter();
+            let change = changes.find(|change| change.repo == repo && change.relative == *path);
+            let status = change.map_or(FileStatus::Modified, |change| change.status);
+            rows::dialog_file(path, status, ui)
+        })
+        .collect();
+    let answer = Dialog::warning(trf("Check out “{0}”?", &[&target.name()]))
     .message(tr(
-        "Smart Checkout stashes them, checks out and brings them back. Force Checkout throws them away.",
+        "The checkout would overwrite local changes: Flux can put them aside and bring them back after it.",
     ))
-    .details(listed(&files))
+    .files(files)
     .primary(tr("Smart Checkout"))
     .danger(tr("Force Checkout"))
     .cancel(tr("Don’t Checkout"))
@@ -249,11 +259,16 @@ pub(in crate::ui::branches::dialogs) fn untracked_in_the_way(
     window: &mut Window,
     cx: &mut App,
 ) {
+    let ui = Theme::ui(cx);
     // The answer doesn't matter: the dialog only tells.
     drop(
         Dialog::warning(tr("Untracked files would be overwritten"))
             .message(tr("Move or delete them, then try again."))
-            .details(listed(files))
+            .files(
+                files
+                    .iter()
+                    .map(|path| rows::dialog_file(path, FileStatus::Untracked, ui)),
+            )
             .primary(tr("OK"))
             .show(window, cx),
     );
@@ -285,7 +300,9 @@ fn checked_out(
     let restored = matches!(unstash, Some((outcome, _)) if outcome != Outcome::Conflicts);
     match then {
         Then::Update(remote) if !conflicted => {
-            let task = git.update(cx, |git, cx| git.merge(repo, &remote, cx));
+            let task = git.update(cx, |git, cx| {
+                git.merge(repo, remote.clone(), MergeHow::Auto, cx)
+            });
             let kind = Integration::Update { name, from: remote };
             return integrate(git, task, repo, kind, window, cx);
         }

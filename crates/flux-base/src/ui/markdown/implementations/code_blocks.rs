@@ -1,4 +1,4 @@
-//! Drawing code blocks: the chat's with a copy button, and the plain ones.
+//! Drawing code blocks: the chat's under a header, a page's, and the plain ones.
 
 use std::cell::RefCell;
 use std::time::Instant;
@@ -17,7 +17,7 @@ use crate::ui::markdown::Marks;
 
 /// A code block of the chat: a card with a header — the language (or "code") and a copy button —
 /// over the code.
-pub fn chat_code_block(
+pub(in crate::ui::markdown) fn chat_code_block(
     code: &CodeBlock,
     theme: &Theme,
     id: ElementId,
@@ -65,12 +65,51 @@ pub fn chat_code_block(
         .into_any_element()
 }
 
+/// A code block of a document's page: the code alone, its long lines scrolling sideways, and a copy
+/// button that comes with the mouse.
+pub fn page_code_block(code: &CodeBlock, theme: &Theme, id: ElementId) -> AnyElement {
+    let ui = theme.ui;
+    let mut lines = div()
+        .id(ElementId::NamedChild(Box::new(id.clone()), "code".into()))
+        .flex()
+        .px(px(14.))
+        .py(px(11.))
+        .overflow_x_scroll()
+        .text_size(px(12.5))
+        .line_height(px(20.))
+        .whitespace_nowrap()
+        .child(div().flex_none().child(code_text(code, theme, None, None)));
+    // The wheel stays the page's.
+    lines.style().restrict_scroll_to_axis = Some(true);
+    div()
+        .group("page-code")
+        .relative()
+        .min_w_0()
+        .rounded(px(RADIUS_MD))
+        .border_1()
+        .border_color(ui.divider)
+        .bg(ui.hover)
+        .child(lines)
+        .child(
+            div()
+                .absolute()
+                .top(px(7.))
+                .right(px(7.))
+                .rounded(px(RADIUS_SM))
+                .bg(ui.editor)
+                .invisible()
+                .group_hover("page-code", |button| button.visible())
+                .child(copy_button(id, code.text.clone(), ui)),
+        )
+        .into_any_element()
+}
+
 thread_local! {
     /// The copy button of a code block clicked last, and when: it shows a check for a moment.
     static COPIED: RefCell<Option<(ElementId, Instant)>> = const { RefCell::new(None) };
 }
 
-/// The copy button of a chat's code block: a click copies the code and the icon crossfades to a
+/// The copy button of a code block: a click copies the code and the icon crossfades to a
 /// check ([`motion::FADE`]), back after [`ui::COPIED_FOR`] as the other Copy buttons — one redraw
 /// then, no frames in between. The block is drawn by a function, not a view: no [`ui::Copied`] to
 /// keep, the last click is the thread's.
