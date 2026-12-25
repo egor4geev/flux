@@ -32,6 +32,8 @@ pub fn run(command: &str, context: &CommandContext) {
             };
             notify::info(&title);
         }
-        other => notify::info(&format!("unknown command v12:{other}")),
+        other => {
+            notify::info(&format!("unknown command v12:{other}"));
+        }
     }
 }
