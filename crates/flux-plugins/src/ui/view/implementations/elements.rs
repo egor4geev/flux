@@ -179,6 +179,10 @@ impl PluginView {
         let Some(element) = walk.enter(index) else {
             return div().into_any_element();
         };
+        if parent.is_row() && self.trailing_pane_hidden(index) {
+            walk.leave();
+            return div().into_any_element();
+        }
         let drawn = match &element.kind {
             ElementKind::Column | ElementKind::Row | ElementKind::Toolbar => {
                 self.render_container(walk, element, index, parent, window, cx)
@@ -271,9 +275,19 @@ impl PluginView {
             Look::Pane if row => {
                 let first = self.is_first(index);
                 let corners = self.window_corners(index, cx);
+                let mut width = self.style_width(index).unwrap_or(PANE_WIDTH);
+                if !first
+                    && self.chrome == Chrome::Window
+                    && self
+                        .content_bounds
+                        .get()
+                        .is_some_and(|bounds| f32::from(bounds.size.width) < 960.)
+                {
+                    width = width.min(290.);
+                }
                 div()
                     .flex_none()
-                    .w(px(self.style_width(index).unwrap_or(PANE_WIDTH)))
+                    .w(px(width))
                     .h_full()
                     .min_h_0()
                     .flex()
@@ -327,6 +341,31 @@ impl PluginView {
             view.elements
                 .iter()
                 .any(|element| element.children.first() == Some(&(index as u32)))
+        })
+    }
+
+    /// A trailing right-hand pane in a three-column large window hides when the window is narrow
+    /// so the center page stays readable.
+    pub(in crate::ui::view) fn trailing_pane_hidden(&self, index: usize) -> bool {
+        if self.chrome != Chrome::Window
+            || self.look(index) != Some(Look::Pane)
+            || self.is_first(index)
+        {
+            return false;
+        }
+        let narrow = self
+            .content_bounds
+            .get()
+            .is_some_and(|bounds| f32::from(bounds.size.width) < 780.);
+        if !narrow {
+            return false;
+        }
+        self.view.as_ref().is_some_and(|view| {
+            view.elements.iter().any(|parent| {
+                matches!(parent.kind, ElementKind::Row)
+                    && parent.children.len() >= 3
+                    && parent.children.last() == Some(&(index as u32))
+            })
         })
     }
 

@@ -780,7 +780,7 @@ impl Render for PluginView {
             .flex_col();
         let frame = match self.chrome {
             Chrome::Island => frame.flex_none().w(px(self.width.get())),
-            Chrome::Tab | Chrome::Left | Chrome::Window => frame.w_full().min_w_0(),
+            Chrome::Tab | Chrome::Left | Chrome::Window => frame.w_full().min_w_0().min_h_0(),
             Chrome::Dialog => frame.w_full().min_w_0().min_h_0().flex_shrink(),
             Chrome::Settings => frame.w_full().min_w_0(),
         };

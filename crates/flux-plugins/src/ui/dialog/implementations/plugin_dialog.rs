@@ -92,6 +92,14 @@ impl Render for PluginDialog {
                     this.step(false, window, cx)
                 }),
             )
-            .child(self.view.clone())
+            .child(match self.frame.is_large() {
+                true => gpui::div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .child(self.view.clone())
+                    .into_any_element(),
+                false => self.view.clone().into_any_element(),
+            })
     }
 }

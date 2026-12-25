@@ -19,7 +19,8 @@ impl PluginView {
             _ => return Corners::default(),
         };
         let elements = self.view.as_ref().map_or(&[][..], |view| &view.elements);
-        let (left, right) = touched(elements, index);
+        let hidden = |child: usize| self.trailing_pane_hidden(child);
+        let (left, right) = touched_visible(elements, index, &hidden);
         let round = |touched: bool| px(if touched { radius } else { 0. });
         Corners {
             bottom_left: round(left),
@@ -31,7 +32,16 @@ impl PluginView {
 
 /// Which corners at the bottom of the window the element `index` is in: the left one, the right
 /// one. In a row the first and the last touch the sides, in a column only the last is at the bottom.
+#[cfg(test)]
 fn touched(elements: &[Element], index: usize) -> (bool, bool) {
+    touched_visible(elements, index, &|_| false)
+}
+
+fn touched_visible(
+    elements: &[Element],
+    index: usize,
+    hidden: &dyn Fn(usize) -> bool,
+) -> (bool, bool) {
     let (mut left, mut right) = (true, true);
     let mut at = index;
     // As deep as a view is drawn: one with a cycle in it stays harmless.
@@ -47,10 +57,14 @@ fn touched(elements: &[Element], index: usize) -> (bool, bool) {
             break;
         };
         let element = &elements[parent];
-        let (first, last) = (
-            element.children.first() == Some(&own),
-            element.children.last() == Some(&own),
-        );
+        let first = element.children.first() == Some(&own);
+        let last_visible = element
+            .children
+            .iter()
+            .rev()
+            .find(|&&child| !hidden(child as usize))
+            .copied();
+        let last = last_visible == Some(own);
         match element.kind {
             ElementKind::Row => (left, right) = (left && first, right && last),
             _ if !last => break,

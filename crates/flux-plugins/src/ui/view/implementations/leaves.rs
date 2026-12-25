@@ -102,12 +102,15 @@ impl PluginView {
                     cx,
                 ))
                 .into_any_element(),
-            ElementKind::Qr(text) => div()
-                .w_full()
-                .flex()
-                .justify_center()
-                .child(crate::qr::render(text))
-                .into_any_element(),
+            ElementKind::Qr(text) => match self.style_width(index) {
+                Some(size) => crate::qr::render_sized(text, size).into_any_element(),
+                None => div()
+                    .w_full()
+                    .flex()
+                    .justify_center()
+                    .child(crate::qr::render(text))
+                    .into_any_element(),
+            },
             ElementKind::Header(spec) => self.render_header_element(id, spec, window, cx),
             ElementKind::Gallery(_) => match self.galleries.get(id) {
                 Some((gallery, _)) => div()
@@ -120,14 +123,23 @@ impl PluginView {
                 None => div().into_any_element(),
             },
             ElementKind::Conversation(_) => match self.conversations.get(id) {
-                Some((conversation, _)) => div()
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .flex()
-                    .flex_col()
-                    .child(conversation.clone())
-                    .into_any_element(),
+                Some((conversation, _)) => {
+                    let ui = Theme::ui(cx);
+                    let corners = self.window_corners(index, cx);
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .w_full()
+                        .flex()
+                        .flex_col()
+                        .when(self.chrome == crate::ui::view::Chrome::Window, |feed| {
+                            feed.bg(ui.editor)
+                                .rounded_bl(corners.bottom_left)
+                                .rounded_br(corners.bottom_right)
+                        })
+                        .child(conversation.clone())
+                        .into_any_element()
+                }
                 None => div().into_any_element(),
             },
             _ => div().into_any_element(),

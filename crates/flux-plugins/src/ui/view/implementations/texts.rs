@@ -69,14 +69,24 @@ impl PluginView {
                 let tone = spans.first().map_or(Tone::Muted, |span| span.tone);
                 Some(status_dot(tone_color(tone, ui)))
             }
-            _ if warns => self.style_icon(index, 14., ui.warning, ui),
-            _ => self.style_icon(index, 14., ui.text_muted, ui),
+            _ => {
+                // A mark is of its text's tone.
+                let color = match spans.first().map(|span| span.tone) {
+                    _ if warns => ui.warning,
+                    Some(tone @ (Tone::Accent | Tone::Success | Tone::Warning | Tone::Error)) => {
+                        tone_color(tone, ui)
+                    }
+                    _ => ui.text_muted,
+                };
+                self.style_icon(index, 14., color, ui)
+            }
         };
         if warns {
             return warning_block(before, text, ui).into_any_element();
         }
         match before {
             None => text.into_any_element(),
+            Some(mark) if spans.iter().all(|span| span.text.is_empty()) => mark.into_any_element(),
             Some(mark) => {
                 let row = div()
                     .min_w_0()

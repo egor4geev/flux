@@ -23,7 +23,7 @@ pub(crate) fn init_plugin_host(cx: &mut App) {
             toggle_input: |build, window, cx| {
                 if let Some(root) = window.root::<Workspace>().flatten() {
                     root.update(cx, |workspace, cx| {
-                        workspace.toggle_dialog(window, cx, build)
+                        workspace.open_plugin_dialog(window, cx, build)
                     });
                 }
             },

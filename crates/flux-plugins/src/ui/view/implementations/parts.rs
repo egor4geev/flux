@@ -59,7 +59,7 @@ impl PluginView {
             Look::Middle | Look::Landscape => {
                 self.render_middle(walk, element, index, look, window, cx)
             }
-            Look::Group => self.render_group(walk, element, parent, window, cx),
+            Look::Group => self.render_group(walk, element, index, parent, window, cx),
             Look::Setting => self.render_setting(walk, element, index, window, cx),
             Look::Card | Look::ChosenCard => {
                 self.render_card(walk, element, index, look == Look::ChosenCard, window, cx)
@@ -443,16 +443,27 @@ impl PluginView {
             .into_any_element()
     }
 
-    /// A frame around the children, lines between them.
+    /// A frame around the children, lines between them. One with the icon `warning` or `error` is a
+    /// notice.
     fn render_group(
         &self,
         walk: &mut Walk,
         element: &Element,
+        index: usize,
         parent: Parent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let ui = Theme::ui(cx);
+        let icon = self
+            .styles
+            .get(&index)
+            .and_then(|style| style.icon.as_deref());
+        let notice = match icon {
+            Some("warning") => Some(ui::NoticeKind::Warning),
+            Some("error") => Some(ui::NoticeKind::Error),
+            _ => None,
+        };
         let rows: Vec<AnyElement> = element
             .children
             .iter()
@@ -473,6 +484,12 @@ impl PluginView {
                     .into_any_element()
             })
             .collect();
+        if let Some(kind) = notice {
+            let content = div().flex_1().min_w_0().flex().flex_col().children(rows);
+            return ui::notice_with(kind, content, ui)
+                .w_full()
+                .into_any_element();
+        }
         div()
             .w_full()
             .flex()
