@@ -92,6 +92,23 @@ fn has_orb(spec: &PictureSpec) -> bool {
     spec.period != DayPeriod::Day || spec.scene == LandscapeScene::Fuji
 }
 
+/// The mask of a glow that is higher than the picture: the header of the window above it is of the plain color of
+/// the sky, and a glow cut there would show a straight edge. It comes to nothing at the top over `height`.
+fn fade_at_the_top(defs: &mut String, (width, whole): (f32, f32), height: f32) {
+    write!(
+        defs,
+        concat!(
+            r##"<linearGradient id="lid" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="{2:.1}">"##,
+            r##"<stop offset="0" stop-color="#fff" stop-opacity="0"/>"##,
+            r##"<stop offset="1" stop-color="#fff"/></linearGradient>"##,
+            r##"<mask id="under" maskUnits="userSpaceOnUse" x="0" y="0" width="{0:.1}" height="{1:.1}">"##,
+            r##"<rect width="{0:.1}" height="{1:.1}" fill="url(#lid)"/></mask>"##,
+        ),
+        width, whole, height
+    )
+    .ok();
+}
+
 /// The sun or the moon with its glow.
 fn orb(defs: &mut String, body: &mut String, spec: &PictureSpec) {
     if !has_orb(spec) {
@@ -136,9 +153,16 @@ fn orb(defs: &mut String, body: &mut String, spec: &PictureSpec) {
             .ok();
         }
         defs.push_str("</radialGradient>");
+        let under = match reach > y {
+            true => {
+                fade_at_the_top(defs, spec.size, y * 0.6);
+                r##" mask="url(#under)""##
+            }
+            false => "",
+        };
         write!(
             body,
-            r#"<circle cx="{x:.1}" cy="{y:.1}" r="{reach:.1}" fill="url(#glow)"/>"#
+            r#"<circle cx="{x:.1}" cy="{y:.1}" r="{reach:.1}" fill="url(#glow)"{under}/>"#
         )
         .ok();
     }
