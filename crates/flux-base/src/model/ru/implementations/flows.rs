@@ -1005,6 +1005,51 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Test · {0}", "Проба · {0}"),
     ("Show this step's data", "Показать данные этого шага"),
     ("In progress", "Идёт"),
+    // --- What the engine and the steps' hosts write about an error (0.10.0) ---
+    (
+        "The agent didn’t finish in time. The limit is {0}.",
+        "Агент не успел закончить. Лимит времени — {0}.",
+    ),
+    (
+        "The project check didn’t finish in time. The limit is {0}.",
+        "Проверка проекта не успела закончиться. Лимит времени — {0}.",
+    ),
+    (
+        "The project’s folder doesn’t exist: {0}",
+        "Папки проекта нет: {0}",
+    ),
+    (
+        "Couldn’t start the check’s command: {0}",
+        "Не удалось запустить команду проверки: {0}",
+    ),
+    (
+        "The check’s command was lost: {0}",
+        "Связь с командой проверки потеряна: {0}",
+    ),
+    ("The time to approve has run out.", "Срок одобрения истёк."),
+    ("The run was stopped.", "Прогон прерван."),
+    (
+        "The agent stopped before it answered.",
+        "Агент остановился, не ответив.",
+    ),
+    (
+        "The plugin didn’t answer in time.",
+        "Плагин не ответил вовремя.",
+    ),
+    ("Flux is closing.", "Flux закрывается."),
+    (
+        "A Git worktree needs a project: choose one in the flow’s settings.",
+        "Для Git worktree нужен проект: выберите его в настройках сценария.",
+    ),
+    ("The check has no command.", "У проверки нет команды."),
+    (
+        "The flow has a cycle: its wires come back to the same block.",
+        "В схеме получился цикл: провода возвращаются к тому же блоку.",
+    ),
+    (
+        "Automations are stopped by “Stop All”.",
+        "Автоматизации остановлены кнопкой «Остановить все».",
+    ),
 ];
 
 pub(super) const PLURALS: &[(&str, [&str; 3])] = &[
@@ -1057,4 +1102,6 @@ pub(super) const PLURALS: &[(&str, [&str; 3])] = &[
         "{n} issue",
         ["{n} замечание", "{n} замечания", "{n} замечаний"],
     ),
+    ("{n} minute", ["{n} минута", "{n} минуты", "{n} минут"]),
+    ("{n} second", ["{n} секунда", "{n} секунды", "{n} секунд"]),
 ];

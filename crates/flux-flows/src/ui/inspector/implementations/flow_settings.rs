@@ -2,6 +2,7 @@ use flux_flow::{DryRunReport, Flow, FlowScope, NodeKind, RunStatus};
 use gpui::prelude::*;
 use gpui::{Context, Div, div, px};
 
+use crate::errors::localized_error;
 use crate::service::pause_reason_label;
 use crate::summary::localized_run_summary;
 use crate::ui::editor::{FlowsView, run_status_label};
@@ -26,7 +27,7 @@ impl FlowsView {
             (
                 model.is_dry_run_busy(&flow.id),
                 model.last_dry_run(&flow.id).cloned(),
-                model.last_error().map(str::to_string),
+                model.last_error().map(localized_error),
             )
         });
         let sends = flow.nodes.iter().any(|node| match &node.kind {

@@ -2,6 +2,7 @@ use flux_flow::{Flow, Node, NodeKind, StepIoRecord};
 use gpui::prelude::*;
 use gpui::{App, ClipboardItem, Context, Div, FontWeight, div, px};
 
+use crate::errors::localized_error;
 use crate::model::summary::{now_unix, past_time_label};
 use crate::service::LiveNodeState;
 use crate::summary::localized_run_summary;
@@ -150,8 +151,8 @@ impl FlowsView {
 
     /// A step's error, whole, with a way to copy it.
     fn step_error(&self, error: &str, ui: UiColors, cx: &mut Context<Self>) -> Div {
-        let text = error.to_string();
-        let copied = text.clone();
+        // Copied as the engine wrote it: that is what the logs hold.
+        let copied = error.to_string();
         let notice = ui::notice_with(
             NoticeKind::Error,
             div()
@@ -175,7 +176,11 @@ impl FlowsView {
                             ),
                         ),
                 )
-                .child(div().text_size(px(theme::TEXT_SM)).child(text)),
+                .child(
+                    div()
+                        .text_size(px(theme::TEXT_SM))
+                        .child(localized_error(error)),
+                ),
             ui,
         );
         // A short error does not shrink the card: it takes the panel's width.

@@ -12,6 +12,7 @@ mod model {
     pub(crate) mod ai_builder;
     pub(crate) mod catalog;
     pub(crate) mod editor;
+    pub(crate) mod errors;
     pub(crate) mod flow_list;
     pub(crate) mod geometry;
     pub(crate) mod groups;
@@ -44,6 +45,7 @@ mod services {
     pub(crate) mod runs;
 }
 
+pub(crate) use model::errors;
 pub(crate) use model::model_classes as models;
 pub(crate) use model::summary;
 pub use model::templates;
