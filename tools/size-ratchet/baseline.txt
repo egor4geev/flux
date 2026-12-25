@@ -83,8 +83,8 @@ fn	102	crates/flux-editor/src/ui/lsp/status/implementations/servers_popup.rs	<Se
 fn	200	crates/flux-editor/src/ui/lsp/status/implementations/servers_popup.rs	ServersPopup::render_row
 fn	160	crates/flux-editor/src/ui/scrollbar/implementations/problems_widget.rs	widget
 fn	214	crates/flux-editor/src/ui/scrollbar/implementations/scrollbar_element.rs	<ScrollbarElement as Element>::prepaint
-file	1154	crates/flux-editor/src/ui/view/implementations/editor.rs
-fn	182	crates/flux-editor/src/ui/view/implementations/editor.rs	<Editor as Render>::render
+file	1143	crates/flux-editor/src/ui/view/implementations/editor.rs
+fn	171	crates/flux-editor/src/ui/view/implementations/editor.rs	<Editor as Render>::render
 file	4435	crates/flux-flow/src/model/engine/implementations/flow_engine.rs
 fn	259	crates/flux-flow/src/model/engine/implementations/flow_engine.rs	FlowEngine::check_still_paused
 fn	137	crates/flux-flow/src/model/engine/implementations/flow_engine.rs	FlowEngine::dry_run_with_options

@@ -18,12 +18,12 @@ use crate::element::EditorElement;
 use crate::highlighter::{self, Highlighter, ParseMode};
 use crate::ui::rename;
 use crate::ui::view::{
-    AddCursorAbove, AddCursorBelow, Autoscroll, Backspace, Cancel, Copy, Cut, Delete, DeleteLine,
+    AddCursorAbove, AddCursorBelow, Autoscroll, Cancel, Copy, Cut, Delete, DeleteLine,
     DeleteWordBackward, Editor, Glide, MoveDocumentEnd, MoveDocumentStart, MoveDown, MoveLeft,
-    MoveLineEnd, MoveLineStart, MoveRight, MoveUp, MoveWordLeft, MoveWordRight, Newline, PageDown,
-    PageUp, Paste, Redo, Save, SearchHighlights, SelectAll, SelectDocumentEnd, SelectDocumentStart,
+    MoveLineEnd, MoveLineStart, MoveRight, MoveUp, MoveWordLeft, MoveWordRight, PageDown, PageUp,
+    Paste, Redo, Save, SearchHighlights, SelectAll, SelectDocumentEnd, SelectDocumentStart,
     SelectDown, SelectLeft, SelectLineEnd, SelectLineStart, SelectRight, SelectUp, SelectWordLeft,
-    SelectWordRight, Tab, Undo, file_mtime, reloaded_position,
+    SelectWordRight, Undo, file_mtime, reloaded_position,
 };
 use flux_base::i18n::{tr, trf};
 use flux_base::motion;
@@ -1071,9 +1071,7 @@ impl Render for Editor {
                 this.set_selection(Selection::single(0, end), cx)
             }))
             // Edit
-            .on_action(cx.listener(|this, _: &Backspace, _, cx| {
-                this.edit(EditKind::Delete, cx, edit::delete_backward)
-            }))
+            .map(|root| crate::ui::view::implementations::typing::actions(root, cx))
             .on_action(cx.listener(|this, _: &Delete, _, cx| {
                 this.edit(EditKind::Delete, cx, edit::delete_forward)
             }))
@@ -1082,15 +1080,6 @@ impl Render for Editor {
             }))
             .on_action(cx.listener(|this, _: &DeleteLine, _, cx| {
                 this.edit(EditKind::Other, cx, edit::delete_lines)
-            }))
-            .on_action(cx.listener(|this, _: &Newline, _, cx| {
-                let ending = this.document.line_ending();
-                this.edit(EditKind::Other, cx, |t, s| {
-                    edit::insert_newline(t, s, ending)
-                })
-            }))
-            .on_action(cx.listener(|this, _: &Tab, _, cx| {
-                crate::ui::view::implementations::typing::tab(this, cx)
             }))
             .on_action(cx.listener(|this, _: &Undo, _, cx| this.history_step(cx, Document::undo)))
             .on_action(cx.listener(|this, _: &Redo, _, cx| this.history_step(cx, Document::redo)))

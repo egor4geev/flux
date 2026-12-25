@@ -239,6 +239,8 @@ pub const WINDOWS_KEYS: &[(&str, &str, &[&str])] = &[
     ),
     // JetBrains: Delete Line (⌘⌫) — Ctrl+Y; Redo stays Ctrl+Shift+Z.
     ("editor::DeleteLine", "cmd-backspace", &["ctrl-y"]),
+    // JetBrains: Block Comment (⌥⌘/) — Ctrl+Shift+/; Line Comment (⌘/) maps to Ctrl+/ by rule.
+    ("editor::ToggleBlockComment", "alt-cmd-/", &["ctrl-shift-/"]),
     ("input::MoveWordLeft", "alt-left", &["ctrl-left"]),
     ("input::MoveWordRight", "alt-right", &["ctrl-right"]),
     (
@@ -544,6 +546,14 @@ mod tests {
         assert_eq!(full_name(delete_line), "editor::DeleteLine");
         assert_eq!(delete_line.keys, "cmd-backspace");
         assert_eq!(delete_line.context, "context");
+        assert_eq!(
+            windows_keys("editor::ToggleLineComment", "cmd-/"),
+            vec!["ctrl-/"]
+        );
+        assert_eq!(
+            windows_keys("editor::ToggleBlockComment", "alt-cmd-/"),
+            vec!["ctrl-shift-/"]
+        );
     }
 
     /// No Windows binding of Flux holds the Windows key or a key Windows keeps for itself, each

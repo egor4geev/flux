@@ -12,4 +12,7 @@ pub struct EditorSettings {
     /// The soft-wrap signs show on the caret's line only ("Only show soft-wrap indicators for the
     /// current line"); otherwise on every wrapped line.
     pub soft_wrap_signs_current_line_only: bool,
+    /// Inserts the matching bracket or quote while typing, wraps selections, and deletes empty
+    /// pairs on Backspace.
+    pub close_brackets_and_quotes: bool,
 }

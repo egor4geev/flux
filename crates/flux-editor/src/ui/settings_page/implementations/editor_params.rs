@@ -28,9 +28,27 @@ fn change(cx: &mut App, change: impl FnOnce(&mut EditorSettings)) {
 
 /// The parameters of the page as they are now.
 pub fn params(cx: &App) -> Vec<Param> {
-    let mut params = soft_wraps(&settings::editor(cx));
+    let current = settings::editor(cx);
+    let mut params = vec![typing(&current)];
+    params.extend(soft_wraps(&current));
     params.extend([markdown(cx), terminal(cx), suggestions(cx)]);
     params
+}
+
+fn typing(current: &EditorSettings) -> Param {
+    let default = EditorSettings::default();
+    Param::switch(
+        "editor.close_brackets_and_quotes",
+        tr("Close brackets and quotes"),
+        current.close_brackets_and_quotes,
+        default.close_brackets_and_quotes,
+        |on, _, cx| change(cx, |editor| editor.close_brackets_and_quotes = on),
+    )
+    .heading(tr("Typing"))
+    .hint(tr(
+        "Inserts the matching bracket or quote while typing, wraps a selection, and removes empty pairs with Backspace.",
+    ))
+    .words(tr("auto close pairs parentheses brackets quotes"))
 }
 
 fn soft_wraps(current: &EditorSettings) -> Vec<Param> {
@@ -172,4 +190,29 @@ fn suggestions(cx: &App) -> Param {
         "The file types you chose “Ignore Extension” for come here.",
     ))
     .words(tr("ignore extension"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flux_base::params::Query;
+
+    #[test]
+    fn close_brackets_and_quotes_param_defaults_tracks_changes_and_matches_search() {
+        let default = EditorSettings::default();
+        assert!(default.close_brackets_and_quotes);
+        let untouched = typing(&default);
+        assert_eq!(untouched.id.as_ref(), "editor.close_brackets_and_quotes");
+        assert!(!untouched.changed());
+        assert!(untouched.score(&Query::new("brackets"), "Editor") > 0);
+        assert!(untouched.score(&Query::new("quotes"), "Editor") > 0);
+        assert!(untouched.score(&Query::new("pairs"), "Editor") > 0);
+
+        let off = EditorSettings {
+            close_brackets_and_quotes: false,
+            ..default
+        };
+        let modified = typing(&off);
+        assert!(modified.changed());
+    }
 }

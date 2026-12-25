@@ -18,6 +18,7 @@ pub mod api;
 mod model {
     pub mod blame;
     pub mod code_actions;
+    pub mod comment;
     pub mod completion;
     pub mod diagnostics;
     pub mod diff;
@@ -32,6 +33,7 @@ mod model {
     pub mod markdown_preview;
     pub mod merge;
     pub mod navigation;
+    pub mod pairs;
     pub mod problems;
     pub mod rename;
     pub mod scrollbar;
@@ -179,7 +181,7 @@ pub mod rename {
 }
 
 pub use model::view::{Autoscroll, Glide};
-pub use model::{diagnostics, highlighter, locations, tag_close, wrap};
+pub use model::{comment, diagnostics, highlighter, locations, pairs, tag_close, wrap};
 pub use services::view::file_mtime;
 pub use ui::dragged_tab::DraggedEditorTab;
 pub use ui::view::*;

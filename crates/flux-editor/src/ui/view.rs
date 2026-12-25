@@ -53,6 +53,8 @@ pub use implementations::editor_keys::SelectUp;
 pub use implementations::editor_keys::SelectWordLeft;
 pub use implementations::editor_keys::SelectWordRight;
 pub use implementations::editor_keys::Tab;
+pub use implementations::editor_keys::ToggleBlockComment;
+pub use implementations::editor_keys::ToggleLineComment;
 pub use implementations::editor_keys::Undo;
 pub use implementations::editor_keys::bind_keys;
 pub use structs::editor::Editor;
