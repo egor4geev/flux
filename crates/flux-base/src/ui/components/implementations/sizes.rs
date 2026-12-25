@@ -1,6 +1,6 @@
 //! The sizes of the design system: radii, gaps, bars, buttons, dialogs.
 
-use gpui::Window;
+use gpui::{Styled, Window, px};
 
 /// Corner radii: keys and tags · buttons, fields, rows · cards · islands · overlay windows. A nested
 /// radius = the outer radius − the inset (island 14, a row with a 6 inset → 8).
@@ -44,4 +44,12 @@ pub fn dialog_height(preferred: f32, window: &Window) -> f32 {
     let room =
         f32::from(window.viewport_size().height) - DIALOG_TOP - STATUS_BAR_HEIGHT - DIALOG_MARGIN;
     preferred.min(room).max(DIALOG_MIN_HEIGHT)
+}
+
+/// `frame` as wide as `width` in every pass of the layout. A box's own width doesn't count in the pass that looks
+/// for the smallest one, where the buttons of a dialog stand one under another; with a title exactly as wide as the
+/// dialog the height found there was taken for the real one, and an empty strip stayed under the buttons. The
+/// limits count in every pass.
+pub fn dialog_width<E: Styled>(frame: E, width: f32) -> E {
+    frame.w(px(width)).min_w(px(width)).max_w(px(width))
 }

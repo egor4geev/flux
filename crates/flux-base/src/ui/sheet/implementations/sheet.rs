@@ -137,8 +137,7 @@ impl Sheet {
                     .map(|part| div().w_full().flex_none().child(part)),
             );
         let foot = self.foot(ui);
-        let frame = ui::window(ui)
-            .w(px(self.width.min(room)))
+        let frame = ui::dialog_width(ui::window(ui), self.width.min(room))
             .max_h(px(ui::dialog_height(f32::MAX, window)))
             // Clicks on the dialog stay on it.
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())

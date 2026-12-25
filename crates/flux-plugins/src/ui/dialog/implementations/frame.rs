@@ -50,8 +50,7 @@ impl PluginDialog {
             // Clicks on the window stay on it.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         match &self.frame {
-            DialogFrame::Dialog { icon } => surface
-                .w(px(sheet::WIDTH.min(room)))
+            DialogFrame::Dialog { icon } => ui::dialog_width(surface, sheet::WIDTH.min(room))
                 .max_h(px(tallest))
                 // A gallery (a profile's media) scrolls by itself in the height a dialog may have.
                 .when(self.view.read(cx).fills_dialog(), |dialog| {
