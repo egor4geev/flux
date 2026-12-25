@@ -126,7 +126,13 @@ impl FlowsView {
     ) -> AnyElement {
         let (running, paused) = self.model(cx).map_or((0, 0), |model| {
             let state = model.read(cx).snapshot();
-            (state.active_runs, state.paused_queue.len())
+            // Of this flow alone: the words stand right after its name.
+            let running = state.active_flow_ids.iter().filter(|id| **id == flow.id);
+            let paused = state
+                .paused_queue
+                .iter()
+                .filter(|run| run.flow_id == flow.id);
+            (running.count(), paused.count())
         });
         let (text, color): (String, Hsla) = if stopped {
             (tr("All stopped").to_string(), ui.error)

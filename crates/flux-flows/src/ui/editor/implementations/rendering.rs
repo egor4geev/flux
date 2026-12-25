@@ -15,7 +15,6 @@ use crate::ui::editor::{
 };
 use flux_base::components as ui;
 use flux_base::motion;
-use flux_base::settings::UiStyle;
 use flux_base::theme::{self, Theme, UiColors};
 
 /// Keeps `cell` at the bounds of the element it fills; a change draws `view` once more.
@@ -146,9 +145,6 @@ impl FlowsView {
                     .flex_1()
                     .min_h_0()
                     .overflow_hidden()
-                    .when(style == UiStyle::Islands, |canvas| {
-                        canvas.rounded_b(px(ui::RADIUS_LG - 1.))
-                    })
                     .child(self.render_canvas_stage(flow, trace, ui, cx))
                     .children(self.render_over_canvas(flow, ui, cx))
                     .child(self.render_dock(has_flow, layout, ui, cx))

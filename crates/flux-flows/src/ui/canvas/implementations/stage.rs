@@ -13,6 +13,8 @@ use crate::view::geometry::{
     NODE_WIDTH, OutputPortSpec, PortTone, Pt, Rect, WireCubic, input_port_world, node_output_ports,
     output_port_world, resolved_node_height,
 };
+use flux_base::components as ui;
+use flux_base::settings::UiStyle;
 use flux_base::theme::UiColors;
 use flux_base::{agent_registry, motion};
 
@@ -126,12 +128,18 @@ impl FlowsView {
             &self.interaction,
             Some(CanvasInteraction::CatalogDrag(drag)) if drag.moved
         );
+        let corner = match ui::style(cx) {
+            UiStyle::Islands => ui::RADIUS_LG - 1.,
+            UiStyle::Flat => 0.,
+        };
         div()
             .id("flows-canvas-viewport")
             .relative()
             .size_full()
             .overflow_hidden()
             .bg(canvas_bg(ui))
+            // The island's own corners: a clip is a rectangle and would leave them square.
+            .rounded_b(px(corner))
             .map(|canvas| match &self.interaction {
                 Some(CanvasInteraction::Pan(_)) => canvas.cursor_grabbing(),
                 Some(CanvasInteraction::WireDraw(_)) => canvas.cursor_crosshair(),
@@ -162,6 +170,7 @@ impl FlowsView {
                     div()
                         .absolute()
                         .inset_0()
+                        .rounded_b(px(corner))
                         .border_2()
                         .border_color(UiColors::tint(ui.accent, 0.45)),
                 )
