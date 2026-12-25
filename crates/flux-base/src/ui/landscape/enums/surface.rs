@@ -11,6 +11,8 @@ pub enum Surface {
     WhatsNew,
     /// A list of things with none chosen (private notes).
     EmptyList,
+    /// A step before the things themselves (a setup, a lock), over the whole window.
+    Gate,
     /// The steps of the first run: near layers move faster than far ones.
     FirstRun,
     /// About Flux: the logo over a ridge.

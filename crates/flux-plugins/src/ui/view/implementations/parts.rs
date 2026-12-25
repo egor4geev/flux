@@ -334,8 +334,13 @@ impl PluginView {
         // In an island, under its search or its choice, the words stand near the top.
         let under_strips = self.chrome != Chrome::Window && self.beside_a_strip(index);
         let corners = self.window_corners(index, cx);
+        // The view's root takes the whole window; what is inside stands beside a list.
+        let surface = match index {
+            0 => Surface::Gate,
+            _ => Surface::EmptyList,
+        };
         let view = (look == Look::Landscape)
-            .then(|| landscape_within(Surface::EmptyList, corners, window, cx))
+            .then(|| landscape_within(surface, corners, window, cx))
             .flatten();
         div()
             .id(ElementId::NamedInteger(
