@@ -13,7 +13,8 @@ use crate::base::icons::{self, plugin_icon};
 use crate::base::theme::{self, Theme, UiColors};
 use crate::model::view::{TreeState, single_line};
 use crate::ui::view::{
-    CHEVRON_SIZE, PluginView, ROW_GROUP, RowMotion, TEXT_SIZE, selection_colors, styled, tone_color,
+    CHEVRON_SIZE, PluginView, ROW_GROUP, RowMotion, TEXT_SIZE, bold, selection_colors, styled,
+    tone_color,
 };
 
 /// The small texts of a row: a key, a date, a line number.
@@ -361,15 +362,6 @@ pub(in crate::ui::view) fn quiet(row: &TreeRow) -> Vec<Span> {
         }
     }
     spans
-}
-
-/// The same text, bold: a file over its places, a heading.
-fn bold(spans: &[Span]) -> Vec<Span> {
-    spans
-        .iter()
-        .cloned()
-        .map(|span| Span { bold: true, ..span })
-        .collect()
 }
 
 /// Up to [`NAME_LINES`] lines.

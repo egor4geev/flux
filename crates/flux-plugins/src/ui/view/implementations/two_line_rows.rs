@@ -9,8 +9,8 @@ use crate::base::icons::plugin_icon;
 use crate::base::theme::{self, UiColors};
 use crate::model::view::{TWO_LINE_HEIGHT, single_line};
 use crate::ui::view::{
-    Chrome, PluginView, ROW_GROUP, RowMotion, SETTINGS_ROW_GAP, mention_mark, selection_colors,
-    styled, tag_badge,
+    Chrome, PluginView, ROW_GROUP, RowMotion, SETTINGS_ROW_GAP, bold, mention_mark,
+    selection_colors, styled, tag_badge,
 };
 
 const AVATAR: f32 = 36.;
@@ -63,7 +63,7 @@ impl PluginView {
                     .flex()
                     .flex_col()
                     .gap(px(1.))
-                    .child(self.render_first_line(row, selected, ui, cx))
+                    .child(self.render_first_line(tree_id, row, selected, ui, cx))
                     .children(render_second_line(row, selected, ui)),
             )
             .children(done_mark(row, ui))
@@ -75,6 +75,7 @@ impl PluginView {
             })
             .when(!row.actions.is_empty(), |body| match shown {
                 true => body.child(self.render_row_actions(tree_id, row, ui, cx)),
+                false if in_times_place(row) => body,
                 false => body
                     .relative()
                     .child(self.render_hidden_actions(tree_id, row, selected, focused, ui, cx)),
@@ -137,11 +138,23 @@ impl PluginView {
     /// The name, its marks and roles, the time.
     fn render_first_line(
         &self,
+        tree_id: &str,
         row: &TreeRow,
         selected: bool,
         ui: UiColors,
         cx: &mut Context<Self>,
     ) -> Div {
+        let detail = row.detail.as_deref().map(|detail| {
+            let time = div()
+                .flex_none()
+                .text_size(px(theme::TEXT_XS))
+                .text_color(ui.text_muted)
+                .child(single_line(detail));
+            match in_times_place(row) {
+                true => self.render_time_or_action(tree_id, row, time, ui, cx),
+                false => time,
+            }
+        });
         let marks = row.label_icons.iter().filter_map(|name| {
             let glyph = plugin_icon(&self.plugin, name, &ui)?;
             let color = match crate::base::agent_registry::descriptor(name, cx) {
@@ -155,16 +168,8 @@ impl PluginView {
         let label = div()
             .min_w_0()
             .truncate()
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(styled(&row.label, ui, selected, true));
+            .child(styled(&bold(&row.label), ui, selected, true));
         let tags = row.tags.iter().map(|tag| tag_badge(tag, ui).flex_none());
-        let detail = row.detail.as_deref().map(|detail| {
-            div()
-                .flex_none()
-                .text_size(px(theme::TEXT_XS))
-                .text_color(ui.text_muted)
-                .child(single_line(detail))
-        });
         div()
             .flex()
             .items_center()
@@ -174,6 +179,33 @@ impl PluginView {
             .children(tags)
             .child(div().flex_1())
             .children(detail)
+    }
+
+    /// The time; in a hovered row its button instead.
+    fn render_time_or_action(
+        &self,
+        tree_id: &str,
+        row: &TreeRow,
+        time: Div,
+        ui: UiColors,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        div()
+            .flex_none()
+            .relative()
+            .child(time.group_hover(ROW_GROUP, |style| style.opacity(0.)))
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .right_0()
+                    .flex()
+                    .items_center()
+                    .opacity(0.)
+                    .group_hover(ROW_GROUP, |style| style.opacity(1.))
+                    .child(self.render_row_actions(tree_id, row, ui, cx)),
+            )
     }
 
     /// The buttons over the row's end on the row's own color, the text fading under them: they take
@@ -222,6 +254,11 @@ impl PluginView {
                     .child(self.render_row_actions(tree_id, row, ui, cx)),
             )
     }
+}
+
+/// A row's only button shows where its time is: nothing has to lie over the row's texts.
+fn in_times_place(row: &TreeRow) -> bool {
+    row.detail.is_some() && matches!(row.actions.as_slice(), [action] if !action.primary)
 }
 
 /// The last message, the mention and the unread count.

@@ -103,8 +103,8 @@ use implementations::sizes::{
     CHEVRON_SIZE, CHEVRON_WIDTH, CONTENT_INSET, DIALOG_PADDING, MENU_PADDING, PART_INSET,
     ROW_INSET, SETTINGS_ROW_GAP, TEXT_SIZE,
 };
-use implementations::styling::styled;
 pub(crate) use implementations::styling::tone_color;
+use implementations::styling::{bold, styled};
 use implementations::viewport::{own_axis_only, record_area};
 use implementations::wrapped_rows::{heading, quiet, small, tag_color};
 use structs::dragged_edge::DraggedEdge;
