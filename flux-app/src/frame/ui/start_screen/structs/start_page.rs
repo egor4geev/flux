@@ -8,7 +8,9 @@ use gpui::{Bounds, Entity, FocusHandle, Pixels, ScrollHandle, Subscription, Task
 
 use crate::agents::AgentStore;
 use crate::base::prompt_input::PromptInput;
-use crate::frame::ui::start_screen::{ChatRow, PageMenu, ProjectRow, Sending, Shelf, Stop};
+use crate::frame::ui::start_screen::{
+    ChatRow, PageMenu, PageWindow, ProjectRow, Sending, Shelf, Stop,
+};
 
 /// The start page of a window.
 pub(crate) struct StartPage {
@@ -18,6 +20,8 @@ pub(crate) struct StartPage {
     pub(in crate::frame::ui::start_screen) others: Vec<(PathBuf, Entity<AgentStore>)>,
     /// The page stands over an open project or tabs: there is something to go back to.
     pub(in crate::frame::ui::start_screen) over_window: bool,
+    /// The plugins' large windows, opened from the header.
+    pub(in crate::frame::ui::start_screen) windows: Vec<PageWindow>,
     /// The task's text.
     pub(in crate::frame::ui::start_screen) field: Entity<PromptInput>,
     /// The project chosen for the task (`Some(None)` — none); `None` — the window's own.

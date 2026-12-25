@@ -22,6 +22,7 @@ mod structs {
     pub(super) mod agent_task;
     pub(super) mod chat_row;
     pub(super) mod page_menu;
+    pub(super) mod page_window;
     pub(super) mod project_row;
     pub(super) mod start_page;
 }
@@ -33,6 +34,7 @@ mod implementations {
     pub(super) mod keys;
     pub(super) mod menus;
     pub(super) mod page_header;
+    mod page_window;
     pub(super) mod paths;
     pub(super) mod sending;
     pub(super) mod shelves;
@@ -47,6 +49,7 @@ pub(crate) use enums::start_page_event::StartPageEvent;
 pub(crate) use implementations::empty_editor::render_empty_editor;
 pub(crate) use implementations::paths::{display_name, shorten_path};
 pub(crate) use structs::agent_task::AgentTask;
+pub(crate) use structs::page_window::PageWindow;
 pub(crate) use structs::start_page::StartPage;
 
 use enums::chat_state::ChatState;

@@ -15,6 +15,27 @@ use crate::ui::landscape::{LandscapePicture, Surface};
 /// The landscape of `surface`, in its place on the screen — under what the parent draws after it;
 /// `None` — the user chose no picture. The parent is `relative()` and clips it.
 pub fn landscape(surface: Surface, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
+    let radius = match (surface, settings::ui_style(cx)) {
+        // At the bottom of an island, inside its border.
+        (Surface::EmptyEditor, UiStyle::Islands) => px(RADIUS_LG - 1.),
+        _ => px(0.),
+    };
+    let corners = Corners {
+        bottom_left: radius,
+        bottom_right: radius,
+        ..Default::default()
+    };
+    landscape_within(surface, corners, window, cx)
+}
+
+/// [`landscape`] in a place whose corners are round (a big window's top or bottom): a clip is a
+/// rectangle, so the picture rounds the `corners` it touches itself.
+pub fn landscape_within(
+    surface: Surface,
+    corners: Corners<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<AnyElement> {
     let wanted = settings::landscape(cx);
     if wanted.scene == LandscapeScene::Off {
         return None;
@@ -58,7 +79,7 @@ pub fn landscape(surface: Surface, window: &mut Window, cx: &mut App) -> Option<
     Some(
         place
             .opacity(appeared)
-            .child(mountains(surface, wanted.scene, period, picture, cx))
+            .child(mountains(surface, wanted.scene, period, picture, corners))
             .children(birds.map(|birds| div().absolute().inset_0().child(birds)))
             .into_any_element(),
     )
@@ -94,14 +115,9 @@ fn mountains(
     scene: LandscapeScene,
     period: DayPeriod,
     picture: Entity<LandscapePicture>,
-    cx: &App,
+    corners: Corners<Pixels>,
 ) -> impl IntoElement + use<> {
     let asked = picture.clone();
-    let radius = match (surface, settings::ui_style(cx)) {
-        // At the bottom of an island, inside its border.
-        (Surface::EmptyEditor, UiStyle::Islands) => RADIUS_LG - 1.,
-        _ => 0.,
-    };
     let whole = surface == Surface::Sample;
     canvas(
         move |bounds, window, cx| {
@@ -137,7 +153,7 @@ fn mountains(
                 point(bounds.center().x - width / 2., bounds.origin.y),
                 size(width, bounds.size.height),
             );
-            for bounds in rounded_parts(bounds, radius, window.scale_factor()) {
+            for bounds in rounded_parts(bounds, corners, window.scale_factor()) {
                 window.with_content_mask(Some(ContentMask { bounds }), |window| {
                     window
                         .paint_image(whole, Default::default(), image.clone(), 0, false)
@@ -149,29 +165,52 @@ fn mountains(
     .size_full()
 }
 
-/// `bounds` with round corners of `radius` at the bottom, in rectangles: a clip can be nothing else.
-/// Along the corners — a row of the screen's pixels each, the rest is one piece.
-fn rounded_parts(bounds: Bounds<Pixels>, radius: f32, scale: f32) -> Vec<Bounds<Pixels>> {
-    let rows = (radius * scale).round() as usize;
-    if rows == 0 {
-        return vec![bounds];
-    }
+/// `bounds` with round `corners`, in rectangles: a clip can be nothing else. Along the corners — a
+/// row of the screen's pixels each, the rest is one piece.
+fn rounded_parts(
+    bounds: Bounds<Pixels>,
+    corners: Corners<Pixels>,
+    scale: f32,
+) -> Vec<Bounds<Pixels>> {
     let row = 1. / scale;
     // On the grid of the screen, so that no pixel falls into two rows.
-    let bottom = (f32::from(bounds.bottom()) * scale).round() / scale;
-    let corners = px(bottom - rows as f32 * row);
-    let mut parts = vec![Bounds::from_corners(
-        bounds.origin,
-        point(bounds.right(), corners),
-    )];
-    parts.extend((0..rows).map(|index| {
-        let down = (index as f32 + 0.5) * row;
-        let inset = px(radius - (radius * radius - down * down).max(0.).sqrt());
-        let top = corners + px(index as f32 * row);
+    let grid = |at: Pixels| (f32::from(at) * scale).round() / scale;
+    let rows = |a: Pixels, b: Pixels| (f32::from(a.max(b)) * scale).round() as usize;
+    // How far from the side a corner of `radius` begins, `away` from the bounds' edge.
+    let inset = |radius: Pixels, away: f32| {
+        let radius = f32::from(radius);
+        let down = (radius - away).max(0.);
+        px(radius - (radius * radius - down * down).max(0.).sqrt())
+    };
+    let part = |from: f32, to: f32, left: Pixels, right: Pixels| {
         Bounds::from_corners(
-            point(bounds.left() + inset, top),
-            point(bounds.right() - inset, top + px(row)),
+            point(bounds.left() + left, px(from)),
+            point(bounds.right() - right, px(to)),
         )
+    };
+    let (top, bottom) = (grid(bounds.top()), grid(bounds.bottom()));
+    let above = rows(corners.top_left, corners.top_right);
+    let under = rows(corners.bottom_left, corners.bottom_right);
+    if above + under == 0 {
+        return vec![bounds];
+    }
+    let mut parts = Vec::with_capacity(above + under + 1);
+    parts.extend((0..above).map(|index| {
+        let (at, away) = (top + index as f32 * row, (index as f32 + 0.5) * row);
+        let (left, right) = (corners.top_left, corners.top_right);
+        part(at, at + row, inset(left, away), inset(right, away))
+    }));
+    let body = |rows: usize| rows as f32 * row;
+    parts.push(part(
+        top + body(above),
+        bottom - body(under),
+        px(0.),
+        px(0.),
+    ));
+    parts.extend((0..under).rev().map(|index| {
+        let (at, away) = (bottom - body(index + 1), (index as f32 + 0.5) * row);
+        let (left, right) = (corners.bottom_left, corners.bottom_right);
+        part(at, at + row, inset(left, away), inset(right, away))
     }));
     parts
 }
@@ -196,25 +235,67 @@ fn birds_place(scene: LandscapeScene, period: DayPeriod) -> (f32, f32) {
 mod tests {
     use super::*;
 
-    #[test]
-    fn square_corners_are_one_piece() {
-        let bounds = Bounds::new(point(px(10.), px(20.)), size(px(300.), px(200.)));
-        assert_eq!(rounded_parts(bounds, 0., 2.), vec![bounds]);
+    fn bounds() -> Bounds<Pixels> {
+        Bounds::new(point(px(10.), px(20.)), size(px(300.), px(200.)))
+    }
+
+    /// The parts follow each other down without gaps.
+    fn assert_seamless(parts: &[Bounds<Pixels>]) {
+        assert_eq!(parts[0].top(), bounds().top());
+        assert_eq!(parts[parts.len() - 1].bottom(), bounds().bottom());
+        for pair in parts.windows(2) {
+            assert!((pair[0].bottom() - pair[1].top()).abs() < px(0.001));
+        }
     }
 
     #[test]
-    fn round_corners_are_cut_by_rows_without_gaps() {
-        let bounds = Bounds::new(point(px(10.), px(20.)), size(px(300.), px(200.)));
-        let parts = rounded_parts(bounds, 13., 2.);
+    fn square_corners_are_one_piece() {
+        assert_eq!(
+            rounded_parts(bounds(), Default::default(), 2.),
+            vec![bounds()]
+        );
+    }
+
+    #[test]
+    fn round_corners_at_the_bottom_are_cut_by_rows_without_gaps() {
+        let corners = Corners {
+            bottom_left: px(13.),
+            bottom_right: px(13.),
+            ..Default::default()
+        };
+        let parts = rounded_parts(bounds(), corners, 2.);
         assert_eq!(parts.len(), 27);
-        assert_eq!(parts[0].size.width, bounds.size.width);
-        assert_eq!(parts[26].bottom(), bounds.bottom());
+        assert_eq!(parts[0].size.width, bounds().size.width);
+        assert_seamless(&parts);
         for pair in parts.windows(2) {
-            assert_eq!(pair[0].bottom(), pair[1].top());
             assert!(pair[1].size.width <= pair[0].size.width);
-            assert!((pair[1].center().x - bounds.center().x).abs() < px(0.01));
+            assert!((pair[1].center().x - bounds().center().x).abs() < px(0.01));
         }
         // The lowest row begins almost a radius away from the side.
-        assert!(parts[26].left() - bounds.left() > px(9.));
+        assert!(parts[26].left() - bounds().left() > px(9.));
+    }
+
+    #[test]
+    fn one_corner_leaves_the_other_square() {
+        let corners = Corners {
+            bottom_right: px(13.),
+            ..Default::default()
+        };
+        let parts = rounded_parts(bounds(), corners, 2.);
+        assert_seamless(&parts);
+        assert_eq!(parts[26].left(), bounds().left());
+        assert!(bounds().right() - parts[26].right() > px(9.));
+    }
+
+    #[test]
+    fn the_top_mirrors_the_bottom() {
+        let corners = Corners::all(px(13.));
+        let parts = rounded_parts(bounds(), corners, 2.);
+        assert_eq!(parts.len(), 53);
+        assert_seamless(&parts);
+        for (above, under) in parts.iter().zip(parts.iter().rev()) {
+            assert!((above.size.width - under.size.width).abs() < px(0.001));
+        }
+        assert!(parts[0].left() - bounds().left() > px(9.));
     }
 }

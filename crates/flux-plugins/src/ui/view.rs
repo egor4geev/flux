@@ -52,6 +52,7 @@ mod implementations {
     mod chrome;
     pub(super) mod containers;
     pub(super) mod controls;
+    mod corners;
     mod dragged_edge;
     mod elements;
     mod field_input;

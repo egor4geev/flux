@@ -3,7 +3,7 @@ use flux_plugin::api::ui::{Element, ElementKind, Look, ToggleSpec, ToggleStyle};
 use gpui::prelude::*;
 use gpui::{AnyElement, App, Bounds, Context, Div, IntoElement, Pixels, Window, div, px};
 
-use crate::base::theme::{Theme, UiColors};
+use crate::base::theme::Theme;
 use crate::i18n::tr;
 use crate::ui::view::{
     CONTENT_INSET, Chrome, DIALOG_PADDING, PART_INSET, Parent, PluginView, Walk, empty_state,
@@ -186,7 +186,7 @@ impl PluginView {
             _ => self.render_leaf(element, index, parent, window, cx),
         };
         walk.leave();
-        self.placed(drawn, element, index, parent, Theme::ui(cx))
+        self.placed(drawn, element, index, parent, cx)
     }
 
     /// The element's children, drawn in their order.
@@ -223,9 +223,9 @@ impl PluginView {
         element: &Element,
         index: usize,
         parent: Parent,
-        ui: UiColors,
+        cx: &App,
     ) -> AnyElement {
-        let block = match self.placed_part(element, index, parent, ui) {
+        let block = match self.placed_part(element, index, parent, cx) {
             Some(block) => block,
             None if parent.is_row() => self.placed_in_row(element, index),
             None => self.placed_in_column(element, index, parent),
@@ -255,9 +255,10 @@ impl PluginView {
         element: &Element,
         index: usize,
         parent: Parent,
-        ui: UiColors,
+        cx: &App,
     ) -> Option<Div> {
         let look = self.look(index)?;
+        let ui = Theme::ui(cx);
         let row = parent.is_row();
         let inset = |block: Div| match parent.insets() {
             // A dialog's content lines up with its title.
@@ -269,6 +270,7 @@ impl PluginView {
         Some(match look {
             Look::Pane if row => {
                 let first = self.is_first(index);
+                let corners = self.window_corners(index, cx);
                 div()
                     .flex_none()
                     .w(px(self.style_width(index).unwrap_or(PANE_WIDTH)))
@@ -277,6 +279,8 @@ impl PluginView {
                     .flex()
                     .flex_col()
                     .bg(ui.island)
+                    .rounded_bl(corners.bottom_left)
+                    .rounded_br(corners.bottom_right)
                     .border_color(ui.divider)
                     .map(|pane| match first {
                         true => pane.border_r_1(),

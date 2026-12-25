@@ -18,7 +18,9 @@ use crate::agents::{AgentStore, console::SessionRef};
 use crate::base::agent_registry;
 use crate::base::notifications::Notification;
 use crate::frame::api::NewFile;
-use crate::frame::start_screen::{self, AgentTask, StartPage, StartPageEvent, StartScreen};
+use crate::frame::start_screen::{
+    self, AgentTask, PageWindow, StartPage, StartPageEvent, StartScreen,
+};
 use crate::i18n::{tr, trf};
 
 /// How long a window that has just opened may look for its agent, and how often it is asked.
@@ -83,7 +85,8 @@ impl Workspace {
         self.redraw_with_shortcuts(window, cx);
         let page = self.start_page(window, cx);
         let over_window = !self.nothing_open();
-        page.update(cx, |page, _| page.set_over_window(over_window));
+        let windows = PageWindow::of(self.plugins.read(cx).tool_windows());
+        page.update(cx, |page, _| page.set_surroundings(over_window, windows));
         if !std::mem::replace(&mut self.home.page_shown, true) {
             // After this frame: the other windows' projects can't be read while this one is drawn.
             let page = page.clone();

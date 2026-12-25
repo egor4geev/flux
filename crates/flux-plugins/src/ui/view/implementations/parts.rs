@@ -7,7 +7,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, BoxShadow, ClickEvent, Context, Div, ElementId, Window, div, point, px};
 
 use crate::base::components as ui;
-use crate::base::landscape::{Surface, landscape};
+use crate::base::landscape::{Surface, landscape_within};
 use crate::base::theme::{Theme, UiColors};
 use crate::model::view::strips;
 use crate::ui::view::{BLOCK_GAP, Chrome, DIALOG_PADDING, Parent, Place, PluginView, Walk};
@@ -278,11 +278,14 @@ impl PluginView {
                 false => column.pt(px(PAGE_TOP)).pb(px(PAGE_BOTTOM)),
             })
             .children(blocks);
+        let corners = self.window_corners(index, cx);
         let page = div()
             .id(ElementId::NamedInteger("plugin-page".into(), index as u64))
             .size_full()
             .min_h_0()
-            .bg(ui.editor);
+            .bg(ui.editor)
+            .rounded_bl(corners.bottom_left)
+            .rounded_br(corners.bottom_right);
         match fills || self.natural_height() {
             true => page,
             false => page.overflow_y_scroll(),
@@ -330,8 +333,9 @@ impl PluginView {
             .collect();
         // In an island, under its search or its choice, the words stand near the top.
         let under_strips = self.chrome != Chrome::Window && self.beside_a_strip(index);
+        let corners = self.window_corners(index, cx);
         let view = (look == Look::Landscape)
-            .then(|| landscape(Surface::EmptyList, window, cx))
+            .then(|| landscape_within(Surface::EmptyList, corners, window, cx))
             .flatten();
         div()
             .id(ElementId::NamedInteger(
@@ -341,6 +345,8 @@ impl PluginView {
             .relative()
             .size_full()
             .overflow_hidden()
+            .rounded_bl(corners.bottom_left)
+            .rounded_br(corners.bottom_right)
             .when(look == Look::Landscape, |room| room.bg(ui.editor))
             .children(view)
             .child(

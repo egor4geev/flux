@@ -32,8 +32,7 @@ mod implementations {
 
 pub use crate::model::landscape::DayPeriod;
 pub use enums::surface::Surface;
-pub use implementations::drawing::landscape;
-pub use implementations::drawing::landscape_sky;
+pub use implementations::drawing::{landscape, landscape_sky, landscape_within};
 pub use structs::landscape_cards::LandscapeCards;
 
 use structs::flock::Flock;
