@@ -1,7 +1,7 @@
 //! Rows as tall as their texts (`look::wrapped`, API 0.12): the tasks of a list, the places of a
 //! file, the tickets of a board; and the headings over them.
 
-use flux_plugin::api::ui::{BadgeSpec, Tone, TreeRow};
+use flux_plugin::api::ui::{BadgeSpec, Span, Tone, TreeRow};
 use gpui::prelude::*;
 use gpui::{
     AnyElement, ClickEvent, Context, Div, ElementId, FontWeight, ListSizingBehavior, MouseButton,
@@ -187,8 +187,7 @@ impl PluginView {
                     .min_w(px(48.))
                     .truncate()
                     .text_size(px(TEXT_SIZE))
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(styled(&row.label, ui, false, true)),
+                    .child(styled(&bold(&row.label), ui, false, true)),
             )
             .children(row.subtitle.as_ref().map(|path| {
                 small(ui.text_muted)
@@ -271,6 +270,14 @@ impl PluginView {
                 .text_color(tag_color(tag, ui))
                 .child(single_line(&tag.text))
         };
+        // Quieter than the file it is in.
+        let text = match depth > 0 && !selected {
+            true => UiColors {
+                foreground: ui.text_soft,
+                ..ui
+            },
+            false => ui,
+        };
         div()
             .pl(px(if depth == 0 { 8. } else { PLACE_INDENT }))
             .pr(px(8.))
@@ -297,7 +304,7 @@ impl PluginView {
                     .min_w_0()
                     .text_size(px(TEXT_SIZE))
                     .line_height(px(LINE))
-                    .child(styled(&row.label, ui, selected, false)),
+                    .child(styled(&row.label, text, selected, false)),
             )
             .children(row.detail.as_deref().map(|detail| {
                 small(ui.text_muted)
@@ -319,10 +326,7 @@ pub(in crate::ui::view) fn heading(
     index: usize,
     ui: UiColors,
 ) -> AnyElement {
-    let mut name = quiet(row);
-    for span in &mut name {
-        span.bold = true;
-    }
+    let name = bold(&quiet(row));
     div()
         .w_full()
         .pt(px(if index == 0 { 4. } else { 11. }))
@@ -349,7 +353,7 @@ pub(in crate::ui::view) fn heading(
 }
 
 /// The row's label in the color of a small text, unless the plugin colored it.
-pub(in crate::ui::view) fn quiet(row: &TreeRow) -> Vec<flux_plugin::api::ui::Span> {
+pub(in crate::ui::view) fn quiet(row: &TreeRow) -> Vec<Span> {
     let mut spans = row.label.clone();
     for span in &mut spans {
         if span.tone == Tone::Normal {
@@ -357,6 +361,15 @@ pub(in crate::ui::view) fn quiet(row: &TreeRow) -> Vec<flux_plugin::api::ui::Spa
         }
     }
     spans
+}
+
+/// The same text, bold: a file over its places, a heading.
+fn bold(spans: &[Span]) -> Vec<Span> {
+    spans
+        .iter()
+        .cloned()
+        .map(|span| Span { bold: true, ..span })
+        .collect()
 }
 
 /// Up to [`NAME_LINES`] lines.

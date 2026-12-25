@@ -2,10 +2,10 @@ use gpui::prelude::*;
 use gpui::{AnyElement, Context, Div, DragMoveEvent, Stateful, actions, div, px};
 
 use crate::base::components as ui;
-use crate::base::settings::{self, Density, UiStyle};
+use crate::base::settings::{self, Density, ToolZone, UiStyle};
 use crate::base::theme::Theme;
 use crate::frame::ui::launchpad::{
-    DraggedTool, DropPlace, StripShape, StripTool, StripViews, available, before, drop_place,
+    DraggedTool, DropPlace, StripShape, StripTool, StripViews, Tool, available, before, drop_place,
     has_buttons, more_button, tool_button, tools, zones,
 };
 use crate::workspace::Workspace;
@@ -59,7 +59,11 @@ pub fn render(workspace: &mut Workspace, cx: &mut Context<Workspace>) -> StripVi
                 .filter_map(|id| tools.iter().find(|tool| tool.id == id.as_str()).cloned())
                 .collect::<Vec<_>>()
         };
-        strip(workspace, is_right, of(top), of(bottom), more, cx)
+        // A plugin's window of the "…" menu has its button while it is open.
+        let mut visiting = of(ToolZone::Hidden);
+        visiting.retain(|tool| more && tool.open && Tool::from_id(&tool.id).is_none());
+        let (top, bottom) = (of(top), of(bottom));
+        strip(workspace, is_right, [top, visiting, bottom], more, cx)
     };
     let dragging = workspace.strips.dragged.is_some();
     StripViews {
@@ -96,8 +100,7 @@ fn button_gap(cx: &Context<Workspace>) -> f32 {
 fn strip(
     workspace: &Workspace,
     right: bool,
-    top: Vec<StripTool>,
-    bottom: Vec<StripTool>,
+    [top, visiting, bottom]: [Vec<StripTool>; 3],
     more: bool,
     cx: &Context<Workspace>,
 ) -> AnyElement {
@@ -140,6 +143,7 @@ fn strip(
         .when(!flat && right, |strip| strip.ml(tighter))
         .when(!flat && !right, |strip| strip.mr(tighter))
         .children(top.into_iter().map(|tool| tool_button(tool, cx)))
+        .children(visiting.into_iter().map(|tool| tool_button(tool, cx)))
         .when(more, |strip| strip.child(more_button(cx)))
         .child(div().flex_1())
         .children(bottom.into_iter().map(|tool| tool_button(tool, cx)))
