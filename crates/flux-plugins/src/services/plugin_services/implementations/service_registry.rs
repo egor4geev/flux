@@ -34,6 +34,11 @@ impl PluginServices {
         true
     }
 
+    /// The plugin of a service that runs or has stopped.
+    pub(crate) fn entry(&self, plugin: &str) -> Option<&Arc<PluginEntry>> {
+        self.services.get(plugin).map(|service| &service.entry)
+    }
+
     pub(crate) fn log_service_line(&self, plugin: &str, level: Level, text: &str) {
         if let Some(service) = self.services.get(plugin) {
             service.log.write(level, text);

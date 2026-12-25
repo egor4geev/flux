@@ -30,8 +30,10 @@ pub(in crate::services::host::service) fn window_reply(call: &WindowCall) -> Opt
         | WindowCall::ShowTerminal { .. }
         | WindowCall::Propose { .. }
         | WindowCall::SetLinkPatterns(_)
-        | WindowCall::SwitchContext { .. } => WindowReply::Done(failed()),
+        | WindowCall::SwitchContext { .. }
+        | WindowCall::AddToDraft { .. } => WindowReply::Done(failed()),
         WindowCall::NewClaudeSession(_) => WindowReply::Session(failed()),
+        WindowCall::OpenChats => WindowReply::Chats(Vec::new()),
         WindowCall::OpenTerminal(_) => WindowReply::Opened(failed()),
         WindowCall::Repositories => WindowReply::Repositories(Vec::new()),
         WindowCall::GitStatus => WindowReply::Changes(Vec::new()),
@@ -78,7 +80,9 @@ pub(in crate::services::host::service) fn window_call_name(call: &WindowCall) ->
         | WindowCall::OpenFile { .. }
         | WindowCall::OpenSettings => "system",
         WindowCall::SetLinkPatterns(_) | WindowCall::DescribeLink { .. } => "links",
-        WindowCall::NewClaudeSession(_) => "claude",
+        WindowCall::NewClaudeSession(_) | WindowCall::OpenChats | WindowCall::AddToDraft { .. } => {
+            "agent"
+        }
         WindowCall::SwitchContext { .. } | WindowCall::RemoveContext(_) => "contexts",
     }
 }

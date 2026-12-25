@@ -242,7 +242,7 @@ mod tests {
         "Python · FastAPI",
         "HTTP API · pytest",
         "Rust · CLI",
-        "Rust · WASM · Plugin API 0.11",
+        "Rust · WASM · Plugin API 0.12",
     ];
 
     /// The presets' texts are data: the check of the sources doesn't see them.

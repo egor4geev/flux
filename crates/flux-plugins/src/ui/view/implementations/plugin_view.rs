@@ -120,6 +120,7 @@ impl PluginView {
             title,
             chrome,
             view: None,
+            styles: HashMap::new(),
             width,
             visible: false,
             focus_handle: cx.focus_handle(),
@@ -170,9 +171,9 @@ impl PluginView {
     }
 
     /// Esc in a text field: the plugin's `cancelled` in a tool window or a tab (API 0.5); in a
-    /// dialog, a Settings block or an older plugin's window, Flux's own Esc.
+    /// window over the app, a Settings block or an older plugin's window, Flux's own Esc.
     pub(in crate::ui::view) fn cancel_field(&mut self, id: &str, cx: &mut Context<Self>) {
-        if !self.hears_cancel || matches!(self.chrome, Chrome::Dialog | Chrome::Settings) {
+        if !self.hears_cancel || !self.chrome.hears_cancel() {
             cx.propagate();
             return;
         }
@@ -223,7 +224,12 @@ impl PluginView {
     /// moved to another column slides in from its side (`Arrival`) — not at a tree's first rows,
     /// not while the user types into a field of the view (a filter: nothing on the path of input
     /// animates), not in a hidden window.
-    pub fn set_view(&mut self, mut view: View, cx: &mut Context<Self>) {
+    pub fn set_view(&mut self, view: View, cx: &mut Context<Self>) {
+        self.set_styled_view(view, Vec::new(), cx);
+    }
+
+    /// The elements of [`Self::set_view`] and [`Self::set_styled_view`].
+    pub(in crate::ui::view) fn set_elements(&mut self, mut view: View, cx: &mut Context<Self>) {
         let animate = motion::enabled();
         let screen = self
             .view
@@ -848,7 +854,7 @@ impl Render for PluginView {
             .flex_col();
         let frame = match self.chrome {
             Chrome::Island => frame.flex_none().w(px(self.width.get())),
-            Chrome::Tab | Chrome::Left => frame.w_full().min_w_0(),
+            Chrome::Tab | Chrome::Left | Chrome::Window => frame.w_full().min_w_0(),
             Chrome::Dialog => frame.w_full().min_w_0().min_h_0().flex_shrink(),
             Chrome::Settings => frame.w_full().min_w_0(),
         };
@@ -896,23 +902,16 @@ impl Render for PluginView {
             }))
             // A tool window's or a tab's search is the plugin's (API 0.5); a dialog and a Settings
             // block leave the keys to Flux.
-            .when(
-                matches!(self.chrome, Chrome::Island | Chrome::Tab | Chrome::Left),
-                |frame| {
-                    frame
-                        .on_action(
-                            cx.listener(|this, _: &Find, _, cx| this.find(UiEvent::Find, cx)),
-                        )
-                        .on_action(
-                            cx.listener(|this, _: &FindNext, _, cx| {
-                                this.find(UiEvent::FindNext, cx)
-                            }),
-                        )
-                        .on_action(cx.listener(|this, _: &FindPrevious, _, cx| {
-                            this.find(UiEvent::FindPrevious, cx)
-                        }))
-                },
-            )
+            .when(self.chrome.has_search(), |frame| {
+                frame
+                    .on_action(cx.listener(|this, _: &Find, _, cx| this.find(UiEvent::Find, cx)))
+                    .on_action(
+                        cx.listener(|this, _: &FindNext, _, cx| this.find(UiEvent::FindNext, cx)),
+                    )
+                    .on_action(cx.listener(|this, _: &FindPrevious, _, cx| {
+                        this.find(UiEvent::FindPrevious, cx)
+                    }))
+            })
             .on_action(cx.listener(|this, _: &FocusPreviousField, window, cx| {
                 this.focus_field_step(false, window, cx)
             }))
@@ -979,13 +978,15 @@ impl Render for PluginView {
                         .on_children_prepainted(record_area(&self.content_bounds))
                         .child(content),
                 ),
-                // A tab: the editor's island frames it, the tab names it.
-                Chrome::Tab => frame.child(
+                // A tab: the editor's island frames it, the tab names it. A large window: its frame
+                // has the header, the view goes to the edges.
+                Chrome::Tab | Chrome::Window => frame.child(
                     div()
                         .flex_1()
                         .min_h_0()
-                        .pt(px(TAB_PADDING))
-                        .px(px(TAB_PADDING))
+                        .when(self.chrome == Chrome::Tab, |tab| {
+                            tab.pt(px(TAB_PADDING)).px(px(TAB_PADDING))
+                        })
                         .flex()
                         .flex_col()
                         .on_children_prepainted(record_area(&self.content_bounds))

@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Instant;
 
-use flux_plugin::api::ui::{Span, View};
+use flux_plugin::api::ui::{Span, Style, View};
 use gpui::{Bounds, Entity, FocusHandle, Pixels, ScrollHandle, SharedString, Subscription};
 
 use crate::base::components as ui;
@@ -19,6 +19,8 @@ pub struct PluginView {
     pub(in crate::ui::view) chrome: Chrome,
     /// The plugin's last view; the rows of its trees live in [`Self::trees`].
     pub(in crate::ui::view) view: Option<View>,
+    /// The looks of its elements by their index in the view (API 0.12).
+    pub(in crate::ui::view) styles: HashMap<usize, Style>,
     pub(in crate::ui::view) width: ui::RightIslandWidth,
     pub(in crate::ui::view) visible: bool,
     pub(in crate::ui::view) focus_handle: FocusHandle,

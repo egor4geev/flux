@@ -45,11 +45,13 @@ mod structs {
 mod implementations {
     pub(super) mod bindings;
     mod buttons;
+    mod chrome;
     pub(super) mod controls;
     mod dragged_edge;
     mod elements;
     mod field_input;
     mod fields;
+    mod looks;
     pub(super) mod measurement;
     pub(super) mod plugin_view;
     mod properties;

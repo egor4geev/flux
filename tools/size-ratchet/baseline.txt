@@ -195,7 +195,7 @@ fn	112	crates/flux-media/src/services/video/macos/implementations/player.rs	Play
 fn	221	crates/flux-media/tests/video.rs	main
 fn	102	crates/flux-plugin/src/model/manifest/implementations/api_version_checks.rs	check_api_05
 fn	152	crates/flux-plugin/src/model/manifest/implementations/language_checks.rs	check_languages
-fn	114	crates/flux-plugin/src/model/manifest/implementations/raw_manifest.rs	RawManifest::check
+fn	110	crates/flux-plugin/src/model/manifest/implementations/raw_manifest.rs	RawManifest::check
 fn	128	crates/flux-plugin/src/model/manifest/implementations/raw_setting.rs	RawSetting::check
 fn	120	crates/flux-plugin/src/services/host/automation/implementations/host_state.rs	HostState::emit
 fn	102	crates/flux-plugin/src/services/host/server/implementations/connection.rs	Connection::serve
@@ -211,8 +211,8 @@ fn	109	crates/flux-plugin/tests/fixtures/probe/src/lib.rs	<Probe as Plugin>::run
 fn	129	crates/flux-plugin/tests/fixtures/probe/src/processes.rs	run
 fn	129	crates/flux-plugins/src/model/conversation/markup/implementations/parsing.rs	parse
 fn	186	crates/flux-plugins/src/model/conversation/view/implementations/formatting.rs	format_marks
-file	2200	crates/flux-plugins/src/model/store/implementations/plugin_store.rs
-fn	252	crates/flux-plugins/src/model/store/implementations/plugin_store.rs	PluginStore::handle_store_call
+file	2198	crates/flux-plugins/src/model/store/implementations/plugin_store.rs
+fn	241	crates/flux-plugins/src/model/store/implementations/plugin_store.rs	PluginStore::handle_store_call
 fn	121	crates/flux-plugins/src/model/tools/implementations/tool_list.rs	list
 fn	190	crates/flux-plugins/src/ui/conversation/media/implementations/conversation.rs	Conversation::render_playing_bar
 fn	197	crates/flux-plugins/src/ui/conversation/media/implementations/media_state.rs	Media::render_video
@@ -232,7 +232,7 @@ fn	125	crates/flux-plugins/src/ui/form/implementations/form_dialog.rs	FormDialog
 fn	147	crates/flux-plugins/src/ui/manager/implementations/contributions.rs	contribution_sections
 fn	104	crates/flux-plugins/src/ui/view/implementations/elements.rs	PluginView::render_content
 fn	306	crates/flux-plugins/src/ui/view/implementations/elements.rs	PluginView::render_element
-fn	174	crates/flux-plugins/src/ui/view/implementations/plugin_view.rs	<PluginView as Render>::render
+fn	169	crates/flux-plugins/src/ui/view/implementations/plugin_view.rs	<PluginView as Render>::render
 fn	108	crates/flux-plugins/src/ui/view/implementations/properties.rs	PluginView::render_properties
 fn	158	crates/flux-plugins/src/ui/view/implementations/rows.rs	PluginView::render_tree_card
 fn	186	crates/flux-plugins/src/ui/view/implementations/rows.rs	PluginView::render_tree_row

@@ -470,8 +470,9 @@ impl PluginStore {
                         window: tool.id.clone(),
                     },
                     category: state.name().to_string(),
-                    // A tab in the editor opens (or comes forward); the island's window toggles.
-                    title: if tool.in_editor() {
+                    // A tab in the editor opens (or comes forward), a large window opens; the
+                    // island's window toggles.
+                    title: if tool.in_editor() || tool.is_large() {
                         trf("Open {0}", &[&tool.title])
                     } else {
                         trf("Toggle {0} Window", &[&tool.title])
@@ -1297,25 +1298,26 @@ impl PluginStore {
             }) {
                 tab.icon = icon.clone();
             }
+            if self.tool_key(id, &spec.id).is_none() {
+                self.add_tool_window(
+                    id,
+                    spec.id.clone().into(),
+                    title.clone(),
+                    None,
+                    spec.location,
+                    spec.tabs,
+                    None,
+                    cx,
+                );
+            }
             if let Some(tool) = self
                 .tool_windows
                 .iter_mut()
                 .find(|tool| tool.plugin == id && tool.id == spec.id)
             {
-                tool.title = title;
-                tool.icon = icon;
-                continue;
+                (tool.title, tool.icon) = (title, icon);
+                (tool.width, tool.height) = (spec.width, spec.height);
             }
-            self.add_tool_window(
-                id,
-                spec.id.clone().into(),
-                title,
-                icon,
-                spec.location,
-                spec.tabs,
-                None,
-                cx,
-            );
         }
         // The launchpad's order: the plugins' order, then the manifest's; a tab — its window's.
         let tools = std::mem::take(&mut self.tool_windows);
@@ -1358,13 +1360,6 @@ impl PluginStore {
         self.next_tool += 1;
         let plugin: SharedString = plugin.to_string().into();
         let width = self.width.clone();
-        let chrome = match location {
-            ToolWindowLocation::Island => Chrome::Island,
-            ToolWindowLocation::Left => Chrome::Left,
-            ToolWindowLocation::Editor => Chrome::Tab,
-            ToolWindowLocation::Dialog => Chrome::Dialog,
-            ToolWindowLocation::Settings => Chrome::Settings,
-        };
         // API 0.5's events of a window (Esc in a field as `cancelled`) go to a plugin that knows
         // them.
         let hears_cancel = self
@@ -1380,7 +1375,7 @@ impl PluginStore {
                 window.clone(),
                 title.clone(),
                 width,
-                chrome,
+                Chrome::of(location),
                 cx,
             );
             view.set_hears_cancel(hears_cancel);
@@ -1397,6 +1392,8 @@ impl PluginStore {
             title,
             icon,
             location,
+            width: None,
+            height: None,
             tabs,
             tab_of,
             badge: None,
@@ -1789,16 +1786,17 @@ impl PluginStore {
                 };
                 cx.notify();
             }
-            HostCall::SetView { window, view } => {
-                let Some(tool) = self
-                    .tool_windows
-                    .iter()
-                    .find(|tool| tool.plugin == *plugin && tool.id == window)
-                else {
-                    return self.unknown_window(&plugin, &window);
+            HostCall::SetView {
+                window,
+                view,
+                styles,
+            } => {
+                let Some(tool) = self.declared_window(&plugin, &window) else {
+                    return;
                 };
-                self.placeholders.remove(&tool.key);
-                tool.view.update(cx, |tool, cx| tool.set_view(view, cx));
+                let (key, shown) = (tool.key, tool.view.clone());
+                self.placeholders.remove(&key);
+                shown.update(cx, |shown, cx| shown.set_styled_view(view, styles, cx));
             }
             HostCall::ShowToolWindow { window } | HostCall::HideToolWindow { window }
                 if self.tool_key(&plugin, &window).is_none() =>
@@ -1870,12 +1868,8 @@ impl PluginStore {
                 element,
                 changes,
             } => {
-                let Some(tool) = self
-                    .tool_windows
-                    .iter()
-                    .find(|tool| tool.plugin == *plugin && tool.id == window)
-                else {
-                    return self.unknown_window(&plugin, &window);
+                let Some(tool) = self.declared_window(&plugin, &window) else {
+                    return;
                 };
                 tool.view.update(cx, |tool, cx| {
                     tool.update_conversation(&element, changes, cx)
@@ -1886,12 +1880,8 @@ impl PluginStore {
                 element,
                 items,
             } => {
-                let Some(tool) = self
-                    .tool_windows
-                    .iter()
-                    .find(|tool| tool.plugin == *plugin && tool.id == window)
-                else {
-                    return self.unknown_window(&plugin, &window);
+                let Some(tool) = self.declared_window(&plugin, &window) else {
+                    return;
                 };
                 tool.view.update(cx, |tool, cx| {
                     tool.conversation_transcript(&element, items, cx)
@@ -1902,12 +1892,8 @@ impl PluginStore {
                 element,
                 messages,
             } => {
-                let Some(tool) = self
-                    .tool_windows
-                    .iter()
-                    .find(|tool| tool.plugin == *plugin && tool.id == window)
-                else {
-                    return self.unknown_window(&plugin, &window);
+                let Some(tool) = self.declared_window(&plugin, &window) else {
+                    return;
                 };
                 tool.view.update(cx, |tool, cx| {
                     tool.conversation_transcript_clear(&element, &messages, cx)
@@ -1972,6 +1958,18 @@ impl PluginStore {
             | HostCall::Editor { .. }
             | HostCall::Window { .. }) => cx.emit(PluginStoreEvent::Call { plugin, call }),
         }
+    }
+
+    /// The window a call of the plugin is about; none — said in the log.
+    fn declared_window(&self, plugin: &str, window: &str) -> Option<&ToolWindow> {
+        let tool = self
+            .tool_windows
+            .iter()
+            .find(|tool| tool.plugin == *plugin && tool.id == window);
+        if tool.is_none() {
+            self.unknown_window(plugin, window);
+        }
+        tool
     }
 
     /// A call about a window the store doesn't have: an undeclared one is the plugin's mistake;

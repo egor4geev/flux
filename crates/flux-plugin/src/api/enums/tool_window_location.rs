@@ -24,4 +24,8 @@ pub enum ToolWindowLocation {
     /// title is its heading, the view its content at its own height — a list the plugin keeps
     /// itself (the accounts). No launchpad icon; the page shows it.
     Settings,
+    /// A large window over the app, as Flux's settings (API 0.12): `width` × `height` of the
+    /// manifest, the plugin's icon and the title in its header. An icon in the launchpad, as an
+    /// island has; `ui.show` opens it too, `ui.hide`, Esc and its × close it.
+    Window,
 }

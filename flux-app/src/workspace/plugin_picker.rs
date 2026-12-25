@@ -3,7 +3,20 @@ use crate::plugins::picker::{PluginPicker, anchor_point, needed_height};
 use crate::workspace::Workspace;
 use flux_plugin::api::events::Event;
 use flux_plugin::api::picker::{PickerAnchor, PickerItem, PickerSpec};
-use gpui::{Context, Window};
+use gpui::{Context, Entity, Window};
+/// The plugin's picker that is open: as the overlay window, or over the plugin's window or page of
+/// Settings.
+fn shown(workspace: &Workspace) -> Option<Entity<Picker<PluginPicker>>> {
+    workspace.over_view().or_else(|| workspace.modal_view())
+}
+
+fn dismiss(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
+    match workspace.over_view::<Picker<PluginPicker>>() {
+        Some(_) => workspace.dismiss_over(window, cx),
+        None => workspace.dismiss_modal(window, cx),
+    }
+}
+
 /// Opens a plugin's picker (closing its previous one).
 pub(crate) fn open(
     workspace: &mut Workspace,
@@ -15,8 +28,8 @@ pub(crate) fn open(
 ) {
     // A picker open now (this plugin's or another's) gives way, answered as dismissed — reopening
     // the same kind of popup would only close it.
-    if workspace.modal_is::<Picker<PluginPicker>>() {
-        workspace.dismiss_modal(window, cx);
+    if shown(workspace).is_some() {
+        dismiss(workspace, window, cx);
     }
     let needed = needed_height(spec);
     let anchor = anchor_point(
@@ -28,10 +41,8 @@ pub(crate) fn open(
         cx,
     );
     let delegate = PluginPicker::new(workspace.plugins.downgrade(), plugin, id, spec);
-    workspace.toggle_modal(window, cx, |window, cx| Picker::new(delegate, window, cx));
-    let opened = workspace
-        .modal_view::<Picker<PluginPicker>>()
-        .filter(|picker| picker.read(cx).delegate.is(plugin, id));
+    workspace.open_plugin_popup(window, cx, |window, cx| Picker::new(delegate, window, cx));
+    let opened = shown(workspace).filter(|picker| picker.read(cx).delegate.is(plugin, id));
     let Some(picker) = opened else {
         // A dialog is open: popups don't open behind it.
         workspace
@@ -79,10 +90,7 @@ fn anchor_later(
     cx: &mut Context<Workspace>,
 ) {
     cx.on_next_frame(window, move |workspace, window, cx| {
-        let Some(open) = workspace
-            .modal_view::<Picker<PluginPicker>>()
-            .filter(|open| open.entity_id() == picker)
-        else {
+        let Some(open) = shown(workspace).filter(|open| open.entity_id() == picker) else {
             return;
         };
         let place = anchor_point(
@@ -118,7 +126,7 @@ pub(crate) fn update(
     cx: &mut Context<Workspace>,
 ) {
     let _ = window;
-    let Some(picker) = workspace.modal_view::<Picker<PluginPicker>>() else {
+    let Some(picker) = shown(workspace) else {
         return;
     };
     picker.update(cx, |picker, cx| {
@@ -139,11 +147,9 @@ pub(crate) fn close(
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) {
-    let open = workspace
-        .modal_view::<Picker<PluginPicker>>()
-        .is_some_and(|picker| picker.read(cx).delegate.is(plugin, id));
+    let open = shown(workspace).is_some_and(|picker| picker.read(cx).delegate.is(plugin, id));
     if open {
-        workspace.dismiss_modal(window, cx);
+        dismiss(workspace, window, cx);
     }
 }
 
@@ -155,10 +161,8 @@ pub(crate) fn plugin_stopped(
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) {
-    let open = workspace
-        .modal_view::<Picker<PluginPicker>>()
-        .is_some_and(|picker| picker.read(cx).delegate.belongs_to(plugin));
+    let open = shown(workspace).is_some_and(|picker| picker.read(cx).delegate.belongs_to(plugin));
     if open {
-        workspace.dismiss_modal(window, cx);
+        dismiss(workspace, window, cx);
     }
 }

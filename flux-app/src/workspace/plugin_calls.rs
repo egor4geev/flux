@@ -95,10 +95,7 @@ pub(crate) fn window_call(
         } => super::plugin_git::new_branch(
             workspace,
             plugin,
-            super::plugin_git::Operation {
-                id: *id,
-                quiet: *quiet,
-            },
+            operation(*id, *quiet),
             root,
             name,
             start.as_deref(),
@@ -113,10 +110,7 @@ pub(crate) fn window_call(
         } => super::plugin_git::checkout(
             workspace,
             plugin,
-            super::plugin_git::Operation {
-                id: *id,
-                quiet: *quiet,
-            },
+            operation(*id, *quiet),
             root,
             branch,
             window,
@@ -139,6 +133,12 @@ pub(crate) fn window_call(
             window,
             cx,
         ),
+        WindowCall::OpenChats => send(WindowReply::Chats(super::plugin_chats::open(
+            workspace, window, cx,
+        ))),
+        WindowCall::AddToDraft { chat, text } => send(WindowReply::Done(
+            super::plugin_chats::add_to_draft(workspace, chat, text, window, cx),
+        )),
         WindowCall::SwitchContext { save, load } => task_contexts::switch_for_plugin(
             workspace,
             plugin,
@@ -152,6 +152,10 @@ pub(crate) fn window_call(
             task_contexts::remove_for_plugin(workspace, plugin, key, cx)
         }
     }
+}
+
+fn operation(id: u64, quiet: bool) -> super::plugin_git::Operation {
+    super::plugin_git::Operation { id, quiet }
 }
 
 // --- Tabs ---

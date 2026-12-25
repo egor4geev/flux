@@ -153,7 +153,7 @@ impl PluginView {
                     .child(root)
                     .into_any_element();
             }
-            Chrome::Island | Chrome::Tab | Chrome::Left => {}
+            Chrome::Island | Chrome::Tab | Chrome::Left | Chrome::Window => {}
         }
         if self.holds_tree.first().copied().unwrap_or(false) {
             // A tree scrolls by itself and takes the height left. What comes under it (a button

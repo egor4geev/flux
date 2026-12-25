@@ -104,8 +104,7 @@ pub(crate) fn collect_available_catalog_summary(cx: &App) -> Value {
             .collect();
         let tools: Vec<Value> = entry
             .manifest
-            .tools
-            .iter()
+            .automation_tools()
             .map(|t| {
                 json!({
                     "tool_name": t.name,

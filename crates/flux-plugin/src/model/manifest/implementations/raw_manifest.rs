@@ -1,7 +1,7 @@
 use crate::api::{MenuLocation, MenuWhen};
 use crate::model::manifest::{
-    Manifest, ManifestError, RawManifest, RawSetting, SettingKind, check_api_05, check_api_06,
-    check_api_07, check_api_08, check_api_09, check_languages, check_relative, is_valid_id, unique,
+    Manifest, ManifestError, RawManifest, RawSetting, SettingKind, check_api_versions,
+    check_languages, check_relative, is_valid_id, unique,
 };
 
 impl RawManifest {
@@ -54,11 +54,7 @@ impl RawManifest {
                 ));
             }
         }
-        check_api_05(&self)?;
-        check_api_06(&self)?;
-        check_api_07(&self)?;
-        check_api_08(&self)?;
-        check_api_09(&self)?;
+        check_api_versions(&self)?;
         let permissions = self.permissions.check()?;
         let settings = self
             .settings

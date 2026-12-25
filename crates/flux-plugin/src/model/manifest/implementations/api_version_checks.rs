@@ -1,13 +1,35 @@
 //! What each API version adds to the manifest, refused for a plugin built for an older one.
 
+use std::ops::RangeInclusive;
+
 use crate::api::ToolWindowLocation;
 use crate::model::manifest::{
     ClaudeActionSpec, HELPER_PLATFORMS, ManifestError, RawManifest, check_relative, unique,
 };
 
+/// The sides a large window may have, in points (API 0.12): one that small still holds a header and
+/// a field, one that large fits a big display.
+const WINDOW_SIDES: RangeInclusive<u32> = 320..=1600;
+
+/// Every version's keys, oldest first.
+pub(in crate::model::manifest) fn check_api_versions(
+    raw: &RawManifest,
+) -> Result<(), ManifestError> {
+    [
+        check_api_05,
+        check_api_06,
+        check_api_07,
+        check_api_08,
+        check_api_09,
+        check_api_12,
+    ]
+    .into_iter()
+    .try_for_each(|check| check(raw))
+}
+
 /// The keys of API 0.5: the service, helpers, tools, tabs and the left island need `api = "0.5"`
 /// or later; helpers and tools are checked (names, addresses, checksums, files).
-pub(in crate::model::manifest) fn check_api_05(raw: &RawManifest) -> Result<(), ManifestError> {
+fn check_api_05(raw: &RawManifest) -> Result<(), ManifestError> {
     let error = |message: String| Err(ManifestError(message));
     let api = &raw.api;
     let needs = |what: &str| {
@@ -29,7 +51,7 @@ pub(in crate::model::manifest) fn check_api_05(raw: &RawManifest) -> Result<(), 
             ToolWindowLocation::Left => Some("left"),
             ToolWindowLocation::Dialog => Some("dialog"),
             ToolWindowLocation::Settings => Some("settings"),
-            ToolWindowLocation::Island | ToolWindowLocation::Editor => None,
+            _ => None, // Older, or a newer one with a check of its own.
         };
         if let Some(location) = location
             && !api_at_least(api, 0, 5)
@@ -113,7 +135,7 @@ pub(in crate::model::manifest) fn check_api_05(raw: &RawManifest) -> Result<(), 
 /// The keys of API 0.6: Claude for remote work (`claude-remote`), tasks between plugins (`tasks`,
 /// `task-source`) and the actions at a session in the pult (`[[claude-actions]]`) need `api =
 /// "0.6"` or later; the actions are checked (ids, titles, icons).
-pub(in crate::model::manifest) fn check_api_06(raw: &RawManifest) -> Result<(), ManifestError> {
+fn check_api_06(raw: &RawManifest) -> Result<(), ManifestError> {
     let error = |message: String| Err(ManifestError(message));
     let needs = |what: &str| {
         Err(ManifestError(format!(
@@ -148,7 +170,7 @@ pub(in crate::model::manifest) fn check_api_06(raw: &RawManifest) -> Result<(), 
 
 /// The keys of API 0.7: `agent` / `agent-remote` permissions, `[[agent-actions]]`, and `type =
 /// "agent"` in `[[settings.fields]]` need `api = "0.7"` or later.
-pub(in crate::model::manifest) fn check_api_07(raw: &RawManifest) -> Result<(), ManifestError> {
+fn check_api_07(raw: &RawManifest) -> Result<(), ManifestError> {
     let error = |message: String| Err(ManifestError(message));
     let needs = |what: &str| {
         Err(ManifestError(format!(
@@ -196,7 +218,7 @@ pub(in crate::model::manifest) fn check_api_07(raw: &RawManifest) -> Result<(), 
 
 /// The keys of API 0.8: `[[triggers]]`, `permissions.automations`, and `target-arg` /
 /// `foreign-text` on `[[tools]]` need `api = "0.8"` or later.
-pub(in crate::model::manifest) fn check_api_08(raw: &RawManifest) -> Result<(), ManifestError> {
+fn check_api_08(raw: &RawManifest) -> Result<(), ManifestError> {
     let error = |message: String| Err(ManifestError(message));
     let needs = |what: &str| {
         Err(ManifestError(format!(
@@ -257,7 +279,7 @@ pub(in crate::model::manifest) fn check_api_08(raw: &RawManifest) -> Result<(), 
 
 /// The keys of API 0.9: `target-field` and `target-title` on `[[triggers]]` need `api = "0.9"` or
 /// later.
-pub(in crate::model::manifest) fn check_api_09(raw: &RawManifest) -> Result<(), ManifestError> {
+fn check_api_09(raw: &RawManifest) -> Result<(), ManifestError> {
     let new = api_at_least(&raw.api, 0, 9);
     for trigger in &raw.triggers {
         for (key, value) in [
@@ -278,6 +300,55 @@ pub(in crate::model::manifest) fn check_api_09(raw: &RawManifest) -> Result<(), 
                     trigger.id
                 )));
             }
+        }
+    }
+    Ok(())
+}
+
+/// The keys of API 0.12: `location = "window"` with its `width` and `height`, and `always-ask` on
+/// `[[tools]]` need `api = "0.12"` or later.
+fn check_api_12(raw: &RawManifest) -> Result<(), ManifestError> {
+    let error = |message: String| Err(ManifestError(message));
+    let needs = |what: &str| {
+        Err(ManifestError(format!(
+            "{what} needs api = \"0.12\" or later"
+        )))
+    };
+    let new = api_at_least(&raw.api, 0, 12);
+    for window in &raw.tool_windows {
+        let large = window.location == ToolWindowLocation::Window;
+        if large && !new {
+            return needs("location = \"window\"");
+        }
+        for (key, value) in [("width", window.width), ("height", window.height)] {
+            let Some(value) = value else {
+                continue;
+            };
+            if !large {
+                return error(format!(
+                    "tool window \"{}\": {key} needs location = \"window\"",
+                    window.id
+                ));
+            }
+            if !WINDOW_SIDES.contains(&value) {
+                return error(format!(
+                    "tool window \"{}\": {key} is {} to {} points",
+                    window.id,
+                    WINDOW_SIDES.start(),
+                    WINDOW_SIDES.end()
+                ));
+            }
+        }
+    }
+    for tool in &raw.tools {
+        if tool.always_ask && !new {
+            return needs("tools.always-ask");
+        }
+        if tool.always_ask && !tool.write {
+            return error(format!(
+                "tool \"{}\": always-ask needs write = true",
+                tool.name
+            ));
         }
     }
     Ok(())
@@ -560,5 +631,73 @@ target-title = "Chat"
         let empty = text.replace("target-field = \"chat\"", "target-field = \" \"");
         let err = Manifest::parse(&empty).unwrap_err().0;
         assert_eq!(err, "trigger \"new-message\": target-field is empty");
+    }
+
+    /// A plugin of API 0.12 with a large window and a tool that always asks (the notes).
+    const NOTES: &str = r#"
+id = "test.notes"
+name = "Notes"
+version = "0.1.0"
+api = "0.12"
+wasm = "plugin.wasm"
+
+[[tool-windows]]
+id = "notes"
+title = "Notes"
+location = "window"
+width = 818
+height = 540
+
+[[tools]]
+name = "save_note"
+title = "Save a note"
+description = "Saves a note."
+write = true
+always-ask = true
+"#;
+
+    #[test]
+    fn api_12_reads_a_large_window_and_a_tool_that_always_asks() {
+        let manifest = Manifest::parse(NOTES).unwrap();
+        let window = manifest.tool_window("notes").unwrap();
+        assert_eq!(window.location, ToolWindowLocation::Window);
+        assert_eq!((window.width, window.height), (Some(818), Some(540)));
+        assert!(manifest.tool("save_note").unwrap().always_ask);
+        // Its question has no switch, so the plugin has no page in Settings.
+        assert!(!manifest.has_settings_page());
+        let may_be_off = NOTES.replace("always-ask = true\n", "");
+        assert!(Manifest::parse(&may_be_off).unwrap().has_settings_page());
+    }
+
+    #[test]
+    fn large_windows_and_always_asking_tools_are_checked() {
+        let error = |text: &str| Manifest::parse(text).unwrap_err().0;
+        let old = NOTES.replace("api = \"0.12\"", "api = \"0.11\"");
+        assert_eq!(
+            error(&old),
+            "location = \"window\" needs api = \"0.12\" or later"
+        );
+        let island = NOTES.replace("location = \"window\"\n", "");
+        assert_eq!(
+            error(&island),
+            "tool window \"notes\": width needs location = \"window\""
+        );
+        let huge = NOTES.replace("width = 818", "width = 5000");
+        assert_eq!(
+            error(&huge),
+            "tool window \"notes\": width is 320 to 1600 points"
+        );
+        let old_tool = old
+            .replace("location = \"window\"\n", "")
+            .replace("width = 818\nheight = 540\n", "");
+        assert_eq!(
+            error(&old_tool),
+            "tools.always-ask needs api = \"0.12\" or later"
+        );
+        let reads = NOTES.replace("write = true\n", "");
+        assert_eq!(
+            error(&reads),
+            "tool \"save_note\": always-ask needs write = true"
+        );
     }
 }

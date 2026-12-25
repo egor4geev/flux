@@ -19,18 +19,32 @@
 //! views by it. To start an element afresh — Expand All applying the rows' `expanded` again —
 //! give it a new id.
 
-pub use crate::host::ui::{AvatarSpec, ImageShape, ImageSpec, ToggleStyle, Tone};
+mod parts;
+
+pub use crate::host::ui::{AvatarSpec, ImageShape, ImageSpec, Look, ToggleStyle, Tone};
 use crate::host::ui::{
     BadgeSpec, ButtonSpec, ConversationSpec, Element as RawElement, ElementKind, Property,
-    RowAction, Span, TextFieldSpec, ToggleSpec, TreeRow, TreeSpec, View,
+    RowAction, Span, Style, TextFieldSpec, ToggleSpec, TreeRow, TreeSpec, View,
 };
+pub use parts::*;
 
 /// An element with its children, before flattening.
 pub struct Element {
     id: String,
     kind: ElementKind,
     children: Vec<Element>,
+    /// How it is drawn (API 0.12); its index is set when the tree is flattened.
+    style: Style,
 }
+
+/// The style of an element that has none.
+const PLAIN: Style = Style {
+    element: 0,
+    look: None,
+    icon: None,
+    width: None,
+    keys: None,
+};
 
 impl Element {
     fn new(id: &str, kind: ElementKind) -> Self {
@@ -38,6 +52,7 @@ impl Element {
             id: id.to_string(),
             kind,
             children: Vec::new(),
+            style: PLAIN,
         }
     }
 
@@ -51,18 +66,50 @@ impl Element {
         self
     }
 
-    /// The view with this element as its root.
+    /// How the element is drawn (API 0.12): one of the parts Flux's own windows are made of. The
+    /// functions [`pane`], [`page`], [`group`]… make an element with its look at once.
+    pub fn look(mut self, look: Look) -> Self {
+        self.style.look = Some(look);
+        self
+    }
+
+    /// An icon before a text, in a [`setting`], over a [`middle`] (API 0.12): a built-in name,
+    /// `file:<name>`, or an SVG of the plugin.
+    pub fn icon(mut self, icon: &str) -> Self {
+        self.style.icon = Some(icon.to_string());
+        self
+    }
+
+    /// The element's width in points (API 0.12): a [`pane`]'s, a [`page`]'s at most, a field's in a
+    /// [`setting`], a board's column.
+    pub fn width(mut self, width: u32) -> Self {
+        self.style.width = Some(width);
+        self
+    }
+
+    /// The view with this element as its root; its looks stay behind
+    /// ([`Element::into_styled_view`]).
     pub fn into_view(self) -> View {
-        let mut elements = Vec::new();
-        flatten(self, &mut elements);
-        View { elements }
+        self.into_styled_view().0
+    }
+
+    /// The view with this element as its root, and the looks of its elements (API 0.12).
+    pub fn into_styled_view(self) -> (View, Vec<Style>) {
+        let (mut elements, mut styles) = (Vec::new(), Vec::new());
+        flatten(self, &mut elements, &mut styles);
+        (View { elements }, styles)
     }
 }
 
 /// Shows `root` as the content of the tool window `window` (`[[tool-windows]]` of the manifest),
 /// or of a tab `<window>/<key>` of a window with tabs.
 pub fn set_view(window: &str, root: Element) {
-    crate::host::ui::set_view(window, &root.into_view());
+    let (view, styles) = root.into_styled_view();
+    if styles.is_empty() {
+        crate::host::ui::set_view(window, &view);
+    } else {
+        crate::host::ui::set_styled_view(window, &view, &styles);
+    }
 }
 
 /// Puts the keyboard in the text field `element` of the window's view (API 0.5): a search bar
@@ -89,9 +136,15 @@ pub fn set_badge(window: &str, badge: Option<&str>) {
     crate::host::ui::set_badge(window, badge);
 }
 
-/// Appends the element and its subtree; returns its index.
-fn flatten(element: Element, out: &mut Vec<RawElement>) -> u32 {
+/// Appends the element and its subtree, and the looks they have; returns its index.
+fn flatten(element: Element, out: &mut Vec<RawElement>, styles: &mut Vec<Style>) -> u32 {
     let index = out.len();
+    if element.style != PLAIN {
+        styles.push(Style {
+            element: index as u32,
+            ..element.style
+        });
+    }
     out.push(RawElement {
         id: element.id,
         kind: element.kind,
@@ -100,7 +153,7 @@ fn flatten(element: Element, out: &mut Vec<RawElement>) -> u32 {
     let children: Vec<u32> = element
         .children
         .into_iter()
-        .map(|child| flatten(child, out))
+        .map(|child| flatten(child, out, styles))
         .collect();
     out[index].children = children;
     index as u32
@@ -149,6 +202,7 @@ pub fn button(id: &str, label: &str) -> Button {
             busy: false,
             badge: None,
         },
+        style: PLAIN,
     }
 }
 
@@ -165,6 +219,7 @@ pub fn icon_button(id: &str, icon: &str, tooltip: &str) -> Element {
             busy: false,
             badge: None,
         },
+        style: PLAIN,
     }
     .into()
 }
@@ -173,6 +228,7 @@ pub fn icon_button(id: &str, icon: &str, tooltip: &str) -> Element {
 pub struct Button {
     id: String,
     spec: ButtonSpec,
+    style: Style,
 }
 
 impl Button {
@@ -212,11 +268,26 @@ impl Button {
         self.spec.badge = Some(badge.to_string());
         self
     }
+
+    /// How the button is drawn (API 0.12): `Look::Quiet`, `Look::Danger`, `Look::Link`,
+    /// `Look::Menu`.
+    pub fn look(mut self, look: Look) -> Self {
+        self.style.look = Some(look);
+        self
+    }
+
+    /// A shortcut that presses the button while the window has the keyboard (API 0.12): "cmd-n".
+    pub fn keys(mut self, keys: &str) -> Self {
+        self.style.keys = Some(keys.to_string());
+        self
+    }
 }
 
 impl From<Button> for Element {
     fn from(button: Button) -> Element {
-        Element::new(&button.id, ElementKind::Button(button.spec))
+        let mut element = Element::new(&button.id, ElementKind::Button(button.spec));
+        element.style = button.style;
+        element
     }
 }
 
@@ -753,6 +824,46 @@ mod tests {
         assert_eq!(ids, ["root", "bar", "refresh", "hint"]);
         assert_eq!(view.elements[0].children, [1, 3]);
         assert_eq!(view.elements[1].children, [2]);
+    }
+
+    #[test]
+    fn looks_name_their_elements_by_the_index_in_the_view() {
+        let (view, styles) = row(
+            "root",
+            [
+                pane(
+                    "sections",
+                    158,
+                    [navigation("pages", [button("log", "Log").primary()])],
+                ),
+                page(
+                    "page",
+                    760,
+                    [title("title", "Log"), label("plain", "Nothing")],
+                ),
+                button("new", "New").look(Look::Quiet).keys("cmd-n").into(),
+            ],
+        )
+        .into_styled_view();
+        let ids = |style: &Style| view.elements[style.element as usize].id.clone();
+        let looks: Vec<(String, Option<Look>)> = styles
+            .iter()
+            .map(|style| (ids(style), style.look))
+            .collect();
+        assert_eq!(
+            looks,
+            [
+                ("sections".to_string(), Some(Look::Pane)),
+                ("pages".to_string(), Some(Look::Navigation)),
+                ("page".to_string(), Some(Look::Page)),
+                ("title".to_string(), Some(Look::Title)),
+                ("new".to_string(), Some(Look::Quiet)),
+            ]
+        );
+        assert_eq!(styles[0].width, Some(158));
+        assert_eq!(styles[4].keys.as_deref(), Some("cmd-n"));
+        let (_, none) = label("plain", "Nothing").into_styled_view();
+        assert!(none.is_empty());
     }
 
     #[test]

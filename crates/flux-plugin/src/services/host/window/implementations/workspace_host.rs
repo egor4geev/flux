@@ -197,6 +197,22 @@ impl agent::Host for State {
             _ => Err(no_answer()),
         }
     }
+
+    fn open_chats(&mut self) -> Vec<agent::OpenChat> {
+        if let Err(err) = self.host.require_claude() {
+            self.host.warn(&err);
+            return Vec::new();
+        }
+        match self.host.window(WindowCall::OpenChats) {
+            Some(WindowReply::Chats(chats)) => chats,
+            _ => Vec::new(),
+        }
+    }
+
+    fn add_to_draft(&mut self, chat: String, text: String) -> Result<(), String> {
+        self.host.require_claude()?;
+        self.host.window_done(WindowCall::AddToDraft { chat, text })
+    }
 }
 
 impl contexts::Host for State {

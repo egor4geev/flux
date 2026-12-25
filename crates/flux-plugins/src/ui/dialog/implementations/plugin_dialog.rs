@@ -1,23 +1,13 @@
 use gpui::prelude::*;
 use gpui::{
-    App, ClickEvent, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
-    FontWeight, Render, WeakEntity, Window, div, px, relative,
+    App, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable, Render, WeakEntity,
+    Window,
 };
 
 use crate::base::actions::{FocusEditor, Hide};
-use crate::base::components as ui;
-use crate::base::icons::IconName;
-use crate::base::theme::{self, Theme};
-use crate::i18n::tr;
-use crate::ui::dialog::{CONTEXT, Dismiss, PluginDialog};
+use crate::ui::dialog::{CONTEXT, DialogFrame, Dismiss, PluginDialog};
 use crate::view::{FocusNextField, FocusPreviousField, PluginView};
 use crate::{PluginStore, ToolKey};
-
-/// The dialog's width.
-const WIDTH: f32 = 440.;
-
-/// The share of the window's height the dialog grows to; then its content scrolls.
-const MAX_SHARE: f32 = 0.85;
 
 impl EventEmitter<DismissEvent> for PluginDialog {}
 
@@ -28,12 +18,14 @@ impl PluginDialog {
 
     pub fn new(
         key: ToolKey,
+        frame: DialogFrame,
         plugins: WeakEntity<PluginStore>,
         view: Entity<PluginView>,
         cx: &mut Context<Self>,
     ) -> Self {
         Self {
             key,
+            frame,
             plugins,
             view,
             focus_handle: cx.focus_handle(),
@@ -42,7 +34,7 @@ impl PluginDialog {
         }
     }
 
-    fn dismiss(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::ui::dialog) fn dismiss(&mut self, cx: &mut Context<Self>) {
         cx.emit(DismissEvent);
     }
 
@@ -73,19 +65,19 @@ impl Focusable for PluginDialog {
 
 impl Render for PluginDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let ui = Theme::ui(cx);
         if self.focus_first && self.focus_handle.is_focused(window) && self.view.read(cx).has_view()
         {
             self.focus_first = false;
-            let view = self.view.clone();
-            cx.defer_in(window, move |_, window, cx| {
-                view.update(cx, |view, cx| view.focus_first_field(window, cx));
+            let (view, large) = (self.view.clone(), self.frame.is_large());
+            cx.defer_in(window, move |_, window, cx| match large {
+                // The keys of its lists; a field takes the keyboard when the plugin says so.
+                true => window.focus(&view.focus_handle(cx)),
+                false => view.update(cx, |view, cx| {
+                    view.focus_first_field(window, cx);
+                }),
             });
         }
-        let title = self.view.read(cx).title();
-        let height = f32::from(window.viewport_size().height) * MAX_SHARE;
-        let max_height = ui::dialog_height(height, window);
-        ui::popover(ui)
+        self.framed(window, cx)
             .key_context(CONTEXT)
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(|this, _: &Dismiss, _, cx| this.dismiss(cx)))
@@ -99,42 +91,6 @@ impl Render for PluginDialog {
                 cx.listener(|this, _: &FocusPreviousField, window, cx| {
                     this.step(false, window, cx)
                 }),
-            )
-            .w(px(WIDTH))
-            .max_w(relative(0.9))
-            .max_h(px(max_height))
-            // A gallery (a profile's media) scrolls by itself in the height a dialog may have.
-            .when(self.view.read(cx).fills_dialog(), |dialog| {
-                dialog.h(px(max_height))
-            })
-            .flex()
-            .flex_col()
-            // Clicks on the dialog stay on it.
-            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .pl_5()
-                    .pr_3()
-                    .pt_4()
-                    .pb_3()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(px(theme::TEXT_LG))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(title),
-                    )
-                    .child(
-                        ui::icon_button("plugin-dialog-close", IconName::Close, ui)
-                            .tooltip(ui::tooltip(tr("Close"), None))
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.dismiss(cx))),
-                    ),
             )
             .child(self.view.clone())
     }

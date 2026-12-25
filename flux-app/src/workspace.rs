@@ -33,6 +33,7 @@ mod open;
 mod path_bar;
 mod plugin_agent_sessions;
 mod plugin_calls;
+mod plugin_chats;
 mod plugin_dialog;
 mod plugin_editor;
 mod plugin_form;

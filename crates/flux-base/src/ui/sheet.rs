@@ -41,7 +41,7 @@ mod implementations {
 pub use enums::sheet_tone::SheetTone;
 pub use implementations::controls::{check, option};
 pub use implementations::parts::{field, list, list_row, note, pair, text};
-pub use implementations::sheet::{MIDDLE, WIDE, WIDTH};
+pub use implementations::sheet::{MARK, MIDDLE, WIDE, WIDTH, head};
 pub use implementations::walking::{FocusNext, FocusPrevious, init};
 pub use structs::sheet::Sheet;
 use structs::sheet_button::OnClick;

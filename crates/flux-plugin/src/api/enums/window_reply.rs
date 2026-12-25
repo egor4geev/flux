@@ -1,5 +1,6 @@
 //! The window's reply to a [`WindowCall`].
 
+use crate::api::agent::OpenChat;
 use crate::api::diagnostics::FileDiagnostics;
 use crate::api::git::{Branch, Change, Repository};
 
@@ -18,4 +19,6 @@ pub enum WindowReply {
     Branches(Result<Vec<Branch>, String>),
     /// A new Claude session's id (the CLI's).
     Session(Result<String, String>),
+    /// The chats open in the window (API 0.12).
+    Chats(Vec<OpenChat>),
 }

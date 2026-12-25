@@ -3,7 +3,7 @@
 id = "flux-plugin"
 group = "extensions"
 title = "Flux Plugin"
-brief = "Rust · WASM · Plugin API 0.11"
+brief = "Rust · WASM · Plugin API 0.12"
 description = "A command, a tool window and translations, on Flux’s plugin template. Needs Rust and the wasm32-wasip2 target."
 badge = "icon:logo"
 identifier = "plugin"

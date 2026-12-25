@@ -64,7 +64,7 @@ pub(in crate::model::tools) fn list(
         let plugin_name = entry.translate(lang, &manifest.name).to_string();
         for spec in &manifest.tools {
             if let Some(filter) = flow_filter {
-                if spec.write && !filter.allow_write_tools {
+                if spec.always_ask || (spec.write && !filter.allow_write_tools) {
                     continue;
                 }
                 if let Some((origin_plugin, _)) = &filter.pinned_origin
