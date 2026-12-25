@@ -387,6 +387,11 @@ impl Workspace {
         self.flows_open || self.home.open
     }
 
+    /// Automations are what the user looks at: open, with no window over them.
+    pub(super) fn flows_in_front(&self) -> bool {
+        self.flows_open && !self.home.open && self.modal.is_none()
+    }
+
     /// Automations go and the islands and the editor come back. The keyboard, if it was in them,
     /// goes to the editor. `true` — they were open.
     fn leave_flows(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {

@@ -162,7 +162,7 @@ fn flow_open_session_tab(session: Entity<AgentSession>, cx: &mut App) {
     });
 }
 
-fn flow_notify_window(notification: Notification, cx: &mut App) {
+fn flow_notify_window(notification: Notification, shown_in_view: bool, cx: &mut App) {
     if let Some(window) = cx
         .active_window()
         .into_iter()
@@ -170,6 +170,11 @@ fn flow_notify_window(notification: Notification, cx: &mut App) {
         .find_map(|window| window.downcast::<Workspace>())
     {
         let _ = window.update(cx, |workspace, _, cx| {
+            let seen = shown_in_view && workspace.flows_in_front();
+            let notification = match seen {
+                true => notification.quiet(),
+                false => notification,
+            };
             workspace.notify(notification, cx);
         });
     }

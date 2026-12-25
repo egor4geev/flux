@@ -33,7 +33,7 @@ use crate::model::service::{
     count_turn_rounds, find_plugin_store_for_cwd, flow_grants, flow_uses_full_autonomy,
     keep_private_targets, last_exit_error, last_turn_assistant_text, last_turn_error,
     localize_notification, map_notice_kind, plugin_has_automations_permission,
-    plugin_takes_private_approvals, private_approval_notice, send_to_plugin,
+    plugin_takes_private_approvals, private_approval_notice, send_to_plugin, shown_in_view,
     sync_plugin_subscriptions, to_flow_event, to_plugin_approval, watcher_replay_events,
 };
 use crate::services::runs;
@@ -1427,7 +1427,7 @@ impl FlowsModel {
         .group(NotificationGroup::Flows)
         .action(tr("Open"), crate::view::Open);
 
-        notify_window(flux_notif, cx);
+        notify_window(flux_notif, shown_in_view(notification.kind), cx);
 
         if notification.send_to_remote {
             let notice = FlowNotice {

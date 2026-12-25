@@ -37,8 +37,12 @@ pub(in crate::model::service) fn open_session_tab_in_window(
     }
 }
 
-pub(in crate::model::service) fn notify_window(notification: Notification, cx: &mut App) {
+pub(in crate::model::service) fn notify_window(
+    notification: Notification,
+    shown_in_view: bool,
+    cx: &mut App,
+) {
     if let Some(host) = HOST.get() {
-        (host.notify)(notification, cx);
+        (host.notify)(notification, shown_in_view, cx);
     }
 }
