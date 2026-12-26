@@ -83,7 +83,7 @@ pub(crate) fn transcript_items(entries: &[flux_agent::Entry], count: usize) -> V
             }),
             EntryKind::Text { text, .. } if !text.trim().is_empty() => Some(TranscriptItem {
                 user: false,
-                text: text.clone(),
+                text: flux_base::markdown::strip_flux_markup(text),
             }),
             _ => None,
         })

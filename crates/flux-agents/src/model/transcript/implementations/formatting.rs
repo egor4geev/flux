@@ -91,12 +91,10 @@ pub(crate) fn clip_chars(text: &str, max: usize) -> String {
     }
 }
 
-/// Markdown as plain text: the text of its spans, without the markers (`**kiwi**` → `kiwi`).
+/// Markdown as plain text: the text of its spans, without the markers (`**kiwi**` → `kiwi`,
+/// `:green[ok]` → `ok`, `==note==` → `note`).
 pub(in crate::model::transcript) fn plain_text(markdown: &str) -> String {
-    markdown::parse_inline(markdown)
-        .into_iter()
-        .map(|span| span.text)
-        .collect()
+    markdown::plain_inline(markdown)
 }
 
 /// The first `count` lines, joined (an answer in short).

@@ -41,7 +41,6 @@ fn	127	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer
 fn	155	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::tool_images_strip
 fn	175	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::user
 fn	108	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::user_text
-fn	165	crates/flux-base/src/model/markdown/implementations/inline_parsing.rs	inline
 fn	110	crates/flux-base/src/ui/input/implementations/input_element.rs	<InputElement as Element>::prepaint
 fn	133	crates/flux-base/src/ui/input/implementations/text_input.rs	<TextInput as Render>::render
 fn	136	crates/flux-base/src/ui/notifications/implementations/notifications.rs	Notifications::render_card

@@ -442,4 +442,39 @@ mod tests {
         assert!(letter < Duration::from_millis(31) && sentence > Duration::from_millis(110));
         assert!(chat.text.wait(&chat.blocks, 2.).unwrap() < sentence);
     }
+
+    #[test]
+    fn full_markup_sample_streams_and_types_to_exact_text() {
+        let sample = concat!(
+            "# Что умеет разметка\n",
+            "Заголовки, **жирный**, *курсив*, ~~зачёркнутый~~, `код` и ==выделение маркером==.\n\n",
+            "## Цвет\n",
+            ":green[Зелёный], :red[красный], :orange[оранжевый], :blue[синий], :violet[фиолетовый] и :gray[серый].\n\n",
+            "### Списки и дела\n",
+            "- [x] сделано\n",
+            "- [ ] осталось\n\n",
+            "> [!note] Выноски\n",
+            "> Пять видов: заметка, совет, важно, внимание, осторожно.\n\n",
+            "```rust\n",
+            "pub const SMOOTH: Curve = Curve::spring(0.26, 1.0);\n",
+            "```",
+        );
+        for size in [1, 3, 11, 50] {
+            let mut chat = Chat::new(Instant::now());
+            let chars: Vec<char> = sample.chars().collect();
+            let mut last = String::new();
+            for chunk in chars.chunks(size) {
+                chat.receive(&chunk.iter().collect::<String>());
+                let shown = chat.tick();
+                assert!(
+                    shown.starts_with(&last),
+                    "size {size}: {last:?} → {shown:?}"
+                );
+                last = shown;
+            }
+            chat.end();
+            chat.finish();
+            assert_eq!(chat.shown(), chat.whole(), "size {size}");
+        }
+    }
 }

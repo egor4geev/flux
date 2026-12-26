@@ -192,14 +192,20 @@ impl SessionsPopup {
             .find(|session| session.read(cx).session_id() == Some(saved.id.as_str()));
         let session = session.cloned();
         let dialog = match &session {
-            Some(_) => Dialog::warning(trf("The session “{0}” is open", &[&saved.title]))
-                .message(tr("It closes, and its transcript goes to the Trash."))
-                .danger(tr("Close and Delete"))
-                .cancel(tr("Cancel")),
-            None => Dialog::warning(trf("Delete the session “{0}”?", &[&saved.title]))
-                .message(tr("Its transcript goes to the Trash."))
-                .danger(tr("Delete"))
-                .cancel(tr("Cancel")),
+            Some(_) => Dialog::warning(trf(
+                "The session “{0}” is open",
+                &[&flux_base::markdown::plain_title(&saved.title)],
+            ))
+            .message(tr("It closes, and its transcript goes to the Trash."))
+            .danger(tr("Close and Delete"))
+            .cancel(tr("Cancel")),
+            None => Dialog::warning(trf(
+                "Delete the session “{0}”?",
+                &[&flux_base::markdown::plain_title(&saved.title)],
+            ))
+            .message(tr("Its transcript goes to the Trash."))
+            .danger(tr("Delete"))
+            .cancel(tr("Cancel")),
         };
         let show_archived = self.show_archived;
         let answer = dialog.show(window, cx);

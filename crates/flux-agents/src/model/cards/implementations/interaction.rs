@@ -86,7 +86,10 @@ mod tests {
         let blocks = highlighted_blocks("# Plan\n\n```\nstep\n```".into(), Vec::new());
         assert!(matches!(
             blocks.as_slice(),
-            [markdown::Block::Heading(_), markdown::Block::Code(_)]
+            [
+                markdown::Block::Heading { level: 1, .. },
+                markdown::Block::Code(_)
+            ]
         ));
     }
 

@@ -837,8 +837,8 @@ impl AgentSession {
         self.model
             .info
             .title
-            .clone()
-            .map(SharedString::from)
+            .as_deref()
+            .map(|title| SharedString::from(flux_base::markdown::plain_title(title)))
             .unwrap_or_else(|| tr("New chat").into())
     }
 

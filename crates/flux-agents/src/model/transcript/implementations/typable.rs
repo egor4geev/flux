@@ -3,7 +3,9 @@
 //! something else a moment later. So the end that isn't clear yet waits, and markup that is only
 //! not closed yet — bold, code — is closed here.
 
-use flux_base::markdown::{fence_start, heading_level, is_fence_end, list_marker};
+use flux_base::markdown::{
+    CalloutKind, TextColor, fence_start, heading_level, is_fence_end, list_marker, task_marker,
+};
 
 use crate::model::transcript::OpenMarkup;
 
@@ -104,13 +106,39 @@ fn prose(text: &str) -> String {
     kept + &closers
 }
 
-/// The start of a line that may become something else: a list's marker, a rule, a fence, a row.
+/// The start of a line that may become something else: a list's marker, a task box, a callout
+/// header, a rule, a fence, a row.
 fn is_unclear(line: &str) -> bool {
     let line = line.trim_start();
-    line.starts_with(['|', '`', '~']) && (line.starts_with('|') || fence_start(line).is_some())
-        || line.chars().all(|char| {
-            char.is_ascii_digit() || char.is_whitespace() || "#*-_+>`~=.):".contains(char)
-        })
+    if line.starts_with(['|', '`', '~']) && (line.starts_with('|') || fence_start(line).is_some()) {
+        return true;
+    }
+    if line
+        .chars()
+        .all(|char| char.is_ascii_digit() || char.is_whitespace() || "#*-_+>`~=.):".contains(char))
+    {
+        return true;
+    }
+    if let Some((_, rest)) = list_marker(line)
+        && is_incomplete_task(rest)
+    {
+        return true;
+    }
+    if let Some(rest) = line.strip_prefix('>') {
+        let rest = rest.trim_start();
+        if rest.starts_with('[')
+            && (!rest.contains(']') || matches!(CalloutKind::parse_header(rest), Some((_, ""))))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether `rest` after a list marker is an incomplete or empty task box (`[`, `[x`, `[x]`, `[ ]`).
+fn is_incomplete_task(rest: &str) -> bool {
+    let trimmed = rest.trim_end();
+    matches!(trimmed, "[" | "[x" | "[X" | "[ ]" | "[x]" | "[X]")
 }
 
 /// The first row of a table reads as text until the row under it is there.
@@ -127,11 +155,13 @@ fn without_table_head(text: &str) -> &str {
     &text[..text.len() - 1 - last.map_or(0, str::len)]
 }
 
-/// Where the text of the last block starts: after its marker, for a list item.
+/// Where the text of the last block starts: after its marker for a list/task item, or after
+/// `> [!kind] ` for a callout header.
 fn last_block(text: &str) -> usize {
     let mut start = text.len();
     for line in text.split_inclusive('\n').rev() {
-        let own = line.trim_end_matches('\n').trim_start();
+        let raw = line.trim_end_matches('\n');
+        let own = raw.trim_start();
         if own.is_empty() {
             if start == text.len() {
                 start -= line.len();
@@ -140,13 +170,28 @@ fn last_block(text: &str) -> usize {
             break;
         }
         if start < text.len()
-            && (heading_level(own).is_some() || own.starts_with('|') || fence_start(own).is_some())
+            && (heading_level(own).is_some()
+                || own.starts_with('|')
+                || fence_start(own).is_some()
+                || own
+                    .strip_prefix('>')
+                    .is_some_and(|rest| CalloutKind::parse_header(rest.trim_start()).is_some()))
         {
             break;
         }
         start -= line.len();
         if let Some((_, rest)) = list_marker(own) {
-            return start + line.trim_end_matches('\n').len() - rest.len();
+            let body = task_marker(rest).map_or(rest, |(_, body)| body);
+            return start + raw.len() - body.len();
+        }
+        if let Some(rest) = own.strip_prefix('>') {
+            let after_gt = rest.strip_prefix(' ').unwrap_or(rest);
+            if CalloutKind::parse_header(after_gt).is_some()
+                && let Some(close) = after_gt.find(']')
+            {
+                let title_tail = after_gt[close + 1..].trim_start();
+                return start + raw.len() - title_tail.len();
+            }
         }
         if heading_level(own).is_some() {
             break;
@@ -158,15 +203,9 @@ fn last_block(text: &str) -> usize {
 /// How much of a block's text is clear, and what closes the markup open at its end.
 fn close_markup(text: &str) -> (usize, String) {
     let chars: Vec<(usize, char)> = text.char_indices().collect();
-    let run_at = |index: usize| {
-        let char = chars[index].1;
-        chars[index..]
-            .iter()
-            .take_while(|(_, c)| *c == char)
-            .count()
-    };
     let is_long = |index: usize| text.len() - chars[index].0 > LONGEST_MARKUP;
     let mut opened: Vec<OpenMarkup> = Vec::new();
+    let mut bracket_depth = 0usize;
     let mut code = String::new();
     let mut cut = text.len();
     let mut index = 0;
@@ -174,60 +213,66 @@ fn close_markup(text: &str) -> (usize, String) {
         let (at, char) = chars[index];
         match char {
             '\\' => index += 2,
-            '`' => {
-                let run = run_at(index);
-                if let Some(end) = code_end(&chars, index + run, run) {
-                    index = end;
-                } else if is_long(index) {
-                    index += run;
-                } else {
-                    // A backtick at the end would join the ones that close it.
-                    let inside = text[at + run..]
-                        .trim_end_matches(|char: char| char == '`' || char.is_whitespace());
-                    if inside.is_empty() {
-                        cut = at;
-                    } else {
-                        cut = at + run + inside.len();
-                        code = "`".repeat(run);
-                    }
+            '`' => match step_backtick(text, &chars, index, is_long(index)) {
+                Ok(next) => index = next,
+                Err((stop, closer)) => {
+                    cut = stop;
+                    code = closer;
                     break;
                 }
-            }
-            '*' | '_' => {
-                let run = run_at(index);
-                let before = index.checked_sub(1).map(|before| chars[before].1);
-                let after = chars.get(index + run).map(|(_, char)| *char);
-                let is_word = |char: Option<char>| char.is_some_and(char::is_alphanumeric);
-                let closes = before.is_some_and(|before| !before.is_whitespace())
-                    && (char == '*' || !is_word(after));
-                let open = opened.iter().rposition(|open| open.marker == char);
-                if let Some(open) = open.filter(|open| closes && run >= opened[*open].run) {
-                    index += opened[open].run;
-                    opened.truncate(open);
-                } else if after.is_none_or(char::is_whitespace) || is_word(before) || is_long(index)
-                {
-                    index += run;
-                } else if open.is_some() {
+            },
+            '*' | '_' => match step_emphasis(&chars, index, is_long(index), &mut opened) {
+                Some(next) => index = next,
+                None => {
                     cut = at;
                     break;
-                } else {
-                    let run = run.min(3);
-                    opened.push(OpenMarkup {
-                        at,
-                        marker: char,
-                        run,
-                    });
-                    index += run;
+                }
+            },
+            '~' | '=' if run_at(&chars, index) == 2 => {
+                match step_double_delim(&chars, index, is_long(index), &mut opened) {
+                    Some(next) => index = next,
+                    None => {
+                        cut = at;
+                        break;
+                    }
                 }
             }
+            ':' => match color_open_at(&chars, index) {
+                Some(tag_chars) if !is_long(index) => {
+                    if opened.iter().any(|open| open.close == "]") {
+                        cut = at;
+                        break;
+                    }
+                    opened.push(OpenMarkup {
+                        at,
+                        open_len: tag_chars,
+                        close: "]",
+                    });
+                    index += tag_chars;
+                }
+                _ => index += 1,
+            },
             '[' => match link_end(&chars, index) {
-                Some(end) => index = end,
+                Some(end) => {
+                    if end == index + 1 && opened.iter().any(|open| open.close == "]") {
+                        bracket_depth += 1;
+                    }
+                    index = end;
+                }
                 None if is_long(index) => index += 1,
                 None => {
                     cut = at;
                     break;
                 }
             },
+            ']' => {
+                if bracket_depth > 0 {
+                    bracket_depth -= 1;
+                } else if let Some(open) = opened.iter().rposition(|open| open.close == "]") {
+                    opened.truncate(open);
+                }
+                index += 1;
+            }
             '<' => {
                 let rest = &text[at..];
                 if !rest.contains(|char: char| char == '>' || char.is_whitespace()) {
@@ -240,14 +285,138 @@ fn close_markup(text: &str) -> (usize, String) {
         }
     }
     let mut kept = text[..cut].trim_end().len();
-    while let Some(open) = opened.pop_if(|open| open.at + open.run >= kept) {
+    while let Some(open) = opened.pop_if(|open| open.at + open.open_len >= kept) {
         kept = text[..open.at].trim_end().len();
     }
-    let emphasis = opened
+    let closers: String = opened.iter().rev().map(|open| open.close).collect();
+    (kept, code + &closers)
+}
+
+fn run_at(chars: &[(usize, char)], index: usize) -> usize {
+    let char = chars[index].1;
+    chars[index..]
         .iter()
-        .rev()
-        .map(|open| open.marker.to_string().repeat(open.run));
-    (kept, code + &emphasis.collect::<String>())
+        .take_while(|(_, c)| *c == char)
+        .count()
+}
+
+fn step_backtick(
+    text: &str,
+    chars: &[(usize, char)],
+    index: usize,
+    long: bool,
+) -> Result<usize, (usize, String)> {
+    let at = chars[index].0;
+    let run = run_at(chars, index);
+    if let Some(end) = code_end(chars, index + run, run) {
+        return Ok(end);
+    }
+    if long {
+        return Ok(index + run);
+    }
+    // A backtick at the end would join the ones that close it.
+    let inside = text[at + run..].trim_end_matches(|c: char| c == '`' || c.is_whitespace());
+    if inside.is_empty() {
+        Err((at, String::new()))
+    } else {
+        Err((at + run + inside.len(), "`".repeat(run)))
+    }
+}
+
+fn step_emphasis(
+    chars: &[(usize, char)],
+    index: usize,
+    long: bool,
+    opened: &mut Vec<OpenMarkup>,
+) -> Option<usize> {
+    let (at, char) = chars[index];
+    let run = run_at(chars, index);
+    let before = index.checked_sub(1).map(|before| chars[before].1);
+    let after = chars.get(index + run).map(|(_, char)| *char);
+    let is_word = |char: Option<char>| char.is_some_and(char::is_alphanumeric);
+    let closes =
+        before.is_some_and(|before| !before.is_whitespace()) && (char == '*' || !is_word(after));
+    let open = opened.iter().rposition(|open| open.close.starts_with(char));
+    if let Some(open) = open.filter(|open| closes && run >= opened[*open].close.len()) {
+        let len = opened[open].close.len();
+        opened.truncate(open);
+        return Some(index + len);
+    }
+    if after.is_none_or(char::is_whitespace) || is_word(before) || long {
+        return Some(index + run);
+    }
+    if open.is_some() {
+        return None;
+    }
+    let run = run.min(3);
+    opened.push(OpenMarkup {
+        at,
+        open_len: run,
+        close: emphasis_closer(char, run),
+    });
+    Some(index + run)
+}
+
+fn step_double_delim(
+    chars: &[(usize, char)],
+    index: usize,
+    long: bool,
+    opened: &mut Vec<OpenMarkup>,
+) -> Option<usize> {
+    let (at, char) = chars[index];
+    let close = if char == '~' { "~~" } else { "==" };
+    let before = index.checked_sub(1).map(|before| chars[before].1);
+    let after = chars.get(index + 2).map(|(_, char)| *char);
+    let closes = before.is_some_and(|before| !before.is_whitespace());
+    let open = opened.iter().rposition(|open| open.close == close);
+    if let Some(open) = open.filter(|_| closes) {
+        opened.truncate(open);
+        return Some(index + 2);
+    }
+    if after.is_none_or(|c| c.is_whitespace() || c == char) || long {
+        return Some(index + 2);
+    }
+    if open.is_some() {
+        return None;
+    }
+    opened.push(OpenMarkup {
+        at,
+        open_len: 2,
+        close,
+    });
+    Some(index + 2)
+}
+
+fn emphasis_closer(marker: char, run: usize) -> &'static str {
+    match (marker, run) {
+        ('*', 1) => "*",
+        ('*', 2) => "**",
+        ('*', _) => "***",
+        ('_', 1) => "_",
+        ('_', 2) => "__",
+        _ => "___",
+    }
+}
+
+/// If `chars[index..]` starts a valid `:color[` opening tag (not preceded by `:` or alphanumeric),
+/// returns its ASCII length in chars/bytes.
+fn color_open_at(chars: &[(usize, char)], index: usize) -> Option<usize> {
+    if index > 0 {
+        let prev = chars[index - 1].1;
+        if prev == ':' || prev.is_alphanumeric() {
+            return None;
+        }
+    }
+    let mut end = index + 1;
+    while end < chars.len() && chars[end].1.is_ascii_lowercase() && end - index <= 8 {
+        end += 1;
+    }
+    if chars.get(end).map(|(_, c)| *c) != Some('[') {
+        return None;
+    }
+    let name: String = chars[index + 1..end].iter().map(|(_, c)| *c).collect();
+    TextColor::parse(&name)?;
+    Some(end - index + 1)
 }
 
 /// After the run of exactly `run` backticks that closes the code from `from`.
@@ -352,6 +521,34 @@ mod tests {
         assert_eq!(typable("a **bold te"), "a **bold**");
         assert_eq!(typable("run `cargo test --"), "run `cargo test`");
         assert_eq!(typable("a **b `c d"), "a **b `c`**");
+        assert_eq!(typable("a ~~old wo"), "a ~~old~~");
+        assert_eq!(typable("a ==key wo"), "a ==key==");
+        assert_eq!(typable("a :green[all go"), "a :green[all]");
+        assert_eq!(
+            typable("a :orange[very **imp te"),
+            "a :orange[very **imp**]"
+        );
+    }
+
+    #[test]
+    fn new_markup_streams_steadily_at_every_character() {
+        for text in [
+            "# Что умеет разметка\n\nЗаголовки трёх размеров, **жирный**, *курсив*, ~~зачёркнутый~~, `код` и ==выделение маркером==.",
+            "## Цвет\n\n:green[Зелёный], :red[красный], :orange[оранжевый], :blue[синий], :violet[фиолетовый] и :gray[серый].",
+            "### Списки и дела\n\n1. Порядок важен\n2. Внутри\n  - вложенный\n- [x] сделано\n- [ ] осталось",
+            "> [!note] Выноски\n> Пять видов: заметка, совет, важно, внимание, осторожно.",
+            "> [!warning] Цвет не один\n> Рядом с цветом стоит слово или знак.",
+            "> [!tip]\n> Без заголовка, но с ==маркером== и :green[цветом].",
+            "В коде `:green[raw]` и `==raw==`, а a == b == c и std::green[0] — обычный текст.",
+            "Ссылка :blue[см. [доки](https://example.com) и arr[0]] готова.",
+        ] {
+            assert_steady(text);
+        }
+        // Incomplete task box and callout header wait until clear.
+        assert_eq!(typable("text\n- [x"), "text");
+        assert_eq!(typable("text\n- [x] "), "text");
+        assert_eq!(typable("text\n> [!no"), "text");
+        assert_eq!(typable("text\n> [!note] "), "text");
     }
 
     #[test]
