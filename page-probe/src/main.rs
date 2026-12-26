@@ -115,7 +115,9 @@ impl Render for TestWindow {
     }
 }
 fn main() {
+    eprintln!("starting gpui");
     Application::new().run(|cx| {
+        eprintln!("opening window");
         let bounds = Bounds::new(point(px(45.), px(45.)), size(px(760.), px(525.)));
         cx.open_window(
             WindowOptions {
@@ -131,6 +133,7 @@ fn main() {
                 };
                 let hwnd = HWND(h.hwnd.get() as _);
                 cx.new(|cx: &mut Context<TestWindow>| {
+                    eprintln!("created window");
                     let page = Page::default();
                     let shared = page.clone();
                     let id = hwnd.0 as usize;
