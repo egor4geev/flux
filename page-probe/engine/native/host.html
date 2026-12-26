@@ -13,6 +13,7 @@
     if(window.webkit?.messageHandlers?.board) window.webkit.messageHandlers.board.postMessage(text);
     else window.chrome.webview.postMessage(text);
   };
+  let shown=false;
   let loaded=false;
   let restored=false;
   const state=new Map();
@@ -23,7 +24,7 @@
       view.srcdoc=cmd.html;
       return;
     }
-    state.set(cmd.flux,cmd);
+    if(cmd.flux!=='point' || !loaded) state.set(cmd.flux,cmd);
     if(loaded) post(cmd);
   };
   let errors=0;
@@ -49,7 +50,7 @@
     }
     loaded=true;
     state.forEach(post);
-    let shown=false;
+    state.delete('point');
     const ready=()=>{if(!shown){shown=true;notify({flux:'ready'})}};
     requestAnimationFrame(()=>requestAnimationFrame(ready));
     // Hidden and occluded WebKit views may suppress animation frames.

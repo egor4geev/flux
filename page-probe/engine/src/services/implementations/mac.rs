@@ -44,6 +44,9 @@ unsafe extern "C" fn flux_web_receive(ctx: *mut c_void, kind: u32, data: *const 
             let png = unsafe { std::slice::from_raw_parts(data, len) };
             let _ = tx.try_send(PageNotice::Snapshot(png.into()));
         }
+        1 | 4 => {
+            let _ = tx.try_send(PageNotice::SnapshotFailed);
+        }
         2 => {
             let _ = tx.try_send(PageNotice::Terminated);
         }

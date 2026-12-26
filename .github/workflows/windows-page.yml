@@ -75,8 +75,10 @@ jobs:
           }
           Get-Content results/out.txt
           Get-Content results/metrics.txt
-          if (!(Select-String 'controller ready' results/out.txt)) { throw "Controller missing" }
+          if (@(Select-String 'controller ready' results/out.txt).Count -ne 1) { throw "Controller missing" }
           if (!(Select-String "received 2" results/out.txt)) { throw "Data update missing" }
+          if (@(Select-String 'snapshot .+ bytes' results/out.txt).Count -lt 2) { throw "No subsequent snapshot" }
+          if (!(Select-String "ui 1.25" results/out.txt)) { throw "Missing zoom" }
           if (!(Test-Path results/web.png)) { throw "Snapshot missing" }
       - uses: actions/upload-artifact@v7
         if: always()

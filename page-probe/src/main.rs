@@ -108,6 +108,10 @@ fn main() {
                                 }
                                 v.popup = (44..61).contains(&i);
                                 v.night = i >= 61;
+                                if i == 62 {
+                                    win.set_ui_scale(1.25, cx);
+                                    println!("scale {} ui {}", win.scale_factor(),win.ui_scale());
+                                }
                                 if (63..75).contains(&i) {
                                     win.resize(size(
                                         px(760. + (i - 63) as f32 * 10.),

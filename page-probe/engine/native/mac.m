@@ -1,7 +1,10 @@
 #import <AppKit/AppKit.h>
 #import <WebKit/WebKit.h>
 #import <QuartzCore/QuartzCore.h>
-#import <objc/runtime.h>
+// GPUIView registers this method at class creation. A view without it is unsupported.
+@interface NSView (FluxNativeSurface)
+- (void)fluxSetNativeRect:(NSRect)rect;
+@end
 
 // Only the trusted main frame talks to Rust. All access, including release, is on the main queue.
 extern void flux_web_receive(void *, uint32_t, const void *, size_t);
@@ -17,44 +20,40 @@ static NSString *utf8(const void *p, size_t n) {
 - (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender { return NSDragOperationNone; }
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender { return NO; }
 - (void)rightMouseDown:(NSEvent *)event {}
-- (BOOL)performKeyEquivalent:(NSEvent *)event {
-    if ((event.modifierFlags & NSEventModifierFlagCommand) &&
-        [@[@"v",@"c",@"x",@"s",@"p",@"o"] containsObject:event.charactersIgnoringModifiers.lowercaseString])
-        return YES;
-    return [super performKeyEquivalent:event];
-}
 @end
 
 @interface FluxBoardPage : NSObject<WKNavigationDelegate,WKScriptMessageHandler, WKUIDelegate>
 @property(nonatomic,weak) NSView *metal;
+@property(nonatomic,strong) id keys;
 @property(nonatomic,strong) FluxBoardWebView *web;
 @property(nonatomic,assign) void *context;
 @property(nonatomic,assign) BOOL interactive, started, loading, initialized, capturing;
 @property(nonatomic,strong) NSMutableArray<NSString *> *pending;
 @end
 
-static char pageKey;
-static IMP originalHit;
-static NSView *hit(NSView *view, SEL sel, NSPoint point) {
-    FluxBoardPage *owner=objc_getAssociatedObject(view,&pageKey);
-    if (owner.interactive && !owner.web.hidden && NSPointInRect(point,owner.web.frame))
+// Intercept only events in this page, before AppKit dispatches key equivalents to WebKit.
+// Physical keys work even while typing with a non-Latin layout.
+static id monitorKeys(FluxBoardPage *page) {
+    __weak FluxBoardPage *weak=page;
+    return [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *e) {
+        FluxBoardPage *owner=weak;
+        if(!owner.interactive || !e.window || owner.web.window!=e.window) return e;
+        NSResponder *target=e.window.firstResponder;
+        if(![target isKindOfClass:NSView.class] || ![(NSView *)target isDescendantOf:owner.web]) return e;
+        BOOL command=(e.modifierFlags & NSEventModifierFlagCommand)!=0;
+        if(command && (e.keyCode==8 || e.keyCode==9 || e.keyCode==7)) return nil;
+        BOOL board=(e.modifierFlags & NSEventModifierFlagOption) && e.keyCode==2;
+        if(!command && !board && e.keyCode!=53) return e;
+        NSView *metal=owner.metal;
+        [e.window makeFirstResponder:metal];
+        [metal keyDown:e];
         return nil;
-    return ((NSView *(*)(id,SEL,NSPoint))originalHit)(view,sel,point);
-}
-static BOOL installHit(NSView *view) {
-    Class cls=NSClassFromString(@"GPUIView");
-    if (!cls || ![view isKindOfClass:cls]) return NO;
-    SEL selector=@selector(hitTest:);
-    if (originalHit) return class_getMethodImplementation(cls,selector)==(IMP)hit;
-    Method method=class_getInstanceMethod(cls,selector);
-    if (!method) return NO;
-    originalHit=method_getImplementation(method);
-    return class_addMethod(cls,selector,(IMP)hit,method_getTypeEncoding(method));
+    }];
 }
 
 @implementation FluxBoardPage
 - (void)send:(NSString *)message {
-    if (!self.context) return;
+    if (!self.context || !message) return;
     if (!self.initialized) {
         if (self.pending.count<32) [self.pending addObject:message];
         return;
@@ -111,7 +110,7 @@ static BOOL installHit(NSView *view) {
 @end
 
 void *flux_web_new(NSView *metal,void *context,const void *host,size_t h,const void *load,size_t l,const void *data,size_t d){
-    if (!NSThread.isMainThread || !metal.superview || !installHit(metal)) return NULL;
+    if (!NSThread.isMainThread || !metal.superview || ![metal respondsToSelector:@selector(fluxSetNativeRect:)]) return NULL;
     FluxBoardPage *page=[FluxBoardPage new];
     page.metal=metal;
     page.context=context;
@@ -131,11 +130,12 @@ void *flux_web_new(NSView *metal,void *context,const void *host,size_t h,const v
     web.allowsLinkPreview=NO;
     web.allowsBackForwardNavigationGestures=NO;
     [metal.superview addSubview:web positioned:NSWindowBelow relativeTo:metal];
-    objc_setAssociatedObject(metal,&pageKey,page,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    page.keys=monitorKeys(page);
     NSString *shell=utf8(host,h);
-    NSString *rules=@"[{\"trigger\":{\"url-filter\":\"^https?:\"},\"action\":{\"type\":\"block\"}},{\"trigger\":{\"url-filter\":\"^wss?:\"},\"action\":{\"type\":\"block\"}},{\"trigger\":{\"url-filter\":\"^ftp:\"},\"action\":{\"type\":\"block\"}},{\"trigger\":{\"url-filter\":\"^file:\"},\"action\":{\"type\":\"block\"}}]";
+    // Only the static rule set is cached. No page data or per-board identifier goes to disk.
+    NSString *rules=@"[{\"trigger\":{\"url-filter\":\".*\"},\"action\":{\"type\":\"block\"}},{\"trigger\":{\"url-filter\":\"^about:\"},\"action\":{\"type\":\"ignore-previous-rules\"}},{\"trigger\":{\"url-filter\":\"^data:\"},\"action\":{\"type\":\"ignore-previous-rules\"}},{\"trigger\":{\"url-filter\":\"^blob:\"},\"action\":{\"type\":\"ignore-previous-rules\"}}]";
     __weak FluxBoardPage *weak=page;
-    [WKContentRuleListStore.defaultStore compileContentRuleListForIdentifier:@"flux.board.offline.v1"
+    [WKContentRuleListStore.defaultStore compileContentRuleListForIdentifier:@"flux.board.offline.v2"
         encodedContentRuleList:rules completionHandler:^(WKContentRuleList *list, NSError *error){
             FluxBoardPage *owner=weak;
             if (!owner.context) return;
@@ -155,13 +155,17 @@ void flux_web_position(void *ptr,const float *r, float radius,bool interactive) 
     owner.web.layer.cornerRadius=MAX(0,radius);
     owner.web.hidden=NO;
     owner.interactive=interactive;
+    [metal fluxSetNativeRect:interactive ? owner.web.frame : NSZeroRect];
 }
 void flux_web_send(void *ptr,const void *bytes,size_t n) {
     [(__bridge FluxBoardPage *)ptr send:utf8(bytes,n)];
 }
 void flux_web_snapshot(void *ptr) {
     FluxBoardPage *owner=(__bridge FluxBoardPage *)ptr;
-    if (owner.capturing || owner.web.hidden || !owner.initialized) return;
+    if (owner.capturing || owner.web.hidden || !owner.initialized) {
+        flux_web_receive(owner.context,4,NULL,0);
+        return;
+    }
     owner.capturing=YES;
     WKSnapshotConfiguration *config=[WKSnapshotConfiguration new];
     config.snapshotWidth=@(MIN(NSWidth(owner.web.bounds),1000.));
@@ -169,15 +173,17 @@ void flux_web_snapshot(void *ptr) {
     [owner.web takeSnapshotWithConfiguration:config completionHandler:^(NSImage *image,NSError *error) {
         FluxBoardPage *page=weak;
         page.capturing=NO;
-        if(error || !image || !page.context) return;
+        if(!page.context) return;
+        if(error || !image) {flux_web_receive(page.context,4,NULL,0);return;}
         NSBitmapImageRep *bitmap=[NSBitmapImageRep imageRepWithData:image.TIFFRepresentation];
         NSData *bytes=[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-        if(bytes) flux_web_receive(page.context,1,bytes.bytes,bytes.length);
+        flux_web_receive(page.context,bytes.length ? 1 : 4,bytes.bytes,bytes.length);
     }];
 }
 void flux_web_hide(void *ptr) {
     FluxBoardPage *owner=(__bridge FluxBoardPage *)ptr;
     owner.interactive=NO;
+    [owner.metal fluxSetNativeRect:NSZeroRect];
     NSWindow *win=owner.web.window;
     if ([win.firstResponder isKindOfClass:NSView.class] &&
         [(NSView *)win.firstResponder isDescendantOf:owner.web]) [win makeFirstResponder:owner.metal];
@@ -186,8 +192,8 @@ void flux_web_hide(void *ptr) {
 void flux_web_close(void *ptr) {
     flux_web_hide(ptr);
     FluxBoardPage *owner=(__bridge_transfer FluxBoardPage *)ptr;
-    if (owner.metal && objc_getAssociatedObject(owner.metal,&pageKey)==owner)
-        objc_setAssociatedObject(owner.metal,&pageKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if(owner.keys) [NSEvent removeMonitor:owner.keys];
+    owner.keys=nil;
     void *context=owner.context;
     owner.context=NULL;
     owner.web.UIDelegate=nil;

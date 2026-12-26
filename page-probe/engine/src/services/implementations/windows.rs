@@ -10,9 +10,13 @@ use std::rc::Rc;
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::{
     Win32::{
-        Foundation::{E_POINTER, HWND, RECT},
+        Foundation::{E_POINTER, HWND, LPARAM, RECT, WPARAM},
         System::Com::{IStream, STREAM_SEEK_END, STREAM_SEEK_SET},
-        UI::Shell::SHCreateMemStream,
+        UI::{
+            Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU},
+            Shell::SHCreateMemStream,
+            WindowsAndMessaging::{PostMessageW, WM_KEYDOWN, WM_SYSKEYDOWN},
+        },
     },
     core::{HSTRING, Interface, PCWSTR, PWSTR, Result as WinResult},
 };
@@ -30,8 +34,9 @@ pub(super) fn mount(
         .prefix("flux-board-")
         .tempdir()
         .map_err(|_| "No private WebView2 directory")?;
+    let user_data = HSTRING::from(directory.path().as_os_str());
     let inner = Rc::new(WindowsPage {
-        directory,
+        directory: Some(directory),
         tx,
         pending: std::cell::RefCell::new(vec![
             load(doc),
@@ -49,7 +54,7 @@ pub(super) fn mount(
             if let Some(page) = weak.upgrade()
                 && result
                     .and_then(|_| create_controller(&page, env.ok_or(E_POINTER)?, hwnd))
-                    .inspect_err(|err|println!("setup failure {err:?}")).is_err()
+                    .is_err()
             {
                 fail(&page);
             }
@@ -58,13 +63,8 @@ pub(super) fn mount(
     let options: ICoreWebView2EnvironmentOptions = CoreWebView2EnvironmentOptions::default().into();
     unsafe {
         options.SetAdditionalBrowserArguments(&HSTRING::from("--disable-background-networking --disable-quic --force-webrtc-ip-handling-policy=disable_non_proxied_udp --host-resolver-rules=\"MAP * ~NOTFOUND\"")).map_err(|_|"Cannot configure WebView2")?;
-        CreateCoreWebView2EnvironmentWithOptions(
-            PCWSTR::null(),
-            &HSTRING::from(inner.directory.path().as_os_str()),
-            &options,
-            &ready,
-        )
-        .map_err(|_| "WebView2 is unavailable")?;
+        CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), &user_data, &options, &ready)
+            .map_err(|_| "WebView2 is unavailable")?;
     }
     Ok(NativePage {
         inner,
@@ -83,8 +83,8 @@ fn create_controller(
         move |result, controller| {
             if let Some(page) = weak.upgrade() {
                 if result
-                    .and_then(|_| configure(&page, &env, controller.ok_or(E_POINTER)?))
-                    .inspect_err(|err|println!("setup failure {err:?}")).is_err()
+                    .and_then(|_| configure(&page, &env, controller.ok_or(E_POINTER)?, hwnd))
+                    .is_err()
                 {
                     fail(&page);
                 }
@@ -107,6 +107,7 @@ fn configure(
     page: &Rc<WindowsPage>,
     env: &ICoreWebView2Environment,
     c: ICoreWebView2Controller,
+    hwnd: isize,
 ) -> WinResult<()> {
     unsafe {
         c.SetIsVisible(false)?;
@@ -127,12 +128,58 @@ fn configure(
         let forms: ICoreWebView2Settings4 = settings.cast()?;
         forms.SetIsGeneralAutofillEnabled(false)?;
         forms.SetIsPasswordAutosaveEnabled(false)?;
-        println!("settings ready");protect(&web, env)?;println!("policy ready");
+        protect(&web, env)?;
         bind(&web, page)?;
+        route_keys(&c, hwnd)?;
         c.SetBounds(page.bounds.get())?;
-        println!("navigating");web.NavigateToString(&HSTRING::from(HOST))?;
+        c.SetIsVisible(page.live.get())?;
+        web.NavigateToString(&HSTRING::from(HOST))?;
         *page.controller.borrow_mut() = Some(c);
         Ok(())
+    }
+}
+
+// A WebView2 accelerator callback is synchronous. Queue the original key on the parent
+// instead of re-entering the controller while Chromium waits for this callback to return.
+fn route_keys(controller: &ICoreWebView2Controller, hwnd: isize) -> WinResult<()> {
+    let mut token = 0;
+    unsafe {
+        controller.add_AcceleratorKeyPressed(
+            &AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+                let args = args.ok_or(E_POINTER)?;
+                let mut kind = COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN;
+                args.KeyEventKind(&mut kind)?;
+                let msg = match kind {
+                    COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN => WM_KEYDOWN,
+                    COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN => WM_SYSKEYDOWN,
+                    _ => return Ok(()),
+                };
+                let mut key = 0;
+                args.VirtualKey(&mut key)?;
+                let ctrl = GetKeyState(VK_CONTROL.0.into()) < 0;
+                let alt = GetKeyState(VK_MENU.0.into()) < 0;
+                if ctrl && !alt && matches!(key, 0x43 | 0x56 | 0x58) {
+                    return args.SetHandled(true);
+                }
+                // Esc, Alt+D and application shortcuts. Do not steal AltGr while typing.
+                if key == 0x1b
+                    || (alt && !ctrl && key == 0x44)
+                    || (ctrl && !alt && matches!(key, 0x50 | 0x57 | 0x53 | 0x4f | 0x4b | 0xbc))
+                {
+                    let mut lparam = 0;
+                    args.KeyEventLParam(&mut lparam)?;
+                    args.SetHandled(true)?;
+                    PostMessageW(
+                        Some(HWND(hwnd as *mut _)),
+                        msg,
+                        WPARAM(key as usize),
+                        LPARAM(lparam as isize),
+                    )?;
+                }
+                Ok(())
+            })),
+            &mut token,
+        )
     }
 }
 
@@ -146,8 +193,11 @@ fn protect(web: &ICoreWebView2, env: &ICoreWebView2Environment) -> WinResult<()>
                 let mut url = PWSTR::null();
                 args.Uri(&mut url)?;
                 let uri = take_pwstr(url);
-                println!("main {}",uri.chars().take(35).collect::<String>());
-                args.SetCancel(!(first.replace(false) && (uri == "about:blank" || uri.starts_with("data:text/html"))))
+                args.SetCancel(
+                    !(first.replace(false)
+                        && (uri == "about:blank"
+                            || uri.starts_with("data:text/html;charset=utf-8;base64,"))),
+                )
             })),
             &mut token,
         )?;
@@ -234,13 +284,16 @@ fn bind(web: &ICoreWebView2, page: &Rc<WindowsPage>) -> WinResult<()> {
                 let mut success = windows::core::BOOL::default();
                 args.ok_or(E_POINTER)?.IsSuccess(&mut success)?;
                 if !success.as_bool() {
-                    println!("navigation failed");fail(&page);
+                    fail(&page);
                     return Ok(());
                 }
                 let web = web.ok_or(E_POINTER)?;
                 page.loaded.set(true);
                 for message in page.pending.take() {
-                    web.PostWebMessageAsJson(&HSTRING::from(message))?;
+                    if web.PostWebMessageAsJson(&HSTRING::from(message)).is_err() {
+                        fail(&page);
+                        break;
+                    }
                 }
                 Ok(())
             })),
@@ -253,7 +306,14 @@ fn bind(web: &ICoreWebView2, page: &Rc<WindowsPage>) -> WinResult<()> {
                     let mut value = PWSTR::null();
                     args.ok_or(E_POINTER)?
                         .TryGetWebMessageAsString(&mut value)?;
-                    receive(&take_pwstr(value), &page.tx);
+                    // Free the COM string even if it exceeds the bridge limit.
+                    let _owned = CoTaskMemPWSTR::from(value);
+                    if !value.is_null()
+                        && value.len() <= 4096
+                        && let Ok(message) = value.to_string()
+                    {
+                        receive(&message, &page.tx);
+                    }
                 }
                 Ok(())
             })),
@@ -288,7 +348,10 @@ pub(super) fn send(page: &NativePage, text: &str) -> std::result::Result<(), &'s
             .ok_or("Missing controller")?
             .CoreWebView2()
             .and_then(|web| web.PostWebMessageAsJson(&HSTRING::from(text)))
-            .map_err(|_| "Page unavailable")
+            .map_err(|_| {
+                fail(&page.inner);
+                "Page unavailable"
+            })
     }
 }
 
@@ -330,17 +393,60 @@ pub(super) fn close(page: &mut NativePage) {
         }
     }
 }
-pub(super) fn snapshot(page: &NativePage) {
-    let Some(ctrl) = page.inner.controller.borrow().clone() else {
-        return;
-    };
-    if !page.inner.loaded.get() || page.inner.capturing.replace(true) {
-        return;
-    }
-    if capture(&page.inner, ctrl).is_err() {
-        page.inner.capturing.set(false)
+// Chromium can hold locks after Close. Move deletion off the window thread and
+// retry while the browser releases the private directory of this one controller.
+impl Drop for WindowsPage {
+    fn drop(&mut self) {
+        if let Some(directory) = self.directory.take() {
+            let _ = std::thread::Builder::new()
+                .name("board-cleanup".into())
+                .spawn(move || {
+                    for delay in [100, 250, 500, 1000, 2000, 4000] {
+                        std::thread::sleep(std::time::Duration::from_millis(delay));
+                        if std::fs::remove_dir_all(directory.path()).is_ok() {
+                            break;
+                        }
+                    }
+                });
+        }
     }
 }
+
+pub(super) fn snapshot(page: &NativePage) {
+    let inner = &page.inner;
+    if inner.loaded.get()
+        && !inner.capturing.get()
+        && let Some(ctrl) = inner.controller.borrow().clone()
+    {
+        inner.capturing.set(true);
+        if capture(inner, ctrl).is_ok() {
+            return;
+        }
+        inner.capturing.set(false);
+    }
+    let _ = inner.tx.try_send(PageNotice::SnapshotFailed);
+}
+
+fn read_snapshot(stream: &IStream) -> WinResult<PageNotice> {
+    unsafe {
+        let mut size = 0;
+        stream.Seek(0, STREAM_SEEK_END, Some(&mut size))?;
+        if !(1..=16 * 1024 * 1024).contains(&size) {
+            return Ok(PageNotice::SnapshotFailed);
+        }
+        stream.Seek(0, STREAM_SEEK_SET, None)?;
+        let mut buf = vec![0u8; size as usize];
+        let mut read = 0;
+        stream
+            .Read(buf.as_mut_ptr().cast(), size as u32, Some(&mut read))
+            .ok()?;
+        if u64::from(read) != size {
+            return Ok(PageNotice::SnapshotFailed);
+        }
+        Ok(PageNotice::Snapshot(buf.into()))
+    }
+}
+
 fn capture(page: &Rc<WindowsPage>, ctrl: ICoreWebView2Controller) -> WinResult<()> {
     let weak = Rc::downgrade(page);
     unsafe {
@@ -351,21 +457,10 @@ fn capture(page: &Rc<WindowsPage>, ctrl: ICoreWebView2Controller) -> WinResult<(
                 return Ok(());
             };
             page.capturing.set(false);
-            result?;
-            let mut size = 0;
-            bytes.Seek(0, STREAM_SEEK_END, Some(&mut size))?;
-            if !(1..=16 * 1024 * 1024).contains(&size) {
-                return Ok(());
-            }
-            bytes.Seek(0, STREAM_SEEK_SET, None)?;
-            let mut buf = vec![0u8; size as usize];
-            let mut read = 0;
-            bytes
-                .Read(buf.as_mut_ptr().cast(), size as u32, Some(&mut read))
-                .ok()?;
-            if u64::from(read) == size {
-                let _ = page.tx.try_send(PageNotice::Snapshot(buf.into()));
-            }
+            let notice = result
+                .and_then(|_| read_snapshot(&bytes))
+                .unwrap_or(PageNotice::SnapshotFailed);
+            let _ = page.tx.try_send(notice);
             Ok(())
         }));
         ctrl.CoreWebView2()?.CapturePreview(

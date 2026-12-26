@@ -12,5 +12,5 @@ pub(crate) struct WindowsPage {
     pub(in crate::services) live: Cell<bool>,
     pub(in crate::services) loaded: Cell<bool>,
     pub(in crate::services) capturing: Cell<bool>,
-    pub(in crate::services) directory: tempfile::TempDir,
+    pub(in crate::services) directory: Option<tempfile::TempDir>,
 }
