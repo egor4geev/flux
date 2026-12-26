@@ -256,7 +256,7 @@ impl AgentConsole {
         let now = SystemTime::now();
         match item {
             SessionRef::Saved(saved) => RowFace {
-                title: saved.title.clone().into(),
+                title: flux_base::markdown::plain_title(&saved.title).into(),
                 agent: agent_registry::descriptor(saved.agent_id.as_str(), cx),
                 state: RowState::idle(Some(saved.modified), now),
             },
@@ -652,7 +652,7 @@ fn drag_payload_for(row: &ProjectedRow, cx: &App) -> Option<DraggedConsoleSessio
             (s.title(), s.agent_id().as_str().to_string())
         }
         SessionRef::Saved(saved) => (
-            saved.title.clone().into(),
+            flux_base::markdown::plain_title(&saved.title).into(),
             saved.agent_id.as_str().to_string(),
         ),
     };

@@ -245,29 +245,15 @@ impl AgentSession {
         };
         model.info.available_modes = factory.default_modes();
         model.info.available_efforts = factory.default_efforts();
-        if let Some(model_id) = options
-            .model
-            .as_ref()
-            .or(options.settings.model.as_ref())
-            .cloned()
-        {
-            model.info.model = Some(model_id);
+        let settings = &options.settings;
+        if let Some(id) = options.model.as_ref().or(settings.model.as_ref()) {
+            model.info.model = Some(id.clone());
         }
-        if let Some(mode) = options
-            .mode
-            .as_ref()
-            .or(options.settings.mode.as_ref())
-            .cloned()
-        {
-            model.info.mode = mode;
+        if let Some(mode) = options.mode.as_ref().or(settings.mode.as_ref()) {
+            model.info.mode.clone_from(mode);
         }
-        if let Some(effort) = options
-            .effort
-            .as_ref()
-            .or(options.settings.effort.as_ref())
-            .cloned()
-        {
-            model.info.effort = Some(effort);
+        if let Some(effort) = options.effort.as_ref().or(settings.effort.as_ref()) {
+            model.info.effort = Some(effort.clone());
         }
         Self {
             factory,
@@ -277,6 +263,8 @@ impl AgentSession {
             turn_initiator: TurnInitiator::User,
             interrupted_by: None,
             pending_parent_reply: false,
+            denied_child_tool: None,
+            retried_child: false,
             model,
             options,
             connection: None,
@@ -849,8 +837,8 @@ impl AgentSession {
         self.model
             .info
             .title
-            .clone()
-            .map(SharedString::from)
+            .as_deref()
+            .map(|title| SharedString::from(flux_base::markdown::plain_title(title)))
             .unwrap_or_else(|| tr("New chat").into())
     }
 

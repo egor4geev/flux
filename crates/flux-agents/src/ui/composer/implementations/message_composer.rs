@@ -150,6 +150,7 @@ impl Composer {
             reply: None,
             region_refusal,
             sent: Vec::new(),
+            docked_above: false,
             draft: None,
             _subscriptions: subscriptions,
         };
@@ -722,6 +723,11 @@ impl Composer {
         self.notice = None;
         cx.notify();
     }
+
+    /// Tells the composer whether the progress strip sits docked on its top edge (zero top gap).
+    pub(crate) fn set_docked_above(&mut self, docked: bool) {
+        self.docked_above = docked;
+    }
 }
 
 impl Focusable for Composer {
@@ -792,11 +798,16 @@ impl Render for Composer {
             .child(footer)
             .child(self.measure_card(cx));
         let card = card_ring(card, focused, self.shell_mode, ui);
+        let top_pad = if self.docked_above && queue.is_none() {
+            0.
+        } else {
+            8.
+        };
         self.on_keys(div(), cx)
             .flex()
             .flex_col()
             .px(px(10.))
-            .pt(px(8.))
+            .pt(px(top_pad))
             .pb(px(12.))
             .font_family(theme::ui_font())
             .text_size(px(theme::TEXT_MD))

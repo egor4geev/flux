@@ -20,7 +20,7 @@ file	1146	crates/flux-agents/src/model/hub/implementations/agent_hub.rs
 fn	119	crates/flux-agents/src/model/hub/implementations/agent_hub.rs	AgentHub::flush
 fn	115	crates/flux-agents/src/model/hub/implementations/new_session.rs	start_new
 fn	115	crates/flux-agents/src/model/hub/implementations/updates.rs	tests::collect_generated_images_only_forwards_completed_non_private_generations
-file	1819	crates/flux-agents/src/model/session/implementations/agent_session.rs
+file	1807	crates/flux-agents/src/model/session/implementations/agent_session.rs
 fn	102	crates/flux-agents/src/model/session/implementations/permissions.rs	check_worktree_shell_command
 fn	277	crates/flux-agents/src/model/session/implementations/permissions.rs	tests::flow_permission_decision_enforces_read_only_and_taint_isolation
 file	1334	crates/flux-agents/src/model/store/implementations/agent_store.rs
@@ -29,7 +29,7 @@ fn	200	crates/flux-agents/src/model/transcript/implementations/tool_labels.rs	to
 fn	238	crates/flux-agents/src/services/hub_fake/implementations/simulation.rs	handle
 fn	107	crates/flux-agents/src/ui/cards/implementations/tasks.rs	render_background
 fn	133	crates/flux-agents/src/ui/cards/implementations/tasks.rs	render_tasks
-fn	107	crates/flux-agents/src/ui/chat/implementations/agent_chat.rs	<AgentChat as Render>::render
+fn	104	crates/flux-agents/src/ui/chat/implementations/agent_chat.rs	<AgentChat as Render>::render
 fn	133	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::send
 fn	102	crates/flux-agents/src/ui/composer/implementations/suggestions.rs	Composer::render_list
 fn	245	crates/flux-agents/src/ui/region_status/implementations/region_popover.rs	<RegionPopover as Render>::render
@@ -41,7 +41,6 @@ fn	127	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer
 fn	155	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::tool_images_strip
 fn	175	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::user
 fn	108	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::user_text
-fn	165	crates/flux-base/src/model/markdown/implementations/inline_parsing.rs	inline
 fn	110	crates/flux-base/src/ui/input/implementations/input_element.rs	<InputElement as Element>::prepaint
 fn	133	crates/flux-base/src/ui/input/implementations/text_input.rs	<TextInput as Render>::render
 fn	136	crates/flux-base/src/ui/notifications/implementations/notifications.rs	Notifications::render_card

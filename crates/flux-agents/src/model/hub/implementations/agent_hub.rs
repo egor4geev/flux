@@ -24,7 +24,7 @@ use crate::model::hub::{
 use crate::services::hub::{self, post};
 use crate::session::{AgentSession, SessionEvent};
 use crate::{self as agents, AgentStore, AgentStoreEvent, ConsoleItem, LatestLimits};
-use flux_base::{agent_registry, region_guard};
+use flux_base::{agent_registry, markdown, region_guard};
 
 /// Claude's text and steps go out at most this often per session while they grow: about four a
 /// second.
@@ -162,7 +162,7 @@ impl AgentHub {
                 let model = session.read(cx).model();
                 let mode = remote_mode(model.info.current_mode_role());
                 let context = model.context.map(remote_context);
-                let title = model.info.title.as_deref().unwrap_or("");
+                let title = markdown::plain_title(model.info.title.as_deref().unwrap_or(""));
                 let model_name = session_model_name(model);
                 let unchanged = self.posted.get(&id).is_none_or(|(_, posted)| {
                     posted.mode == mode
@@ -306,7 +306,7 @@ impl AgentHub {
             agent,
             agent_name,
             project: model.info.cwd.to_string_lossy().into_owned(),
-            title: model.info.title.clone().unwrap_or_default(),
+            title: markdown::plain_title(model.info.title.as_deref().unwrap_or("")),
             state: match model.status {
                 Status::Draft | Status::Idle => SessionState::Idle,
                 Status::Starting => SessionState::Starting,

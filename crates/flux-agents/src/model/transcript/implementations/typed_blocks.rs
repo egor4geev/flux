@@ -53,10 +53,38 @@ fn typed_block(block: &Block, byte: usize) -> Option<Block> {
     }
     let mut block = block.clone();
     match &mut block {
-        Block::Paragraph(spans) | Block::Heading(spans) | Block::Quote(spans) => {
+        Block::Paragraph(spans) | Block::Heading { spans, .. } | Block::Quote(spans) => {
             cut_spans(spans, byte)
         }
         Block::Item { spans, .. } => cut_spans(spans, byte),
+        Block::Callout { title, blocks, .. } => {
+            let mut left = byte;
+            if !title.is_empty() {
+                let title_len: usize = title.iter().map(|span| span.text.len()).sum();
+                if left < title_len {
+                    cut_spans(title, left);
+                    blocks.clear();
+                    return Some(block);
+                }
+                left -= title_len;
+            }
+            let mut kept = Vec::new();
+            for inner in blocks.iter() {
+                if left == 0 {
+                    break;
+                }
+                let len = block_text(inner).len();
+                if left < len {
+                    if let Some(cut) = typed_block(inner, left) {
+                        kept.push(cut);
+                    }
+                    break;
+                }
+                kept.push(inner.clone());
+                left -= len;
+            }
+            *blocks = kept;
+        }
         Block::Code(code) => {
             code.text.truncate(byte);
             let last = code.text.matches('\n').count();
@@ -140,24 +168,43 @@ fn hide_after(spans: &mut Vec<Span>, byte: usize) -> usize {
 /// Where the last letter typed is among the drawn texts of `shown`: the text's index, and how many
 /// hidden bytes follow in it. `None` before the first letter.
 pub(crate) fn typed_place(shown: &[Block]) -> Option<(usize, usize)> {
-    let texts = |block: &Block| match block {
+    let before = shown
+        .iter()
+        .map(block_text_count)
+        .sum::<usize>()
+        .checked_sub(1)?;
+    block_tail_place(shown.last()?, before)
+}
+
+fn block_text_count(block: &Block) -> usize {
+    match block {
         Block::Rule => 0,
         Block::Table(table) => table.header.len() + table.rows.iter().map(Vec::len).sum::<usize>(),
-        _ => 1,
-    };
-    let hidden = |spans: &[Span]| -> usize {
-        spans
-            .iter()
-            .filter(|span| span.style.hidden)
-            .map(|span| span.text.len())
-            .sum()
-    };
-    let before = shown.iter().map(texts).sum::<usize>().checked_sub(1)?;
-    Some(match shown.last()? {
-        Block::Paragraph(spans) | Block::Heading(spans) | Block::Quote(spans) => {
-            (before, hidden(spans))
+        Block::Callout { title, blocks, .. } => {
+            usize::from(!title.is_empty()) + blocks.iter().map(block_text_count).sum::<usize>()
         }
-        Block::Item { spans, .. } => (before, hidden(spans)),
+        _ => 1,
+    }
+}
+
+fn hidden_bytes(spans: &[Span]) -> usize {
+    spans
+        .iter()
+        .filter(|span| span.style.hidden)
+        .map(|span| span.text.len())
+        .sum()
+}
+
+fn block_tail_place(block: &Block, before: usize) -> Option<(usize, usize)> {
+    Some(match block {
+        Block::Paragraph(spans) | Block::Heading { spans, .. } | Block::Quote(spans) => {
+            (before, hidden_bytes(spans))
+        }
+        Block::Item { spans, .. } => (before, hidden_bytes(spans)),
+        Block::Callout { title, blocks, .. } => match blocks.last() {
+            Some(last) => block_tail_place(last, before)?,
+            None => (before, hidden_bytes(title)),
+        },
         Block::Table(table) => {
             // The last cell with a letter in sight.
             let cells: Vec<&Vec<Span>> = std::iter::once(&table.header)
@@ -170,7 +217,7 @@ pub(crate) fn typed_place(shown: &[Block]) -> Option<(usize, usize)> {
                 .take_while(|cell| cell.iter().all(|span| span.style.hidden))
                 .count();
             let cell = cells.len().checked_sub(after + 1)?;
-            (before - after, hidden(cells[cell]))
+            (before - after, hidden_bytes(cells[cell]))
         }
         Block::Code(_) | Block::Rule => (before, 0),
     })
@@ -260,6 +307,43 @@ mod tests {
                 let to = TypedPoint { block, byte };
                 type_on(&mut shown, &blocks, from, to);
                 assert_eq!(shown, typed_blocks(&blocks, to));
+                from = to;
+            }
+        }
+        assert_eq!(shown, blocks);
+        assert_eq!(from, typed_end(&blocks));
+    }
+
+    #[test]
+    fn typing_on_handles_headings_tasks_callouts_colors_and_marker() {
+        let sample = concat!(
+            "# Что умеет разметка\n\n",
+            "Текст ~~зачёркнут~~, :green[зелёный] и ==маркер==.\n\n",
+            "- [x] сделано\n",
+            "- [ ] осталось\n\n",
+            "> [!note] Выноски\n",
+            "> Пять видов.\n",
+            ">\n",
+            "> - [x] внутри\n\n",
+            "> [!tip]\n",
+            "> Без заголовка.\n",
+        );
+        let blocks = parse(sample);
+        let mut shown = Vec::new();
+        let mut from = TypedPoint::default();
+        for block in 0..blocks.len() {
+            let text = block_text(&blocks[block]);
+            for byte in text
+                .char_indices()
+                .map(|(i, _)| i)
+                .chain(std::iter::once(text.len()))
+            {
+                let to = TypedPoint { block, byte };
+                type_on(&mut shown, &blocks, from, to);
+                assert_eq!(shown, typed_blocks(&blocks, to));
+                if let Some((index, _)) = typed_place(&shown) {
+                    assert!(index < block_texts(&shown).len());
+                }
                 from = to;
             }
         }

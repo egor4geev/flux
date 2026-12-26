@@ -1,14 +1,20 @@
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use flux_agent::UserInput;
 use gpui::prelude::*;
-use gpui::{App, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, Window, div};
+use gpui::{
+    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, Window, div,
+};
 
 use crate::agent_view;
 use crate::api::AgentChatEvent;
 use crate::cards::{self, CardsState};
 use crate::composer::{ChooseAgent, Composer, Returned, follow_block};
+use crate::progress::{
+    self, ActionCallback, AnswerCallback, BoardCallback, BoardHint, ProgressBarState,
+    ProgressOverride, ProgressQuestion, StepCallback, StepState,
+};
 use crate::search::{self, SearchSlide};
 use crate::session::{AgentSession, SessionEvent};
 use crate::transcript::{self, TranscriptState};
@@ -104,6 +110,7 @@ impl AgentChat {
             view_only,
             transcript: TranscriptState::new(cx.weak_entity()),
             cards: CardsState::default(),
+            progress: ProgressBarState::default(),
             composer,
             agent_composer: None,
             focus_handle: cx.focus_handle(),
@@ -179,6 +186,123 @@ impl AgentChat {
 
     pub fn composer(&self) -> &Entity<Composer> {
         &self.composer
+    }
+
+    /// Pushes explicit progress data (steps, status, actions) into the strip above the composer.
+    pub fn set_progress(&mut self, next: ProgressOverride, fresh: bool, cx: &mut Context<Self>) {
+        self.progress.set_progress(next, fresh);
+        cx.notify();
+    }
+
+    /// Updates a single named step in the progress strip.
+    pub fn update_progress_step(
+        &mut self,
+        name: &str,
+        state: Option<StepState>,
+        note: Option<Option<String>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.progress.update_step(name, state, note);
+        cx.notify();
+    }
+
+    /// Sets or clears a board/MCP question in the progress strip.
+    pub fn set_progress_question(
+        &mut self,
+        question: Option<ProgressQuestion>,
+        cx: &mut Context<Self>,
+    ) {
+        self.progress.set_question(question);
+        cx.notify();
+    }
+
+    /// Clears explicit progress data from the strip.
+    pub fn clear_progress(&mut self, cx: &mut Context<Self>) {
+        self.progress.clear_progress();
+        cx.notify();
+    }
+
+    /// Syncs board placement and unread news into the progress strip from a [`flux_board::Deck`].
+    pub fn sync_board_deck(&mut self, deck: &flux_board::Deck, cx: &mut Context<Self>) {
+        self.progress.sync_deck(deck);
+        cx.notify();
+    }
+
+    /// Sets explicit board hint state on the progress strip (used when no [`flux_board::Deck`] is
+    /// mounted yet or in tests).
+    pub fn set_board_hint(&mut self, board: BoardHint, cx: &mut Context<Self>) {
+        self.progress.set_board_hint(board);
+        cx.notify();
+    }
+
+    /// Connects callbacks for returning to a hidden board and leaving full-screen board placement.
+    pub fn set_board_callbacks(
+        &mut self,
+        on_show_board: Option<BoardCallback>,
+        on_return_to_chat: Option<BoardCallback>,
+    ) {
+        self.progress
+            .set_board_callbacks(on_show_board, on_return_to_chat);
+    }
+
+    /// Connects callbacks for answering board/MCP questions, custom strip actions, and step clicks.
+    pub fn set_progress_callbacks(
+        &mut self,
+        on_answer: Option<AnswerCallback>,
+        on_action: Option<ActionCallback>,
+        on_step: Option<StepCallback>,
+    ) {
+        self.progress.set_answer_callback(on_answer);
+        self.progress.set_action_callback(on_action);
+        self.progress.set_step_callback(on_step);
+    }
+
+    /// Renders cards and the docked progress strip from one shared view of the session so tasks and
+    /// simple single-select questions never duplicate across the two.
+    fn render_cards_and_progress(
+        &mut self,
+        session: &Entity<AgentSession>,
+        light: &flux_agent::Session,
+        in_agent: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Option<AnyElement>, Option<AnyElement>) {
+        if in_agent {
+            self.composer
+                .update(cx, |composer, _| composer.set_docked_above(false));
+            return (None, None);
+        }
+        let agent_name = session.read(cx).descriptor().name.clone();
+        let snapshot = if self.view_only {
+            progress::ProgressSnapshot::default()
+        } else {
+            let session_ref = session.read(cx);
+            let cards = &self.cards;
+            progress::derive_snapshot(
+                session_ref.model(),
+                &agent_name,
+                &self.progress.model,
+                self.progress.board,
+                &|id| crate::ui::cards::question_step(cards, id),
+                Instant::now(),
+            )
+        };
+        let in_strip = snapshot.strip_owns_pending_id.as_deref();
+        // In a narrow strip the answers wait behind «Reply».
+        let fits =
+            self.progress.is_narrow() || progress::question_fits(&self.progress, &snapshot, window);
+        self.progress.follow_question(in_strip, fits);
+        let mut cards_model = light.clone();
+        // Tasks live in the progress strip when the composer is shown.
+        if !self.view_only {
+            cards_model.tasks.clear();
+        }
+        let cards = cards::render(&mut self.cards, session, &cards_model, in_strip, window, cx);
+        let strip = progress::render(self, &snapshot, window, cx);
+        let docked = strip.is_some() && !snapshot.full_board;
+        self.composer
+            .update(cx, |composer, _| composer.set_docked_above(docked));
+        (cards, strip)
     }
 
     /// Drops every decoded thumbnail from gpui's GPU sprite atlas across main and subagent views.
@@ -350,11 +474,7 @@ impl Render for AgentChat {
             Some(self.composer.clone())
         };
         let light = without_entries(session.read(cx).model());
-        let cards = if in_agent {
-            None
-        } else {
-            cards::render(&mut self.cards, &session, &light, window, cx)
-        };
+        let (cards, strip) = self.render_cards_and_progress(&session, &light, in_agent, window, cx);
         // Files dragged from the tree or a tab, or from the Finder onto the conversation: mentions
         // in the message (the field takes the Finder's itself, pictures as pictures).
         let drop_style = move |style: gpui::StyleRefinement| style.bg(ui.drop_target);
@@ -407,6 +527,7 @@ impl Render for AgentChat {
             // The cards and the field keep to the conversation's column; the field's own inset
             // is 10 px.
             .children(cards.map(|cards| transcript::column(cards).flex_none()))
+            .children(strip.map(|strip| transcript::column(strip).flex_none()))
             .children(field.map(|field| {
                 transcript::column_inset(field, transcript::COLUMN_INSET - 10.).flex_none()
             }));

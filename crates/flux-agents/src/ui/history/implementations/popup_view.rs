@@ -212,7 +212,7 @@ impl SessionsPopup {
                     .min_w_0()
                     .truncate()
                     .text_color(title_color)
-                    .child(session.title.clone()),
+                    .child(flux_base::markdown::plain_title(&session.title)),
             )
             .children(open.then(|| ui::badge(tr("already open"), ui.accent_text)))
             .child(

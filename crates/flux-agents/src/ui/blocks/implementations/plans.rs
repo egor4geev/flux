@@ -13,6 +13,7 @@ pub(crate) fn plan_steps(blocks: &[Block], color: Hsla, theme: &Theme) -> Div {
         let Block::Item {
             depth: 0,
             marker,
+            checked: None,
             spans,
         } = block
         else {

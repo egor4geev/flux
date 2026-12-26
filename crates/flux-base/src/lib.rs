@@ -103,10 +103,12 @@ pub mod params {
 pub mod markdown {
     pub use super::api::{Align, CodeBlock, Table};
     pub use super::model::markdown::{
-        Block, Needle, Span, Tag, block_texts, entity, fence_start, heading_level, highlight,
-        highlight_code, indent_width, is_fence_end, is_rule, is_web_link, join_lines, link,
-        link_target, list_marker, markup, occurrences, parse, parse_inline, parse_inline_document,
-        plain, scopes, strip_indent, table_cells, table_separator, tag_at, tidy,
+        Block, CalloutKind, Needle, Span, Tag, TextColor, block_texts, entity, fence_start,
+        has_code, heading_level, highlight, highlight_code, indent_width, is_fence_end, is_rule,
+        is_web_link, join_lines, link, link_target, list_marker, markup, occurrences, parse,
+        parse_inline, parse_inline_document, plain, plain_first_line, plain_inline, plain_title,
+        scopes, strip_flux_markup, strip_indent, table_cells, table_separator, tag_at, task_marker,
+        tidy,
     };
     pub use super::ui::markdown::{
         Marks, page_code_block, render, render_selectable, render_with_selection, styled_parts,

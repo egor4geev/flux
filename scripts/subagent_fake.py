@@ -49,7 +49,12 @@ def turn(text, rpc, cwd):
     names = [t["name"] for t in listed["result"]["tools"]]
     record(tools=names)
     agent = os.environ["FLUX_FAKE_CHILD"]
+    if text in ("mid-test", "early-test", "batch-test", "second-test", "deny-test", "unread-test"):
+        return race(text, agent, call)
     if "[Task from parent agent " in text:
+        if "Stream this report" in text:
+            return '| "путь" | C:\\src | 📝\n|---|---|\nUnread suffix.'
+
         call("spawn_agent", agent=agent, mode="read_only", title="Forbidden", prompt="Denied")
         # Slowly: long enough for the user to write into the chat meanwhile.
         time.sleep(3 if "slowly" in text else 1.2)
@@ -89,3 +94,37 @@ def learn(case, agent, call):
     if "read-test" in case:
         call("read_agent_messages", session_id=sid)
     return "The report is taken."
+
+
+def race(case, agent, call):
+    def spawn(name, task):
+        return call("spawn_agent", agent=agent, title=name, prompt=task, mode="read_only")["session_id"]
+
+    def wait(sid):
+        for _ in range(60):
+            if call("get_agent_status", session_id=sid)["status"] not in ("working", "idle"):
+                return
+            time.sleep(0.1)
+        raise TimeoutError(sid)
+
+    if case == "deny-test":
+        child = spawn("Restricted", "cancel-me read-only denial")
+    elif case == "batch-test":
+        child = spawn("One", "Check A.")
+        other = spawn("Two", "Check B.")
+        wait(other)
+    else:
+        child = spawn("Review", "Stream this report")
+        if case in ("mid-test", "early-test"):
+            for _ in range(40):
+                page = call("read_agent_messages", session_id=child, offset=1)
+                if page["messages"]:
+                    break
+                time.sleep(0.08)
+            record(page=page)
+            open(os.environ["FLUX_FAKE_DELEGATION"] + ".read", "w").close()
+        if case == "second-test":
+            wait(child)
+            call("send_agent_message", session_id=child, message="Another task.")
+    wait(child)
+    return "Review assigned."

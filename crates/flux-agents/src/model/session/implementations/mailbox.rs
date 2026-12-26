@@ -61,6 +61,8 @@ impl AgentSession {
         if self.history_only || self.is_flow() || self.launch_status().is_some() {
             return;
         }
+        self.denied_child_tool = None;
+        self.retried_child = false;
         self.interrupted_by = None;
         match envelope.kind {
             EnvelopeKind::ParentTask | EnvelopeKind::ParentFollowUp => {
@@ -103,6 +105,48 @@ impl AgentSession {
         cx.notify();
     }
 
+    /// Some providers cancel the whole turn when one tool is refused. Keep the read-only
+    /// restriction intact and give the child one chance to finish without the refused tool.
+    pub(crate) fn reply_after_idle(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Option<(String, Envelope)> {
+        if self.pending_parent_reply
+            && self.interrupted_by.is_none()
+            && self.denied_child_tool.is_some()
+            && !self.retried_child
+            && self.is_idle_for_mailbox()
+            && turn_was_interrupted(&self.model)
+            && self.read_only_child()
+        {
+            let parent = should_reply_to_parent(&self.turn_initiator)?.to_owned();
+            let envelope = Envelope {
+                from_session_id: parent,
+                from_label: "Flux".into(),
+                body:
+                    "The last tool is unavailable in read-only mode. Continue the task using only \
+                       file reads and searches. Do not run shell commands. If blocked, report what \
+                       you could verify."
+                        .into(),
+                answer: None,
+                created_at: SystemTime::now(),
+                kind: EnvelopeKind::ParentFollowUp,
+            };
+            self.retried_child = true;
+            self.denied_child_tool = None;
+            let (input, prompt) = AgentPrompt::mailbox(envelope);
+            self.send_inner_as(input, Some(prompt), cx);
+            return None;
+        }
+        self.take_parent_reply(false)
+    }
+
+    pub fn refused_child_tool(&self) -> Option<&str> {
+        self.denied_child_tool
+            .as_deref()
+            .filter(|_| turn_was_interrupted(&self.model))
+    }
+
     /// Consumes the pending parent reply (if any) when a parent-initiated turn finishes or exits.
     /// A turn the parent stopped by itself owes nothing: the tool has already answered it.
     pub(crate) fn take_parent_reply(&mut self, is_error: bool) -> Option<(String, Envelope)> {
@@ -114,12 +158,15 @@ impl AgentSession {
         if by == Some(InterruptedBy::Parent) && turn_was_interrupted(&self.model) {
             return None;
         }
-        let body = extract_turn_reply(
+        let mut body = extract_turn_reply(
             &self.model,
             is_error,
             by == Some(InterruptedBy::User),
             &self.factory.descriptor().name,
         );
+        if let Some(tool) = self.refused_child_tool() {
+            body = format!("[Read-only tool denied: {tool}]\n{body}");
+        }
         let envelope = Envelope {
             from_session_id: self.cli_id().unwrap_or_default().to_string(),
             from_label: self.title().to_string(),

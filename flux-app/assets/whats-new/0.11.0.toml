@@ -1,0 +1,30 @@
+# What's New in Flux 0.11
+version = "0.11.0"
+date = "2026-12-26"
+
+[[items]]
+icon = "agents"
+color = "violet"
+action = "claude::ToggleClaude"
+title = "The agent’s step is always in sight"
+text = "A strip above the message field says what the agent is doing and what is left. When it asks you something, answer right there."
+ru.title = "Шаг агента всегда на виду"
+ru.text = "Полоска над полем ввода говорит, чем занят агент и сколько осталось. Если он о чём-то спрашивает, ответьте прямо в ней."
+
+[[items]]
+icon = "palette"
+color = "green"
+action = "claude::ToggleClaude"
+title = "Answers that are easier to read"
+text = "Headings of different sizes, to-do lists, callouts, colored and highlighted words. You can select, copy and find all of it."
+ru.title = "Ответы, которые легче читать"
+ru.text = "Заголовки разного размера, списки дел, выноски, цвет и маркер. Всё это выделяется, копируется и находится поиском."
+
+[[items]]
+icon = "chat"
+color = "blue"
+settings = "agents"
+title = "Agents don’t repeat themselves"
+text = "Flux remembers what the main agent has read of a subagent’s report and brings only the rest, all reports in one turn."
+ru.title = "Агенты не повторяются"
+ru.text = "Flux помнит, что главный агент уже прочитал в отчёте помощника, и приносит только остальное. Все отчёты приходят за один ход."

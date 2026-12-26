@@ -11,6 +11,8 @@ use crate::model::history::ChatFolder;
 /// `FLUX_CLAUDE_CONSOLE_FILE`; in scenarios without it — neither read nor written).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ConsoleState {
+    /// Child -> message number -> (characters seen, prefix fingerprint). No transcript text.
+    pub(crate) receipts: BTreeMap<String, BTreeMap<usize, (usize, u64)>>,
     pub now: Vec<String>,
     pub archived: Vec<String>,
     /// Agent ID for each remembered session (missing entries default to `"claude"`).

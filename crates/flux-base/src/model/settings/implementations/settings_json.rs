@@ -59,6 +59,10 @@ fn agents_json(agents: &AgentsSettings) -> Value {
     map.insert("diff_tabs".into(), Value::from(agents.diff_tabs));
     map.insert("flux_tools".into(), Value::from(agents.flux_tools));
     map.insert(
+        "flux_instructions".into(),
+        Value::from(agents.flux_instructions),
+    );
+    map.insert(
         "subagent_worktree".into(),
         Value::from(agents.subagent_worktree.key()),
     );
@@ -102,6 +106,12 @@ fn agents_json(agents: &AgentsSettings) -> Value {
 
 pub(in crate::model::settings) fn to_json(settings: &Settings) -> String {
     let mut value = known_json(settings);
+    // Keep 0.10 profiles byte-for-byte compatible until the user opts out.
+    if settings.agents.flux_instructions
+        && let Some(map) = value["agents"].as_object_mut()
+    {
+        map.shift_remove("flux_instructions");
+    }
     restore_unknown(&mut value, &settings.unknown);
     serde_json::to_string_pretty(&value).unwrap_or_default() + "\n"
 }

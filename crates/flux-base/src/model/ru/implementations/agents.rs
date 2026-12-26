@@ -310,6 +310,14 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Инструменты Flux и плагинов (MCP)",
     ),
     (
+        "Explain Flux features to agents",
+        "Рассказывать агентам о возможностях Flux",
+    ),
+    (
+        "In new chats, tell agents how to format replies and delegate tasks",
+        "В новых чатах объяснять агентам, как оформлять ответы и поручать задачи помощникам",
+    ),
+    (
         "Give agents LSP diagnostics, navigation, open files, and plugin tools",
         "Передавать агентам диагностику LSP, навигацию, открытые файлы и инструменты плагинов",
     ),

@@ -20,7 +20,7 @@ pub(crate) fn already_read(entries: &[Entry], answer: &str) -> bool {
     // The longest line is the rarest: most outputs are passed by after one search.
     lines.sort_by_key(|line| Reverse(line.len()));
     entries.iter().rev().any(|entry| match &entry.kind {
-        EntryKind::Tool(tool) => tool
+        EntryKind::Tool(tool) if !tool.name.ends_with("read_agent_messages") => tool
             .result
             .as_ref()
             .is_some_and(|result| lines.iter().all(|line| result.text.contains(line))),

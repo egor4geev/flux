@@ -51,6 +51,7 @@ impl AgentStore {
         let outcome = match action {
             MailboxAction::Deliver(envelope) => {
                 if let Some(session) = self.mailbox_session(target_session_id, cx) {
+                    let envelope = self.mailboxes.batch_replies(target_session_id, envelope);
                     session.update(cx, |s, cx| s.send_mailbox_envelope(envelope, cx));
                     EnqueueOutcome::DeliveredNow
                 } else {
@@ -120,25 +121,29 @@ impl AgentStore {
         self.mailboxes.pause_reason(session_id)
     }
 
-    /// The parent has read `texts`, messages of its subagent `child`: an answer among them that
-    /// still waits for the parent's turn to end isn't sent again.
+    /// Record the precise page returned by the tool, even if the child is still typing.
     pub fn answer_read(
         &mut self,
         parent: &str,
         child: &str,
-        texts: &[String],
+        session: &Entity<AgentSession>,
+        offset: usize,
+        limit: usize,
         cx: &mut Context<Self>,
     ) {
-        let read = |letter: &Envelope| {
-            letter.from_session_id == child
-                && letter
-                    .answer
-                    .as_ref()
-                    .is_some_and(|answer| texts.iter().any(|text| text.trim() == answer))
-        };
-        if self.mailboxes.discard(parent, read) {
+        if self
+            .mailboxes
+            .record_page(parent, child, session.read(cx).model(), offset, limit)
+        {
+            self.persist_console(cx);
             cx.emit(AgentStoreEvent::Changed);
             cx.notify();
+        }
+    }
+
+    fn send_reply(&mut self, parent: &str, mut envelope: Envelope, cx: &mut Context<Self>) {
+        if self.mailboxes.keep_unread(&mut envelope) {
+            self.enqueue_mailbox(parent, envelope, cx);
         }
     }
 
@@ -152,8 +157,7 @@ impl AgentStore {
         let known = |letter: &Envelope| {
             letter
                 .answer
-                .as_ref()
-                .is_some_and(|answer| already_read(entries, answer))
+                .is_some_and(|_| already_read(entries, &letter.body))
         };
         if self.mailboxes.discard(session_id, known) {
             cx.emit(AgentStoreEvent::Changed);
@@ -273,7 +277,7 @@ impl AgentStore {
                 cx.defer(move |cx| {
                     let reply = if should_reply {
                         session
-                            .update(cx, |s, _| s.take_parent_reply(false))
+                            .update(cx, |s, cx| s.reply_after_idle(cx))
                             .ok()
                             .flatten()
                     } else {
@@ -281,7 +285,7 @@ impl AgentStore {
                     };
                     let _ = store.update(cx, |store, cx| {
                         if let Some((parent_id, envelope)) = reply {
-                            let _ = store.enqueue_mailbox(&parent_id, envelope, cx);
+                            store.send_reply(&parent_id, envelope, cx);
                         }
                         if let Some(sid) = session_id.as_deref() {
                             store.deliver_mailbox_for(sid, cx);
@@ -309,7 +313,7 @@ impl AgentStore {
                 .flatten();
             if let Some((parent_id, envelope)) = reply {
                 let _ = store.update(cx, |store, cx| {
-                    let _ = store.enqueue_mailbox(&parent_id, envelope, cx);
+                    store.send_reply(&parent_id, envelope, cx);
                 });
             }
         });
@@ -334,6 +338,7 @@ impl AgentStore {
         let changed = match action {
             MailboxAction::Deliver(envelope) => {
                 if let Some(session) = self.mailbox_session(session_id, cx) {
+                    let envelope = self.mailboxes.batch_replies(session_id, envelope);
                     session.update(cx, |s, cx| s.send_mailbox_envelope(envelope, cx));
                     true
                 } else {

@@ -61,7 +61,7 @@ fn spec(name: &str) -> ToolSpec {
         ),
         "read_agent_messages" => (
             "Read Agent Messages",
-            "Read your child's messages in chronological order, starting at zero-based offset. A final answer you have read here isn't sent to you again.",
+            "Read your child's messages in chronological order, starting at zero-based offset. Returns status and messages. A partial message is still streaming. Only the unread end of a final answer arrives automatically.",
             json!({
                 "session_id":string,"limit":{"type":"integer","minimum":1,"maximum":100},"offset":{"type":"integer","minimum":0}
             }),
@@ -151,6 +151,7 @@ pub fn agent_status(model: &Session, queue_len: usize, worktree: Option<&Path>) 
         (_, Status::Exited { code: Some(0) }) => "finished",
         (_, Status::Exited { .. }) => "failed",
         (_, Status::Draft) => "idle",
+        (_, Status::Idle) if crate::model::mailbox::turn_was_interrupted(model) => "interrupted",
         (_, Status::Idle) if end.is_some_and(|t| t.is_error) => "failed",
         (_, Status::Idle) if end.is_some() => "finished",
         (_, Status::Idle) => "idle",
@@ -175,17 +176,9 @@ pub fn agent_status(model: &Session, queue_len: usize, worktree: Option<&Path>) 
 }
 
 pub fn messages(model: &Session, offset: usize, limit: usize) -> Vec<Value> {
-    model
-        .entries
-        .iter()
-        .filter_map(|e| match &e.kind {
-            EntryKind::User(u) if !u.cancelled => Some(("user", &u.text)),
-            EntryKind::Text { text, .. } => Some(("assistant", text)),
-            _ => None,
-        })
-        .skip(offset)
-        .take(limit)
-        .map(|(role, text)| json!({"role":role,"text":text}))
+    crate::model::mailbox::messages(&model.entries)
+        .enumerate().skip(offset).take(limit)
+        .map(|(index,(role,text,streaming))| json!({"index":index,"role":role,"text":text,"partial":streaming}))
         .collect()
 }
 

@@ -16,7 +16,7 @@ use crate::ui::transcript::{
     GlideTo, Parsed, Redraw, TextJob, TranscriptState, collect_texts, item_fingerprint,
     start_pictures, typing_on,
 };
-use flux_base::markdown::{self, Block};
+use flux_base::markdown;
 use flux_base::motion;
 
 /// Space kept above (or below) an entry a click brings into sight.
@@ -160,7 +160,7 @@ fn parse_texts(state: &mut TranscriptState, texts: Vec<TextJob>, cx: &mut Contex
         // Of a text cut short the whole is parsed once it is complete.
         let cut = matches!(source, Cow::Owned(_));
         let blocks = markdown::parse(&source);
-        let has_code = blocks.iter().any(|block| matches!(block, Block::Code(_)));
+        let has_code = markdown::has_code(&blocks);
         let highlight = !text.streaming && has_code;
         state.texts.insert(
             text.id,

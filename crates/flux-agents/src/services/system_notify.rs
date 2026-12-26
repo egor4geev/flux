@@ -107,18 +107,17 @@ fn identifier(session: EntityId) -> String {
     format!("dev.flux.claude.{}", session.as_u64())
 }
 
-/// The first line of Claude's last answer: what the "done" notification says.
+/// The first line of Claude's last answer, as plain text without Markdown or color tags: what the
+/// "done" notification says.
 fn last_answer(model: &Session) -> Option<String> {
     model
         .entries
         .iter()
         .rev()
         .find_map(|entry| match &entry.kind {
-            EntryKind::Text { text, .. } => text
-                .lines()
-                .map(str::trim)
-                .find(|line| !line.is_empty())
-                .map(|line| line.trim_start_matches('#').trim().to_string()),
+            EntryKind::Text { text, .. } => {
+                Some(flux_base::markdown::plain_first_line(text).unwrap_or_default())
+            }
             EntryKind::User(_) => Some(String::new()),
             _ => None,
         })
@@ -536,6 +535,12 @@ mod tests {
         assert_eq!(last_answer(&model).as_deref(), Some("Fixed"));
         model.entries.push(text(2, "\n  All green.  \nMore."));
         assert_eq!(last_answer(&model).as_deref(), Some("All green."));
+        model
+            .entries
+            .push(text(3, "> [!warning] :orange[Check] ==build==\n> Details"));
+        assert_eq!(last_answer(&model).as_deref(), Some("Check build"));
+        model.entries.push(text(4, "- [x] :green[Done] ~~old~~"));
+        assert_eq!(last_answer(&model).as_deref(), Some("Done old"));
         assert_eq!(clip("abcdef", 4), "abc…");
     }
 }

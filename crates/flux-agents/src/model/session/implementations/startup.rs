@@ -2,6 +2,33 @@ use crate::model::session::{AgentSession, ReadyTitleAction, SessionOrigin};
 use flux_agent::SessionStartOptions;
 use gpui::Context;
 
+/// How Flux's chat draws an answer beyond plain Markdown.
+const MARKUP: &str = "Your replies are read in the Flux chat. Beyond standard Markdown it draws \
+    task lists (`- [x]`), `~~strikethrough~~`, `==highlight==`, colored words `:green[text]` \
+    (also red, orange, blue, violet, gray) and callouts `> [!note] Title` (also tip, important, \
+    warning, caution). Use them sparingly, where they make a reply easier to read, and never let \
+    color alone carry the meaning. They belong in replies only, not in files, commits or tool input.";
+
+/// The strip above the message field.
+const PROGRESS: &str = "The user sees your task list above the message field all the time: keep it \
+    current in work of several steps.";
+
+/// How a chat hands work to other agents.
+const DELEGATION: &str = "Flux supports delegation through spawn_agent when appropriate and \
+    authorized. Use read_only for inspection, edit only when changes are needed. Final replies \
+    arrive automatically. Use get_agent_status for progress and send_agent_message for follow-ups. \
+    A partial message is unfinished.";
+
+/// What a new chat is told about Flux («Explain Flux features to agents» in the settings).
+/// `tools` — the chat has Flux's own tools.
+fn flux_instructions(tools: bool) -> String {
+    if tools {
+        format!("{MARKUP}\n\n{PROGRESS}\n\n{DELEGATION}")
+    } else {
+        format!("{MARKUP}\n\n{PROGRESS}")
+    }
+}
+
 impl AgentSession {
     /// The chat's field starts with something of its own ([`Self::set_draft`]).
     pub(crate) fn has_draft(&self) -> bool {
@@ -30,6 +57,13 @@ impl AgentSession {
                 } else {
                     options.mcp_tools.clear();
                 }
+                if !self.is_subagent() && flux_base::settings::agents(cx).flux_instructions {
+                    let prompt = options.system_prompt_append.get_or_insert_default();
+                    if !prompt.is_empty() {
+                        prompt.push_str("\n\n");
+                    }
+                    prompt.push_str(&flux_instructions(!options.mcp_tools.is_empty()));
+                }
             }
             SessionOrigin::Flow(policy) => {
                 options.report_edit_problems = false;
@@ -57,6 +91,7 @@ impl AgentSession {
                 .extend(["Agent".into(), "Task".into()]);
             if self.read_only_child() {
                 options.strip_user_extra_args = true;
+                options.system_prompt_append.get_or_insert_default().push_str("\nUse file reading and search tools only. Shell commands are unavailable, including directory listing commands. If a path is missing, report that limitation.");
                 options.builtin_tools =
                     Some(["Read", "Grep", "Glob", "LS"].map(String::from).to_vec());
                 options.mcp_tools.retain(|spec| spec.read_only);
@@ -94,5 +129,39 @@ impl AgentSession {
             }
             ReadyTitleAction::None => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flux_base::markdown::{Block, CalloutKind, TextColor, parse, parse_inline};
+
+    #[test]
+    fn agents_are_told_only_about_markup_the_chat_draws() {
+        for color in ["green", "red", "orange", "blue", "violet", "gray"] {
+            assert!(MARKUP.contains(color), "{color}");
+            assert!(TextColor::parse(color).is_some(), "{color}");
+        }
+        for kind in ["note", "tip", "important", "warning", "caution"] {
+            assert!(MARKUP.contains(kind), "{kind}");
+            assert!(CalloutKind::parse_header(&format!("[!{kind}] Title")).is_some());
+        }
+        assert!(parse_inline("==a==")[0].style.mark);
+        assert!(parse_inline("~~a~~")[0].style.strike);
+        assert!(matches!(
+            parse("- [x] a")[0],
+            Block::Item {
+                checked: Some(true),
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn delegation_is_explained_only_with_the_tools_for_it() {
+        assert!(flux_instructions(true).contains("spawn_agent"));
+        assert!(!flux_instructions(false).contains("spawn_agent"));
+        assert!(flux_instructions(false).contains("==highlight=="));
     }
 }

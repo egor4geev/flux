@@ -146,6 +146,22 @@ mod tests {
     use std::path::PathBuf;
 
     #[test]
+    fn flux_instructions_can_be_disabled_and_reenabled() {
+        let mut settings = parse_file(r#"{"agents":{"flux_instructions":true}}"#).unwrap();
+        assert!(settings.agents.flux_instructions);
+        settings.agents.flux_instructions = false;
+        let mut saved = parse_file(&to_json(&settings)).unwrap();
+        assert!(!saved.agents.flux_instructions);
+        saved.agents.flux_instructions = true;
+        assert!(
+            parse_file(&to_json(&saved))
+                .unwrap()
+                .agents
+                .flux_instructions
+        );
+    }
+
+    #[test]
     fn keys_a_newer_flux_wrote_into_an_agent_are_kept() {
         let text = r#"{
             "agents": {

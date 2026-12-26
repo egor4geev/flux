@@ -28,6 +28,7 @@ mod structs {
 }
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
+    pub(super) mod callouts;
     pub(super) mod code_blocks;
     pub(super) mod column_fit;
     pub(super) mod marks;
@@ -36,13 +37,14 @@ mod implementations {
     pub(super) mod text_ids;
 }
 
+use implementations::callouts::render_callout;
 pub use implementations::code_blocks::page_code_block;
 use implementations::code_blocks::{chat_code_block, code_block};
-use implementations::rendering::clickable;
 pub use implementations::rendering::render;
 pub use implementations::rendering::render_selectable;
 pub use implementations::rendering::render_with_selection;
 pub use implementations::rendering::styled_parts;
+use implementations::rendering::{clickable, render_blocks_on, styled_parts_on};
 use implementations::tables::render_table;
 pub use structs::marks::Marks;
 

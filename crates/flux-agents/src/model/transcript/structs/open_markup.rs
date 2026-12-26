@@ -1,8 +1,10 @@
-/// Bold or italic opened in a text still arriving and not closed yet.
+/// Inline markup opened in a text still arriving and not closed yet (`*`, `_`, `~~`, `==`,
+/// `:green[`).
 pub(in crate::model::transcript) struct OpenMarkup {
-    /// Where its markers start.
+    /// Where its opening markers start (byte offset).
     pub(in crate::model::transcript) at: usize,
-    pub(in crate::model::transcript) marker: char,
-    /// How many of them there are.
-    pub(in crate::model::transcript) run: usize,
+    /// Byte length of the opening markers.
+    pub(in crate::model::transcript) open_len: usize,
+    /// Closing markers to append if still open at the end.
+    pub(in crate::model::transcript) close: &'static str,
 }

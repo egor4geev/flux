@@ -7,7 +7,14 @@ use crate::model::markdown::{Block, BlockParser, Open, Span, SpanStyle, parse_in
 
 /// Parses Markdown into blocks.
 pub fn parse(markdown: &str) -> Vec<Block> {
-    let mut parser = BlockParser::default();
+    parse_at_depth(markdown, 0)
+}
+
+pub(in crate::model::markdown) fn parse_at_depth(markdown: &str, depth: usize) -> Vec<Block> {
+    let mut parser = BlockParser {
+        depth,
+        ..BlockParser::default()
+    };
     let lines: Vec<&str> = markdown.lines().collect();
     let mut i = 0;
     while i < lines.len() {
@@ -48,14 +55,30 @@ pub fn parse(markdown: &str) -> Vec<Block> {
         } else if is_rule(trimmed) {
             parser.close();
             parser.blocks.push(Block::Rule);
-        } else if let Some(heading) = heading(trimmed) {
+        } else if let Some((level, heading)) = heading_level(trimmed) {
             parser.close();
-            parser.blocks.push(Block::Heading(parse_inline(heading)));
+            parser.blocks.push(Block::Heading {
+                level,
+                spans: parse_inline(heading),
+            });
         } else if let Some((marker, rest)) = list_marker(trimmed) {
             parser.close();
+            let (marker, checked, rest) = match task_marker(rest) {
+                Some((done, body)) => {
+                    let lead = if marker == "•" {
+                        "-"
+                    } else {
+                        marker.as_str()
+                    };
+                    let sign = if done { "x" } else { " " };
+                    (format!("{lead} [{sign}]"), Some(done), body)
+                }
+                None => (marker, None, rest),
+            };
             parser.open = Open::Item {
                 depth: indent / 2,
                 marker,
+                checked,
                 lines: vec![rest],
             };
         } else if let Some(rest) = trimmed.strip_prefix('>') {
@@ -128,7 +151,7 @@ fn parse_fenced_block(
 
 /// Whether `inner` uses the same fence character as `outer` and is at least as long (so its
 /// matching closing fence would also satisfy `is_fence_end(_, outer)`).
-fn is_same_fence_family(inner: &str, outer: &str) -> bool {
+pub(in crate::model::markdown) fn is_same_fence_family(inner: &str, outer: &str) -> bool {
     inner.as_bytes().first() == outer.as_bytes().first() && inner.len() >= outer.len()
 }
 
@@ -333,10 +356,6 @@ pub fn is_rule(line: &str) -> bool {
     count >= 3
 }
 
-fn heading(line: &str) -> Option<&str> {
-    heading_level(line).map(|(_, text)| text)
-}
-
 /// An ATX heading (`## Title ##`): its level (1–6) and its text.
 pub fn heading_level(line: &str) -> Option<(u8, &str)> {
     let level = line.chars().take_while(|c| *c == '#').count();
@@ -348,6 +367,17 @@ pub fn heading_level(line: &str) -> Option<(u8, &str)> {
         return None;
     }
     Some((level as u8, rest.trim().trim_end_matches('#').trim_end()))
+}
+
+/// A task list checkbox at the start of a list item: `[ ] text`, `[x] text`, `[X] text`.
+pub fn task_marker(rest: &str) -> Option<(bool, &str)> {
+    let checked = match rest.get(..3)? {
+        "[ ]" => false,
+        "[x]" | "[X]" => true,
+        _ => return None,
+    };
+    let after = &rest[3..];
+    (after.is_empty() || after.starts_with(' ')).then(|| (checked, after.trim_start()))
 }
 
 /// "- item", "* item", "+ item" → ("•", "item"); "1. item", "2) item" → ("1.", "item").
@@ -390,6 +420,8 @@ mod tests {
         link: false,
         kbd: false,
         strike: false,
+        mark: false,
+        color: None,
         hidden: false,
     };
 
@@ -427,14 +459,14 @@ mod tests {
             plain.ends_with("site, logo and Option<S> or a <b> alone"),
             "{plain}"
         );
-        // The chat's flavor leaves all of it as it was.
+        // The chat's flavor keeps inline HTML as text, while parsing strikethrough.
         let chat = parse_inline(source);
+        assert!(chat.iter().all(|span| !span.style.kbd));
         assert!(
             chat.iter()
-                .all(|span| !span.style.kbd && !span.style.strike)
+                .any(|span| span.text == "old" && span.style.strike)
         );
         assert!(text(&chat).contains("<kbd>⌘</kbd>"));
-        assert!(text(&chat).contains("~~old~~"));
     }
 
     #[test]
@@ -486,16 +518,30 @@ mod tests {
     #[test]
     fn lists_headings_and_quotes() {
         let blocks = parse("# Title\n- first\n  continued\n  - nested\n2. second\n> quoted\nlazy");
-        assert_eq!(blocks[0], Block::Heading(vec![span("Title", PLAIN)]));
+        assert_eq!(
+            blocks[0],
+            Block::Heading {
+                level: 1,
+                spans: vec![span("Title", PLAIN)]
+            }
+        );
         assert_eq!(
             blocks[1],
             Block::Item {
                 depth: 0,
                 marker: "•".into(),
+                checked: None,
                 spans: vec![span("first continued", PLAIN)]
             }
         );
-        assert!(matches!(&blocks[2], Block::Item { depth: 1, .. }));
+        assert!(matches!(
+            &blocks[2],
+            Block::Item {
+                depth: 1,
+                checked: None,
+                ..
+            }
+        ));
         assert!(matches!(&blocks[3], Block::Item { marker, .. } if marker == "2."));
         assert_eq!(blocks[4], Block::Quote(vec![span("quoted lazy", PLAIN)]));
     }
@@ -740,5 +786,180 @@ mod tests {
         }
         // A pipe in prose without a separator row is not a table.
         assert!(matches!(&parse("a | b\nc")[0], Block::Paragraph(_)));
+    }
+
+    #[test]
+    fn headings_preserve_levels_and_inline_markup() {
+        let blocks = parse("# One\n## :blue[Two]\n### ==Three==\n#### Four");
+        let levels: Vec<(u8, String)> = blocks
+            .iter()
+            .map(|b| match b {
+                Block::Heading { level, spans } => (*level, text(spans)),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            levels,
+            [
+                (1, "One".into()),
+                (2, "Two".into()),
+                (3, "Three".into()),
+                (4, "Four".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn task_items_parse_checked_state_and_preserve_regular_lists() {
+        let blocks = parse(
+            "- [x] done\n- [X] also done\n- [ ] left\n  - [x] nested\n- [?] not task\n- [x]glued",
+        );
+        assert!(
+            matches!(&blocks[0], Block::Item { checked: Some(true), marker, spans, .. } if marker == "- [x]" && text(spans) == "done")
+        );
+        assert!(
+            matches!(&blocks[1], Block::Item { checked: Some(true), spans, .. } if text(spans) == "also done")
+        );
+        assert!(
+            matches!(&blocks[2], Block::Item { checked: Some(false), marker, spans, .. } if marker == "- [ ]" && text(spans) == "left")
+        );
+        assert!(matches!(
+            &blocks[3],
+            Block::Item {
+                depth: 1,
+                checked: Some(true),
+                ..
+            }
+        ));
+        assert!(
+            matches!(&blocks[4], Block::Item { checked: None, spans, .. } if text(spans) == "[?] not task")
+        );
+        assert!(
+            matches!(&blocks[5], Block::Item { checked: None, spans, .. } if text(spans) == "[x]glued")
+        );
+    }
+
+    #[test]
+    fn a_numbered_task_keeps_its_number() {
+        let blocks = parse("1. [x] done\n2. [ ] left");
+        assert!(
+            matches!(&blocks[0], Block::Item { checked: Some(true), marker, .. } if marker == "1. [x]")
+        );
+        assert!(
+            matches!(&blocks[1], Block::Item { checked: Some(false), marker, .. } if marker == "2. [ ]")
+        );
+    }
+
+    #[test]
+    fn callouts_parse_all_five_kinds_nested_blocks_and_keep_quotes() {
+        use crate::model::markdown::CalloutKind;
+        let md = concat!(
+            "> [!note] Выноски\n",
+            "> Пять видов.\n",
+            ">\n",
+            "> - [x] задача\n",
+            "\n",
+            "> [!TIP]\n",
+            "> Без заголовка.\n",
+            "\n",
+            "> [!important] Важно\n",
+            "> ```rust\n",
+            "> let x = 1;\n",
+            "> ```\n",
+            "\n",
+            "> [!warning] Внимание\n",
+            "> [!caution] Не заголовок внутри.\n",
+            "\n",
+            "> [!caution] Осторожно\n",
+            "> Текст.\n",
+            "\n",
+            "> [!unknown] Обычная цитата\n",
+        );
+        let blocks = parse(md);
+        assert_eq!(blocks.len(), 6, "{blocks:#?}");
+        assert!(matches!(
+            &blocks[0],
+            Block::Callout { kind: CalloutKind::Note, title, blocks }
+            if text(title) == "Выноски" && blocks.len() == 2
+        ));
+        assert!(matches!(
+            &blocks[1],
+            Block::Callout { kind: CalloutKind::Tip, title, blocks }
+            if title.is_empty() && blocks.len() == 1
+        ));
+        assert!(matches!(
+            &blocks[2],
+            Block::Callout { kind: CalloutKind::Important, blocks, .. }
+            if matches!(blocks.as_slice(), [Block::Code(c)] if c.language.as_deref() == Some("rust"))
+        ));
+        assert!(matches!(
+            &blocks[3],
+            Block::Callout {
+                kind: CalloutKind::Warning,
+                ..
+            }
+        ));
+        assert!(matches!(
+            &blocks[4],
+            Block::Callout {
+                kind: CalloutKind::Caution,
+                ..
+            }
+        ));
+        assert!(matches!(&blocks[5], Block::Quote(_)));
+        assert!(crate::model::markdown::has_code(&blocks));
+    }
+
+    #[test]
+    fn colors_marker_strikethrough_and_code_immutability() {
+        use crate::model::markdown::TextColor;
+        let spans = parse_inline(
+            ":green[ok] :red[bad] :orange[warn] :blue[info] :violet[note] :gray[dim] \
+             ==mark== ~~old~~ :yellow[raw] :Green[raw] :green[] :green[unclosed \
+             std::green[0] foo:red[0] a == b == c === ~~ a ~~ `:green[code]` `==code==` `~~code~~`",
+        );
+        let has_color = |word: &str, role: TextColor| {
+            spans
+                .iter()
+                .any(|s| s.text == word && s.style.color == Some(role))
+        };
+        assert!(has_color("ok", TextColor::Green));
+        assert!(has_color("bad", TextColor::Red));
+        assert!(has_color("warn", TextColor::Orange));
+        assert!(has_color("info", TextColor::Blue));
+        assert!(has_color("note", TextColor::Violet));
+        assert!(has_color("dim", TextColor::Gray));
+        assert!(spans.iter().any(|s| s.text == "mark" && s.style.mark));
+        assert!(spans.iter().any(|s| s.text == "old" && s.style.strike));
+        // Invalid/ambiguous/unclosed/code patterns stay untouched.
+        let full = text(&spans);
+        for kept in [
+            ":yellow[raw]",
+            ":Green[raw]",
+            ":green[]",
+            ":green[unclosed",
+            "std::green[0]",
+            "foo:red[0]",
+            "a == b == c ===",
+            "~~ a ~~",
+        ] {
+            assert!(full.contains(kept), "missing {kept:?} in {full:?}");
+        }
+        for code in [":green[code]", "==code==", "~~code~~"] {
+            assert!(
+                spans.iter().any(|s| s.text == code
+                    && s.style.code
+                    && s.style.color.is_none()
+                    && !s.style.mark
+                    && !s.style.strike),
+                "code altered: {code:?} in {spans:#?}"
+            );
+        }
+        // Fenced code blocks never parse new markup.
+        let fenced = parse("```rust\nlet a = \":green[x] ==y== ~~z~~\";\n// > [!note] - [x]\n```");
+        assert!(matches!(
+            fenced.as_slice(),
+            [Block::Code(c)] if c.text == "let a = \":green[x] ==y== ~~z~~\";\n// > [!note] - [x]"
+        ));
     }
 }

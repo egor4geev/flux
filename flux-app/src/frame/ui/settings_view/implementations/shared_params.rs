@@ -104,6 +104,14 @@ fn switches(agents: &AgentsSettings, store: &Entity<AgentStore>) -> Vec<Param> {
             |agents, on| agents.flux_tools = on,
         ),
         switch(
+            "flux_instructions",
+            tr("Explain Flux features to agents"),
+            tr("In new chats, tell agents how to format replies and delegate tasks"),
+            "mcp",
+            (agents.flux_instructions, was.flux_instructions),
+            |agents, on| agents.flux_instructions = on,
+        ),
+        switch(
             "share_selection",
             tr("Attach editor selection"),
             tr("Automatically add the selected code as a chip on new messages"),
