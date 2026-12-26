@@ -7,6 +7,15 @@ workspace's `Cargo.toml`. Every change is marked in the code with a `Flux patch`
 
 ## Flux's changes
 
+- **Native surfaces** (2026-12-26). `Window::paint_native_surface` punches a rounded opening
+  for a ready native view under the GPUI layer. The CPU uses the last padding word of
+  `Background` to select destination-out for the cutout. Metal and DirectX split runs at
+  the change of blend mode so later quads can cover the opening. The shader layout stays
+  the same. On macOS GPUIView registers `fluxSetNativeRect:` and `hitTest:` at creation.
+  The rect is in the parent view's points and is empty until a page can receive input.
+  Clear it before hiding the page or taking down its view. Check overlays, zoom, switching
+  tabs and restoring a hidden page on both platforms.
+
 - **Warnings** (`src/taffy.rs`): `f32` literals in `to_grid_repeat` (two warnings of newer rustc).
 - **Interface scale** (part 10.4, `crates/flux-app/src/ui_scale.rs`): the whole window larger or
   smaller, as zooming a web page — Zoom IDE of JetBrains IDEs. gpui 0.2.2 can only change the

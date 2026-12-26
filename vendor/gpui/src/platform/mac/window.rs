@@ -110,7 +110,17 @@ unsafe fn build_classes() {
         VIEW_CLASS = {
             let mut decl = ClassDecl::new("GPUIView", class!(NSView)).unwrap();
             decl.add_ivar::<*mut c_void>(WINDOW_STATE_IVAR);
+            // Flux patch: an empty rect keeps ordinary NSView hit testing.
+            decl.add_ivar::<NSRect>("fluxNativeRect");
             unsafe {
+                decl.add_method(
+                    sel!(fluxSetNativeRect:),
+                    set_native_rect as extern "C" fn(&mut Object, Sel, NSRect),
+                );
+                decl.add_method(
+                    sel!(hitTest:),
+                    hit_test as extern "C" fn(&Object, Sel, NSPoint) -> id,
+                );
                 decl.add_method(sel!(dealloc), dealloc_view as extern "C" fn(&Object, Sel));
 
                 decl.add_method(
@@ -1663,6 +1673,24 @@ extern "C" fn dealloc_view(this: &Object, _: Sel) {
     unsafe {
         drop_window_state(this);
         let _: () = msg_send![super(this, class!(NSView)), dealloc];
+    }
+}
+
+// Flux patch: let AppKit try the sibling below the view only inside the live
+// surface. Both hitTest: and the supplied rect use the superview's coordinates.
+extern "C" fn set_native_rect(this: &mut Object, _: Sel, rect: NSRect) {
+    unsafe { this.set_ivar("fluxNativeRect", rect) }
+}
+
+extern "C" fn hit_test(this: &Object, _: Sel, point: NSPoint) -> id {
+    unsafe {
+        let rect = this.get_ivar::<NSRect>("fluxNativeRect");
+        if point.x >= rect.origin.x && point.x < rect.origin.x + rect.size.width
+            && point.y >= rect.origin.y && point.y < rect.origin.y + rect.size.height
+        {
+            return nil;
+        }
+        msg_send![super(this, class!(NSView)), hitTest: point]
     }
 }
 

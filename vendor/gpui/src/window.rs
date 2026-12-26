@@ -3420,6 +3420,15 @@ impl Window {
         });
     }
 
+    /// Flux patch: cut a rounded opening for a ready native surface below this window. Later quads,
+    /// including menus and notifications, paint over the opening in normal scene order.
+    /// Use only on macOS and DirectComposition windows with a backing view already mounted.
+    pub fn paint_native_surface(&mut self, bounds: Bounds<Pixels>, radius: Pixels) {
+        let mut quad = fill(bounds, crate::black()).corner_radii(radius);
+        quad.background.erase = 1;
+        self.paint_quad(quad);
+    }
+
     /// Paint the given `Path` into the scene for the next frame at the current z-index.
     ///
     /// This method should only be called as part of the paint phase of element drawing.
