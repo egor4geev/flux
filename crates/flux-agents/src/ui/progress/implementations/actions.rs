@@ -3,7 +3,7 @@
 use gpui::{Context, Window};
 
 use crate::chat::AgentChat;
-use crate::model::progress::{ProgressActionKind, count_turns};
+use crate::model::progress::{ProgressActionKind, ProgressStep};
 
 /// Executes a progress strip button action.
 pub(in crate::ui::progress) fn run_action(
@@ -73,10 +73,13 @@ pub(in crate::ui::progress) fn set_drawer_open(
     cx.notify();
 }
 
-/// Dismisses a completed strip for the current turn.
-pub(in crate::ui::progress) fn dismiss_strip(chat: &mut AgentChat, cx: &mut Context<AgentChat>) {
-    let turns = count_turns(chat.session().read(cx).model());
-    chat.progress.model.dismiss(turns);
+/// Puts away the finished steps until the list changes.
+pub(in crate::ui::progress) fn dismiss_strip(
+    chat: &mut AgentChat,
+    steps: Vec<ProgressStep>,
+    cx: &mut Context<AgentChat>,
+) {
+    chat.progress.model.dismiss(steps);
     cx.notify();
 }
 

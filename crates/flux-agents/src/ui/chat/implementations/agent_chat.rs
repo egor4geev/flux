@@ -288,7 +288,10 @@ impl AgentChat {
             )
         };
         let in_strip = snapshot.strip_owns_pending_id.as_deref();
-        self.progress.model.follow_question(in_strip);
+        // In a narrow strip the answers wait behind «Reply».
+        let fits =
+            self.progress.is_narrow() || progress::question_fits(&self.progress, &snapshot, window);
+        self.progress.follow_question(in_strip, fits);
         let mut cards_model = light.clone();
         // Tasks live in the progress strip when the composer is shown.
         if !self.view_only {

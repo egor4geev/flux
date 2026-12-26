@@ -186,6 +186,7 @@ fn drawer_button(
 ) -> gpui::Stateful<gpui::Div> {
     let base = div()
         .id(id)
+        .max_w_full()
         .h(px(25.))
         .px(px(10.))
         .flex()
@@ -195,6 +196,10 @@ fn drawer_button(
         .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
         .active(motion::press)
+        // One line, as a card's answers (`blocks::answer_with`): the tooltip has the whole text.
+        .whitespace_nowrap()
+        .overflow_hidden()
+        .tooltip(flux_base::components::tooltip(label.clone(), None))
         .child(label);
     if primary {
         base.bg(ui.accent)

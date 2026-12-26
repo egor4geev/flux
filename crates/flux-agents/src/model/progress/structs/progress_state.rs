@@ -1,15 +1,15 @@
 use std::collections::HashSet;
 use std::time::Instant;
 
-use crate::model::progress::ProgressOverride;
+use crate::model::progress::{ProgressOverride, ProgressStep};
 
 /// Pure per-chat state of the progress strip (independent of gpui views and animations).
 #[derive(Debug, Default)]
 pub struct ProgressState {
     pub(crate) override_data: Option<ProgressOverride>,
     pub(crate) expanded: bool,
-    /// Turn count at which the user dismissed a completed strip; resets on new activity.
-    pub(crate) dismissed_turn: Option<usize>,
+    /// The finished steps the user put away: they come back only once the list changes.
+    pub(crate) dismissed: Option<Vec<ProgressStep>>,
     /// The session's question the strip shows: its drawer closes once it is answered.
     pub(crate) shown_question: Option<String>,
     /// Board/MCP question ids already answered, preventing duplicate delivery.

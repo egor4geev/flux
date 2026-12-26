@@ -244,6 +244,11 @@ fn render_item(
     ui: UiColors,
     surface: Hsla,
 ) -> AnyElement {
+    // `1. [x] …`: the number, then the box.
+    let number = marker
+        .split_once(" [")
+        .map(|(number, _)| number)
+        .filter(|number| checked.is_some() && *number != "-");
     let lead = match checked {
         Some(true) => div()
             .flex_none()
@@ -283,6 +288,12 @@ fn render_item(
         .items_start()
         .gap(px(4.))
         .pl(px(depth as f32 * 18.))
+        .children(number.map(|number| {
+            div()
+                .flex_none()
+                .text_color(ui.text_muted)
+                .child(number.to_string())
+        }))
         .child(lead)
         .child(div().flex_1().min_w_0().child(body))
         .into_any_element()

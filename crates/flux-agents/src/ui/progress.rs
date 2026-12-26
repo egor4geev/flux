@@ -15,7 +15,7 @@ use implementations::actions::{
     click_step, dismiss_strip, run_action, set_drawer_open, toggle_drawer, write_custom_reply,
 };
 use implementations::drawer::render_drawer;
-pub use implementations::rendering::render;
+pub use implementations::rendering::{question_fits, render};
 pub use structs::progress_bar_state::{
     ActionCallback, AnswerCallback, BoardCallback, ProgressBarState, StepCallback,
 };

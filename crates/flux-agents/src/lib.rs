@@ -81,10 +81,11 @@ pub mod progress {
     pub use super::model::progress::{
         BoardHint, ProgressAction, ProgressActionKind, ProgressOption, ProgressOverride,
         ProgressQuestion, ProgressSnapshot, ProgressState, ProgressStep, StepState, StripKind,
-        StripLayout, count_turns, derive_snapshot,
+        StripLayout, derive_snapshot,
     };
     pub use super::ui::progress::{
-        ActionCallback, AnswerCallback, BoardCallback, ProgressBarState, StepCallback, render,
+        ActionCallback, AnswerCallback, BoardCallback, ProgressBarState, StepCallback,
+        question_fits, render,
     };
 }
 

@@ -4,8 +4,8 @@
 use std::ops::Range;
 
 use crate::model::markdown::{
-    CalloutKind, InlineIndex, block_texts, fence_start, heading_level, is_fence_end, list_marker,
-    parse, parse_inline, task_marker,
+    CalloutKind, InlineIndex, block_texts, fence_start, heading_level, is_fence_end, is_rule,
+    list_marker, parse, parse_inline, task_marker,
 };
 
 use super::block_parsing::is_same_fence_family;
@@ -16,58 +16,102 @@ use super::inline_parsing::{MAX_INLINE_DEPTH, run_length_in};
 /// Telegram and other external Markdown consumers.
 pub fn strip_flux_markup(markdown: &str) -> String {
     let lines: Vec<&str> = markdown.split('\n').collect();
-    let mut out = Vec::with_capacity(lines.len());
-    let mut open_fence: Option<(&str, usize)> = None;
-    let mut in_quote = false;
-    for line in lines {
-        let trimmed = line.trim_start();
-        if let Some((fence, inner)) = &mut open_fence {
-            if is_fence_end(trimmed, fence) {
-                if *inner == 0 {
-                    open_fence = None;
-                } else {
-                    *inner -= 1;
-                }
-            } else if let Some((other, info)) = fence_start(trimmed)
-                && is_same_fence_family(other, fence)
-                && !info.is_empty()
-            {
-                *inner += 1;
-            }
-            out.push(line.to_string());
-            continue;
-        }
-        if let Some((fence, _)) = fence_start(trimmed) {
-            open_fence = Some((fence, 0));
-            in_quote = false;
-            out.push(line.to_string());
-            continue;
-        }
-        if let Some(rest) = trimmed.strip_prefix('>') {
-            let after_gt = rest.strip_prefix(' ').unwrap_or(rest);
-            if !in_quote && let Some((kind, title)) = CalloutKind::parse_header(after_gt) {
-                in_quote = true;
-                let prefix_len = line.len() - trimmed.len();
-                let indent = &line[..prefix_len];
-                let label = if title.is_empty() {
-                    kind.default_title().to_string()
-                } else {
-                    strip_flux_inline(title)
-                };
-                out.push(format!("{indent}> **{label}**"));
-                continue;
-            }
-            in_quote = true;
-            out.push(strip_flux_inline(line));
-            continue;
-        }
-        in_quote = false;
-        out.push(strip_flux_inline(line));
-    }
-    out.join("\n")
+    strip_lines(&lines, 0).join("\n")
 }
 
-/// Strips `:color[…]` and `==…==` on a single non-code line, preserving inline code spans,
+/// Quotes nested deeper keep their lines as they are, as the parser of callouts does.
+const MAX_QUOTE_DEPTH: usize = 16;
+
+fn strip_lines(lines: &[&str], depth: usize) -> Vec<String> {
+    let mut out: Vec<String> = Vec::with_capacity(lines.len());
+    while let Some(&line) = lines.get(out.len()) {
+        let from = out.len();
+        let trimmed = line.trim_start();
+        let run = |more: fn(&str) -> bool| {
+            let rest = lines[from + 1..].iter();
+            from + 1 + rest.take_while(|line| more(line.trim_start())).count()
+        };
+        if let Some((fence, _)) = fence_start(trimmed) {
+            let to = fence_end(lines, from, fence);
+            out.extend(lines[from..to].iter().map(|line| line.to_string()));
+        } else if trimmed.starts_with('>') {
+            let to = run(|line| line.starts_with('>'));
+            strip_quote(&lines[from..to], depth, &mut out);
+        } else {
+            // A span may go on over the lines of its paragraph.
+            let to = match continues(trimmed) {
+                true => run(|line| continues(line) && list_marker(line).is_none()),
+                false => from + 1,
+            };
+            let text = strip_flux_inline(&lines[from..to].join("\n"));
+            out.extend(text.split('\n').map(str::to_string));
+        }
+    }
+    out
+}
+
+/// The line is of a paragraph or a list item, which the next line may go on.
+fn continues(line: &str) -> bool {
+    !line.is_empty()
+        && !line.starts_with(['>', '|'])
+        && heading_level(line).is_none()
+        && fence_start(line).is_none()
+        && !is_rule(line)
+}
+
+/// The index after the code block that `fence` opens at `from`.
+fn fence_end(lines: &[&str], from: usize, fence: &str) -> usize {
+    let mut inner = 0;
+    for (index, line) in lines.iter().enumerate().skip(from + 1) {
+        let line = line.trim_start();
+        if is_fence_end(line, fence) {
+            if inner == 0 {
+                return index + 1;
+            }
+            inner -= 1;
+        } else if let Some((other, info)) = fence_start(line)
+            && is_same_fence_family(other, fence)
+            && !info.is_empty()
+        {
+            inner += 1;
+        }
+    }
+    lines.len()
+}
+
+fn strip_quote(lines: &[&str], depth: usize, out: &mut Vec<String>) {
+    if depth >= MAX_QUOTE_DEPTH {
+        out.extend(lines.iter().map(|line| strip_flux_inline(line)));
+        return;
+    }
+    let (marks, bodies): (Vec<&str>, Vec<&str>) = lines
+        .iter()
+        .map(|line| {
+            let rest = &line.trim_start()[1..];
+            let body = rest.strip_prefix(' ').unwrap_or(rest);
+            line.split_at(line.len() - body.len())
+        })
+        .unzip();
+    let mut from = 0;
+    if let Some((kind, title)) = CalloutKind::parse_header(bodies[0]) {
+        let label = if title.is_empty() {
+            kind.default_title().to_string()
+        } else {
+            strip_flux_inline(title)
+        };
+        out.push(format!("{} **{label}**", marks[0].trim_end()));
+        from = 1;
+    }
+    let texts = strip_lines(&bodies[from..], depth + 1);
+    out.extend(
+        marks[from..]
+            .iter()
+            .zip(texts)
+            .map(|(mark, text)| format!("{mark}{text}")),
+    );
+}
+
+/// Strips `:color[…]` and `==…==` in a text without blocks of code, preserving inline code spans,
 /// link targets, ordinary `==` comparisons, and standard Markdown verbatim.
 fn strip_flux_inline(line: &str) -> String {
     let chars: Vec<char> = line.chars().collect();
@@ -177,22 +221,10 @@ pub fn plain_inline(text: &str) -> String {
         .collect()
 }
 
-/// Stands in for `_` while a title is parsed: a character no title holds.
-const KEPT_UNDERSCORE: &str = "\u{E000}";
-
-/// A chat's title without markup: as [`plain_inline`], but the names and numbers in it are the
-/// user's own words and stay (`Fix __init__.py`, `3. Report`).
+/// A chat's title without Flux's colors and highlight. The rest is the user's own words and stays
+/// as it is: `src/*.rs`, `__init__.py`, `3. Report`.
 pub fn plain_title(title: &str) -> String {
-    let trimmed = title.trim();
-    let numbered = list_marker(trimmed).filter(|(marker, _)| marker != "•");
-    let (number, body) = match numbered {
-        Some((_, rest)) if task_marker(rest).is_none() => {
-            (&trimmed[..trimmed.len() - rest.len()], rest)
-        }
-        _ => ("", trimmed),
-    };
-    let plain = plain_inline(&body.replace('_', KEPT_UNDERSCORE));
-    format!("{number}{}", plain.replace(KEPT_UNDERSCORE, "_"))
+    strip_flux_inline(title.trim())
 }
 
 /// First non-empty plain-text line of a Markdown message (for OS notifications and short previews).
@@ -261,18 +293,44 @@ mod tests {
     }
 
     #[test]
-    fn a_title_keeps_the_names_and_numbers_of_its_author() {
+    fn a_title_keeps_the_words_of_its_author() {
         for kept in [
             "Fix __init__.py",
             "3. Report",
-            "_private and a == b",
             "2) snake_case",
+            "src/*.rs, tests/*.rs",
+            "C:\\.config and a == b",
+            "> 5 errors, # 7",
         ] {
             assert_eq!(plain_title(kept), kept);
         }
         assert_eq!(plain_title("3. :green[Report] ==now=="), "3. Report now");
-        assert_eq!(plain_title("## **Release** `__main__`"), "Release __main__");
-        assert_eq!(plain_title("- [x] :blue[Done]"), "Done");
+    }
+
+    #[test]
+    fn markup_over_several_lines_is_removed() {
+        assert_eq!(
+            strip_flux_markup(":green[готово\nвсё] и ==важное\n  слово==\n\nконец"),
+            "готово\nвсё и важное\n  слово\n\nконец"
+        );
+        assert_eq!(strip_flux_markup("- ==a\n  b==\n- c"), "- a\n  b\n- c");
+        assert_eq!(strip_flux_markup("> :red[a\n> b]\nc"), "> a\n> b\nc");
+        // Not over the end of a paragraph, an item or a heading.
+        for kept in ["==a\n\nb==", "- ==a\n- b==", "# ==a\nb==", "`==a\nb==`"] {
+            assert_eq!(strip_flux_markup(kept), kept);
+        }
+    }
+
+    #[test]
+    fn code_in_a_quote_stays() {
+        let quote = "> ```\n> let s = \"==a==\";\n> ```";
+        assert_eq!(strip_flux_markup(quote), quote);
+        assert_eq!(
+            strip_flux_markup("> [!tip] ==T==\n> > :red[x]\n> ```\n> ==y==\n> ```\n> ==z=="),
+            "> **T**\n> > x\n> ```\n> ==y==\n> ```\n> z"
+        );
+        let deep = format!("{} ==x==", ">".repeat(5_000));
+        assert!(strip_flux_markup(&deep).ends_with(" x"));
     }
 
     #[test]

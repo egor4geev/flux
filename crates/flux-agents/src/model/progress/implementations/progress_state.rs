@@ -1,6 +1,8 @@
 use std::time::Instant;
 
-use crate::model::progress::{ProgressOverride, ProgressQuestion, ProgressState, StepState};
+use crate::model::progress::{
+    ProgressOverride, ProgressQuestion, ProgressState, ProgressStep, StepState,
+};
 
 impl ProgressState {
     /// Applies a progress update from an MCP tool or board. When `fresh` is true, replaces previous
@@ -36,7 +38,7 @@ impl ProgressState {
             }
             current.updated_at = Some(now);
         }
-        self.dismissed_turn = None;
+        self.dismissed = None;
         self.last_change = Some(now);
     }
 
@@ -76,7 +78,7 @@ impl ProgressState {
                     .get_or_insert_with(ProgressOverride::default);
                 data.question = Some(question);
                 data.updated_at = Some(now);
-                self.dismissed_turn = None;
+                self.dismissed = None;
                 self.last_change = Some(now);
             }
             None => {
@@ -109,13 +111,17 @@ impl ProgressState {
     }
 
     /// The strip shows the session's question `id` now; the drawer opened for one that was answered
-    /// (here, with a key or elsewhere) closes.
-    pub fn follow_question(&mut self, id: Option<&str>) {
+    /// (here, with a key or elsewhere) closes. A new one that has no room on the strip's line
+    /// (`!fits`) opens it: the whole question and its answers are seen at once.
+    pub fn follow_question(&mut self, id: Option<&str>, fits: bool) {
         if self.shown_question.as_deref() == id {
             return;
         }
         if self.shown_question.is_some() {
             self.expanded = false;
+        }
+        if id.is_some() && !fits {
+            self.expanded = true;
         }
         self.shown_question = id.map(str::to_string);
     }
@@ -133,11 +139,11 @@ impl ProgressState {
         self.expanded
     }
 
-    /// Dismisses a completed strip for the current turn (clears any override as well).
-    pub fn dismiss(&mut self, turn_count: usize) {
+    /// Puts away the finished `steps` (and any override).
+    pub fn dismiss(&mut self, steps: Vec<ProgressStep>) {
         self.override_data = None;
         self.expanded = false;
-        self.dismissed_turn = Some(turn_count);
+        self.dismissed = Some(steps);
     }
 }
 
@@ -150,16 +156,22 @@ mod tests {
         let mut state = ProgressState::default();
         // Opened for the steps: a question arriving leaves it.
         state.set_expanded(true);
-        state.follow_question(Some("q1"));
+        state.follow_question(Some("q1"), true);
         assert!(state.is_expanded());
-        state.follow_question(Some("q1"));
+        state.follow_question(Some("q1"), true);
         assert!(state.is_expanded());
-        state.follow_question(None);
+        state.follow_question(None, true);
         assert!(!state.is_expanded());
         // The next question of the agent starts folded too.
-        state.follow_question(Some("q2"));
+        state.follow_question(Some("q2"), true);
         state.set_expanded(true);
-        state.follow_question(Some("q3"));
+        state.follow_question(Some("q3"), true);
+        assert!(!state.is_expanded());
+        // One without room opens it, once: folded by the user, it stays so.
+        state.follow_question(Some("q4"), false);
+        assert!(state.is_expanded());
+        state.set_expanded(false);
+        state.follow_question(Some("q4"), false);
         assert!(!state.is_expanded());
     }
 }

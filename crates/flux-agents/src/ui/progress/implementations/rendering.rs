@@ -7,7 +7,7 @@ use std::time::Duration;
 use gpui::prelude::*;
 use gpui::{
     Animation, AnimationExt, AnyElement, ClickEvent, Context, FontWeight, Hsla, SharedString,
-    Window, canvas, div, px,
+    TextRun, Window, canvas, div, font, px,
 };
 
 use crate::chat::AgentChat;
@@ -18,7 +18,7 @@ use crate::model::progress::{
 };
 use crate::ui::cards::{SelectNext, SelectPrevious, ringed, strip_highlight, strip_keys};
 use crate::ui::progress::{
-    dismiss_strip, render_drawer, run_action, set_drawer_open, toggle_drawer,
+    ProgressBarState, dismiss_strip, render_drawer, run_action, set_drawer_open, toggle_drawer,
 };
 use flux_base::components as ui;
 use flux_base::i18n::tr;
@@ -27,6 +27,7 @@ use flux_base::motion::{self, Appear, TransitionExt};
 use flux_base::theme::{self, Theme, UiColors};
 
 const ROW_HEIGHT: f32 = 34.;
+const TEXT_SIZE: f32 = 12.5;
 const FULL_ROW_HEIGHT: f32 = 42.;
 
 /// Renders the progress strip for `snapshot`, or `None` when the strip is empty/hidden.
@@ -91,6 +92,44 @@ pub fn render(
     Some(Appear::slide(0., 6.).apply("claude-progress-appear", docked))
 }
 
+/// Whether the strip's question and its answers fit in its line. One that doesn't is read and
+/// answered in the drawer.
+pub fn question_fits(
+    state: &ProgressBarState,
+    snapshot: &ProgressSnapshot,
+    window: &Window,
+) -> bool {
+    let Some(question) = &snapshot.question else {
+        return true;
+    };
+    let measure = |text: &str, weight: FontWeight| {
+        let line = text.replace('\n', " ");
+        let mut font = font(theme::ui_font());
+        font.weight = weight;
+        let run = TextRun {
+            len: line.len(),
+            font,
+            color: gpui::black(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let text_system = window.text_system();
+        f32::from(
+            text_system
+                .shape_line(line.into(), px(TEXT_SIZE), &[run], None)
+                .width,
+        )
+    };
+    let answers: Vec<f32> = question
+        .options
+        .iter()
+        .map(|option| measure(&option.label, FontWeight::MEDIUM))
+        .collect();
+    let text = measure(&question.text, FontWeight::NORMAL);
+    StripLayout::question_fits(state.width.get(), snapshot.steps.len(), text, &answers)
+}
+
 /// The strip with the keys of its question. The arrows unfold it first: the answers it has no room
 /// for and the user's own one are in the drawer.
 fn question_keys(
@@ -120,14 +159,9 @@ fn render_header_row(
     cx: &mut Context<AgentChat>,
 ) -> AnyElement {
     let main = render_main_section(snapshot, layout, tint, ui, cx);
-    let acts = render_actions(
-        snapshot,
-        layout,
-        expanded,
-        question_highlight(chat, snapshot, window),
-        ui,
-        cx,
-    );
+    let folded = !question_fits(&chat.progress, snapshot, window);
+    let highlight = question_highlight(chat, snapshot, window);
+    let acts = render_actions(snapshot, folded, expanded, highlight, ui, cx);
     let tail = render_tail_button(chat, snapshot, expanded, ui, window, cx);
     div()
         .w_full()
@@ -142,7 +176,7 @@ fn render_header_row(
         .flex()
         .items_center()
         .gap(px(4.))
-        .text_size(px(12.5))
+        .text_size(px(TEXT_SIZE))
         .child(main)
         .children(acts)
         .children(tail)
@@ -340,15 +374,16 @@ pub(in crate::ui::progress) fn question_highlight(
 
 fn render_actions(
     snapshot: &ProgressSnapshot,
-    layout: StripLayout,
+    folded: bool,
     expanded: bool,
     highlight: Option<usize>,
     ui: UiColors,
     cx: &mut Context<AgentChat>,
 ) -> Option<AnyElement> {
     let asking = snapshot.question.is_some();
-    let narrow_ask = asking && layout != StripLayout::Wide;
-    let hide_inline_options = asking && (expanded || narrow_ask);
+    // The answers have no room here: «Reply» opens the drawer with them.
+    let folded = asking && folded;
+    let hide_inline_options = asking && (expanded || folded);
     let step_count = snapshot.steps.len();
     let mut buttons: Vec<AnyElement> = Vec::new();
     for (index, action) in snapshot.actions.iter().enumerate() {
@@ -359,7 +394,7 @@ fn render_actions(
         let on_keys = highlight == Some(index) && action.wide_only && !action.primary;
         buttons.push(ringed(button, on_keys, ui).into_any_element());
     }
-    if narrow_ask && !expanded {
+    if folded && !expanded {
         let reply = ProgressAction {
             label: tr("Reply").to_string(),
             primary: snapshot.loud_primary,
@@ -410,7 +445,7 @@ fn render_action_button(
         .items_center()
         .gap(px(6.))
         .rounded(px(7.))
-        .text_size(px(12.5))
+        .text_size(px(TEXT_SIZE))
         .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
         .active(motion::press)
@@ -467,12 +502,15 @@ fn render_tail_button(
     cx: &mut Context<AgentChat>,
 ) -> Option<AnyElement> {
     if snapshot.can_dismiss {
+        let steps = snapshot.steps.clone();
         return Some(
             ui::icon_button("claude-progress-close", IconName::Close, ui)
                 .size(px(25.))
                 .flex_none()
                 .tooltip(ui::tooltip(tr("Dismiss"), None))
-                .on_click(cx.listener(|chat, _: &ClickEvent, _, cx| dismiss_strip(chat, cx)))
+                .on_click(cx.listener(move |chat, _: &ClickEvent, _, cx| {
+                    dismiss_strip(chat, steps.clone(), cx)
+                }))
                 .into_any_element(),
         );
     }

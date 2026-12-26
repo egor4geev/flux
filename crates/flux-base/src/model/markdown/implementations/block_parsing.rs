@@ -64,11 +64,15 @@ pub(in crate::model::markdown) fn parse_at_depth(markdown: &str, depth: usize) -
         } else if let Some((marker, rest)) = list_marker(trimmed) {
             parser.close();
             let (marker, checked, rest) = match task_marker(rest) {
-                Some((done, body)) => (
-                    if done { "- [x]" } else { "- [ ]" }.to_string(),
-                    Some(done),
-                    body,
-                ),
+                Some((done, body)) => {
+                    let lead = if marker == "•" {
+                        "-"
+                    } else {
+                        marker.as_str()
+                    };
+                    let sign = if done { "x" } else { " " };
+                    (format!("{lead} [{sign}]"), Some(done), body)
+                }
                 None => (marker, None, rest),
             };
             parser.open = Open::Item {
@@ -832,6 +836,17 @@ mod tests {
         );
         assert!(
             matches!(&blocks[5], Block::Item { checked: None, spans, .. } if text(spans) == "[x]glued")
+        );
+    }
+
+    #[test]
+    fn a_numbered_task_keeps_its_number() {
+        let blocks = parse("1. [x] done\n2. [ ] left");
+        assert!(
+            matches!(&blocks[0], Block::Item { checked: Some(true), marker, .. } if marker == "1. [x]")
+        );
+        assert!(
+            matches!(&blocks[1], Block::Item { checked: Some(false), marker, .. } if marker == "2. [ ]")
         );
     }
 

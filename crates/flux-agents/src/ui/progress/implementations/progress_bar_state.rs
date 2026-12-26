@@ -5,7 +5,7 @@ use std::time::Instant;
 use flux_board::Deck;
 
 use crate::model::progress::{
-    BoardHint, ProgressOverride, ProgressQuestion, ProgressState, StepState,
+    BoardHint, ProgressOverride, ProgressQuestion, ProgressState, StepState, StripLayout,
 };
 use crate::ui::progress::{
     ActionCallback, AnswerCallback, BoardCallback, ProgressBarState, StepCallback,
@@ -54,6 +54,21 @@ impl ProgressBarState {
     /// Clears explicit progress overrides and collapses the drawer.
     pub fn clear_progress(&mut self) {
         self.model.clear_override();
+    }
+
+    pub(crate) fn is_narrow(&self) -> bool {
+        StripLayout::for_width(self.width.get()) != StripLayout::Wide
+    }
+
+    /// The strip shows the session's question `id` now ([`ProgressState::follow_question`]); the
+    /// drawer moves as under a click.
+    pub(crate) fn follow_question(&mut self, id: Option<&str>, fits: bool) {
+        let was = self.model.is_expanded();
+        self.model.follow_question(id, fits);
+        let open = self.model.is_expanded();
+        if open != was {
+            self.disclosure.toggled((), open);
+        }
     }
 
     /// Updates board visibility/news state directly from a [`Deck`].

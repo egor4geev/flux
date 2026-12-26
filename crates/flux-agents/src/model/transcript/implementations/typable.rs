@@ -373,7 +373,10 @@ fn step_double_delim(
         opened.truncate(open);
         return Some(index + 2);
     }
-    if after.is_none_or(|c| c.is_whitespace() || c == char) || long {
+    // A comparison (`x==0`, `a !== b`) is no highlight, as the parser sees it.
+    let compared =
+        char == '=' && before.is_some_and(|c| c.is_alphanumeric() || matches!(c, '!' | '<' | '>'));
+    if after.is_none_or(|c| c.is_whitespace() || c == char) || compared || long {
         return Some(index + 2);
     }
     if open.is_some() {
@@ -523,6 +526,7 @@ mod tests {
         assert_eq!(typable("a **b `c d"), "a **b `c`**");
         assert_eq!(typable("a ~~old wo"), "a ~~old~~");
         assert_eq!(typable("a ==key wo"), "a ==key==");
+        assert_eq!(typable("if x==0 the"), "if x==0");
         assert_eq!(typable("a :green[all go"), "a :green[all]");
         assert_eq!(
             typable("a :orange[very **imp te"),

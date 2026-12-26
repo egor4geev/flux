@@ -30,7 +30,7 @@ pub use enums::progress_action_kind::ProgressActionKind;
 pub use enums::step_state::StepState;
 pub use enums::strip_kind::StripKind;
 pub use enums::strip_layout::StripLayout;
-pub use implementations::derive::{count_turns, derive_snapshot};
+pub use implementations::derive::derive_snapshot;
 pub use structs::board_hint::BoardHint;
 pub use structs::progress_action::ProgressAction;
 pub use structs::progress_option::ProgressOption;

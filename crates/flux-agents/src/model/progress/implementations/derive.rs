@@ -3,8 +3,8 @@
 
 use std::time::{Duration, Instant};
 
+use flux_agent::Session;
 use flux_agent::session::{Pending, PendingKind, Question, TaskItem, TaskStatus};
-use flux_agent::{EntryKind, Session};
 use flux_board::Placement;
 
 use crate::model::cards::recommended_options;
@@ -31,9 +31,10 @@ pub fn derive_snapshot(
     card_step: &impl Fn(&str) -> usize,
     now: Instant,
 ) -> ProgressSnapshot {
-    let turns = count_turns(model);
     let override_data = state.override_data.as_ref();
     let steps = resolve_steps(model, override_data);
+    let dismissed = state.dismissed.as_ref() == Some(&steps);
+    let steps = if dismissed { Vec::new() } else { steps };
     let (question, strip_owns_pending_id, card_above_primary) =
         resolve_question(model, state, card_step);
     let glance = glance(model);
@@ -41,7 +42,6 @@ pub fn derive_snapshot(
     let show_board_button = board.wants_attention();
     let loud_primary = !board.is_open() && !card_above_primary;
 
-    let dismissed = state.dismissed_turn == Some(turns);
     let (visible, kind, title, text, side) = resolve_summary(
         model,
         agent_name,
@@ -50,7 +50,6 @@ pub fn derive_snapshot(
         &steps,
         question.as_ref(),
         board,
-        dismissed,
         now,
     );
 
@@ -85,14 +84,6 @@ pub fn derive_snapshot(
         show_board_button,
         strip_owns_pending_id,
     }
-}
-
-pub fn count_turns(model: &Session) -> usize {
-    model
-        .entries
-        .iter()
-        .filter(|entry| matches!(entry.kind, EntryKind::TurnEnd(_)))
-        .count()
 }
 
 fn resolve_steps(
@@ -208,7 +199,6 @@ fn resolve_summary(
     steps: &[ProgressStep],
     question: Option<&ProgressQuestion>,
     board: BoardHint,
-    dismissed: bool,
     now: Instant,
 ) -> (bool, StripKind, Option<String>, String, Option<String>) {
     if let Some(question) = question {
@@ -274,16 +264,15 @@ fn resolve_summary(
             tr("Stopped with an error").to_string(),
             step_counter(steps),
         ),
-        GlanceState::Idle | GlanceState::Stopped => resolve_idle_summary(steps, board, dismissed),
+        GlanceState::Idle | GlanceState::Stopped => resolve_idle_summary(steps, board),
     }
 }
 
 fn resolve_idle_summary(
     steps: &[ProgressStep],
     board: BoardHint,
-    dismissed: bool,
 ) -> (bool, StripKind, Option<String>, String, Option<String>) {
-    if !steps.is_empty() && !dismissed {
+    if !steps.is_empty() {
         let all_done = steps.iter().all(|s| s.state == StepState::Done);
         if all_done {
             return (
@@ -419,7 +408,7 @@ fn build_actions(
 mod tests {
     use super::*;
     use flux_agent::session::{Pending, PendingKind, Question, QuestionOption, TurnSummary};
-    use flux_agent::{Activity, AgentId, Entry, Status};
+    use flux_agent::{Activity, AgentId, Entry, EntryKind, Status};
     use flux_board::{Deck, Document};
     use serde_json::Value;
     use std::path::PathBuf;
@@ -536,7 +525,7 @@ mod tests {
     }
 
     #[test]
-    fn completed_tasks_show_done_and_can_be_dismissed_until_next_turn() {
+    fn completed_tasks_show_done_and_can_be_dismissed_until_they_change() {
         let mut model = session();
         model.tasks = vec![
             task("1", "Step 1", TaskStatus::Completed, None),
@@ -555,7 +544,7 @@ mod tests {
         assert_eq!(snap.kind, StripKind::Done);
         assert!(snap.can_dismiss);
 
-        state.dismiss(count_turns(&model));
+        state.dismiss(snap.steps.clone());
         let hidden = derive_snapshot(
             &model,
             "Claude",
@@ -566,18 +555,25 @@ mod tests {
         );
         assert!(!hidden.visible);
 
-        // Next turn brings it back.
-        model.entries.push(Entry {
-            id: 1,
-            kind: EntryKind::TurnEnd(TurnSummary {
-                duration: Duration::from_secs(1),
-                cost_usd: 0.,
-                is_error: false,
-                reason: None,
-                errors: Vec::new(),
-                new_lsp_errors: None,
-            }),
-        });
+        // Another turn doesn't bring it back, not even while the agent works.
+        model.status = Status::Working {
+            activity: Activity::Thinking { tokens: 0 },
+            since: Instant::now(),
+        };
+        let working = derive_snapshot(
+            &model,
+            "Claude",
+            &state,
+            BoardHint::none(),
+            &|_| 0,
+            Instant::now(),
+        );
+        assert!(working.visible && working.steps.is_empty());
+
+        // A new step does.
+        model
+            .tasks
+            .push(task("3", "Step 3", TaskStatus::InProgress, None));
         let back = derive_snapshot(
             &model,
             "Claude",
@@ -586,7 +582,7 @@ mod tests {
             &|_| 0,
             Instant::now(),
         );
-        assert!(back.visible);
+        assert_eq!(back.steps.len(), 3);
     }
 
     #[test]
