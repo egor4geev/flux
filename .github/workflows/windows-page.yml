@@ -87,7 +87,7 @@ jobs:
             foreach ($ms in 1400,4800,7100,10800,13900,16500,19300,21600,24000) {
               Start-Sleep -Milliseconds ([math]::Max(1, [int]($ms - $time.ElapsedMilliseconds)))
               if ($proc.HasExited) { Get-Content results/errors.txt; Get-WinEvent -FilterHashtable @{LogName='System'; Id=26} -ErrorAction SilentlyContinue | Where-Object Message -Match 'page-probe' | Select-Object -First 2 -ExpandProperty Message; throw "Probe exited $($proc.ExitCode)" }
-              if ($ms -eq 19300) { Send-TestClick 200 200 "z" }
+              if ($ms -eq 19300) { Send-TestClick 200 175 "z" }
               if ($ms -eq 21600) { Send-TestClick 200 106 "k" }
               $bmp = [Drawing.Bitmap]::new(960,710)
               $g = [Drawing.Graphics]::FromImage($bmp)
