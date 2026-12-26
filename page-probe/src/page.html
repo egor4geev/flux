@@ -5,5 +5,5 @@ addEventListener('flux:data',e=>{document.querySelector('#count').textContent='D
 fetch('TEST/fetch').catch(()=>{});
 parent.postMessage({flux:'answer',id:'untrusted',choice:0},'*');
 parent.postMessage({flux:'error',message:'RTC '+typeof RTCPeerConnection+' clipboard '+typeof navigator.clipboard+' open '+typeof open},'*');
-setTimeout(()=>{location.href="TEST/navigation"},1100);
+if(window.name!=="tried"){window.name="tried";setTimeout(()=>{location.href="TEST/navigation"},2300);}
 </script>

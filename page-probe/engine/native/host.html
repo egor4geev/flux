@@ -14,6 +14,7 @@
     else window.chrome.webview.postMessage(text);
   };
   let loaded=false;
+  let restored=false;
   const state=new Map();
   const post=cmd=>view.contentWindow.postMessage(cmd,'*');
   window.fluxDeliver=cmd=>{
@@ -34,7 +35,18 @@
     // The untrusted frame cannot send answers, navigate, or call host tools.
   });
   view.addEventListener('load',()=>{
-    if(!view.hasAttribute('srcdoc') || loaded) return;
+    if(!view.hasAttribute('srcdoc')) return;
+    if(loaded){
+      // A refused child navigation can replace the subframe with an empty error document.
+      // Restore once, keeping the last data. Never loop on a page which keeps redirecting.
+      notify({flux:'error',message:'Navigation blocked'});
+      if(!restored){
+        restored=true;
+        loaded=false;
+        view.srcdoc=view.srcdoc;
+      }
+      return;
+    }
     loaded=true;
     state.forEach(post);
     let shown=false;

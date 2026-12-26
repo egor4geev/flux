@@ -96,7 +96,7 @@ fn main() {
                                         other => println!("{other:?}"),
                                     }
                                 }
-                                if i == 33 {
+                                if v.ready && (i == 33 || i == 54 || i == 72 || i == 81) {
                                     v.page.snapshot();
                                 }
                                 if i == 42 {
