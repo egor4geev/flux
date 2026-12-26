@@ -56,12 +56,24 @@ jobs:
           Add-Type -AssemblyName System.Windows.Forms
           mkdir results
           $env:RUST_BACKTRACE = "1"
+          $dump = Get-ChildItem 'C:\Program Files\Microsoft Visual Studio\*\*\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
+          & $dump.FullName /imports page-probe/target/debug/page-probe.exe > results/imports.txt
+          @'
+          import ctypes, re
+          for line in open("results/imports.txt", encoding="utf-8"):
+              line = line.strip()
+              if re.fullmatch(r"[a-zA-Z0-9._-]+\.dll",line,re.I):
+                  print(line)
+                  lib = ctypes.WinDLL(line,winmode=0x800)
+              elif (m := re.fullmatch(r"[0-9A-Fa-f]+\s+([A-Za-z0-9_]+)",line)) and not hasattr(lib,m[1]):
+                  print("Missing import",lib._name,m[1])
+          '@ | python
           $proc = Start-Process page-probe/target/debug/page-probe.exe -PassThru -RedirectStandardOutput results/out.txt -RedirectStandardError results/errors.txt
           $time = [Diagnostics.Stopwatch]::StartNew()
           try {
             foreach ($ms in 1400,5800,8200,11300,13700,16500) {
               Start-Sleep -Milliseconds ([math]::Max(1, [int]($ms - $time.ElapsedMilliseconds)))
-              if ($proc.HasExited) { Get-Content results/errors.txt; throw "Probe exited $($proc.ExitCode)" }
+              if ($proc.HasExited) { Get-Content results/errors.txt; Get-WinEvent -FilterHashtable @{LogName='System'; Id=26} -ErrorAction SilentlyContinue | Where-Object Message -Match 'page-probe' | Select-Object -First 2 -ExpandProperty Message; throw "Probe exited $($proc.ExitCode)" }
               $bmp = [Drawing.Bitmap]::new(960,710)
               $g = [Drawing.Graphics]::FromImage($bmp)
               $g.CopyFromScreen([Drawing.Point]::Empty,[Drawing.Point]::Empty,$bmp.Size)
