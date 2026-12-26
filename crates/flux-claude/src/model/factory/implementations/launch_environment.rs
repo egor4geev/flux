@@ -29,21 +29,53 @@ pub(in crate::model::factory) fn proxy_env(proxy: &ProxyConfig) -> Vec<(String, 
     }
 }
 
-/// Writes a session's system prompt addition to a file the CLI reads
-/// (`--append-system-prompt-file`: a long text doesn't fit a Windows command line), one per
-/// session id, rewritten at each start.
+/// Keep the file alive until the process exits, including resumes and failed initializations.
+/// An explicitly supplied CLI addition belongs to the user and takes precedence.
 pub(in crate::model::factory) fn system_prompt_file(
-    session_id: Option<&str>,
-    text: &str,
-) -> std::io::Result<std::path::PathBuf> {
-    let dir = std::env::temp_dir().join("flux-system-prompts");
-    std::fs::create_dir_all(&dir)?;
-    let name: String = session_id
-        .unwrap_or("session")
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
-        .collect();
-    let path = dir.join(format!("{name}.md"));
-    std::fs::write(&path, text)?;
-    Ok(path)
+    text: Option<&str>,
+    extra: &[String],
+) -> std::io::Result<Option<tempfile::TempPath>> {
+    let Some(text) = text.filter(|s| !s.trim().is_empty()) else {
+        return Ok(None);
+    };
+    if extra.iter().any(|arg| {
+        matches!(
+            arg.split('=').next(),
+            Some("--append-system-prompt" | "--append-system-prompt-file")
+        )
+    }) {
+        return Ok(None);
+    }
+    use std::io::Write;
+    let mut file = tempfile::Builder::new()
+        .prefix("flux-instructions-")
+        .suffix(".md")
+        .tempfile()?;
+    file.write_all(text.as_bytes())?;
+    Ok(Some(file.into_temp_path()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn prompt_is_private_to_one_launch_and_explicit_additions_win() {
+        let first = system_prompt_file(Some("one"), &[]).unwrap().unwrap();
+        let other = system_prompt_file(Some("two"), &[]).unwrap().unwrap();
+        let path = first.to_path_buf();
+        assert_ne!(other.to_path_buf(), path);
+        drop(first);
+        assert!(!path.exists());
+        assert_eq!(std::fs::read_to_string(other).unwrap(), "two");
+        for arg in [
+            "--append-system-prompt",
+            "--append-system-prompt-file=rules.md",
+        ] {
+            assert!(
+                system_prompt_file(Some("one"), &[arg.into()])
+                    .unwrap()
+                    .is_none()
+            );
+        }
+    }
 }

@@ -14,6 +14,4 @@ base64 = "0.22"
 # flux-lsp, ADR-019).
 futures = "0.3.34"
 serde_json = "1"
-
-[dev-dependencies]
 tempfile = "3"

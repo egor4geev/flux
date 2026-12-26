@@ -106,7 +106,7 @@ fn switches(agents: &AgentsSettings, store: &Entity<AgentStore>) -> Vec<Param> {
         switch(
             "flux_instructions",
             tr("Explain Flux features to agents"),
-            tr("In new chats, tell agents how to format replies and delegate tasks"),
+            tr("Tell agents how to format replies and delegate tasks"),
             "mcp",
             (agents.flux_instructions, was.flux_instructions),
             |agents, on| agents.flux_instructions = on,

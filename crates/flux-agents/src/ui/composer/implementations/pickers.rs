@@ -477,6 +477,7 @@ impl Composer {
     pub(in crate::ui::composer) fn render_menus(
         &mut self,
         window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> Vec<gpui::AnyElement> {
         use crate::ui::composer::place_menu;
         let menu = self.menu.as_ref().map(|open| {
@@ -488,7 +489,16 @@ impl Composer {
             );
             place_menu(corner, view)
         });
-        self.menu_leaving.take_if(|leaving| leaving.done());
+        if self
+            .menu_leaving
+            .take_if(|leaving| leaving.done())
+            .is_some()
+        {
+            let this = cx.weak_entity();
+            cx.defer(move |cx| {
+                this.update(cx, |_, cx| cx.notify()).ok();
+            });
+        }
         let leaving = self.menu_leaving.as_ref().map(|leaving| {
             let (menu, corner) = leaving.value.clone();
             let view = gpui::div().child(menu);

@@ -19,17 +19,50 @@ impl MailboxBook {
         parent: &str,
         child: &str,
         model: &Session,
-        offset: usize,
-        limit: usize,
+        page: &[serde_json::Value],
     ) -> bool {
         let mut changed = false;
-        for (index, (role, text, _)) in messages(&model.entries)
+        let Some(offset) = page.first().and_then(|v| v["index"].as_u64()) else {
+            return false;
+        };
+        for ((index, (role, raw, _)), item) in messages(&model.entries)
             .enumerate()
-            .skip(offset)
-            .take(limit)
+            .skip(offset as usize)
+            .zip(page)
         {
-            let text = text.trim();
-            if role != "assistant" || text.is_empty() {
+            if role != "assistant" {
+                continue;
+            }
+            let start = item["char_offset"].as_u64().unwrap_or_default() as usize;
+            let begin = raw.char_indices().nth(start).map_or(raw.len(), |(i, _)| i);
+            let Some(slice) = item["text"].as_str() else {
+                continue;
+            };
+            if !raw[begin..].starts_with(slice) {
+                continue;
+            }
+            let text = raw[..begin + slice.len()].trim();
+            if text.is_empty() {
+                continue;
+            }
+            let prior = self.receipts.get(child).and_then(|r| r.get(&index));
+            let prefix = raw[..begin].trim();
+            // A jump forward never acknowledges a gap. Rereading an earlier page must not
+            // shorten an existing receipt unless the child actually rewrote its answer.
+            if let Some((count, hash)) = prior {
+                let whole = raw.trim();
+                let end = whole
+                    .char_indices()
+                    .nth(*count)
+                    .map_or(whole.len(), |(i, _)| i);
+                if fingerprint(&whole[..end]) == *hash {
+                    if text.len() <= end || prefix.len() > end {
+                        continue;
+                    }
+                } else if !prefix.is_empty() {
+                    continue;
+                }
+            } else if !prefix.is_empty() {
                 continue;
             }
             let receipt = (text.chars().count(), fingerprint(text));
@@ -37,11 +70,19 @@ impl MailboxBook {
             changed |= read.insert(index, receipt) != Some(receipt);
             if let Some(state) = self.entries.get_mut(parent) {
                 let before = state.len();
-                state.queue.retain(|letter| {
+                state.queue.retain_mut(|letter| {
                     if letter.from_session_id != child || letter.answer != Some(index) {
                         return true;
                     }
-                    !text.ends_with(&letter.body)
+                    let whole = raw.trim();
+                    if !whole.ends_with(&letter.body) {
+                        return true;
+                    }
+                    let delivered = whole.len() - letter.body.len();
+                    if text.len() > delivered {
+                        letter.body.drain(..text.len() - delivered);
+                    }
+                    !letter.body.is_empty()
                 });
                 changed |= before != state.len();
             }
@@ -115,7 +156,8 @@ mod tests {
             parent: None,
         });
         let mut book = MailboxBook::new();
-        assert!(book.record_page("parent", "draft", &session, 0, 1));
+        let (page, _) = crate::tools::messages(&session, 0, 1, 0).unwrap();
+        assert!(book.record_page("parent", "draft", &session, &page));
         book.bind_draft("draft", "child");
         let saved = serde_json::to_string(&book.receipts).unwrap();
         assert!(!saved.contains("repo"));
@@ -129,6 +171,36 @@ mod tests {
         let mut revision = report(0, "Revised");
         assert!(loaded.keep_unread(&mut revision));
         assert_eq!(revision.body, "Revised");
+    }
+
+    #[test]
+    fn paged_reports_only_acknowledge_the_contiguous_prefix() {
+        let mut session = Session::new(AgentId::from("gemini"), "/repo".into());
+        let body = "🌲Ж\n\"".repeat(2400);
+        session.apply_event(AgentEvent::TextCommit {
+            text: body.clone(),
+            parent: None,
+        });
+        let mut book = MailboxBook::new();
+        let mut seen = String::new();
+        let mut start = 0;
+        let (skipped, _) = crate::tools::messages(&session, 0, 1, 400).unwrap();
+        assert!(!book.record_page("parent", "child", &session, &skipped));
+        book.enqueue("parent", report(0, &body), TargetAvailability::Busy);
+        loop {
+            let (page, next) = crate::tools::messages(&session, 0, 1, start).unwrap();
+            assert!(serde_json::to_string(&page).unwrap().len() < 6144);
+            seen.push_str(page[0]["text"].as_str().unwrap());
+            book.record_page("parent", "child", &session, &page);
+            let mut letter = report(0, &body);
+            assert_eq!(book.keep_unread(&mut letter), next.is_some());
+            assert_eq!(letter.body, body[seen.len()..]);
+            let Some(cursor) = next else { break };
+            start = cursor["char_offset"].as_u64().unwrap() as usize;
+            assert_eq!(book.queue_len("parent"), 1);
+        }
+        assert_eq!(body, seen);
+        assert_eq!(book.queue_len("parent"), 0);
     }
 
     #[test]

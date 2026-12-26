@@ -314,8 +314,8 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Рассказывать агентам о возможностях Flux",
     ),
     (
-        "In new chats, tell agents how to format replies and delegate tasks",
-        "В новых чатах объяснять агентам, как оформлять ответы и поручать задачи помощникам",
+        "Tell agents how to format replies and delegate tasks",
+        "Объяснять агентам, как оформлять ответы и поручать задачи помощникам",
     ),
     (
         "Give agents LSP diagnostics, navigation, open files, and plugin tools",

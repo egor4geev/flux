@@ -1,0 +1,205 @@
+#import <AppKit/AppKit.h>
+#import <WebKit/WebKit.h>
+#import <QuartzCore/QuartzCore.h>
+// GPUIView registers this method at class creation. A view without it is unsupported.
+@interface NSView (FluxNativeSurface)
+- (void)fluxSetNativeRect:(NSRect)rect;
+@end
+
+// Only the trusted main frame talks to Rust. All access, including release, is on the main queue.
+extern void flux_web_receive(void *, uint32_t, const void *, size_t);
+static NSString *utf8(const void *p, size_t n) {
+    return [[NSString alloc] initWithBytes:p length:n encoding:NSUTF8StringEncoding];
+}
+
+@interface FluxBoardWebView : WKWebView
+@end
+@implementation FluxBoardWebView
+- (void)draggingEnded:(id<NSDraggingInfo>)sender {}
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender { return NSDragOperationNone; }
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender { return NSDragOperationNone; }
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender { return NO; }
+- (void)rightMouseDown:(NSEvent *)event {}
+@end
+
+@interface FluxBoardPage : NSObject<WKNavigationDelegate,WKScriptMessageHandler, WKUIDelegate>
+@property(nonatomic,weak) NSView *metal;
+@property(nonatomic,strong) id keys;
+@property(nonatomic,strong) FluxBoardWebView *web;
+@property(nonatomic,assign) void *context;
+@property(nonatomic,assign) BOOL interactive, started, loading, initialized, capturing;
+@property(nonatomic,strong) NSMutableArray<NSString *> *pending;
+@end
+
+// Intercept only events in this page, before AppKit dispatches key equivalents to WebKit.
+// Physical keys work even while typing with a non-Latin layout.
+static id monitorKeys(FluxBoardPage *page) {
+    __weak FluxBoardPage *weak=page;
+    return [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *e) {
+        FluxBoardPage *owner=weak;
+        if(!owner.interactive || !e.window || owner.web.window!=e.window) return e;
+        NSResponder *target=e.window.firstResponder;
+        if(![target isKindOfClass:NSView.class] || ![(NSView *)target isDescendantOf:owner.web]) return e;
+        BOOL command=(e.modifierFlags & NSEventModifierFlagCommand)!=0;
+        if(command && (e.keyCode==8 || e.keyCode==9 || e.keyCode==7)) return nil;
+        BOOL board=(e.modifierFlags & NSEventModifierFlagOption) && e.keyCode==2;
+        if(!command && !board && e.keyCode!=53) return e;
+        NSView *metal=owner.metal;
+        [e.window makeFirstResponder:metal];
+        [metal keyDown:e];
+        return nil;
+    }];
+}
+
+@implementation FluxBoardPage
+- (void)send:(NSString *)message {
+    if (!self.context || !message) return;
+    if (!self.initialized) {
+        if (self.pending.count<32) [self.pending addObject:message];
+        return;
+    }
+    // Neither untrusted markup nor data is ever interpolated into JavaScript.
+    [self.web callAsyncJavaScript:@"window.fluxDeliver(JSON.parse(payload))"
+        arguments:@{@"payload":message} inFrame:nil inContentWorld:WKContentWorld.pageWorld
+        completionHandler:nil];
+}
+- (void)webView:(WKWebView *)web decidePolicyForNavigationAction:(WKNavigationAction *)action
+    decisionHandler:(void (^)(WKNavigationActionPolicy))handler {
+    NSString *url=action.request.URL.absoluteString;
+    BOOL initial=!self.started && action.targetFrame.mainFrame && [url isEqualToString:@"about:blank"];
+    BOOL source=action.targetFrame && !action.targetFrame.mainFrame &&
+        ([url isEqualToString:@"about:srcdoc"] || [url isEqualToString:@"about:blank"]);
+    if (initial) self.started=YES;
+    handler((initial || source) && !action.shouldPerformDownload ?
+            WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
+}
+- (void)webView:(WKWebView *)web decidePolicyForNavigationResponse:(WKNavigationResponse *)response
+    decisionHandler:(void (^)(WKNavigationResponsePolicy))handler {
+    handler(response.canShowMIMEType ? WKNavigationResponsePolicyAllow : WKNavigationResponsePolicyCancel);
+}
+- (void)webView:(WKWebView *)web didFinishNavigation:(WKNavigation *)navigation {
+    if (!self.context || self.initialized) return;
+    self.initialized=YES;
+    for (NSString *cmd in self.pending) [self send:cmd];
+    [self.pending removeAllObjects];
+}
+- (void)webView:(WKWebView *)web didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+    if (error.code!=NSURLErrorCancelled) flux_web_receive(self.context,2,NULL,0);
+}
+- (void)webView:(WKWebView *)web didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+    if (error.code!=NSURLErrorCancelled) flux_web_receive(self.context,2,NULL,0);
+}
+- (void)webViewWebContentProcessDidTerminate:(WKWebView *)web {
+    flux_web_receive(self.context,2,NULL,0);
+}
+- (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message {
+    if (!self.context || !message.frameInfo.mainFrame || ![message.body isKindOfClass:NSString.class] ||
+        [(NSString *)message.body length]>4096) return;
+    NSData *data=[message.body dataUsingEncoding:NSUTF8StringEncoding];
+    flux_web_receive(self.context,0,data.bytes,data.length);
+}
+- (WKWebView *)webView:(WKWebView *)view createWebViewWithConfiguration:(WKWebViewConfiguration *)config
+  forNavigationAction:(WKNavigationAction *)action windowFeatures:(WKWindowFeatures *)features { return nil; }
+- (void)webView:(WKWebView *)web runOpenPanelWithParameters:(WKOpenPanelParameters *)parameters
+  initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(NSArray<NSURL *> *))completion { completion(nil); }
+- (void)webView:(WKWebView *)web requestMediaCapturePermissionForOrigin:(WKSecurityOrigin *)origin
+    initiatedByFrame:(WKFrameInfo *)frame type:(WKMediaCaptureType)type
+    decisionHandler:(void (^)(WKPermissionDecision))handler API_AVAILABLE(macos(12.0)) {
+    handler(WKPermissionDecisionDeny);
+}
+@end
+
+void *flux_web_new(NSView *metal,void *context,const void *host,size_t h,const void *load,size_t l,const void *data,size_t d){
+    if (!NSThread.isMainThread || !metal.superview || ![metal respondsToSelector:@selector(fluxSetNativeRect:)]) return NULL;
+    FluxBoardPage *page=[FluxBoardPage new];
+    page.metal=metal;
+    page.context=context;
+    page.pending=[NSMutableArray arrayWithObjects:utf8(load,l),utf8(data,d),nil];
+    WKWebViewConfiguration *config=[WKWebViewConfiguration new];
+    config.websiteDataStore=WKWebsiteDataStore.nonPersistentDataStore;
+    config.preferences.javaScriptCanOpenWindowsAutomatically=NO;
+    config.mediaTypesRequiringUserActionForPlayback=WKAudiovisualMediaTypeAll;
+    [config.userContentController addScriptMessageHandler:page name:@"board"];
+    FluxBoardWebView *web=[[FluxBoardWebView alloc] initWithFrame:NSMakeRect(0,0,1,1) configuration:config];
+    page.web=web;
+    web.navigationDelegate=page;
+    web.UIDelegate=page;
+    web.hidden=YES;
+    web.wantsLayer=YES;
+    web.layer.masksToBounds=YES;
+    web.allowsLinkPreview=NO;
+    web.allowsBackForwardNavigationGestures=NO;
+    [metal.superview addSubview:web positioned:NSWindowBelow relativeTo:metal];
+    page.keys=monitorKeys(page);
+    NSString *shell=utf8(host,h);
+    // Only the static rule set is cached. No page data or per-board identifier goes to disk.
+    NSString *rules=@"[{\"trigger\":{\"url-filter\":\".*\"},\"action\":{\"type\":\"block\"}},{\"trigger\":{\"url-filter\":\"^about:\"},\"action\":{\"type\":\"ignore-previous-rules\"}},{\"trigger\":{\"url-filter\":\"^data:\"},\"action\":{\"type\":\"ignore-previous-rules\"}},{\"trigger\":{\"url-filter\":\"^blob:\"},\"action\":{\"type\":\"ignore-previous-rules\"}}]";
+    __weak FluxBoardPage *weak=page;
+    [WKContentRuleListStore.defaultStore compileContentRuleListForIdentifier:@"flux.board.offline.v2"
+        encodedContentRuleList:rules completionHandler:^(WKContentRuleList *list, NSError *error){
+            FluxBoardPage *owner=weak;
+            if (!owner.context) return;
+            if (!list || error) {flux_web_receive(owner.context,2,NULL,0);return;}
+            [owner.web.configuration.userContentController addContentRuleList:list];
+            [owner.web loadHTMLString:shell baseURL:nil];
+        }];
+    return (__bridge_retained void *)page;
+}
+
+void flux_web_position(void *ptr,const float *r, float radius,bool interactive) {
+    FluxBoardPage *owner=(__bridge FluxBoardPage *)ptr;
+    NSView *metal=owner.metal;
+    if (!metal.superview) return;
+    NSRect frame=NSMakeRect(r[0],metal.flipped?r[1]:NSHeight(metal.bounds)-r[1]-r[3],r[2],r[3]);
+    owner.web.frame=[metal convertRect:frame toView:metal.superview];
+    owner.web.layer.cornerRadius=MAX(0,radius);
+    owner.web.hidden=NO;
+    owner.interactive=interactive;
+    [metal fluxSetNativeRect:interactive ? owner.web.frame : NSZeroRect];
+}
+void flux_web_send(void *ptr,const void *bytes,size_t n) {
+    [(__bridge FluxBoardPage *)ptr send:utf8(bytes,n)];
+}
+void flux_web_snapshot(void *ptr) {
+    FluxBoardPage *owner=(__bridge FluxBoardPage *)ptr;
+    if (owner.capturing || owner.web.hidden || !owner.initialized) {
+        flux_web_receive(owner.context,4,NULL,0);
+        return;
+    }
+    owner.capturing=YES;
+    WKSnapshotConfiguration *config=[WKSnapshotConfiguration new];
+    config.snapshotWidth=@(MIN(NSWidth(owner.web.bounds),1000.));
+    __weak FluxBoardPage *weak=owner;
+    [owner.web takeSnapshotWithConfiguration:config completionHandler:^(NSImage *image,NSError *error) {
+        FluxBoardPage *page=weak;
+        page.capturing=NO;
+        if(!page.context) return;
+        if(error || !image) {flux_web_receive(page.context,4,NULL,0);return;}
+        NSBitmapImageRep *bitmap=[NSBitmapImageRep imageRepWithData:image.TIFFRepresentation];
+        NSData *bytes=[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+        flux_web_receive(page.context,bytes.length ? 1 : 4,bytes.bytes,bytes.length);
+    }];
+}
+void flux_web_hide(void *ptr) {
+    FluxBoardPage *owner=(__bridge FluxBoardPage *)ptr;
+    owner.interactive=NO;
+    [owner.metal fluxSetNativeRect:NSZeroRect];
+    NSWindow *win=owner.web.window;
+    if ([win.firstResponder isKindOfClass:NSView.class] &&
+        [(NSView *)win.firstResponder isDescendantOf:owner.web]) [win makeFirstResponder:owner.metal];
+    owner.web.hidden=YES;
+}
+void flux_web_close(void *ptr) {
+    flux_web_hide(ptr);
+    FluxBoardPage *owner=(__bridge_transfer FluxBoardPage *)ptr;
+    if(owner.keys) [NSEvent removeMonitor:owner.keys];
+    owner.keys=nil;
+    void *context=owner.context;
+    owner.context=NULL;
+    owner.web.UIDelegate=nil;
+    owner.web.navigationDelegate=nil;
+    [owner.web.configuration.userContentController removeScriptMessageHandlerForName:@"board"];
+    [owner.web stopLoading];
+    [owner.web removeFromSuperview];
+    flux_web_receive(context,3,NULL,0);
+}

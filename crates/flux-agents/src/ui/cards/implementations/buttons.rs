@@ -75,7 +75,7 @@ pub(crate) fn ringed(button: Stateful<Div>, on: bool, ui: UiColors) -> Stateful<
 }
 
 /// The keys that take the answer `index`, for its tooltip: "⌘↵", "Esc", its number.
-pub(in crate::ui::cards) fn answer_key(
+pub(crate) fn answer_key(
     index: usize,
     recommended: bool,
     declines: bool,

@@ -93,7 +93,9 @@ def exercise(base, parent, child, case):
     followups = [p for p in prompts if p.startswith("[Follow-up from parent agent")]
     catalogs = [set(e["tools"]) for e in events if "tools" in e]
     names = {"spawn_agent", "send_agent_message", "list_subagents",
-             "get_agent_status", "read_agent_messages", "interrupt_agent"}
+             "get_agent_status", "read_agent_messages", "interrupt_agent",
+             "show_board", "update_board", "point_on_board", "ask_on_board",
+             "show_progress", "board_snapshot"}
     log = (base / "stdout.log").read_text()
     assert "PROMPT " not in log
     if case in RACES:

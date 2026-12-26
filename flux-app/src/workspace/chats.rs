@@ -766,6 +766,7 @@ impl Workspace {
     ) -> Entity<AgentChat> {
         let chat =
             cx.new(|cx| AgentChat::new(session.clone(), window, cx).with_mailbox(&self.claude, cx));
+        self.bind_board(&chat, cx);
         let subscription = cx.subscribe_in(&chat, window, Self::on_claude_chat_event);
         self.claude_chat_subscriptions
             .push((chat.clone(), subscription));

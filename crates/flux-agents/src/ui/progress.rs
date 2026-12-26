@@ -12,7 +12,8 @@ mod implementations {
 }
 
 use implementations::actions::{
-    click_step, dismiss_strip, run_action, set_drawer_open, toggle_drawer, write_custom_reply,
+    click_step, dismiss_strip, ignores_activating_click, run_action, set_drawer_open,
+    toggle_drawer, write_custom_reply,
 };
 use implementations::drawer::render_drawer;
 pub use implementations::rendering::{question_fits, render};

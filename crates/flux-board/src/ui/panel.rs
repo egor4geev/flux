@@ -1,0 +1,36 @@
+//! Board UI components rendered inside a chat tab: open panel (side, top, full), floating corner
+//! thumbnail with stretch and swipe-to-dismiss gestures, placement menu, resize split handle, and
+//! exact stage geometry reporting for the native page host.
+
+mod enums {
+    pub(super) mod board_command;
+}
+mod structs {
+    pub(super) mod board_render_context;
+    pub(super) mod board_view_state;
+    pub(super) mod cached_snapshot;
+    pub(super) mod fling_drag;
+    pub(super) mod split_drag;
+    pub(super) mod stretch_drag;
+}
+mod implementations {
+    mod board_view_state;
+    pub(super) mod header;
+    pub(super) mod menu;
+    pub(super) mod rendering;
+    pub(super) mod split_handle;
+    pub(super) mod stage;
+    pub(super) mod thumbnail;
+}
+
+pub use enums::board_command::BoardCommand;
+pub use implementations::rendering::{
+    board_surface_color, render_ghost, render_menu, render_open_board, render_split_handle,
+    render_thumbnail,
+};
+pub use structs::board_render_context::BoardRenderContext;
+pub use structs::board_view_state::{BoardCommandCallback, BoardHostCallback, BoardViewState};
+use structs::cached_snapshot::CachedSnapshot;
+pub use structs::fling_drag::FlingDrag;
+pub use structs::split_drag::SplitDrag;
+pub use structs::stretch_drag::StretchDrag;

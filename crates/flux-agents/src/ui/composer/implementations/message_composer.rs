@@ -151,6 +151,8 @@ impl Composer {
             region_refusal,
             sent: Vec::new(),
             docked_above: false,
+            board_recall: None,
+            on_show_board: None,
             draft: None,
             _subscriptions: subscriptions,
         };
@@ -728,6 +730,25 @@ impl Composer {
     pub(crate) fn set_docked_above(&mut self, docked: bool) {
         self.docked_above = docked;
     }
+
+    /// Shows or hides the "Board" recall button in the composer footer when the board is dismissed
+    /// (`Some(has_news)` shows the button, with a blue news dot when `has_news` is true; part 1.6).
+    pub(crate) fn set_board_recall(
+        &mut self,
+        recall: Option<bool>,
+        on_show: Option<crate::ui::composer::ShowBoardCallback>,
+    ) {
+        self.board_recall = recall;
+        self.on_show_board = on_show;
+    }
+
+    /// Whether any floating popup of the composer (picker menu or `@`/`/` suggestions list) is on
+    /// screen and may overlap a live board stage.
+    pub fn has_open_overlay(&self) -> bool {
+        self.menu.is_some()
+            || self.menu_leaving.as_ref().is_some_and(|l| !l.done())
+            || self.suggestions.is_some()
+    }
 }
 
 impl Focusable for Composer {
@@ -763,7 +784,7 @@ impl Render for Composer {
         let chips = self.render_chips(CARD_GAP, ui, window, cx);
         let footer = self.render_footer(has_message, blocked, cx);
         let list = self.render_list(ui, cx);
-        let menus = self.render_menus(window);
+        let menus = self.render_menus(window, cx);
         let card = div()
             .id("claude-composer-card")
             .relative()

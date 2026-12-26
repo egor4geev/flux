@@ -16,6 +16,8 @@ pub struct AgentChat {
     pub(crate) cards: CardsState,
     /// Progress strip docked above the composer (steps, active question, board attention).
     pub(crate) progress: ProgressBarState,
+    /// Per-chat board view state (stage geometry, menu, resize/stretch/fling gestures, snapshot).
+    pub(crate) board: flux_board::BoardViewState,
     pub(in crate::ui::chat) composer: Entity<Composer>,
     /// The field of a subagent's view (made the first time one is opened): its own draft, the
     /// message goes to Claude for the agent ([`crate::composer::AgentTarget`]).

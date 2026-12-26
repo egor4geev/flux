@@ -1,0 +1,484 @@
+use std::cell::Cell;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use gpui::{App, Bounds, Pixels, Point, RenderImage, Window};
+
+use crate::api::{BoardHostEvent, LogicalRect, SurfaceGeometry};
+use crate::model::implementations::geometry::{
+    FLING_START_DX, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH, clamp_side_fraction, clamp_top_fraction,
+    should_dismiss_fling, stretch_preview,
+};
+use crate::ui::panel::{
+    BoardHostCallback, BoardViewState, CachedSnapshot, FlingDrag, SplitDrag, StretchDrag,
+};
+use crate::{Board, Deck, Placement, StretchTarget};
+
+const BOARD_CORNER_RADIUS: f32 = 12.;
+
+impl Default for BoardViewState {
+    fn default() -> Self {
+        Self {
+            chat_bounds: Rc::new(Cell::new(None)),
+            stage_bounds: Rc::new(Cell::new(None)),
+            last_surface: None,
+            host_occluded: false,
+            composer_occluded: false,
+            native_cutout: false,
+            menu_open: false,
+            menu_anchor: None,
+            dragging_split: None,
+            stretching: None,
+            flinging: None,
+            suppress_next_cover_click: false,
+            decoded_snapshot: None,
+            on_host_event: None,
+        }
+    }
+}
+
+impl BoardViewState {
+    pub fn set_host_callback(&mut self, callback: Option<BoardHostCallback>) {
+        self.on_host_event = callback;
+    }
+
+    pub fn set_host_occluded(&mut self, occluded: bool) -> bool {
+        if self.host_occluded == occluded {
+            return false;
+        }
+        self.host_occluded = occluded;
+        true
+    }
+
+    pub fn set_composer_occluded(&mut self, occluded: bool) -> bool {
+        if self.composer_occluded == occluded {
+            return false;
+        }
+        self.composer_occluded = occluded;
+        true
+    }
+
+    pub fn set_native_cutout(&mut self, enabled: bool) -> bool {
+        if self.native_cutout == enabled {
+            return false;
+        }
+        self.native_cutout = enabled;
+        true
+    }
+
+    pub fn native_cutout(&self) -> bool {
+        self.native_cutout
+    }
+
+    /// True whenever a chat-local or board-local overlay (composer popup, board menu, or drag
+    /// gesture) overlaps the stage.
+    pub fn has_local_occlusion(&self) -> bool {
+        self.composer_occluded
+            || self.menu_open
+            || self.dragging_split.is_some()
+            || self.stretching.is_some()
+            || self.flinging.as_ref().is_some_and(|f| f.active)
+    }
+
+    /// True whenever a workspace modal/popup or board/composer menu or gesture overlaps the stage.
+    pub fn is_occluded(&self) -> bool {
+        self.host_occluded || self.has_local_occlusion()
+    }
+
+    pub fn is_menu_open(&self) -> bool {
+        self.menu_open
+    }
+
+    pub fn menu_anchor(&self) -> Option<Point<Pixels>> {
+        self.menu_anchor
+    }
+
+    pub fn toggle_menu(&mut self, anchor: Option<Point<Pixels>>) {
+        if self.menu_open {
+            self.menu_open = false;
+            self.menu_anchor = None;
+        } else {
+            self.menu_open = true;
+            self.menu_anchor = anchor;
+        }
+    }
+
+    pub fn open_menu(&mut self, anchor: Option<Point<Pixels>>) {
+        self.menu_open = true;
+        self.menu_anchor = anchor;
+    }
+
+    pub fn close_menu(&mut self) -> bool {
+        if self.menu_open {
+            self.menu_open = false;
+            self.menu_anchor = None;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn chat_bounds_cell(&self) -> Rc<Cell<Option<Bounds<Pixels>>>> {
+        self.chat_bounds.clone()
+    }
+
+    pub fn stage_bounds_cell(&self) -> Rc<Cell<Option<Bounds<Pixels>>>> {
+        self.stage_bounds.clone()
+    }
+
+    pub fn chat_size(&self) -> (f32, f32) {
+        self.chat_bounds
+            .get()
+            .map(|b| (f32::from(b.size.width), f32::from(b.size.height)))
+            .filter(|(w, h)| *w > 1. && *h > 1.)
+            .unwrap_or((1000., 700.))
+    }
+
+    pub fn last_surface(&self) -> Option<&SurfaceGeometry> {
+        self.last_surface.as_ref()
+    }
+
+    pub fn dragging_split(&self) -> Option<SplitDrag> {
+        self.dragging_split
+    }
+
+    pub fn stretching(&self) -> Option<StretchDrag> {
+        self.stretching
+    }
+
+    pub fn flinging(&self) -> Option<FlingDrag> {
+        self.flinging
+    }
+
+    pub fn has_active_gesture(&self) -> bool {
+        self.dragging_split.is_some() || self.stretching.is_some() || self.flinging.is_some()
+    }
+
+    pub fn cancel_gestures(&mut self) {
+        self.dragging_split = None;
+        self.stretching = None;
+        self.flinging = None;
+        self.suppress_next_cover_click = false;
+    }
+
+    pub fn decoded_image_for(&self, board: &Board) -> Option<Arc<RenderImage>> {
+        self.decoded_snapshot
+            .as_ref()
+            .filter(|c| c.board_id == board.id() && c.revision == board.revision())
+            .map(|c| c.image.clone())
+    }
+
+    /// Ensures the current board's PNG snapshot is decoded into a GPU `RenderImage`, releasing any
+    /// stale image from the sprite atlas.
+    pub fn sync_snapshot(&mut self, deck: &Deck, cx: &mut App) {
+        let entry = deck.current().and_then(|board| {
+            Some((
+                board.id().to_string(),
+                board.revision(),
+                board.snapshot()?.clone(),
+            ))
+        });
+        self.sync_snapshot_entry(entry, cx);
+    }
+
+    /// Decodes `entry = Some((board_id, revision, png))` without borrowing `Deck` across `cx`.
+    pub fn sync_snapshot_entry(&mut self, entry: Option<(String, u64, Arc<[u8]>)>, cx: &mut App) {
+        let Some((board_id, revision, bytes)) = entry else {
+            self.release_images(cx);
+            return;
+        };
+        let already = self
+            .decoded_snapshot
+            .as_ref()
+            .is_some_and(|c| c.board_id == board_id && c.revision == revision);
+        if already {
+            return;
+        }
+        self.release_images(cx);
+        if let Some(image) = decode_png(&bytes) {
+            self.decoded_snapshot = Some(CachedSnapshot {
+                board_id,
+                revision,
+                image,
+            });
+        }
+    }
+
+    /// Drops cached GPU snapshot textures when the chat tab closes.
+    pub fn release_images(&mut self, cx: &mut App) {
+        if let Some(cached) = self.decoded_snapshot.take() {
+            cx.drop_image(cached.image, None);
+        }
+    }
+
+    /// Builds the current logical-pixel stage geometry for the workspace native-page host.
+    pub fn compute_surface_geometry(&self, deck: &Deck) -> SurfaceGeometry {
+        let current = deck.current();
+        let rect = if deck.is_open() && current.is_some() {
+            self.stage_bounds
+                .get()
+                .map(LogicalRect::from_gpui)
+                .filter(|r| !r.is_empty())
+        } else {
+            None
+        };
+        let live_wanted =
+            deck.is_open() && current.is_some() && !self.is_occluded() && rect.is_some();
+        SurfaceGeometry {
+            board_id: current.map(|b| b.id().to_string()),
+            revision: current.map_or(0, Board::revision),
+            placement: deck.placement(),
+            rect,
+            corner_radius: BOARD_CORNER_RADIUS,
+            live_wanted,
+            page_ready: current.is_some_and(Board::is_ready),
+        }
+    }
+
+    /// Reports stage geometry to the host only when coordinates, board, or live eligibility change.
+    pub fn emit_surface_if_changed(
+        &mut self,
+        next: SurfaceGeometry,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let unchanged = self
+            .last_surface
+            .as_ref()
+            .is_some_and(|prev| prev.approx_eq(&next));
+        if unchanged {
+            return;
+        }
+        self.last_surface = Some(next.clone());
+        self.emit_host_event(BoardHostEvent::SurfaceChanged(next), window, cx);
+    }
+
+    pub fn emit_host_event(&self, event: BoardHostEvent, window: &mut Window, cx: &mut App) {
+        if let Some(cb) = &self.on_host_event {
+            cb(event, window, cx);
+        }
+    }
+
+    pub fn request_snapshot_for(
+        &self,
+        board_id: String,
+        revision: u64,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let (width, height) = self
+            .stage_bounds
+            .get()
+            .map(LogicalRect::from_gpui)
+            .filter(|r| !r.is_empty())
+            .map(LogicalRect::size_u32)
+            .unwrap_or((640, 440));
+        self.emit_host_event(
+            BoardHostEvent::SnapshotRequested {
+                board_id,
+                revision,
+                width,
+                height,
+            },
+            window,
+            cx,
+        );
+    }
+
+    pub fn begin_split(&mut self, vertical: bool) {
+        self.dragging_split = Some(SplitDrag { vertical });
+    }
+
+    pub fn update_split(&self, pos: Point<Pixels>) -> Option<(bool, f32)> {
+        let drag = self.dragging_split?;
+        let bounds = self.chat_bounds.get()?;
+        let left = f32::from(bounds.origin.x);
+        let top = f32::from(bounds.origin.y);
+        let width = f32::from(bounds.size.width).max(1.);
+        let height = f32::from(bounds.size.height).max(1.);
+        if drag.vertical {
+            let fraction = clamp_top_fraction((f32::from(pos.y) - top) / height);
+            Some((true, fraction))
+        } else {
+            let right = left + width;
+            let fraction = clamp_side_fraction((right - f32::from(pos.x)) / width);
+            Some((false, fraction))
+        }
+    }
+
+    pub fn end_split(&mut self) -> bool {
+        self.dragging_split.take().is_some()
+    }
+
+    pub fn begin_stretch(&mut self, start_x: f32, start_y: f32, deck: &Deck) {
+        let Some(bounds) = self.chat_bounds.get() else {
+            return;
+        };
+        let chat_right = f32::from(bounds.origin.x) + f32::from(bounds.size.width);
+        let chat_top = f32::from(bounds.origin.y);
+        let card_left = chat_right - 12. - THUMBNAIL_WIDTH;
+        let card_bottom = chat_top + 12. + THUMBNAIL_HEIGHT;
+        self.stretching = Some(StretchDrag {
+            offset_x: start_x - card_left,
+            offset_y: start_y - card_bottom,
+            card_width: THUMBNAIL_WIDTH,
+            card_height: THUMBNAIL_HEIGHT,
+            target: StretchTarget {
+                placement: Placement::Thumbnail,
+                side_fraction: deck.side_fraction(),
+                top_fraction: deck.top_fraction(),
+            },
+        });
+    }
+
+    pub fn update_stretch(&mut self, pos: Point<Pixels>, deck: &Deck) -> bool {
+        let Some(bounds) = self.chat_bounds.get() else {
+            return false;
+        };
+        let Some(drag) = self.stretching.as_mut() else {
+            return false;
+        };
+        let chat_w = f32::from(bounds.size.width).max(1.);
+        let chat_h = f32::from(bounds.size.height).max(1.);
+        let chat_right = f32::from(bounds.origin.x) + chat_w;
+        let chat_top = f32::from(bounds.origin.y);
+        let max_w = (chat_w - 24.).max(THUMBNAIL_WIDTH);
+        let max_h = (chat_h - 24.).max(THUMBNAIL_HEIGHT);
+        drag.card_width =
+            (chat_right - 12. - (f32::from(pos.x) - drag.offset_x)).clamp(THUMBNAIL_WIDTH, max_w);
+        drag.card_height =
+            (f32::from(pos.y) - drag.offset_y - chat_top - 12.).clamp(THUMBNAIL_HEIGHT, max_h);
+        let wide = chat_w >= crate::WIDE_CHAT_THRESHOLD;
+        drag.target = stretch_preview(
+            chat_w,
+            chat_h,
+            drag.card_width,
+            drag.card_height,
+            deck.open_placement(wide),
+            deck.side_fraction(),
+            deck.top_fraction(),
+        );
+        true
+    }
+
+    pub fn end_stretch(&mut self) -> Option<StretchTarget> {
+        self.stretching.take().map(|d| d.target)
+    }
+
+    pub fn begin_fling(&mut self, start_x: f32) {
+        self.flinging = Some(FlingDrag {
+            start_x,
+            dx: 0.,
+            active: false,
+        });
+    }
+
+    pub fn update_fling(&mut self, x: f32) -> bool {
+        let Some(drag) = self.flinging.as_mut() else {
+            return false;
+        };
+        let dx = (x - drag.start_x).max(0.);
+        if !drag.active && dx < FLING_START_DX {
+            return false;
+        }
+        drag.active = true;
+        drag.dx = dx;
+        true
+    }
+
+    /// Ends a fling gesture: `Some(true)` = dismiss, `Some(false)` = spring back, `None` = click.
+    pub fn end_fling(&mut self) -> Option<bool> {
+        let drag = self.flinging.take()?;
+        if !drag.active {
+            return None;
+        }
+        self.suppress_next_cover_click = true;
+        Some(should_dismiss_fling(drag.dx))
+    }
+
+    pub fn take_suppress_cover_click(&mut self) -> bool {
+        std::mem::take(&mut self.suppress_next_cover_click)
+    }
+}
+
+/// Decodes PNG bytes into a GPUI BGRA `RenderImage` without panicking on corrupt input.
+fn decode_png(bytes: &[u8]) -> Option<Arc<RenderImage>> {
+    let mut rgba = image::load_from_memory(bytes).ok()?.to_rgba8();
+    // GPUI expects BGRA pixel order inside `RenderImage`.
+    for pixel in rgba.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    Some(Arc::new(RenderImage::new(vec![image::Frame::new(rgba)])))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::SurfaceMode;
+    use flux_web::Document;
+    use gpui::{point, px, size};
+    use serde_json::json;
+
+    fn ready_open_deck() -> Deck {
+        let mut deck = Deck::default();
+        let doc = Document::new("<p>Hi</p>".into(), json!({})).unwrap();
+        deck.show("tasks".into(), "Tasks".into(), doc, true, true)
+            .unwrap();
+        deck.set_ready("tasks", 1, true);
+        deck
+    }
+
+    fn state_with_stage() -> BoardViewState {
+        let state = BoardViewState::default();
+        state.chat_bounds_cell().set(Some(Bounds::new(
+            point(px(0.), px(0.)),
+            size(px(1000.), px(700.)),
+        )));
+        state.stage_bounds_cell().set(Some(Bounds::new(
+            point(px(500.), px(60.)),
+            size(px(480.), px(600.)),
+        )));
+        state
+    }
+
+    #[test]
+    fn overlays_and_gestures_disable_live_surface_and_cutout() {
+        let deck = ready_open_deck();
+        let mut state = state_with_stage();
+        state.set_native_cutout(true);
+
+        let clear = state.compute_surface_geometry(&deck);
+        assert!(clear.live_wanted);
+        assert_eq!(clear.surface_mode(true), SurfaceMode::Live);
+
+        // Board placement menu over the stage.
+        state.open_menu(None);
+        let menu = state.compute_surface_geometry(&deck);
+        assert!(!menu.live_wanted);
+        assert_eq!(menu.surface_mode(true), SurfaceMode::SnapshotFallback);
+        assert!(state.has_local_occlusion());
+        state.close_menu();
+
+        // Composer picker menu or `@`/`/` suggestions popup.
+        assert!(state.set_composer_occluded(true));
+        let composer = state.compute_surface_geometry(&deck);
+        assert!(!composer.live_wanted);
+        assert_eq!(composer.surface_mode(true), SurfaceMode::SnapshotFallback);
+        assert!(state.has_local_occlusion());
+        assert!(state.set_composer_occluded(false));
+
+        // Split handle drag.
+        state.begin_split(false);
+        assert!(!state.compute_surface_geometry(&deck).live_wanted);
+        assert!(state.end_split());
+
+        // Host modal / over / tab menu / journal / notification card / drag.
+        assert!(state.set_host_occluded(true));
+        assert!(!state.compute_surface_geometry(&deck).live_wanted);
+        assert!(!state.has_local_occlusion());
+        assert!(state.set_host_occluded(false));
+
+        // Back to live once all overlays clear.
+        assert!(state.compute_surface_geometry(&deck).live_wanted);
+    }
+}

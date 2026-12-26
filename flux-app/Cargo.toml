@@ -16,6 +16,7 @@ scenario = ["flux-base/scenario", "flux-media-ui/scenario", "flux-editor/scenari
 [dependencies]
 flux-base.workspace = true
 flux-board.workspace = true
+flux-web.workspace = true
 flux-media.workspace = true
 flux-media-ui.workspace = true
 flux-platform.workspace = true
@@ -116,6 +117,7 @@ windows = { version = "0.61", features = ["Data_Xml_Dom", "Foundation", "UI_Noti
 embed-resource = "3.0"
 
 [dev-dependencies]
+tempfile = "3"
 # The tests' languages (`flux_syntax::standard`: native grammars of the catalog's languages): Flux
 # itself gets them from plugins.
 flux-syntax = { workspace = true, features = ["standard-languages"] }

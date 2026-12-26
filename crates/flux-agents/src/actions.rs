@@ -191,7 +191,9 @@ pub fn lines_for(ask: Ask, editor: &Editor, problems: &[Problem]) -> Option<(usi
     }
 }
 
-pub fn init(_cx: &mut App) {}
+pub fn init(cx: &mut App) {
+    flux_board::actions::init(cx);
+}
 
 /// `@src/main.rs`, `@src/ui/` (a folder), `@"My Notes/a.md"` (with spaces).
 pub fn path_mention(path: &Path, root: Option<&Path>) -> String {

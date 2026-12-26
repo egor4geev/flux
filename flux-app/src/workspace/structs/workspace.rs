@@ -28,9 +28,22 @@ use crate::workspace::{
     LeftIsland, LeftTool, Modal, RightTool, Tab, TabAreas, TabDrop, TabItem, TabMenu, TreePanel,
 };
 
+/// Pending `ask_on_board` waiter owned by a chat session: `(question_id, board_id, session, tx, subs)`.
+pub(in crate::workspace) type BoardAnswerWait = (
+    String,
+    String,
+    WeakEntity<crate::agents::session::AgentSession>,
+    futures::channel::oneshot::Sender<usize>,
+    Vec<Subscription>,
+);
+
 /// Root view of the window: the tabs (one editor per document, terminal tabs moved from the panel)
 /// and the active one among them, the search panels, the terminal panel, the overlay windows.
 pub struct Workspace {
+    pub(in crate::workspace) live_board: Option<super::live_board::LiveBoard>,
+    pub(in crate::workspace) board_epoch: u64,
+    pub(in crate::workspace) board_answers: HashMap<EntityId, BoardAnswerWait>,
+    pub(in crate::workspace) board_pending_points: HashMap<(EntityId, String), String>,
     /// Project root: files (cmd-p) and text (cmd-shift-f) are searched within it.
     pub(in crate::workspace) root: Option<PathBuf>,
     pub(in crate::workspace) tabs: Vec<Tab>,

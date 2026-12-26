@@ -36,8 +36,7 @@ const HEAD_TOP: f32 = 46.;
 /// The longest name of a project the main button tells.
 const NAME_CHARS: usize = 20;
 
-/// What's New in the guide's window: what a project opens with, what has changed, and the bar with
-/// Later and Save.
+/// Show the release notes first. The optional opening preferences start collapsed.
 pub fn render(
     guide: &mut WelcomeGuide,
     window: &mut Window,
@@ -66,18 +65,20 @@ pub fn render(
         .px(px(27.))
         .pt(px(4.))
         .pb(px(15.))
-        .child(title(tr("What Should a Project Open With?")))
-        .child(div().mt(px(8.)).mb(px(12.)).child(picture(
-            first,
-            choices.console,
-            choices.compact,
-            PICTURE,
-            cx,
-        )))
-        .child(card(rows(first, agents, choices, cx), ui).block())
-        .child(title(tr("What Has Changed")).mt(px(24.)))
+        .child(title(tr("What Has Changed")))
         .child(items(guide.news.notes.as_ref(), ui, cx))
-        .child(end(guide.news.notes.as_ref(), choices, ui, cx));
+        .child(end(guide.news.notes.as_ref(), choices, ui, cx))
+        .child(opening_toggle(guide.news.show_opening, ui, cx))
+        .when(guide.news.show_opening, |page| {
+            page.child(div().mt(px(8.)).mb(px(12.)).child(picture(
+                first,
+                choices.console,
+                choices.compact,
+                PICTURE,
+                cx,
+            )))
+            .child(card(rows(first, agents, choices, cx), ui).block())
+        });
     div()
         .size_full()
         .flex()
@@ -146,6 +147,28 @@ fn head(
 }
 
 // --- The choices ---
+
+fn opening_toggle(expanded: bool, ui: UiColors, cx: &mut Context<WelcomeGuide>) -> Div {
+    let arrow = if expanded {
+        IconName::ChevronDown
+    } else {
+        IconName::ChevronRight
+    };
+    let toggle = link(
+        "whats-new-opening",
+        tr("What Should a Project Open With?"),
+        ui,
+    )
+    .flex()
+    .items_center()
+    .gap(px(5.))
+    .child(icon(arrow, ui.accent_text).size(px(13.)))
+    .on_click(cx.listener(|guide, _: &ClickEvent, _, cx| {
+        guide.news.show_opening = !guide.news.show_opening;
+        cx.notify();
+    }));
+    div().mt(px(16.)).flex().child(by_tab(toggle, ui))
+}
 
 /// Changes the choices of What's New: they are the page's until the button saves them.
 fn choose(
@@ -327,7 +350,13 @@ fn end(
     cx: &mut Context<WelcomeGuide>,
 ) -> Div {
     let release = notes.map(|notes| {
-        let page = format!("{RELEASES}{}", notes.version);
+        let running = crate::welcome::ui::whats_new::RUNNING;
+        let version = if running.split('-').next() == Some(notes.version.as_str()) {
+            running
+        } else {
+            &notes.version
+        };
+        let page = format!("{RELEASES}{version}");
         link("whats-new-release-notes", tr("Release Notes"), ui)
             .flex()
             .items_center()

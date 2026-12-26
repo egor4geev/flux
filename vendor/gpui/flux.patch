@@ -446,6 +446,31 @@ diff -ruN a/src/asset_cache.rs b/src/asset_cache.rs
 +        assert!(cx.cx.update(|cx| cx.entity_drawn(tab)));
 +    }
  }
+diff -ruN a/src/color.rs b/src/color.rs
+--- a/src/color.rs	2006-07-24 05:21:28
++++ b/src/color.rs	2026-12-26 22:25:00
+@@ -693,8 +693,10 @@
+     pub(crate) solid: Hsla,
+     pub(crate) gradient_angle_or_pattern_height: f32,
+     pub(crate) colors: [LinearColorStop; 2],
+-    /// Padding for alignment for repr(C) layout.
+-    pad: u32,
++    /// Flux patch: CPU-side compositing mode in the shader layout's final padding word.
++    /// Only Window::paint_native_surface can request destination-out compositing.
++    #[serde(skip)]
++    pub(crate) erase: u32,
+ }
+ 
+ impl std::fmt::Debug for Background {
+@@ -728,7 +730,7 @@
+             color_space: ColorSpace::default(),
+             gradient_angle_or_pattern_height: 0.0,
+             colors: [LinearColorStop::default(), LinearColorStop::default()],
+-            pad: 0,
++            erase: 0,
+         }
+     }
+ }
 diff -ruN a/src/elements/animation.rs b/src/elements/animation.rs
 --- a/src/elements/animation.rs	2006-07-24 05:21:28
 +++ b/src/elements/animation.rs	2026-11-03 01:38:54
@@ -1707,7 +1732,7 @@ diff -ruN a/src/elements/text.rs b/src/elements/text.rs
      }
  
      fn paint(
-@@ -316,8 +317,152 @@
+@@ -316,10 +317,154 @@
      lines: SmallVec<[WrappedLine; 1]>,
      line_height: Pixels,
      wrap_width: Option<Pixels>,
@@ -1720,8 +1745,8 @@ diff -ruN a/src/elements/text.rs b/src/elements/text.rs
 +    /// Flux patch: what the lines were shaped from, to shape them again at the width the layout
 +    /// finally gave the text (`TextLayout::prepaint`).
 +    source: Option<Rc<TextSource>>,
-+}
-+
+ }
+ 
 +/// Flux patch: a text with its style, as `TextLayout::layout` shapes it.
 +struct TextSource {
 +    text: SharedString,
@@ -1857,9 +1882,11 @@ diff -ruN a/src/elements/text.rs b/src/elements/text.rs
 +        }
 +        text
 +    }
- }
- 
++}
++
  impl TextLayout {
+     fn layout(
+         &self,
 @@ -334,17 +479,33 @@
              .line_height
              .to_pixels(font_size.into(), window.rem_size());
@@ -2136,10 +2163,12 @@ diff -ruN a/src/elements/text.rs b/src/elements/text.rs
                  }
  
                  window.on_mouse_event({
-@@ -912,3 +1086,152 @@
+@@ -910,5 +1084,154 @@
+ 
+     fn into_element(self) -> Self::Element {
          self
-     }
- }
++    }
++}
 +
 +#[cfg(test)]
 +mod tests {
@@ -2287,8 +2316,8 @@ diff -ruN a/src/elements/text.rs b/src/elements/text.rs
 +            assert_eq!(inner.truncate_width, Some(px(2000.)));
 +            window.invalidator.set_phase(DrawPhase::None);
 +        });
-+    }
-+}
+     }
+ }
 diff -ruN a/src/interactive.rs b/src/interactive.rs
 --- a/src/interactive.rs	2006-07-24 05:21:28
 +++ b/src/interactive.rs	2026-12-02 12:05:50
@@ -2885,7 +2914,15 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
          }
      }
  }
-@@ -114,11 +139,56 @@
+@@ -105,6 +130,7 @@
+     path_sprites_pipeline_state: metal::RenderPipelineState,
+     shadows_pipeline_state: metal::RenderPipelineState,
+     quads_pipeline_state: metal::RenderPipelineState,
++    erase_pipeline_state: metal::RenderPipelineState,
+     underlines_pipeline_state: metal::RenderPipelineState,
+     monochrome_sprites_pipeline_state: metal::RenderPipelineState,
+     polychrome_sprites_pipeline_state: metal::RenderPipelineState,
+@@ -114,11 +140,56 @@
      instance_buffer_pool: Arc<Mutex<InstanceBufferPool>>,
      sprite_atlas: Arc<MetalAtlas>,
      core_video_texture_cache: core_video::metal_texture_cache::CVMetalTextureCache,
@@ -2944,7 +2981,22 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
  #[repr(C)]
  pub struct PathRasterizationVertex {
      pub xy_position: Point<ScaledPixels>,
-@@ -250,6 +320,13 @@
+@@ -216,6 +287,14 @@
+             "quad_fragment",
+             MTLPixelFormat::BGRA8Unorm,
+         );
++        let erase_pipeline_state = build_pipeline_state(
++            &device,
++            &library,
++            "erase_quads",
++            "quad_vertex",
++            "quad_fragment",
++            MTLPixelFormat::BGRA8Unorm,
++        );
+         let underlines_pipeline_state = build_pipeline_state(
+             &device,
+             &library,
+@@ -250,6 +329,13 @@
          );
  
          let command_queue = device.new_command_queue();
@@ -2958,7 +3010,15 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
          let sprite_atlas = Arc::new(MetalAtlas::new(device.clone()));
          let core_video_texture_cache =
              CVMetalTextureCache::new(None, device.clone(), None).unwrap();
-@@ -271,9 +348,13 @@
+@@ -263,6 +349,7 @@
+             path_sprites_pipeline_state,
+             shadows_pipeline_state,
+             quads_pipeline_state,
++            erase_pipeline_state,
+             underlines_pipeline_state,
+             monochrome_sprites_pipeline_state,
+             polychrome_sprites_pipeline_state,
+@@ -271,9 +358,13 @@
              instance_buffer_pool,
              sprite_atlas,
              core_video_texture_cache,
@@ -2974,7 +3034,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
          }
      }
  
-@@ -306,42 +387,12 @@
+@@ -306,42 +397,12 @@
                  setDrawableSize: size
              ];
          }
@@ -3021,7 +3081,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
      pub fn update_transparency(&self, _transparent: bool) {
          // todo(mac)?
      }
-@@ -366,21 +417,40 @@
+@@ -366,21 +427,40 @@
              );
              return;
          };
@@ -3064,7 +3124,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
                      });
                      let block = block.copy();
                      command_buffer.add_completed_handler(&block);
-@@ -393,6 +463,7 @@
+@@ -393,6 +473,7 @@
                          command_buffer.present_drawable(drawable);
                          command_buffer.commit();
                      }
@@ -3072,7 +3132,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
                      return;
                  }
                  Err(err) => {
-@@ -401,6 +472,8 @@
+@@ -401,6 +482,8 @@
                          err
                      );
                      let mut instance_buffer_pool = self.instance_buffer_pool.lock();
@@ -3081,7 +3141,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
                      let buffer_size = instance_buffer_pool.buffer_size;
                      if buffer_size >= 256 * 1024 * 1024 {
                          log::error!("instance buffer size grew too large: {}", buffer_size);
-@@ -416,11 +489,185 @@
+@@ -416,11 +499,185 @@
          }
      }
  
@@ -3268,7 +3328,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
          viewport_size: Size<DevicePixels>,
      ) -> Result<metal::CommandBuffer> {
          let command_queue = self.command_queue.clone();
-@@ -430,7 +677,7 @@
+@@ -430,7 +687,7 @@
  
          let mut command_encoder = new_command_encoder(
              command_buffer,
@@ -3277,7 +3337,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
              viewport_size,
              |color_attachment| {
                  color_attachment.set_load_action(metal::MTLLoadAction::Clear);
-@@ -457,7 +704,7 @@
+@@ -457,7 +714,7 @@
                  PrimitiveBatch::Paths(paths) => {
                      command_encoder.end_encoding();
  
@@ -3286,7 +3346,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
                          paths,
                          instance_buffer,
                          &mut instance_offset,
-@@ -467,23 +714,24 @@
+@@ -467,23 +724,24 @@
  
                      command_encoder = new_command_encoder(
                          command_buffer,
@@ -3317,7 +3377,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
                      }
                  }
                  PrimitiveBatch::Underlines(underlines) => self.draw_underlines(
-@@ -548,19 +796,27 @@
+@@ -548,19 +806,27 @@
      }
  
      fn draw_paths_to_intermediate(
@@ -3352,7 +3412,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
  
          let render_pass_descriptor = metal::RenderPassDescriptor::new();
          let color_attachment = render_pass_descriptor
-@@ -570,7 +826,7 @@
+@@ -570,7 +836,7 @@
          color_attachment.set_load_action(metal::MTLLoadAction::Clear);
          color_attachment.set_clear_color(metal::MTLClearColor::new(0., 0., 0., 0.));
  
@@ -3361,7 +3421,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
              color_attachment.set_texture(Some(msaa_texture));
              color_attachment.set_resolve_texture(Some(intermediate_texture));
              color_attachment.set_store_action(metal::MTLStoreAction::MultisampleResolve);
-@@ -596,7 +852,7 @@
+@@ -596,7 +862,7 @@
          let next_offset = *instance_offset + vertices_bytes_len;
          if next_offset > instance_buffer.size {
              command_encoder.end_encoding();
@@ -3370,7 +3430,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
          }
          command_encoder.set_vertex_buffer(
              PathRasterizationInputIndex::Vertices as u64,
-@@ -604,10 +860,20 @@
+@@ -604,10 +870,20 @@
              *instance_offset as u64,
          );
          command_encoder.set_vertex_bytes(
@@ -3394,7 +3454,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
          command_encoder.set_fragment_buffer(
              PathRasterizationInputIndex::Vertices as u64,
              Some(&instance_buffer.metal_buffer),
-@@ -630,7 +896,7 @@
+@@ -630,7 +906,7 @@
          *instance_offset = next_offset;
  
          command_encoder.end_encoding();
@@ -3403,7 +3463,47 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
      }
  
      fn draw_shadows(
-@@ -758,6 +1024,7 @@
+@@ -704,12 +980,38 @@
+         viewport_size: Size<DevicePixels>,
+         command_encoder: &metal::RenderCommandEncoderRef,
+     ) -> bool {
++        // Flux patch: preserve the scene order across native surface cutouts.
++        quads
++            .chunk_by(|a, b| a.background.erase == b.background.erase)
++            .all(|run| {
++                self.draw_quad_run(
++                    run,
++                    instance_buffer,
++                    instance_offset,
++                    viewport_size,
++                    command_encoder,
++                )
++            })
++    }
++
++    fn draw_quad_run(
++        &self,
++        quads: &[Quad],
++        instance_buffer: &mut InstanceBuffer,
++        instance_offset: &mut usize,
++        viewport_size: Size<DevicePixels>,
++        command_encoder: &metal::RenderCommandEncoderRef,
++    ) -> bool {
+         if quads.is_empty() {
+             return true;
+         }
+         align_offset(instance_offset);
+ 
+-        command_encoder.set_render_pipeline_state(&self.quads_pipeline_state);
++        command_encoder.set_render_pipeline_state(if quads[0].background.erase != 0 {
++            &self.erase_pipeline_state
++        } else {
++            &self.quads_pipeline_state
++        });
+         command_encoder.set_vertex_buffer(
+             QuadInputIndex::Vertices as u64,
+             Some(&self.unit_vertices),
+@@ -758,6 +1060,7 @@
      fn draw_paths_from_intermediate(
          &self,
          paths: &[Path<ScaledPixels>],
@@ -3411,7 +3511,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
          instance_buffer: &mut InstanceBuffer,
          instance_offset: &mut usize,
          viewport_size: Size<DevicePixels>,
-@@ -767,9 +1034,11 @@
+@@ -767,9 +1070,11 @@
              return true;
          };
  
@@ -3424,7 +3524,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
  
          command_encoder.set_render_pipeline_state(&self.path_sprites_pipeline_state);
          command_encoder.set_vertex_buffer(
-@@ -783,6 +1052,17 @@
+@@ -783,6 +1088,17 @@
              &viewport_size as *const Size<DevicePixels> as *const _,
          );
  
@@ -3442,7 +3542,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
          command_encoder.set_fragment_texture(
              SpriteInputIndex::AtlasTexture as u64,
              Some(intermediate_texture),
-@@ -1111,7 +1391,7 @@
+@@ -1111,7 +1427,7 @@
                  .unwrap();
  
              align_offset(instance_offset);
@@ -3451,7 +3551,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
              if next_offset > instance_buffer.size {
                  return false;
              }
-@@ -1121,6 +1401,12 @@
+@@ -1121,6 +1437,12 @@
                  Some(&instance_buffer.metal_buffer),
                  *instance_offset as u64,
              );
@@ -3464,7 +3564,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
              command_encoder.set_vertex_bytes(
                  SurfaceInputIndex::TextureSize as u64,
                  mem::size_of_val(&texture_size) as u64,
-@@ -1145,6 +1431,8 @@
+@@ -1145,6 +1467,8 @@
                      SurfaceBounds {
                          bounds: surface.bounds,
                          content_mask: surface.content_mask.clone(),
@@ -3473,7 +3573,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
                      },
                  );
              }
-@@ -1156,9 +1444,149 @@
+@@ -1156,9 +1480,149 @@
      }
  }
  
@@ -3624,7 +3724,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
      viewport_size: Size<DevicePixels>,
      configure_color_attachment: impl Fn(&RenderPassColorAttachmentDescriptorRef),
  ) -> &'a metal::RenderCommandEncoderRef {
-@@ -1167,7 +1595,7 @@
+@@ -1167,7 +1631,7 @@
          .color_attachments()
          .object_at(0)
          .unwrap();
@@ -3633,7 +3733,32 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
      color_attachment.set_store_action(metal::MTLStoreAction::Store);
      configure_color_attachment(color_attachment);
  
-@@ -1323,6 +1751,8 @@
+@@ -1207,10 +1671,20 @@
+     color_attachment.set_blending_enabled(true);
+     color_attachment.set_rgb_blend_operation(metal::MTLBlendOperation::Add);
+     color_attachment.set_alpha_blend_operation(metal::MTLBlendOperation::Add);
+-    color_attachment.set_source_rgb_blend_factor(metal::MTLBlendFactor::SourceAlpha);
+-    color_attachment.set_source_alpha_blend_factor(metal::MTLBlendFactor::One);
+-    color_attachment.set_destination_rgb_blend_factor(metal::MTLBlendFactor::OneMinusSourceAlpha);
+-    color_attachment.set_destination_alpha_blend_factor(metal::MTLBlendFactor::One);
++    if label == "erase_quads" {
++        color_attachment.set_source_rgb_blend_factor(metal::MTLBlendFactor::Zero);
++        color_attachment.set_source_alpha_blend_factor(metal::MTLBlendFactor::Zero);
++        color_attachment
++            .set_destination_rgb_blend_factor(metal::MTLBlendFactor::OneMinusSourceAlpha);
++        color_attachment
++            .set_destination_alpha_blend_factor(metal::MTLBlendFactor::OneMinusSourceAlpha);
++    } else {
++        color_attachment.set_source_rgb_blend_factor(metal::MTLBlendFactor::SourceAlpha);
++        color_attachment.set_source_alpha_blend_factor(metal::MTLBlendFactor::One);
++        color_attachment
++            .set_destination_rgb_blend_factor(metal::MTLBlendFactor::OneMinusSourceAlpha);
++        color_attachment.set_destination_alpha_blend_factor(metal::MTLBlendFactor::One);
++    }
+ 
+     device
+         .new_render_pipeline_state(&descriptor)
+@@ -1323,6 +1797,8 @@
      ViewportSize = 2,
      AtlasTextureSize = 3,
      AtlasTexture = 4,
@@ -3642,7 +3767,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
  }
  
  #[repr(C)]
-@@ -1338,7 +1768,10 @@
+@@ -1338,7 +1814,10 @@
  #[repr(C)]
  enum PathRasterizationInputIndex {
      Vertices = 0,
@@ -3654,7 +3779,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
  }
  
  #[derive(Clone, Debug, Eq, PartialEq)]
-@@ -1347,9 +1780,202 @@
+@@ -1347,9 +1826,202 @@
      pub bounds: Bounds<ScaledPixels>,
  }
  
@@ -4411,7 +4536,25 @@ diff -ruN a/src/platform/mac/shaders.metal b/src/platform/mac/shaders.metal
 diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
 --- a/src/platform/mac/window.rs	2006-07-24 05:21:28
 +++ b/src/platform/mac/window.rs	2026-12-22 14:22:42
-@@ -169,7 +169,12 @@
+@@ -110,7 +110,17 @@
+         VIEW_CLASS = {
+             let mut decl = ClassDecl::new("GPUIView", class!(NSView)).unwrap();
+             decl.add_ivar::<*mut c_void>(WINDOW_STATE_IVAR);
++            // Flux patch: an empty rect keeps ordinary NSView hit testing.
++            decl.add_ivar::<NSRect>("fluxNativeRect");
+             unsafe {
++                decl.add_method(
++                    sel!(fluxSetNativeRect:),
++                    set_native_rect as extern "C" fn(&mut Object, Sel, NSRect),
++                );
++                decl.add_method(
++                    sel!(hitTest:),
++                    hit_test as extern "C" fn(&Object, Sel, NSPoint) -> id,
++                );
+                 decl.add_method(sel!(dealloc), dealloc_view as extern "C" fn(&Object, Sel));
+ 
+                 decl.add_method(
+@@ -169,7 +179,12 @@
                      sel!(swipeWithEvent:),
                      handle_view_event as extern "C" fn(&Object, Sel, id),
                  );
@@ -4424,7 +4567,7 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
                      sel!(flagsChanged:),
                      handle_view_event as extern "C" fn(&Object, Sel, id),
                  );
-@@ -419,6 +424,10 @@
+@@ -419,6 +434,10 @@
      select_previous_tab_callback: Option<Box<dyn FnMut()>>,
      toggle_tab_bar_callback: Option<Box<dyn FnMut()>>,
      activated_least_once: bool,
@@ -4435,7 +4578,7 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
  }
  
  impl MacWindowState {
-@@ -455,6 +464,12 @@
+@@ -455,6 +474,12 @@
                          - traffic_light_position.y
                          - px(close_button_frame.size.height as f32),
                  );
@@ -4448,7 +4591,7 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
                  let button_spacing =
                      px((min_button_frame.origin.x - close_button_frame.origin.x) as f32);
  
-@@ -554,6 +569,14 @@
+@@ -554,6 +579,14 @@
          }
      }
  
@@ -4463,7 +4606,7 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
      fn window_bounds(&self) -> WindowBounds {
          if self.is_fullscreen() {
              WindowBounds::Fullscreen(self.fullscreen_restore_bounds)
-@@ -725,6 +748,7 @@
+@@ -725,6 +758,7 @@
                  select_previous_tab_callback: None,
                  toggle_tab_bar_callback: None,
                  activated_least_once: false,
@@ -4471,7 +4614,7 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
              })));
  
              (*native_window).set_ivar(
-@@ -1474,6 +1498,16 @@
+@@ -1474,6 +1508,16 @@
          this.renderer.draw(scene);
      }
  
@@ -4488,7 +4631,7 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
      fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
          self.0.lock().renderer.sprite_atlas().clone()
      }
-@@ -1498,9 +1532,21 @@
+@@ -1498,9 +1542,21 @@
              .detach()
      }
  
@@ -4510,7 +4653,32 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
          this.executor
              .spawn(async move {
                  unsafe {
-@@ -1842,6 +1888,11 @@
+@@ -1620,6 +1676,24 @@
+     }
+ }
+ 
++// Flux patch: let AppKit try the sibling below the view only inside the live
++// surface. Both hitTest: and the supplied rect use the superview's coordinates.
++extern "C" fn set_native_rect(this: &mut Object, _: Sel, rect: NSRect) {
++    unsafe { this.set_ivar("fluxNativeRect", rect) }
++}
++
++extern "C" fn hit_test(this: &Object, _: Sel, point: NSPoint) -> id {
++    unsafe {
++        let rect = this.get_ivar::<NSRect>("fluxNativeRect");
++        if point.x >= rect.origin.x && point.x < rect.origin.x + rect.size.width
++            && point.y >= rect.origin.y && point.y < rect.origin.y + rect.size.height
++        {
++            return nil;
++        }
++        msg_send![super(this, class!(NSView)), hitTest: point]
++    }
++}
++
+ extern "C" fn handle_key_equivalent(this: &Object, _: Sel, native_event: id) -> BOOL {
+     handle_key_event(this, native_event, true)
+ }
+@@ -1842,6 +1916,11 @@
  
          match &event {
              PlatformInput::MouseDown(_) => {
@@ -4522,7 +4690,7 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
                  drop(lock);
                  unsafe {
                      let input_context: id = msg_send![this, inputContext];
-@@ -1917,6 +1968,10 @@
+@@ -1917,6 +1996,10 @@
              lock.start_display_link();
          } else {
              lock.stop_display_link();
@@ -4533,7 +4701,7 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
          }
      }
  }
-@@ -1957,6 +2012,15 @@
+@@ -1957,6 +2040,15 @@
      unsafe { NSProcessInfo::processInfo(nil).isOperatingSystemAtLeastVersion(version) }
  }
  
@@ -4549,7 +4717,7 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
  extern "C" fn window_did_move(this: &Object, _: Sel, _: id) {
      let window_state = unsafe { get_window_state(this) };
      let mut lock = window_state.as_ref().lock();
-@@ -2159,7 +2223,12 @@
+@@ -2159,7 +2251,12 @@
      if let Some(mut callback) = lock.request_frame_callback.take() {
          drop(lock);
          callback(Default::default());
@@ -5038,7 +5206,15 @@ diff -ruN a/src/platform/windows/directx_renderer.rs b/src/platform/windows/dire
  }
  
  /// Direct3D objects
-@@ -164,6 +166,7 @@
+@@ -78,6 +80,7 @@
+ struct DirectXRenderPipelines {
+     shadow_pipeline: PipelineState<Shadow>,
+     quad_pipeline: PipelineState<Quad>,
++    erase_pipeline: PipelineState<Quad>,
+     path_rasterization_pipeline: PipelineState<PathRasterizationSprite>,
+     path_sprite_pipeline: PipelineState<PathSprite>,
+     underline_pipeline: PipelineState<Underline>,
+@@ -164,6 +167,7 @@
              pipelines,
              direct_composition,
              font_info: Self::get_font_info(),
@@ -5046,7 +5222,7 @@ diff -ruN a/src/platform/windows/directx_renderer.rs b/src/platform/windows/dire
          })
      }
  
-@@ -312,9 +315,58 @@
+@@ -312,9 +316,59 @@
                      scene.polychrome_sprites.len(),
                      scene.surfaces.len(),))?;
          }
@@ -5084,6 +5260,7 @@ diff -ruN a/src/platform/windows/directx_renderer.rs b/src/platform/windows/dire
 +        let pipelines = &self.pipelines;
 +        let instances = pipelines.shadow_pipeline.buffer_bytes()
 +            + pipelines.quad_pipeline.buffer_bytes()
++            + pipelines.erase_pipeline.buffer_bytes()
 +            + pipelines.path_rasterization_pipeline.buffer_bytes()
 +            + pipelines.path_sprite_pipeline.buffer_bytes()
 +            + pipelines.underline_pipeline.buffer_bytes()
@@ -5106,7 +5283,69 @@ diff -ruN a/src/platform/windows/directx_renderer.rs b/src/platform/windows/dire
      pub(crate) fn resize(&mut self, new_size: Size<DevicePixels>) -> Result<()> {
          let width = new_size.width.0.max(1) as u32;
          let height = new_size.height.0.max(1) as u32;
-@@ -871,6 +923,11 @@
+@@ -377,22 +431,24 @@
+     }
+ 
+     fn draw_quads(&mut self, quads: &[Quad]) -> Result<()> {
+-        if quads.is_empty() {
+-            return Ok(());
++        // Flux patch: preserve the scene order across native surface cutouts.
++        for run in quads.chunk_by(|a, b| a.background.erase == b.background.erase) {
++            let pipeline = if run[0].background.erase != 0 {
++                &mut self.pipelines.erase_pipeline
++            } else {
++                &mut self.pipelines.quad_pipeline
++            };
++            pipeline.update_buffer(&self.devices.device, &self.devices.device_context, run)?;
++            pipeline.draw(
++                &self.devices.device_context,
++                &self.resources.viewport,
++                &self.globals.global_params_buffer,
++                D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP,
++                4,
++                run.len() as u32,
++            )?;
+         }
+-        self.pipelines.quad_pipeline.update_buffer(
+-            &self.devices.device,
+-            &self.devices.device_context,
+-            quads,
+-        )?;
+-        self.pipelines.quad_pipeline.draw(
+-            &self.devices.device_context,
+-            &self.resources.viewport,
+-            &self.globals.global_params_buffer,
+-            D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP,
+-            4,
+-            quads.len() as u32,
+-        )
++        Ok(())
+     }
+ 
+     fn draw_paths_to_intermediate(&mut self, paths: &[Path<ScaledPixels>]) -> Result<()> {
+@@ -739,6 +795,13 @@
+             64,
+             create_blend_state(device)?,
+         )?;
++        let erase_pipeline = PipelineState::new(
++            device,
++            "erase_pipeline",
++            ShaderModule::Quad,
++            1,
++            create_erase_blend_state(device)?,
++        )?;
+         let path_rasterization_pipeline = PipelineState::new(
+             device,
+             "path_rasterization_pipeline",
+@@ -778,6 +841,7 @@
+         Ok(Self {
+             shadow_pipeline,
+             quad_pipeline,
++            erase_pipeline,
+             path_rasterization_pipeline,
+             path_sprite_pipeline,
+             underline_pipeline,
+@@ -871,6 +935,11 @@
  }
  
  impl<T> PipelineState<T> {
@@ -5118,7 +5357,35 @@ diff -ruN a/src/platform/windows/directx_renderer.rs b/src/platform/windows/dire
      fn new(
          device: &ID3D11Device,
          label: &'static str,
-@@ -1391,7 +1448,9 @@
+@@ -1232,7 +1301,15 @@
+ 
+ // https://learn.microsoft.com/en-us/windows/win32/api/d3d11/ns-d3d11-d3d11_blend_desc
+ #[inline]
++fn create_erase_blend_state(device: &ID3D11Device) -> Result<ID3D11BlendState> {
++    create_quad_blend_state(device, true)
++}
++
+ fn create_blend_state(device: &ID3D11Device) -> Result<ID3D11BlendState> {
++    create_quad_blend_state(device, false)
++}
++
++fn create_quad_blend_state(device: &ID3D11Device, erase: bool) -> Result<ID3D11BlendState> {
+     // If the feature level is set to greater than D3D_FEATURE_LEVEL_9_3, the display
+     // device performs the blend in linear space, which is ideal.
+     let mut desc = D3D11_BLEND_DESC::default();
+@@ -1243,6 +1320,11 @@
+     desc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
+     desc.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
+     desc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ONE;
++    if erase {
++        desc.RenderTarget[0].SrcBlend = D3D11_BLEND_ZERO;
++        desc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ZERO;
++        desc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
++    }
+     desc.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL.0 as u8;
+     unsafe {
+         let mut state = None;
+@@ -1391,7 +1473,9 @@
  pub(crate) mod shader_resources {
      use anyhow::Result;
  
@@ -5129,7 +5396,7 @@ diff -ruN a/src/platform/windows/directx_renderer.rs b/src/platform/windows/dire
      use windows::{
          Win32::Graphics::Direct3D::{
              Fxc::{D3DCOMPILE_DEBUG, D3DCOMPILE_SKIP_OPTIMIZATION, D3DCompileFromFile},
-@@ -1418,20 +1477,52 @@
+@@ -1418,20 +1502,52 @@
          Fragment,
      }
  
@@ -5185,7 +5452,7 @@ diff -ruN a/src/platform/windows/directx_renderer.rs b/src/platform/windows/dire
              {
                  let blob = build_shader_blob(module, target)?;
                  let inner = unsafe {
-@@ -1448,7 +1539,7 @@
+@@ -1448,7 +1564,7 @@
              self.inner
          }
  
@@ -5194,7 +5461,7 @@ diff -ruN a/src/platform/windows/directx_renderer.rs b/src/platform/windows/dire
          fn from_bytes(module: ShaderModule, target: ShaderTarget) -> Self {
              let bytes = match module {
                  ShaderModule::Quad => match target {
-@@ -1488,7 +1579,7 @@
+@@ -1488,7 +1604,7 @@
          }
      }
  
@@ -5203,7 +5470,7 @@ diff -ruN a/src/platform/windows/directx_renderer.rs b/src/platform/windows/dire
      pub(super) fn build_shader_blob(entry: ShaderModule, target: ShaderTarget) -> Result<ID3DBlob> {
          unsafe {
              use windows::Win32::Graphics::{
-@@ -1554,10 +1645,124 @@
+@@ -1554,10 +1670,124 @@
          }
      }
  
@@ -7018,7 +7285,7 @@ diff -ruN a/src/window.rs b/src/window.rs
                  bounds: shadow_bounds.scale(scale_factor),
                  content_mask: content_mask.scale(scale_factor),
                  corner_radii: corner_radii.scale(scale_factor),
-@@ -2840,16 +3400,22 @@
+@@ -2840,20 +3400,35 @@
          self.invalidator.debug_assert_paint();
  
          let scale_factor = self.scale_factor();
@@ -7045,7 +7312,20 @@ diff -ruN a/src/window.rs b/src/window.rs
              border_style: quad.border_style,
          });
      }
-@@ -2861,9 +3427,20 @@
+ 
++    /// Flux patch: cut a rounded opening for a ready native surface below this window. Later quads,
++    /// including menus and notifications, paint over the opening in normal scene order.
++    /// Use only on macOS and DirectComposition windows with a backing view already mounted.
++    pub fn paint_native_surface(&mut self, bounds: Bounds<Pixels>, radius: Pixels) {
++        let mut quad = fill(bounds, crate::black()).corner_radii(radius);
++        quad.background.erase = 1;
++        self.paint_quad(quad);
++    }
++
+     /// Paint the given `Path` into the scene for the next frame at the current z-index.
+     ///
+     /// This method should only be called as part of the paint phase of element drawing.
+@@ -2861,9 +3436,20 @@
          self.invalidator.debug_assert_paint();
  
          let scale_factor = self.scale_factor();
@@ -7067,7 +7347,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          let color: Background = color.into();
          path.color = color.opacity(opacity);
          self.next_frame
-@@ -2888,11 +3465,11 @@
+@@ -2888,11 +3474,11 @@
          } else {
              style.thickness
          };
@@ -7082,7 +7362,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          let element_opacity = self.element_opacity();
  
          self.next_frame.scene.insert_primitive(Underline {
-@@ -2901,7 +3478,7 @@
+@@ -2901,7 +3487,7 @@
              bounds: bounds.scale(scale_factor),
              content_mask: content_mask.scale(scale_factor),
              color: style.color.unwrap_or_default().opacity(element_opacity),
@@ -7091,7 +7371,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              wavy: if style.wavy { 1 } else { 0 },
          });
      }
-@@ -2919,11 +3496,11 @@
+@@ -2919,11 +3505,11 @@
  
          let scale_factor = self.scale_factor();
          let height = style.thickness;
@@ -7106,7 +7386,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          let opacity = self.element_opacity();
  
          self.next_frame.scene.insert_primitive(Underline {
-@@ -2931,7 +3508,7 @@
+@@ -2931,7 +3517,7 @@
              pad: 0,
              bounds: bounds.scale(scale_factor),
              content_mask: content_mask.scale(scale_factor),
@@ -7115,7 +7395,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              color: style.color.unwrap_or_default().opacity(opacity),
              wavy: 0,
          });
-@@ -2981,11 +3558,11 @@
+@@ -2981,11 +3567,11 @@
                      Ok(Some((size, Cow::Owned(bytes))))
                  })?
                  .expect("Callback above only errors or returns Some");
@@ -7130,7 +7410,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              self.next_frame.scene.insert_primitive(MonochromeSprite {
                  order: 0,
                  pad: 0,
-@@ -3038,11 +3615,11 @@
+@@ -3038,11 +3624,11 @@
                  })?
                  .expect("Callback above only errors or returns Some");
  
@@ -7145,7 +7425,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              let opacity = self.element_opacity();
  
              self.next_frame.scene.insert_primitive(PolychromeSprite {
-@@ -3094,7 +3671,7 @@
+@@ -3094,7 +3680,7 @@
          else {
              return Ok(());
          };
@@ -7154,7 +7434,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          let svg_bounds = Bounds {
              origin: bounds.center()
                  - Point::new(
-@@ -3110,13 +3687,15 @@
+@@ -3110,13 +3696,15 @@
          self.next_frame.scene.insert_primitive(MonochromeSprite {
              order: 0,
              pad: 0,
@@ -7174,7 +7454,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          });
  
          Ok(())
-@@ -3155,17 +3734,21 @@
+@@ -3155,17 +3743,21 @@
                  )))
              })?
              .expect("Callback above only returns Some");
@@ -7201,7 +7481,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              content_mask,
              corner_radii,
              tile,
-@@ -3176,20 +3759,34 @@
+@@ -3176,20 +3768,34 @@
  
      /// Paint a surface into the scene for the next frame at the current z-index.
      ///
@@ -7239,7 +7519,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              image_buffer,
          });
      }
-@@ -3305,7 +3902,12 @@
+@@ -3305,7 +3911,12 @@
      pub fn insert_hitbox(&mut self, bounds: Bounds<Pixels>, behavior: HitboxBehavior) -> Hitbox {
          self.invalidator.debug_assert_prepaint();
  
@@ -7253,7 +7533,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          let mut id = self.next_hitbox_id;
          self.next_hitbox_id = self.next_hitbox_id.next();
          let hitbox = Hitbox {
-@@ -3579,7 +4181,8 @@
+@@ -3579,7 +4190,8 @@
      /// Dispatch a mouse or keyboard event on the window.
      #[profiling::function]
      pub fn dispatch_event(&mut self, event: PlatformInput, cx: &mut App) -> DispatchEventResult {
@@ -7263,7 +7543,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          // Handlers may set this to false by calling `stop_propagation`.
          cx.propagate_event = true;
          // Handlers may set this to true by calling `prevent_default`.
-@@ -3615,8 +4218,16 @@
+@@ -3615,8 +4227,16 @@
              PlatformInput::ScrollWheel(scroll_wheel) => {
                  self.mouse_position = scroll_wheel.position;
                  self.modifiers = scroll_wheel.modifiers;
@@ -7280,7 +7560,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              // Translate dragging and dropping of external files from the operating system
              // to internal drag and drop events.
              PlatformInput::FileDrop(file_drop) => match file_drop {
-@@ -3668,6 +4279,10 @@
+@@ -3668,6 +4288,10 @@
              self.dispatch_key_event(any_key_event, cx);
          }
  
@@ -7291,7 +7571,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          DispatchEventResult {
              propagate: cx.propagate_event,
              default_prevented: self.default_prevented,
-@@ -4128,7 +4743,10 @@
+@@ -4128,7 +4752,10 @@
          self.on_next_frame(|window, cx| {
              if let Some(mut input_handler) = window.platform_window.take_input_handler() {
                  if let Some(bounds) = input_handler.selected_bounds(window, cx) {
@@ -7303,7 +7583,7 @@ diff -ruN a/src/window.rs b/src/window.rs
                  }
                  window.platform_window.set_input_handler(input_handler);
              }
-@@ -5099,5 +5717,81 @@
+@@ -5099,5 +5726,81 @@
          border_widths: (1.).into(),
          border_color: border_color.into(),
          border_style,

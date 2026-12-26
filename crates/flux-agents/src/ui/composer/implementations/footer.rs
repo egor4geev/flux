@@ -87,6 +87,7 @@ impl Composer {
             .gap(px(1.))
             .text_size(px(TEXT))
             .children(attach)
+            .children(self.render_board_recall(fit, ui, cx))
             .children(self.render_agent_choice(fit, ui, cx))
             .child(self.render_model_choice(fit, ui, cx))
             .children(self.render_mode_choice(fit, ui, cx))
@@ -94,6 +95,73 @@ impl Composer {
             .children(checking)
             .children(ring)
             .child(self.render_send(ui, has_message, blocked, cx))
+    }
+
+    /// Recall button shown when the chat's board is dismissed (`Placement::Hidden`, part 1.6),
+    /// with a bouncing accent dot while unseen updates wait on the board.
+    fn render_board_recall(
+        &self,
+        fit: FooterFit,
+        ui: UiColors,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let has_news = self.board_recall?;
+        let on_show = self.on_show_board.clone();
+        let show_label = fit.model
+            && self
+                .card_bounds
+                .is_none_or(|card| f32::from(card.size.width) >= 420.);
+        let tip = ui::tooltip(
+            tr("Show board"),
+            ui::shortcut_for(&flux_board::actions::ToggleBoard, cx),
+        );
+        let dot = div()
+            .absolute()
+            .left(px(19.))
+            .top(px(3.))
+            .size(px(7.))
+            .rounded_full()
+            .bg(ui.accent)
+            .border_1()
+            .border_color(ui.editor)
+            .with_transition(
+                "claude-board-recall-news",
+                if has_news { 1.0_f32 } else { 0.0_f32 },
+                motion::BOUNCE,
+                |dot, t| dot.opacity(t),
+            );
+        Some(
+            div()
+                .id("claude-board-recall")
+                .relative()
+                .h(px(CHOICE_HEIGHT))
+                .px(px(if show_label { 7. } else { 6.5 }))
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(6.))
+                .rounded(px(RADIUS_SM))
+                .text_color(ui.accent_text)
+                .whitespace_nowrap()
+                .cursor_pointer()
+                .hover(move |style| style.bg(ui.hover))
+                .active(motion::press)
+                .tooltip(tip)
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    if let Some(cb) = &on_show {
+                        cb(window, cx);
+                    }
+                })
+                .child(flux_base::icons::glyph(
+                    IconName::Board,
+                    ui.accent_text,
+                    ICON,
+                ))
+                .when(show_label, |btn| btn.child(tr("Board")))
+                .child(dot)
+                .into_any_element(),
+        )
     }
 
     /// The agent can be switched before the chat starts; with one connected there is nothing to

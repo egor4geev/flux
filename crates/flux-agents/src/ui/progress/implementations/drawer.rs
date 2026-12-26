@@ -4,12 +4,11 @@ use gpui::prelude::*;
 use gpui::{AnyElement, ClickEvent, Context, FontWeight, SharedString, Window, div, px};
 
 use crate::chat::AgentChat;
-use crate::model::cards::activating;
 use crate::model::progress::{
     ProgressActionKind, ProgressQuestion, ProgressSnapshot, ProgressStep, StepState,
 };
 use crate::ui::cards::ringed;
-use crate::ui::progress::{click_step, run_action, write_custom_reply};
+use crate::ui::progress::{click_step, ignores_activating_click, run_action, write_custom_reply};
 use flux_base::i18n::{tr, trf};
 use flux_base::icons::{IconName, icon};
 use flux_base::motion::{self, Disclosure, glide_height, unfold_style};
@@ -97,10 +96,15 @@ fn render_question_block(
             }
         };
         let id = SharedString::from(format!("claude-progress-ask-opt-{}-{index}", question.id));
-        let button = drawer_button(id, opt.label.clone(), primary, ui);
+        let key = if question.from_session {
+            crate::ui::cards::answer_key(index, index == primary_index, false, cx)
+        } else {
+            None
+        };
+        let button = drawer_button(id, opt.label.clone(), primary, key, ui);
         ringed(button, highlight == Some(index) && !primary, ui).on_click(cx.listener(
             move |chat, event: &ClickEvent, window, cx| {
-                if !activating(event) {
+                if !ignores_activating_click(event) {
                     run_action(chat, kind.clone(), step_count, window, cx);
                 }
             },
@@ -109,7 +113,8 @@ fn render_question_block(
     let own = (question.allows_custom_answer && question.from_session).then(|| {
         let pending_id = question.id.clone();
         let id = SharedString::from(format!("claude-progress-ask-own-{}", question.id));
-        let button = drawer_button(id, tr("Your answer…").to_string(), false, ui);
+        let key = crate::ui::cards::answer_key(question.options.len(), false, false, cx);
+        let button = drawer_button(id, tr("Your answer…").to_string(), false, key, ui);
         ringed(button, highlight == Some(question.options.len()), ui).on_click(cx.listener(
             move |chat, _: &ClickEvent, window, cx| {
                 write_custom_reply(chat, &pending_id, window, cx);
@@ -182,6 +187,7 @@ fn drawer_button(
     id: SharedString,
     label: String,
     primary: bool,
+    key: Option<SharedString>,
     ui: UiColors,
 ) -> gpui::Stateful<gpui::Div> {
     let base = div()
@@ -198,8 +204,9 @@ fn drawer_button(
         .active(motion::press)
         // One line, as a card's answers (`blocks::answer_with`): the tooltip has the whole text.
         .whitespace_nowrap()
+        .text_ellipsis()
         .overflow_hidden()
-        .tooltip(flux_base::components::tooltip(label.clone(), None))
+        .tooltip(flux_base::components::tooltip(label.clone(), key))
         .child(label);
     if primary {
         base.bg(ui.accent)
