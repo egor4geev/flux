@@ -47,7 +47,7 @@ fn	136	crates/flux-base/src/ui/notifications/implementations/notifications.rs	No
 fn	103	crates/flux-base/src/ui/picker/implementations/picker.rs	<Picker<D> as Render>::render
 fn	108	crates/flux-base/src/ui/prompt_input/field/implementations/prompt_element.rs	<PromptElement as Element>::prepaint
 fn	117	crates/flux-base/src/ui/prompt_input/field/implementations/prompt_input.rs	<PromptInput as Render>::render
-fn	149	crates/flux-claude/src/model/factory/implementations/claude_factory.rs	<ClaudeFactory as AgentFactory>::start_session
+fn	148	crates/flux-claude/src/model/factory/implementations/claude_factory.rs	<ClaudeFactory as AgentFactory>::start_session
 fn	103	crates/flux-claude/src/model/protocol/implementations/frame_parsing.rs	parse_system
 fn	144	crates/flux-claude/src/model/translate/implementations/claude_translator.rs	ClaudeTranslator::translate_system
 fn	102	crates/flux-claude/src/services/transcript/implementations/transcript_reader.rs	Reader::read

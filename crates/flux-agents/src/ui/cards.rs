@@ -44,8 +44,8 @@ pub use implementations::bindings::init;
 pub(crate) use implementations::bindings::{
     Confirm, Dismiss, SelectNext, SelectPrevious, TakeRecommended, Toggle,
 };
-pub(crate) use implementations::buttons::ringed;
-use implementations::buttons::{answer_key, answer_keys, render_buttons, star};
+pub(crate) use implementations::buttons::{answer_key, ringed};
+use implementations::buttons::{answer_keys, render_buttons, star};
 use implementations::details::NOTE_MAX_HEIGHT;
 use implementations::details::render_header;
 use implementations::details::render_tool_details;

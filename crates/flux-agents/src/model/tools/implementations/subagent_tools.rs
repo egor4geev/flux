@@ -61,9 +61,9 @@ fn spec(name: &str) -> ToolSpec {
         ),
         "read_agent_messages" => (
             "Read Agent Messages",
-            "Read your child's messages in chronological order, starting at zero-based offset. Returns status and messages. A partial message is still streaming. Only the unread end of a final answer arrives automatically.",
+            "Read your child's messages in chronological order, starting at zero-based offset. Returns status and messages. When next is present, pass its offset and char_offset to continue. A partial message is still streaming. Only the unread end of a final answer arrives automatically.",
             json!({
-                "session_id":string,"limit":{"type":"integer","minimum":1,"maximum":100},"offset":{"type":"integer","minimum":0}
+                "session_id":string,"limit":{"type":"integer","minimum":1,"maximum":100},"offset":{"type":"integer","minimum":0},"char_offset":{"type":"integer","minimum":0}
             }),
             vec!["session_id"],
         ),
@@ -175,11 +175,60 @@ pub fn agent_status(model: &Session, queue_len: usize, worktree: Option<&Path>) 
         "pending_detail":detail,"last_error":error,"worktree_path":worktree})
 }
 
-pub fn messages(model: &Session, offset: usize, limit: usize) -> Vec<Value> {
-    crate::model::mailbox::messages(&model.entries)
-        .enumerate().skip(offset).take(limit)
-        .map(|(index,(role,text,streaming))| json!({"index":index,"role":role,"text":text,"partial":streaming}))
-        .collect()
+/// Bound the encoded result before recording any reads. Count the continuation in Unicode
+/// scalar values so a client can resume even inside a large message containing multibyte text.
+pub fn messages(
+    model: &Session,
+    offset: usize,
+    limit: usize,
+    char_offset: usize,
+) -> Result<(Vec<Value>, Option<Value>), String> {
+    let mut remaining = 6144usize;
+    let mut page = Vec::new();
+    for (index, (role, text, partial)) in crate::model::mailbox::messages(&model.entries)
+        .enumerate()
+        .skip(offset)
+    {
+        if page.len() == limit || remaining < 256 {
+            return Ok((page, Some(json!({"offset":index, "char_offset":0}))));
+        }
+        let start = if index == offset { char_offset } else { 0 };
+        let text = if start == 0 {
+            text
+        } else {
+            text.char_indices()
+                .nth(start)
+                .map(|(i, _)| &text[i..])
+                .ok_or("Message changed. Read it again from char_offset 0.")?
+        };
+        let mut budget = remaining - 128;
+        let mut chars = 0;
+        let end = text
+            .char_indices()
+            .find_map(|(i, c)| {
+                let cost = match c {
+                    '"' | '\\' => 2,
+                    c if c.is_control() => 6,
+                    c => c.len_utf8(),
+                };
+                if cost > budget {
+                    return Some(i);
+                }
+                budget -= cost;
+                chars += 1;
+                None
+            })
+            .unwrap_or(text.len());
+        page.push(json!({"index":index, "role":role, "text":&text[..end], "partial":partial,"char_offset":start}));
+        if end < text.len() {
+            return Ok((
+                page,
+                Some(json!({"offset":index,"char_offset":start+chars})),
+            ));
+        }
+        remaining = budget;
+    }
+    Ok((page, None))
 }
 
 #[cfg(test)]

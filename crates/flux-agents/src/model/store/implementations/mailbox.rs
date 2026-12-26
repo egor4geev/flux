@@ -127,13 +127,12 @@ impl AgentStore {
         parent: &str,
         child: &str,
         session: &Entity<AgentSession>,
-        offset: usize,
-        limit: usize,
+        page: &[serde_json::Value],
         cx: &mut Context<Self>,
     ) {
         if self
             .mailboxes
-            .record_page(parent, child, session.read(cx).model(), offset, limit)
+            .record_page(parent, child, session.read(cx).model(), page)
         {
             self.persist_console(cx);
             cx.emit(AgentStoreEvent::Changed);

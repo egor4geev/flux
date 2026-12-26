@@ -474,7 +474,10 @@ fn render_action_button(
             .text_color(ui.foreground)
             .hover(move |s| s.bg(ui.hover));
     }
-    if action.board_look {
+    if let ProgressActionKind::PendingOption { index, .. } = action.kind {
+        let key = crate::ui::cards::answer_key(index, action.primary, false, cx);
+        btn = btn.tooltip(ui::tooltip(action.label.clone(), key));
+    } else if action.board_look {
         btn = btn.tooltip(ui::tooltip(action.label.clone(), None));
     }
     if let Some(glyph) = icon_name {

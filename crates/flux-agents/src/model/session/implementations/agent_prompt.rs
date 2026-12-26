@@ -19,7 +19,11 @@ pub(crate) fn restore_mailbox_prompts(
             && let Some((sender, body)) = saved_prompt(&user.text, parent, &mut is_child)
         {
             user.sender = Some(sender);
-            user.text = body.to_owned();
+            user.text = if parent.is_none() {
+                display_replies(body, &mut is_child)
+            } else {
+                body.to_owned()
+            };
         }
     }
 }
@@ -59,6 +63,29 @@ fn saved_prompt<'a>(
     Some((label, body))
 }
 
+/// A batch is one CLI turn. Keep internal routing headers out of the transcript, without
+/// interpreting markup inside each answer or changing the text sent to the model.
+fn display_replies(text: &str, mut is_child: impl FnMut(&str) -> bool) -> String {
+    let mut parts = text.split("\n\n");
+    let mut result = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        result.push_str("\n\n");
+        if let Some(header) = part.strip_prefix("[Reply from subagent \"")
+            && let Some((label, source)) = header
+                .strip_suffix(")]")
+                .and_then(|h| h.rsplit_once("\" (session "))
+            && !source.is_empty()
+            && !header.contains(['\n', '\r'])
+            && is_child(source)
+        {
+            result.push_str(label);
+        } else {
+            result.push_str(part);
+        }
+    }
+    result
+}
+
 impl AgentPrompt {
     pub(in crate::model::session) fn builder(text: String) -> Self {
         Self { text, sender: None }
@@ -73,7 +100,11 @@ impl AgentPrompt {
             EnvelopeKind::SubagentReply => AgentSender::Subagent(envelope.from_label),
         };
         let input = UserInput {
-            text: envelope.body,
+            text: if envelope.kind == EnvelopeKind::SubagentReply {
+                display_replies(&envelope.body, |_| true)
+            } else {
+                envelope.body
+            },
             ..UserInput::default()
         };
         (
@@ -114,6 +145,16 @@ mod tests {
     use super::*;
     use flux_agent::AgentId;
     use std::{path::PathBuf, time::SystemTime};
+
+    #[test]
+    fn display_preserves_answers_and_unknown_header_examples() {
+        let wire = "First\n\n[Reply from subagent \"Review\" (session child)]\n\nSecond";
+        assert_eq!(
+            display_replies(wire, |id| id == "child"),
+            "First\n\nReview\n\nSecond"
+        );
+        assert_eq!(display_replies(wire, |_| false), wire);
+    }
 
     #[test]
     fn history_recovers_only_prompts_from_the_expected_sessions() {

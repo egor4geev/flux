@@ -31,7 +31,7 @@ impl TextColor {
         }
     }
 
-    /// Resolves this semantic role to a theme color guaranteed to read at least `MIN_CONTRAST`
+    /// Resolves this semantic role to a theme color targeting `MIN_CONTRAST`
     /// against `background` (usually `ui.editor`, or a callout/marker blended surface).
     pub fn resolve(self, ui: UiColors, background: Hsla) -> Hsla {
         let base = match self {
@@ -74,10 +74,12 @@ fn ensure_contrast(color: Hsla, background: Hsla, min: f32) -> Hsla {
         ..background
     };
     let candidate = Hsla { a: 1., ..color };
-    if contrast_ratio(candidate, opaque_bg) >= min {
+    if contrast_ratio(opaque_bg.blend(color), opaque_bg) >= min {
         return color;
     }
-    let darken = relative_luminance(opaque_bg) > 0.5;
+    // On a midtone background even white can fail. Pick the end with more contrast.
+    let darken = contrast_ratio(Hsla { l: 0., ..candidate }, opaque_bg)
+        > contrast_ratio(Hsla { l: 1., ..candidate }, opaque_bg);
     let (mut low, mut high) = if darken {
         (0.0_f32, candidate.l)
     } else {
@@ -106,7 +108,7 @@ fn ensure_contrast(color: Hsla, background: Hsla, min: f32) -> Hsla {
             low = mid;
         }
     }
-    Hsla { a: color.a, ..best }
+    best
 }
 
 /// WCAG 2.1 relative luminance of an opaque color.
@@ -144,6 +146,16 @@ mod tests {
 
     fn load_theme(toml: &str) -> Theme {
         crate::model::theme::parse_theme(toml).unwrap()
+    }
+
+    #[test]
+    fn midtones_get_the_best_attainable_contrast_even_with_a_translucent_token() {
+        for gray in [0.35, 0.46, 0.52, 0.7] {
+            let bg = gpui::hsla(0., 0., gray, 1.);
+            let fg = ensure_contrast(gpui::hsla(0., 0., 0.6, 0.3), bg, MIN_CONTRAST);
+            let best = contrast_ratio(gpui::black(), bg).max(contrast_ratio(gpui::white(), bg));
+            assert!(contrast_ratio(bg.blend(fg), bg) + 0.0001 >= MIN_CONTRAST.min(best));
+        }
     }
 
     #[test]

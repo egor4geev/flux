@@ -19,7 +19,7 @@ const DELEGATION: &str = "Flux supports delegation through spawn_agent when appr
     arrive automatically. Use get_agent_status for progress and send_agent_message for follow-ups. \
     A partial message is unfinished.";
 
-/// What a new chat is told about Flux («Explain Flux features to agents» in the settings).
+/// What a chat is told about Flux («Explain Flux features to agents» in the settings).
 /// `tools` — the chat has Flux's own tools.
 fn flux_instructions(tools: bool) -> String {
     if tools {
