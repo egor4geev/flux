@@ -70,7 +70,7 @@ pub(in crate::ui::cards) fn answer_keys(
 }
 
 /// The answer the keys are on, once they left the recommended one: a ring around it.
-pub(in crate::ui::cards) fn ringed(button: Stateful<Div>, on: bool, ui: UiColors) -> Stateful<Div> {
+pub(crate) fn ringed(button: Stateful<Div>, on: bool, ui: UiColors) -> Stateful<Div> {
     button.when(on, |button| button.shadow(ui::focus_ring_at(ui, 1., false)))
 }
 

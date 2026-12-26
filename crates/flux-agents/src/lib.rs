@@ -21,6 +21,7 @@ mod model {
     pub mod history;
     pub mod hub;
     pub mod mailbox;
+    pub mod progress;
     pub mod session;
     pub mod status;
     pub mod store;
@@ -39,6 +40,7 @@ mod ui {
     pub mod console;
     pub mod history;
     pub mod hub;
+    pub mod progress;
     pub mod proposal_diff;
     pub mod region_status;
     pub mod search;
@@ -72,6 +74,18 @@ pub mod cards {
         deny, keep_planning, question_answers, request_title_for, suggestion_label, tool_details,
     };
     pub use super::ui::cards::{CardsState, has_focus, init, render, take_focus};
+}
+
+/// Progress strip docked above the composer (part 2.1): steps, active question, board attention.
+pub mod progress {
+    pub use super::model::progress::{
+        BoardHint, ProgressAction, ProgressActionKind, ProgressOption, ProgressOverride,
+        ProgressQuestion, ProgressSnapshot, ProgressState, ProgressStep, StepState, StripKind,
+        StripLayout, count_turns, derive_snapshot,
+    };
+    pub use super::ui::progress::{
+        ActionCallback, AnswerCallback, BoardCallback, ProgressBarState, StepCallback, render,
+    };
 }
 
 /// The message field at its old path `agents::composer`.

@@ -71,6 +71,8 @@ pub struct Composer {
     pub(in crate::ui::composer) region_refusal: Option<Refusal>,
     /// The last messages sent from here, as they were written (part «Флаг страны»).
     pub(in crate::ui::composer) sent: Vec<Sent>,
+    /// True while the progress strip is docked directly onto the top edge of the composer card.
+    pub(in crate::ui::composer) docked_above: bool,
     /// Keeps what is typed; none in a subagent's view.
     pub(in crate::ui::composer) draft: Option<DraftKeeper>,
     pub(in crate::ui::composer) _subscriptions: Vec<Subscription>,

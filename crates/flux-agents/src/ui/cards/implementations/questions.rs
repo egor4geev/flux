@@ -3,17 +3,17 @@
 
 use flux_agent::session::{PendingKind, Question};
 use gpui::prelude::*;
-use gpui::{AnyElement, ClickEvent, Context, Div, FontWeight, SharedString, div, px};
+use gpui::{AnyElement, ClickEvent, Context, Div, FontWeight, SharedString, Window, div, px};
 
 use crate::chat::AgentChat;
-use crate::model::cards::{CardState, activating, question_answers, recommended_options};
+use crate::model::cards::{CardState, activating, new_card, question_answers, recommended_options};
 use crate::model::console::option_label;
 use crate::ui::blocks::{
     AnswerLook, answer_button, answer_row, answer_strip, answer_with, question_answer,
 };
 use crate::ui::cards::{
-    PREVIEW_MAX_HEIGHT, answer_key, change_answer, next_question, pending_of, ringed, star,
-    take_row, takes_picks, write_answer,
+    PREVIEW_MAX_HEIGHT, answer_key, answer_keys, change_answer, has_focus, next_question,
+    pending_of, ringed, star, take_row, takes_picks, write_answer,
 };
 use flux_base::components as ui;
 use flux_base::i18n::{tr, trf};
@@ -292,4 +292,65 @@ pub(in crate::ui::cards) fn render_hints(
                         .collect::<Vec<_>>(),
                 )
         }))
+}
+
+/// Current question step index for `pending_id` in `cards` (shared with the progress strip).
+pub(crate) fn question_step(cards: &crate::ui::cards::CardsState, id: &str) -> usize {
+    cards.cards.get(id).map_or(0, |card| card.step)
+}
+
+/// The strip's part that takes the keys of its question `id`, as the rows of a card do.
+pub(crate) fn strip_keys(
+    chat: &AgentChat,
+    id: &str,
+    cx: &mut Context<AgentChat>,
+) -> gpui::Stateful<Div> {
+    let keyboard = chat.cards.keyboard.as_deref() == Some(id);
+    match chat.cards.focus.clone() {
+        Some(focus) => answer_keys(id, keyboard, &focus, cx),
+        None => div().id("claude-progress-keys"),
+    }
+}
+
+/// The answer of the strip's question `id` the keys are on, while it has them.
+pub(crate) fn strip_highlight(chat: &AgentChat, id: &str, window: &Window) -> Option<usize> {
+    let keys = chat.cards.keyboard.as_deref() == Some(id) && has_focus(&chat.cards, window);
+    let card = chat.cards.cards.get(id).filter(|_| keys)?;
+    Some(card.highlighted)
+}
+
+/// Answers an option of a session-backed `Pending` request from the progress strip via the shared
+/// `cards` state machine (so answering in the strip or card closes both without duplicate replies).
+pub(crate) fn answer_pending_option(
+    chat: &mut AgentChat,
+    id: &str,
+    index: usize,
+    window: &mut Window,
+    cx: &mut Context<AgentChat>,
+) {
+    let Some(pending) = pending_of(chat, id, cx) else {
+        return;
+    };
+    chat.cards
+        .cards
+        .entry(id.to_string())
+        .or_insert_with(|| new_card(&pending));
+    chat.cards.keyboard = Some(id.to_string());
+    take_row(chat, id, index, window, cx);
+}
+
+/// Focuses the composer in reply mode ("Your answer…") for a question shown in the progress strip.
+pub(crate) fn write_pending_answer(
+    chat: &mut AgentChat,
+    id: &str,
+    window: &mut Window,
+    cx: &mut Context<AgentChat>,
+) {
+    if let Some(pending) = pending_of(chat, id, cx) {
+        chat.cards
+            .cards
+            .entry(id.to_string())
+            .or_insert_with(|| new_card(&pending));
+        write_answer(chat, id, window, cx);
+    }
 }

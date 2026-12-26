@@ -44,7 +44,8 @@ pub use implementations::bindings::init;
 pub(crate) use implementations::bindings::{
     Confirm, Dismiss, SelectNext, SelectPrevious, TakeRecommended, Toggle,
 };
-use implementations::buttons::{answer_key, answer_keys, render_buttons, ringed, star};
+pub(crate) use implementations::buttons::ringed;
+use implementations::buttons::{answer_key, answer_keys, render_buttons, star};
 use implementations::details::NOTE_MAX_HEIGHT;
 use implementations::details::render_header;
 use implementations::details::render_tool_details;
@@ -55,6 +56,9 @@ use implementations::interaction::takes_picks;
 use implementations::interaction::type_into_message;
 use implementations::preview::render_edit_preview;
 use implementations::preview::render_plan;
+pub(crate) use implementations::questions::{
+    answer_pending_option, question_step, strip_highlight, strip_keys, write_pending_answer,
+};
 use implementations::questions::{
     render_answered, render_hints, render_options, render_question_text, render_strip,
 };

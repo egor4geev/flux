@@ -9,6 +9,10 @@ const MARKUP: &str = "Your replies are read in the Flux chat. Beyond standard Ma
     warning, caution). Use them sparingly, where they make a reply easier to read, and never let \
     color alone carry the meaning. They belong in replies only, not in files, commits or tool input.";
 
+/// The strip above the message field.
+const PROGRESS: &str = "The user sees your task list above the message field all the time: keep it \
+    current in work of several steps.";
+
 /// How a chat hands work to other agents.
 const DELEGATION: &str = "Flux supports delegation through spawn_agent when appropriate and \
     authorized. Use read_only for inspection, edit only when changes are needed. Final replies \
@@ -19,9 +23,9 @@ const DELEGATION: &str = "Flux supports delegation through spawn_agent when appr
 /// `tools` — the chat has Flux's own tools.
 fn flux_instructions(tools: bool) -> String {
     if tools {
-        format!("{MARKUP}\n\n{DELEGATION}")
+        format!("{MARKUP}\n\n{PROGRESS}\n\n{DELEGATION}")
     } else {
-        MARKUP.to_string()
+        format!("{MARKUP}\n\n{PROGRESS}")
     }
 }
 
