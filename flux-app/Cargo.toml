@@ -15,6 +15,7 @@ scenario = ["flux-base/scenario", "flux-media-ui/scenario", "flux-editor/scenari
 
 [dependencies]
 flux-base.workspace = true
+flux-board.workspace = true
 flux-media.workspace = true
 flux-media-ui.workspace = true
 flux-platform.workspace = true

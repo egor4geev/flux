@@ -5,6 +5,10 @@ mod implementations {
     pub(super) mod appearance;
     pub(super) mod appearance_common;
     pub(super) mod blame;
+    pub(super) mod board;
+    pub(super) mod board_gallery;
+    pub(super) mod board_notes;
+    pub(super) mod board_progress;
     pub(super) mod branches;
     pub(super) mod catalog;
     pub(super) mod claude;

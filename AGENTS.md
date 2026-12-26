@@ -32,7 +32,7 @@ breaks one of them is not done, however well it runs.
    code; the actions with fields (`#[derive(Action)] struct`) live in the domain's `actions.rs`
    with the others. The reference is the terminal: `crates/flux-terminal/` and
    `crates/flux-term/`.
-4. Dependencies go one way: base → terminal → editor (with media) → git → agents → plugins → flows →
+4. Dependencies go one way: base → terminal → editor (with media) → git → web → board → agents → plugins → flows →
    the top. A module uses its own folder and the ones before it. To reach the other way, put an
    action or a registry in `flux-base` with the handler in the owner, or emit an event the top
    subscribes to. Rules 2–4 are checked in CI (`tools/domain-check`): what predates them is listed

@@ -1,0 +1,11 @@
+[package]
+name = "flux-board"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+flux-web.workspace = true
+flux-base.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

@@ -2113,6 +2113,7 @@ dependencies = [
  "block",
  "flux-agent",
  "flux-base",
+ "flux-board",
  "flux-codex",
  "flux-core",
  "flux-editor",
@@ -2153,6 +2154,7 @@ dependencies = [
  "flux-agent",
  "flux-agents",
  "flux-base",
+ "flux-board",
  "flux-claude",
  "flux-codex",
  "flux-core",
@@ -2216,6 +2218,16 @@ dependencies = [
  "serde_json",
  "toml 1.1.6+spec-1.1.0",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "flux-board"
+version = "0.10.0"
+dependencies = [
+ "flux-base",
+ "flux-web",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -2559,6 +2571,14 @@ dependencies = [
  "serde",
  "serde_json",
  "ureq",
+]
+
+[[package]]
+name = "flux-web"
+version = "0.10.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
