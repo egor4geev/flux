@@ -5,6 +5,7 @@ use windows::Win32::Foundation::RECT;
 
 /// Owned by one UI window. Event handlers take only weak references to avoid COM cycles.
 pub(crate) struct WindowsPage {
+    pub(in crate::services) hwnd: isize,
     pub(in crate::services) controller: RefCell<Option<ICoreWebView2Controller>>,
     pub(in crate::services) pending: RefCell<Vec<String>>,
     pub(in crate::services) tx: async_channel::Sender<PageNotice>,

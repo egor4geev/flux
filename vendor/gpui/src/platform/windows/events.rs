@@ -473,7 +473,16 @@ impl WindowsWindowInner {
         button: MouseButton,
         lparam: LPARAM,
     ) -> Option<isize> {
-        unsafe { SetCapture(handle) };
+        // Flux patch: a click outside an embedded child returns the keyboard to GPUI.
+        // SetCapture alone only routes mouse events. SetFocus can synchronously re-enter
+        // the window procedure, so do this before borrowing the input callback.
+        unsafe {
+            let focus = GetFocus();
+            if !focus.is_invalid() && focus != handle && IsChild(handle, focus).as_bool() {
+                SetFocus(Some(handle)).log_err();
+            }
+            SetCapture(handle);
+        }
         let mut lock = self.state.borrow_mut();
         let Some(mut func) = lock.callbacks.input.take() else {
             return Some(1);

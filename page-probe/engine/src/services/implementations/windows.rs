@@ -13,9 +13,9 @@ use windows::{
         Foundation::{E_POINTER, HWND, LPARAM, RECT, WPARAM},
         System::Com::{IStream, STREAM_SEEK_END, STREAM_SEEK_SET},
         UI::{
-            Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU},
+            Input::KeyboardAndMouse::{GetFocus, GetKeyState, SetFocus, VK_CONTROL, VK_MENU},
             Shell::SHCreateMemStream,
-            WindowsAndMessaging::{PostMessageW, WM_KEYDOWN, WM_SYSKEYDOWN},
+            WindowsAndMessaging::{IsChild, PostMessageW, WM_KEYDOWN, WM_SYSKEYDOWN},
         },
     },
     core::{HSTRING, Interface, PCWSTR, PWSTR, Result as WinResult},
@@ -36,6 +36,7 @@ pub(super) fn mount(
         .map_err(|_| "No private WebView2 directory")?;
     let user_data = HSTRING::from(directory.path().as_os_str());
     let inner = Rc::new(WindowsPage {
+        hwnd,
         directory: Some(directory),
         tx,
         pending: std::cell::RefCell::new(vec![
@@ -370,19 +371,34 @@ pub(super) fn position(
         bottom: (y + h).round() as i32,
     };
     page.inner.bounds.set(bounds);
-    page.inner.live.set(interactive);
+    let was_live = page.inner.live.replace(interactive);
     if let Some(ctrl) = page.inner.controller.borrow().as_ref() {
         unsafe {
             let _ = ctrl.SetBounds(bounds);
             let _ = ctrl.SetIsVisible(interactive);
         }
     }
+    if was_live && !interactive {
+        restore_focus(page.inner.hwnd);
+    }
 }
 pub(super) fn hide(page: &NativePage) {
-    page.inner.live.set(false);
+    let was_live = page.inner.live.replace(false);
     if let Some(ctrl) = page.inner.controller.borrow().as_ref() {
         unsafe {
             let _ = ctrl.SetIsVisible(false);
+        }
+    }
+    if was_live {
+        restore_focus(page.inner.hwnd);
+    }
+}
+fn restore_focus(hwnd: isize) {
+    unsafe {
+        let parent = HWND(hwnd as *mut _);
+        let focused = GetFocus();
+        if !focused.is_invalid() && focused != parent && IsChild(parent, focused).as_bool() {
+            let _ = SetFocus(Some(parent));
         }
     }
 }

@@ -66,6 +66,11 @@ fn main() {
     });
     let html = include_str!("page.html").replace("TEST", &format!("http://{addr}"));
     Application::new().run(move |cx| {
+        cx.observe_keystrokes(|event, _, _| {
+            if event.keystroke.key == "k" {
+                println!("GPUI typed K");
+            }
+        }).detach();
         let bounds = Bounds::new(point(px(45.), px(45.)), size(px(760.), px(525.)));
         cx.open_window(
             WindowOptions {
@@ -78,7 +83,7 @@ fn main() {
                 let (page, rx) = NativePage::open(win, &doc).unwrap();
                 cx.new(|cx: &mut Context<Probe>| {
                     cx.spawn_in(win, async move |view, cx| {
-                        for i in 0..110 {
+                        for i in 0..170 {
                             cx.background_executor()
                                 .timer(std::time::Duration::from_millis(200))
                                 .await;

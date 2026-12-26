@@ -54,14 +54,41 @@ jobs:
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.Windows.Forms
+          Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          public class TestClick {
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+            [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] public static extern void mouse_event(uint flags,uint x,uint y,uint data,UIntPtr extra);
+          }
+          '@
+          function Send-TestClick([int]$x, [int]$y, [string]$key) {
+            $proc.Refresh()
+            $hwnd = $proc.MainWindowHandle
+            [TestClick]::SetForegroundWindow($hwnd) | Out-Null
+            Start-Sleep -Milliseconds 100
+            if ($hwnd -eq 0 -or [TestClick]::GetForegroundWindow() -ne $hwnd) { throw "Probe inactive" }
+            [TestClick]::SetCursorPos($x,$y) | Out-Null
+            Start-Sleep -Milliseconds 120
+            [TestClick]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+            [TestClick]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+            Start-Sleep -Milliseconds 200
+            if ([TestClick]::GetForegroundWindow() -ne $hwnd) { throw "Probe lost activation" }
+            [System.Windows.Forms.SendKeys]::SendWait($key)
+            Start-Sleep -Milliseconds 300
+          }
           mkdir results
           $env:RUST_BACKTRACE = "1"
           $proc = Start-Process page-probe/target/debug/page-probe.exe -PassThru -RedirectStandardOutput results/out.txt -RedirectStandardError results/errors.txt
           $time = [Diagnostics.Stopwatch]::StartNew()
           try {
-            foreach ($ms in 1400,4800,7100,10800,13900,16500,19300) {
+            foreach ($ms in 1400,4800,7100,10800,13900,16500,19300,21600,24000) {
               Start-Sleep -Milliseconds ([math]::Max(1, [int]($ms - $time.ElapsedMilliseconds)))
               if ($proc.HasExited) { Get-Content results/errors.txt; Get-WinEvent -FilterHashtable @{LogName='System'; Id=26} -ErrorAction SilentlyContinue | Where-Object Message -Match 'page-probe' | Select-Object -First 2 -ExpandProperty Message; throw "Probe exited $($proc.ExitCode)" }
+              if ($ms -eq 19300) { Send-TestClick 200 200 "z" }
+              if ($ms -eq 21600) { Send-TestClick 200 106 "k" }
               $bmp = [Drawing.Bitmap]::new(960,710)
               $g = [Drawing.Graphics]::FromImage($bmp)
               $g.CopyFromScreen([Drawing.Point]::Empty,[Drawing.Point]::Empty,$bmp.Size)
@@ -79,6 +106,8 @@ jobs:
           if (!(Select-String "received 2" results/out.txt)) { throw "Data update missing" }
           if (@(Select-String 'snapshot .+ bytes' results/out.txt).Count -lt 2) { throw "No subsequent snapshot" }
           if (!(Select-String "ui 1.25" results/out.txt)) { throw "Missing zoom" }
+          if (!(Select-String "page typed" results/out.txt)) { throw "Page input did not receive typing" }
+          if (!(Select-String "GPUI typed K" results/out.txt)) { throw "Keyboard did not return to GPUI" }
           if (!(Test-Path results/web.png)) { throw "Snapshot missing" }
       - uses: actions/upload-artifact@v7
         if: always()

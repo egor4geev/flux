@@ -1,6 +1,7 @@
-<style>body{background:#087753;color:white;font:22px system-ui;padding:28px}h1{font-size:29px}input{font:18px system-ui}</style>
+<style>body{background:#087753;color:white;font:22px system-ui;padding:28px}h1{font-size:29px}input{position:fixed;left:8px;top:8px;width:210px;height:40px;font:18px system-ui}</style>
 <h1>Board runtime</h1><p id="count"></p><input value="Local field"><img src="TEST/pixel">
 <script>
+document.querySelector("input").addEventListener("input",()=>parent.postMessage({flux:"error",message:"page typed"},'*'));
 addEventListener('flux:data',e=>{document.querySelector('#count').textContent='Data: '+e.detail.n;parent.postMessage({flux:'error',message:'received '+e.detail.n},'*')});
 fetch('TEST/fetch').catch(()=>{});
 parent.postMessage({flux:'answer',id:'untrusted',choice:0},'*');
