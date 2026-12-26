@@ -56,18 +56,6 @@ jobs:
           Add-Type -AssemblyName System.Windows.Forms
           mkdir results
           $env:RUST_BACKTRACE = "1"
-          $dump = Get-ChildItem 'C:\Program Files\Microsoft Visual Studio\*\*\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
-          & $dump.FullName /imports page-probe/target/debug/page-probe.exe > results/imports.txt
-          @'
-          import ctypes, re
-          for line in open("results/imports.txt", encoding="utf-8"):
-              line = line.strip()
-              if re.fullmatch(r"[a-zA-Z0-9._-]+\.dll",line,re.I):
-                  print(line)
-                  lib = ctypes.WinDLL(line,winmode=0x800)
-              elif (m := re.fullmatch(r"[0-9A-Fa-f]+\s+([A-Za-z0-9_]+)",line)) and not hasattr(lib,m[1]):
-                  print("Missing import",lib._name,m[1])
-          '@ | python
           $proc = Start-Process page-probe/target/debug/page-probe.exe -PassThru -RedirectStandardOutput results/out.txt -RedirectStandardError results/errors.txt
           $time = [Diagnostics.Stopwatch]::StartNew()
           try {
@@ -80,7 +68,7 @@ jobs:
               $bmp.Save("$pwd/results/frame-$ms.png")
               $g.Dispose()
               $bmp.Dispose()
-              Get-Process | Where-Object ProcessName -in page-probe,msedgewebview2 | Select-Object Name,Id,CPU,WorkingSet64 | Out-String | Add-Content results/metrics.txt
+              Get-Process | Where-Object { $_.ProcessName -in "page-probe","msedgewebview2" } | Select-Object Name,Id,CPU,WorkingSet64 | Out-String | Add-Content results/metrics.txt
             }
           } finally {
             if (!$proc.HasExited) { $proc.Kill() }
