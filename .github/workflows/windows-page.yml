@@ -1,0 +1,39 @@
+name: Windows page probe
+on:
+  push:
+    branches: [probe/windows-page]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - name: Check WebView2 and capture a known test window
+        shell: pwsh
+        run: |
+          $runtime = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe" -ErrorAction SilentlyContinue
+          Write-Host "Runtime: $($runtime.VersionInfo.ProductVersion)"
+          Add-Type -AssemblyName System.Windows.Forms
+          $form = New-Object System.Windows.Forms.Form
+          $form.Text = 'Flux desktop probe'
+          $form.ClientSize = [Drawing.Size]::new(480,240)
+          $form.BackColor = [Drawing.Color]::CornflowerBlue
+          $form.StartPosition = 'CenterScreen'
+          $form.Show()
+          $form.Refresh()
+          [Windows.Forms.Application]::DoEvents()
+          Start-Sleep -Milliseconds 500
+          $bitmap = [Drawing.Bitmap]::new(480,240)
+          $graphics = [Drawing.Graphics]::FromImage($bitmap)
+          $graphics.CopyFromScreen($form.PointToScreen([Drawing.Point]::Empty),[Drawing.Point]::Empty,$bitmap.Size)
+          $bitmap.Save("$pwd/desktop.png")
+          $match = $bitmap.GetPixel(200,100).ToArgb() -eq $form.BackColor.ToArgb()
+          Write-Host "Screen $([Windows.Forms.Screen]::PrimaryScreen.Bounds), DPI $($form.DeviceDpi), pixel match $match"
+          $form.Close()
+          if (!$match -or !$runtime) { throw "Missing desktop or runtime" }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: desktop
+          path: desktop.png
