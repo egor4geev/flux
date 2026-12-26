@@ -37,3 +37,46 @@ jobs:
         with:
           name: desktop
           path: desktop.png
+  gpui:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@v2.9.2
+        with:
+          workspaces: page-probe
+          cache-on-failure: true
+      - name: Build standalone probe
+        run: cargo build --manifest-path page-probe/Cargo.toml --locked
+      - name: Capture the probe
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms
+          mkdir results
+          $proc = Start-Process page-probe/target/debug/page-probe.exe -PassThru -RedirectStandardOutput results/out.txt -RedirectStandardError results/errors.txt
+          $time = [Diagnostics.Stopwatch]::StartNew()
+          try {
+            foreach ($ms in 1400,5800,8200,11300,13700,16500) {
+              Start-Sleep -Milliseconds ([math]::Max(1, [int]($ms - $time.ElapsedMilliseconds)))
+              if ($proc.HasExited) { Get-Content results/errors.txt; throw "Probe exited" }
+              $bmp = [Drawing.Bitmap]::new(960,710)
+              $g = [Drawing.Graphics]::FromImage($bmp)
+              $g.CopyFromScreen([Drawing.Point]::Empty,[Drawing.Point]::Empty,$bmp.Size)
+              $bmp.Save("$pwd/results/frame-$ms.png")
+              $g.Dispose()
+              $bmp.Dispose()
+              Get-Process -Name page-probe,msedgewebview2 -ErrorAction SilentlyContinue | Select-Object Name,Id,CPU,WorkingSet64 | Out-String | Add-Content results/metrics.txt
+            }
+          } finally {
+            if (!$proc.HasExited) { $proc.Kill() }
+          }
+          Get-Content results/out.txt
+          Get-Content results/metrics.txt
+          if (!(Select-String 'controller ready' results/out.txt)) { throw "Controller missing" }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: gpui
+          path: results

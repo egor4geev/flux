@@ -1,0 +1,8 @@
+<!doctype html><meta charset=utf-8><style>body{background:#a5edd5;color:#182b3f;font:20px Segoe UI;margin:20px}input{font:inherit}canvas{width:120px;height:80px}#ball{height:20px;width:20px;border-radius:20px;background:#1e66bb;animation:move 2s infinite alternate}@keyframes move{to{transform:translateX(350px)}}</style>
+<h2>WebView2 page</h2><input placeholder="Type here"><p id=output>Ready</p><canvas id=scene></canvas><div id=ball></div>
+<script>
+const gl=scene.getContext('webgl2');
+if(gl){gl.clearColor(0.06,0.2,0.35,1);gl.clear(gl.COLOR_BUFFER_BIT)}
+function log(t){output.textContent=t+' / '+innerWidth+' x '+innerHeight+' / WebGL2 '+!!gl}
+window.onresize=()=>log("Resized");window.onpointerdown=e=>log("Click "+e.clientX+","+e.clientY);window.onwheel=e=>log("Wheel "+e.deltaY);log("Loaded")
+</script>
