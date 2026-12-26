@@ -1351,6 +1351,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "flux-web"
+version = "0.11.0-beta.2"
+dependencies = [
+ "async-channel 2.5.0",
+ "cc",
+ "raw-window-handle",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "webview2-com",
+ "windows",
+]
+
+[[package]]
 name = "fnv"
 version = "1.0.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2979,8 +2993,11 @@ name = "page-probe"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-channel 2.5.0",
+ "flux-web",
  "gpui",
  "raw-window-handle",
+ "serde_json",
  "webview2-com",
  "windows",
 ]

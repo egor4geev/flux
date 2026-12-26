@@ -1,123 +1,71 @@
-use gpui::prelude::FluentBuilder;
+use flux_web::{Command, Document, NativePage, PageNotice};
 use gpui::*;
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use std::cell::RefCell;
-use std::rc::Rc;
-use webview2_com::{
-    CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler,
-    Microsoft::Web::WebView2::Win32::*,
-};
-use windows::{
-    Win32::Foundation::{E_POINTER, HWND, RECT},
-    core::HSTRING,
-};
 
-type Page = Rc<RefCell<Option<ICoreWebView2Controller>>>;
-
-fn mount(hwnd: HWND, page: Page) -> windows::core::Result<()> {
-    let ready =
-        CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |result, env| {
-            result?;
-            let env = env.ok_or_else(|| windows::core::Error::from(E_POINTER))?;
-            let created = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(
-                move |result, controller| {
-                    result?;
-                    let controller =
-                        controller.ok_or_else(|| windows::core::Error::from(E_POINTER))?;
-                    unsafe {
-                        controller.SetBounds(RECT {
-                            left: 60,
-                            top: 70,
-                            right: 690,
-                            bottom: 430,
-                        })?;
-                        controller.SetIsVisible(true)?;
-                        controller
-                            .CoreWebView2()?
-                            .NavigateToString(&HSTRING::from(include_str!("page.html")))?;
-                    }
-                    println!("WebView2 controller ready");
-                    *page.borrow_mut() = Some(controller);
-                    Ok(())
-                },
-            ));
-            unsafe { env.CreateCoreWebView2Controller(hwnd, &created) }
-        }));
-    unsafe { CreateCoreWebView2Environment(&ready) }
+struct Probe {
+    page: NativePage,
+    ready: bool,
+    popup: bool,
+    night: bool,
 }
-
-struct TestWindow {
-    page: Page,
-    overlay: bool,
-    dark: bool,
-}
-impl Render for TestWindow {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let size = window.viewport_size();
-        let scale = window.scale_factor();
-        let width = f32::from(size.width);
-        let height = f32::from(size.height);
-        if let Some(page) = self.page.borrow().as_ref() {
-            let bounds = RECT {
-                left: (60. * scale) as i32,
-                top: (70. * scale) as i32,
-                right: ((width - 60.) * scale) as i32,
-                bottom: ((height - 60.) * scale) as i32,
-            };
-            unsafe {
-                page.SetBounds(bounds).unwrap();
-            }
-        }
-        let bg = if self.dark {
-            rgb(0x152039)
-        } else {
-            rgb(0xd5e2ff)
-        };
+impl Render for Probe {
+    fn render(&mut self, win: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let size = win.viewport_size();
+        let w = f32::from(size.width) - 120.;
+        let h = f32::from(size.height) - 130.;
+        self.page
+            .position([60., 70., w, h], win.scale_factor(), 14., self.ready);
+        let live = self.ready;
         div()
             .size_full()
-            .flex()
-            .flex_col()
+            .bg(rgb(if self.night { 0x142038 } else { 0xd5e2ff }))
+            .pt(px(70.))
+            .pl(px(60.))
             .child(
                 div()
-                    .h(px(70.))
-                    .w_full()
-                    .bg(bg)
-                    .pt(px(36.))
-                    .pl(px(60.))
-                    .text_color(rgb(0x5287e0))
-                    .child("Flux   /   gpui + WebView2"),
+                    .absolute()
+                    .top(px(26.))
+                    .left(px(60.))
+                    .text_color(rgb(0x608aff))
+                    .child("Flux   /   isolated board"),
             )
             .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .w_full()
-                    .child(div().w(px(60.)).h_full().bg(bg))
-                    .child(div().flex_1().h_full())
-                    .child(div().w(px(60.)).h_full().bg(bg)),
-            )
-            .child(div().h(px(60.)).w_full().bg(bg))
-            .when(self.overlay, |el| {
-                el.child(
-                    div()
-                        .absolute()
-                        .left(px(190.))
-                        .top(px(145.))
-                        .w(px(300.))
-                        .h(px(150.))
-                        .rounded_xl()
-                        .bg(rgb(0x423e89))
-                        .text_color(rgb(0xffffff))
-                        .p_4()
-                        .child("gpui popup over the page"),
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, win, _| {
+                        if live {
+                            win.paint_native_surface(bounds, px(14.));
+                        }
+                    },
                 )
-            })
+                .w(px(w))
+                .h(px(h)),
+            )
+            .children(self.popup.then(|| {
+                div()
+                    .absolute()
+                    .top(px(122.))
+                    .left(px(198.))
+                    .w(px(270.))
+                    .h(px(120.))
+                    .rounded_xl()
+                    .bg(rgb(0x4c32a4))
+                    .text_color(white())
+                    .p_6()
+                    .child("Overlay drawn by Flux")
+            }))
     }
 }
 fn main() {
-    eprintln!("starting gpui");
-    Application::new().run(|cx| {
-        eprintln!("opening window");
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = server.local_addr().unwrap();
+    std::thread::spawn(move || {
+        if server.accept().is_ok() {
+            eprintln!("NETWORK ATTEMPT");
+            std::process::exit(42);
+        }
+    });
+    let html = include_str!("page.html").replace("TEST", &format!("http://{addr}"));
+    Application::new().run(move |cx| {
         let bounds = Bounds::new(point(px(45.), px(45.)), size(px(760.), px(525.)));
         cx.open_window(
             WindowOptions {
@@ -125,34 +73,45 @@ fn main() {
                 window_background: WindowBackgroundAppearance::Transparent,
                 ..Default::default()
             },
-            |window, cx| {
-                let RawWindowHandle::Win32(h) =
-                    HasWindowHandle::window_handle(window).unwrap().as_raw()
-                else {
-                    unreachable!()
-                };
-                let hwnd = HWND(h.hwnd.get() as _);
-                cx.new(|cx: &mut Context<TestWindow>| {
-                    eprintln!("created window");
-                    let page = Page::default();
-                    let shared = page.clone();
-                    let id = hwnd.0 as usize;
-                    cx.spawn_in(window, async move |view, cx| {
-                        cx.background_executor()
-                            .timer(std::time::Duration::from_secs(2))
-                            .await;
-                        mount(HWND(id as _), shared).unwrap();
-                        for i in 0..90 {
+            move |win, cx| {
+                let doc = Document::new(html, serde_json::json!({"n":1})).unwrap();
+                let (page, rx) = NativePage::open(win, &doc).unwrap();
+                cx.new(|cx: &mut Context<Probe>| {
+                    cx.spawn_in(win, async move |view, cx| {
+                        for i in 0..110 {
                             cx.background_executor()
                                 .timer(std::time::Duration::from_millis(200))
                                 .await;
-                            view.update_in(cx, |this, window, cx| {
-                                this.overlay = (24..44).contains(&i);
-                                this.dark = i >= 44;
-                                if (44..56).contains(&i) {
-                                    window.resize(size(
-                                        px(760. + (i - 44) as f32 * 10.),
-                                        px(525. + (i - 44) as f32 * 5.),
+                            view.update_in(cx, |v, win, cx| {
+                                while let Ok(event) = rx.try_recv() {
+                                    match event {
+                                        PageNotice::Ready => {
+                                            v.ready = true;
+                                            println!("controller ready")
+                                        }
+                                        PageNotice::Snapshot(bytes) => {
+                                            println!("snapshot {} bytes", bytes.len());
+                                            std::fs::write("results/web.png", bytes).unwrap()
+                                        }
+                                        other => println!("{other:?}"),
+                                    }
+                                }
+                                if i == 33 {
+                                    v.page.snapshot();
+                                }
+                                if i == 42 {
+                                    v.page
+                                        .send(Command::Data {
+                                            data: &serde_json::json!({"n":2}),
+                                        })
+                                        .unwrap();
+                                }
+                                v.popup = (44..61).contains(&i);
+                                v.night = i >= 61;
+                                if (63..75).contains(&i) {
+                                    win.resize(size(
+                                        px(760. + (i - 63) as f32 * 10.),
+                                        px(525. + (i - 63) as f32 * 5.),
                                     ));
                                 }
                                 cx.notify();
@@ -161,10 +120,11 @@ fn main() {
                         }
                     })
                     .detach();
-                    TestWindow {
+                    Probe {
                         page,
-                        overlay: false,
-                        dark: false,
+                        ready: false,
+                        popup: false,
+                        night: false,
                     }
                 })
             },

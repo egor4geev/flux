@@ -2324,7 +2324,8 @@ impl Window {
     /// RGBA with premultiplied alpha, in device pixels — without the window server.
     pub fn render_to_image(&mut self, cx: &mut App) -> Option<image::RgbaImage> {
         let _ = self.headless_frame(cx);
-        self.platform_window.render_to_image(&self.rendered_frame.scene)
+        self.platform_window
+            .render_to_image(&self.rendered_frame.scene)
     }
 
     /// Flux patch (memory report): what the window's renderer holds in the GPU's memory — its
@@ -3418,6 +3419,15 @@ impl Window {
             border_widths: border_widths.scale(scale_factor),
             border_style: quad.border_style,
         });
+    }
+
+    /// Cut a rounded opening for a ready native surface below this window. Later quads,
+    /// including menus and notifications, paint over the opening in normal scene order.
+    /// Use only on macOS and DirectComposition windows with a backing view already mounted.
+    pub fn paint_native_surface(&mut self, bounds: Bounds<Pixels>, radius: Pixels) {
+        let mut quad = fill(bounds, crate::black()).corner_radii(radius);
+        quad.background.erase = 1;
+        self.paint_quad(quad);
     }
 
     /// Paint the given `Path` into the scene for the next frame at the current z-index.

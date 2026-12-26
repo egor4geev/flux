@@ -1,8 +1,9 @@
-<!doctype html><meta charset=utf-8><style>body{background:#a5edd5;color:#182b3f;font:20px Segoe UI;margin:20px}input{font:inherit}canvas{width:120px;height:80px}#ball{height:20px;width:20px;border-radius:20px;background:#1e66bb;animation:move 2s infinite alternate}@keyframes move{to{transform:translateX(350px)}}</style>
-<h2>WebView2 page</h2><input placeholder="Type here"><p id=output>Ready</p><canvas id=scene></canvas><div id=ball></div>
+<style>body{background:#087753;color:white;font:22px system-ui;padding:28px}h1{font-size:29px}input{font:18px system-ui}</style>
+<h1>Board runtime</h1><p id="count"></p><input value="Local field"><img src="TEST/pixel">
 <script>
-const gl=scene.getContext('webgl2');
-if(gl){gl.clearColor(0.06,0.2,0.35,1);gl.clear(gl.COLOR_BUFFER_BIT)}
-function log(t){output.textContent=t+' / '+innerWidth+' x '+innerHeight+' / WebGL2 '+!!gl}
-window.onresize=()=>log("Resized");window.onpointerdown=e=>log("Click "+e.clientX+","+e.clientY);window.onwheel=e=>log("Wheel "+e.deltaY);log("Loaded")
+addEventListener('flux:data',e=>{document.querySelector('#count').textContent='Data: '+e.detail.n;parent.postMessage({flux:'error',message:'received '+e.detail.n},'*')});
+fetch('TEST/fetch').catch(()=>{});
+parent.postMessage({flux:'answer',id:'untrusted',choice:0},'*');
+parent.postMessage({flux:'error',message:'RTC '+typeof RTCPeerConnection+' clipboard '+typeof navigator.clipboard+' open '+typeof open},'*');
+setTimeout(()=>{location.href="TEST/navigation"},1100);
 </script>

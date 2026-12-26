@@ -80,6 +80,7 @@ struct DirectXResources {
 struct DirectXRenderPipelines {
     shadow_pipeline: PipelineState<Shadow>,
     quad_pipeline: PipelineState<Quad>,
+    erase_pipeline: PipelineState<Quad>,
     path_rasterization_pipeline: PipelineState<PathRasterizationSprite>,
     path_sprite_pipeline: PipelineState<PathSprite>,
     underline_pipeline: PipelineState<Underline>,
@@ -348,6 +349,7 @@ impl DirectXRenderer {
         let pipelines = &self.pipelines;
         let instances = pipelines.shadow_pipeline.buffer_bytes()
             + pipelines.quad_pipeline.buffer_bytes()
+            + pipelines.erase_pipeline.buffer_bytes()
             + pipelines.path_rasterization_pipeline.buffer_bytes()
             + pipelines.path_sprite_pipeline.buffer_bytes()
             + pipelines.underline_pipeline.buffer_bytes()
@@ -429,22 +431,23 @@ impl DirectXRenderer {
     }
 
     fn draw_quads(&mut self, quads: &[Quad]) -> Result<()> {
-        if quads.is_empty() {
-            return Ok(());
+        for run in quads.chunk_by(|a, b| a.background.erase == b.background.erase) {
+            let pipeline = if run[0].background.erase != 0 {
+                &mut self.pipelines.erase_pipeline
+            } else {
+                &mut self.pipelines.quad_pipeline
+            };
+            pipeline.update_buffer(&self.devices.device, &self.devices.device_context, run)?;
+            pipeline.draw(
+                &self.devices.device_context,
+                &self.resources.viewport,
+                &self.globals.global_params_buffer,
+                D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP,
+                4,
+                run.len() as u32,
+            )?;
         }
-        self.pipelines.quad_pipeline.update_buffer(
-            &self.devices.device,
-            &self.devices.device_context,
-            quads,
-        )?;
-        self.pipelines.quad_pipeline.draw(
-            &self.devices.device_context,
-            &self.resources.viewport,
-            &self.globals.global_params_buffer,
-            D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP,
-            4,
-            quads.len() as u32,
-        )
+        Ok(())
     }
 
     fn draw_paths_to_intermediate(&mut self, paths: &[Path<ScaledPixels>]) -> Result<()> {
@@ -791,6 +794,13 @@ impl DirectXRenderPipelines {
             64,
             create_blend_state(device)?,
         )?;
+        let erase_pipeline = PipelineState::new(
+            device,
+            "erase_pipeline",
+            ShaderModule::Quad,
+            1,
+            create_erase_blend_state(device)?,
+        )?;
         let path_rasterization_pipeline = PipelineState::new(
             device,
             "path_rasterization_pipeline",
@@ -830,6 +840,7 @@ impl DirectXRenderPipelines {
         Ok(Self {
             shadow_pipeline,
             quad_pipeline,
+            erase_pipeline,
             path_rasterization_pipeline,
             path_sprite_pipeline,
             underline_pipeline,
@@ -1289,7 +1300,15 @@ fn set_rasterizer_state(device: &ID3D11Device, device_context: &ID3D11DeviceCont
 
 // https://learn.microsoft.com/en-us/windows/win32/api/d3d11/ns-d3d11-d3d11_blend_desc
 #[inline]
+fn create_erase_blend_state(device: &ID3D11Device) -> Result<ID3D11BlendState> {
+    create_quad_blend_state(device, true)
+}
+
 fn create_blend_state(device: &ID3D11Device) -> Result<ID3D11BlendState> {
+    create_quad_blend_state(device, false)
+}
+
+fn create_quad_blend_state(device: &ID3D11Device, erase: bool) -> Result<ID3D11BlendState> {
     // If the feature level is set to greater than D3D_FEATURE_LEVEL_9_3, the display
     // device performs the blend in linear space, which is ideal.
     let mut desc = D3D11_BLEND_DESC::default();
@@ -1300,6 +1319,11 @@ fn create_blend_state(device: &ID3D11Device) -> Result<ID3D11BlendState> {
     desc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
     desc.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
     desc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ONE;
+    if erase {
+        desc.RenderTarget[0].SrcBlend = D3D11_BLEND_ZERO;
+        desc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ZERO;
+        desc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
+    }
     desc.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL.0 as u8;
     unsafe {
         let mut state = None;

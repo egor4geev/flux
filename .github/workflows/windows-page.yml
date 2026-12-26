@@ -59,7 +59,7 @@ jobs:
           $proc = Start-Process page-probe/target/debug/page-probe.exe -PassThru -RedirectStandardOutput results/out.txt -RedirectStandardError results/errors.txt
           $time = [Diagnostics.Stopwatch]::StartNew()
           try {
-            foreach ($ms in 1400,5800,8200,11300,13700,16500) {
+            foreach ($ms in 1400,4800,7100,10800,13900,16500,19300) {
               Start-Sleep -Milliseconds ([math]::Max(1, [int]($ms - $time.ElapsedMilliseconds)))
               if ($proc.HasExited) { Get-Content results/errors.txt; Get-WinEvent -FilterHashtable @{LogName='System'; Id=26} -ErrorAction SilentlyContinue | Where-Object Message -Match 'page-probe' | Select-Object -First 2 -ExpandProperty Message; throw "Probe exited $($proc.ExitCode)" }
               $bmp = [Drawing.Bitmap]::new(960,710)
@@ -76,6 +76,8 @@ jobs:
           Get-Content results/out.txt
           Get-Content results/metrics.txt
           if (!(Select-String 'controller ready' results/out.txt)) { throw "Controller missing" }
+          if (!(Select-String "received 2" results/out.txt)) { throw "Data update missing" }
+          if (!(Test-Path results/web.png)) { throw "Snapshot missing" }
       - uses: actions/upload-artifact@v7
         if: always()
         with:

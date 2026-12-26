@@ -693,8 +693,10 @@ pub struct Background {
     pub(crate) solid: Hsla,
     pub(crate) gradient_angle_or_pattern_height: f32,
     pub(crate) colors: [LinearColorStop; 2],
-    /// Padding for alignment for repr(C) layout.
-    pad: u32,
+    /// CPU-side compositing mode in the shader layout's final padding word.
+    /// Only Window::paint_native_surface can request destination-out compositing.
+    #[serde(skip)]
+    pub(crate) erase: u32,
 }
 
 impl std::fmt::Debug for Background {
@@ -728,7 +730,7 @@ impl Default for Background {
             color_space: ColorSpace::default(),
             gradient_angle_or_pattern_height: 0.0,
             colors: [LinearColorStop::default(), LinearColorStop::default()],
-            pad: 0,
+            erase: 0,
         }
     }
 }

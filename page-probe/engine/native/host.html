@@ -1,0 +1,49 @@
+<!doctype html><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; frame-src about:; connect-src 'none'; object-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<style>html,body,iframe{border:0;margin:0;width:100%;height:100%;display:block;overflow:hidden}html{background:Canvas;color:CanvasText;color-scheme:light dark}</style>
+<iframe sandbox="allow-scripts" referrerpolicy="no-referrer" allow="camera 'none'; microphone 'none'; geolocation 'none'; clipboard-read 'none'; clipboard-write 'none'; fullscreen 'none'; display-capture 'none'; payment 'none'; usb 'none'"></iframe>
+<script>
+'use strict';
+(() => {
+  const view=document.querySelector('iframe');
+  const notify=msg=>{
+    const text=JSON.stringify(msg);
+    if(text.length>4096) return;
+    if(window.webkit?.messageHandlers?.board) window.webkit.messageHandlers.board.postMessage(text);
+    else window.chrome.webview.postMessage(text);
+  };
+  let loaded=false;
+  const state=new Map();
+  const post=cmd=>view.contentWindow.postMessage(cmd,'*');
+  window.fluxDeliver=cmd=>{
+    if(cmd.flux==='load'){
+      if(view.hasAttribute('srcdoc')) return;
+      view.srcdoc=cmd.html;
+      return;
+    }
+    state.set(cmd.flux,cmd);
+    if(loaded) post(cmd);
+  };
+  let errors=0;
+  addEventListener('message',e=>{
+    if(e.source!==view.contentWindow || e.origin!=='null') return;
+    const m=e.data;
+    if(m?.flux==='error' && typeof m.message==='string' && errors++<8)
+      notify({flux:'error',message:m.message.slice(0,512)});
+    // The untrusted frame cannot send answers, navigate, or call host tools.
+  });
+  view.addEventListener('load',()=>{
+    if(!view.hasAttribute('srcdoc') || loaded) return;
+    loaded=true;
+    state.forEach(post);
+    let shown=false;
+    const ready=()=>{if(!shown){shown=true;notify({flux:'ready'})}};
+    requestAnimationFrame(()=>requestAnimationFrame(ready));
+    // Hidden and occluded WebKit views may suppress animation frames.
+    setTimeout(ready,300);
+  });
+  addEventListener('contextmenu', e=>e.preventDefault(), true);
+  if(window.chrome?.webview) window.chrome.webview.addEventListener('message',e=>window.fluxDeliver(e.data));
+})();
+</script>
