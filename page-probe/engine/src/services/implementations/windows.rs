@@ -49,7 +49,7 @@ pub(super) fn mount(
             if let Some(page) = weak.upgrade()
                 && result
                     .and_then(|_| create_controller(&page, env.ok_or(E_POINTER)?, hwnd))
-                    .is_err()
+                    .inspect_err(|err|println!("setup failure {err:?}")).is_err()
             {
                 fail(&page);
             }
@@ -84,7 +84,7 @@ fn create_controller(
             if let Some(page) = weak.upgrade() {
                 if result
                     .and_then(|_| configure(&page, &env, controller.ok_or(E_POINTER)?))
-                    .is_err()
+                    .inspect_err(|err|println!("setup failure {err:?}")).is_err()
                 {
                     fail(&page);
                 }
@@ -127,10 +127,10 @@ fn configure(
         let forms: ICoreWebView2Settings4 = settings.cast()?;
         forms.SetIsGeneralAutofillEnabled(false)?;
         forms.SetIsPasswordAutosaveEnabled(false)?;
-        protect(&web, env)?;
+        println!("settings ready");protect(&web, env)?;println!("policy ready");
         bind(&web, page)?;
         c.SetBounds(page.bounds.get())?;
-        web.NavigateToString(&HSTRING::from(HOST))?;
+        println!("navigating");web.NavigateToString(&HSTRING::from(HOST))?;
         *page.controller.borrow_mut() = Some(c);
         Ok(())
     }
@@ -146,7 +146,8 @@ fn protect(web: &ICoreWebView2, env: &ICoreWebView2Environment) -> WinResult<()>
                 let mut url = PWSTR::null();
                 args.Uri(&mut url)?;
                 let uri = take_pwstr(url);
-                args.SetCancel(!(first.replace(false) && uri == "about:blank"))
+                println!("main {}",uri.chars().take(35).collect::<String>());
+                args.SetCancel(!(first.replace(false) && (uri == "about:blank" || uri.starts_with("data:text/html"))))
             })),
             &mut token,
         )?;
@@ -233,7 +234,7 @@ fn bind(web: &ICoreWebView2, page: &Rc<WindowsPage>) -> WinResult<()> {
                 let mut success = windows::core::BOOL::default();
                 args.ok_or(E_POINTER)?.IsSuccess(&mut success)?;
                 if !success.as_bool() {
-                    fail(&page);
+                    println!("navigation failed");fail(&page);
                     return Ok(());
                 }
                 let web = web.ok_or(E_POINTER)?;
