@@ -23,6 +23,7 @@ pub(crate) fn specs_for(origin: &SessionOrigin) -> Vec<ToolSpec> {
     let mut specs = crate::tools::specs();
     if matches!(origin, SessionOrigin::User) {
         specs.extend(NAMES.map(spec));
+        specs.extend(super::board_specs::specs());
     }
     specs
 }
@@ -257,7 +258,10 @@ mod tests {
             private: false,
         }));
         assert!(flow.is_empty());
-        assert_eq!(user.len(), child.len() + 6);
+        assert_eq!(
+            user.len(),
+            child.len() + NAMES.len() + super::super::board_specs::NAMES.len()
+        );
         assert!(child.iter().any(|s| s.name == "get_diagnostics"));
         for name in NAMES {
             assert!(!child.iter().any(|s| s.name == name));

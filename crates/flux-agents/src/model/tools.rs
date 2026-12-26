@@ -9,6 +9,7 @@ mod enums {
 }
 /// Methods, trait implementations and free functions.
 mod implementations {
+    pub(super) mod board_specs;
     pub(super) mod diagnostics;
     pub(super) mod dispatch;
     pub(super) mod edit_checks;
@@ -23,6 +24,7 @@ mod implementations {
 
 pub use enums::query::Query;
 pub use flux_editor::diagnostics::{Problem, document_problems};
+pub use implementations::board_specs::is_board_tool;
 pub use implementations::diagnostics::{diagnostics_text, one_file, sort_problems};
 pub use implementations::dispatch::specs;
 pub use implementations::edit_checks::new_errors_note;

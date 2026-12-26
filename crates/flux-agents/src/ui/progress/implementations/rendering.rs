@@ -11,14 +11,14 @@ use gpui::{
 };
 
 use crate::chat::AgentChat;
-use crate::model::cards::activating;
 use crate::model::progress::{
     ProgressAction, ProgressActionKind, ProgressSnapshot, ProgressStep, StepState, StripKind,
     StripLayout,
 };
 use crate::ui::cards::{SelectNext, SelectPrevious, ringed, strip_highlight, strip_keys};
 use crate::ui::progress::{
-    ProgressBarState, dismiss_strip, render_drawer, run_action, set_drawer_open, toggle_drawer,
+    ProgressBarState, dismiss_strip, ignores_activating_click, render_drawer, run_action,
+    set_drawer_open, toggle_drawer,
 };
 use flux_base::components as ui;
 use flux_base::i18n::tr;
@@ -450,7 +450,7 @@ fn render_action_button(
         .cursor_pointer()
         .active(motion::press)
         .on_click(cx.listener(move |chat, event: &ClickEvent, window, cx| {
-            if !activating(event) {
+            if !ignores_activating_click(event) {
                 run_action(chat, kind.clone(), step_count, window, cx);
             }
         }));

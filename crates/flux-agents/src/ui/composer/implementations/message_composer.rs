@@ -741,6 +741,14 @@ impl Composer {
         self.board_recall = recall;
         self.on_show_board = on_show;
     }
+
+    /// Whether any floating popup of the composer (picker menu or `@`/`/` suggestions list) is on
+    /// screen and may overlap a live board stage.
+    pub fn has_open_overlay(&self) -> bool {
+        self.menu.is_some()
+            || self.menu_leaving.as_ref().is_some_and(|l| !l.done())
+            || self.suggestions.is_some()
+    }
 }
 
 impl Focusable for Composer {
@@ -776,7 +784,7 @@ impl Render for Composer {
         let chips = self.render_chips(CARD_GAP, ui, window, cx);
         let footer = self.render_footer(has_message, blocked, cx);
         let list = self.render_list(ui, cx);
-        let menus = self.render_menus(window);
+        let menus = self.render_menus(window, cx);
         let card = div()
             .id("claude-composer-card")
             .relative()

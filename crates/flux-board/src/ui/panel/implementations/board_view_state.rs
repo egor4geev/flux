@@ -23,6 +23,7 @@ impl Default for BoardViewState {
             stage_bounds: Rc::new(Cell::new(None)),
             last_surface: None,
             host_occluded: false,
+            composer_occluded: false,
             native_cutout: false,
             menu_open: false,
             menu_anchor: None,
@@ -49,6 +50,14 @@ impl BoardViewState {
         true
     }
 
+    pub fn set_composer_occluded(&mut self, occluded: bool) -> bool {
+        if self.composer_occluded == occluded {
+            return false;
+        }
+        self.composer_occluded = occluded;
+        true
+    }
+
     pub fn set_native_cutout(&mut self, enabled: bool) -> bool {
         if self.native_cutout == enabled {
             return false;
@@ -61,13 +70,19 @@ impl BoardViewState {
         self.native_cutout
     }
 
-    /// True whenever a workspace modal/popup or board-local menu/gesture overlaps the stage.
-    pub fn is_occluded(&self) -> bool {
-        self.host_occluded
+    /// True whenever a chat-local or board-local overlay (composer popup, board menu, or drag
+    /// gesture) overlaps the stage.
+    pub fn has_local_occlusion(&self) -> bool {
+        self.composer_occluded
             || self.menu_open
             || self.dragging_split.is_some()
             || self.stretching.is_some()
             || self.flinging.as_ref().is_some_and(|f| f.active)
+    }
+
+    /// True whenever a workspace modal/popup or board/composer menu or gesture overlaps the stage.
+    pub fn is_occluded(&self) -> bool {
+        self.host_occluded || self.has_local_occlusion()
     }
 
     pub fn is_menu_open(&self) -> bool {
@@ -394,4 +409,76 @@ fn decode_png(bytes: &[u8]) -> Option<Arc<RenderImage>> {
         pixel.swap(0, 2);
     }
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(rgba)])))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::SurfaceMode;
+    use flux_web::Document;
+    use gpui::{point, px, size};
+    use serde_json::json;
+
+    fn ready_open_deck() -> Deck {
+        let mut deck = Deck::default();
+        let doc = Document::new("<p>Hi</p>".into(), json!({})).unwrap();
+        deck.show("tasks".into(), "Tasks".into(), doc, true, true)
+            .unwrap();
+        deck.set_ready("tasks", 1, true);
+        deck
+    }
+
+    fn state_with_stage() -> BoardViewState {
+        let state = BoardViewState::default();
+        state.chat_bounds_cell().set(Some(Bounds::new(
+            point(px(0.), px(0.)),
+            size(px(1000.), px(700.)),
+        )));
+        state.stage_bounds_cell().set(Some(Bounds::new(
+            point(px(500.), px(60.)),
+            size(px(480.), px(600.)),
+        )));
+        state
+    }
+
+    #[test]
+    fn overlays_and_gestures_disable_live_surface_and_cutout() {
+        let deck = ready_open_deck();
+        let mut state = state_with_stage();
+        state.set_native_cutout(true);
+
+        let clear = state.compute_surface_geometry(&deck);
+        assert!(clear.live_wanted);
+        assert_eq!(clear.surface_mode(true), SurfaceMode::Live);
+
+        // Board placement menu over the stage.
+        state.open_menu(None);
+        let menu = state.compute_surface_geometry(&deck);
+        assert!(!menu.live_wanted);
+        assert_eq!(menu.surface_mode(true), SurfaceMode::SnapshotFallback);
+        assert!(state.has_local_occlusion());
+        state.close_menu();
+
+        // Composer picker menu or `@`/`/` suggestions popup.
+        assert!(state.set_composer_occluded(true));
+        let composer = state.compute_surface_geometry(&deck);
+        assert!(!composer.live_wanted);
+        assert_eq!(composer.surface_mode(true), SurfaceMode::SnapshotFallback);
+        assert!(state.has_local_occlusion());
+        assert!(state.set_composer_occluded(false));
+
+        // Split handle drag.
+        state.begin_split(false);
+        assert!(!state.compute_surface_geometry(&deck).live_wanted);
+        assert!(state.end_split());
+
+        // Host modal / over / tab menu / journal / notification card / drag.
+        assert!(state.set_host_occluded(true));
+        assert!(!state.compute_surface_geometry(&deck).live_wanted);
+        assert!(!state.has_local_occlusion());
+        assert!(state.set_host_occluded(false));
+
+        // Back to live once all overlays clear.
+        assert!(state.compute_surface_geometry(&deck).live_wanted);
+    }
 }

@@ -52,6 +52,20 @@ impl AgentChat {
         self.board.last_surface().cloned()
     }
 
+    /// True when a chat-local or board-local overlay (board menu, drag gesture, composer menu or
+    /// `@`/`/` suggestions list) overlaps the board stage.
+    pub fn has_board_overlay(&self, cx: &App) -> bool {
+        self.board.has_local_occlusion() || self.composer_has_overlay(cx)
+    }
+
+    fn composer_has_overlay(&self, cx: &App) -> bool {
+        self.composer.read(cx).has_open_overlay()
+            || self
+                .agent_composer
+                .as_ref()
+                .is_some_and(|composer| composer.read(cx).has_open_overlay())
+    }
+
     pub fn show_board(
         &mut self,
         id: String,
@@ -137,13 +151,21 @@ impl AgentChat {
         });
     }
 
-    pub(in crate::ui::chat) fn board_is_wide(&self) -> bool {
+    pub fn board_is_wide(&self) -> bool {
         self.board.chat_size().0 >= WIDE_CHAT_THRESHOLD
     }
 
     /// Finishes `AgentChat::new` initialization: wires board strip callbacks and starts the ticker.
     pub(in crate::ui::chat) fn init_board_chat(&mut self, cx: &mut Context<Self>) {
         self.wire_board_progress_callbacks(cx);
+        let composer = self.composer.clone();
+        self._subscriptions
+            .push(cx.observe(&composer, |chat, composer, cx| {
+                let overlay = composer.read(cx).has_open_overlay();
+                if chat.board.set_composer_occluded(overlay) {
+                    cx.notify();
+                }
+            }));
         self.update_ticker(cx);
     }
 
@@ -171,9 +193,8 @@ impl AgentChat {
             move |question_id: String, choice: usize, window: &mut Window, cx: &mut App| {
                 weak_answer
                     .update(cx, |chat, cx| {
-                        chat.session.update(cx, |session, cx| {
-                            session.resolve_board_question(&question_id, cx);
-                        });
+                        // The host completes the reply before clearing the question. Clearing
+                        // it here would cancel the pending tool before its deferred event runs.
                         chat.board.emit_host_event(
                             BoardHostEvent::QuestionAnswered {
                                 id: question_id.clone(),
@@ -199,6 +220,8 @@ impl AgentChat {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.board
+            .set_composer_occluded(self.composer_has_overlay(cx));
         self.adapt_auto_placement(cx);
         let (snapshot_entry, deck_has_boards, deck_placement, deck_has_news, board_question) = {
             let session = self.session.read(cx);

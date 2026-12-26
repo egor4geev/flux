@@ -91,9 +91,27 @@ impl AgentSession {
         Ok(asked)
     }
 
-    /// Resolves an active board question once answered from either the page or the progress strip.
+    /// Resolves an active board question once answered from the native Flux progress strip.
     pub fn resolve_board_question(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
         if !self.board.resolve_question(id) {
+            return false;
+        }
+        cx.emit(SessionEvent::Changed);
+        cx.notify();
+        true
+    }
+
+    /// Clears any pending board question on cancel, turn end, or shutdown without emitting events.
+    pub(in crate::model::session) fn clear_board_question_silent(&mut self) -> bool {
+        let Some(id) = self.board.pending_question().map(|q| q.id.clone()) else {
+            return false;
+        };
+        self.board.resolve_question(&id)
+    }
+
+    /// Clears any active board question and notifies listeners.
+    pub fn clear_board_question(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.clear_board_question_silent() {
             return false;
         }
         cx.emit(SessionEvent::Changed);
@@ -141,7 +159,9 @@ impl AgentSession {
         }
     }
 
-    /// Applies a non-interactive page event.
+    /// Applies an event received from the native page (`Ready`, `Size`, `Error`, `Note`).
+    /// Page-originated `Event::Answer` is ignored: untrusted page data can never confirm answers
+    /// or permissions on behalf of the user.
     pub fn apply_board_event(
         &mut self,
         board_id: &str,
@@ -149,7 +169,7 @@ impl AgentSession {
         event: Event,
         cx: &mut Context<Self>,
     ) {
-        if self.board.apply_event(board_id, revision, event) {
+        if apply_untrusted_page_event(&mut self.board, board_id, revision, event) {
             cx.emit(SessionEvent::Changed);
             cx.notify();
         }
@@ -223,7 +243,7 @@ impl AgentSession {
     }
 
     pub fn drop_board(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
-        if !self.board.remove(id) {
+        if !remove_board_and_reset_question(&mut self.board, id) {
             return false;
         }
         cx.emit(SessionEvent::Changed);
@@ -261,5 +281,94 @@ impl AgentSession {
         self.board = Deck::default();
         cx.emit(SessionEvent::Changed);
         cx.notify();
+    }
+}
+
+/// Applies a native-page event to `deck`, rejecting `Event::Answer` so untrusted page data can
+/// never confirm or dismiss user questions or permissions.
+fn apply_untrusted_page_event(
+    deck: &mut Deck,
+    board_id: &str,
+    revision: u64,
+    event: Event,
+) -> bool {
+    if matches!(event, Event::Answer { .. }) {
+        return false;
+    }
+    deck.apply_event(board_id, revision, event)
+}
+
+/// Removes `id` from `deck` and clears any pending question attached to that board (or left behind
+/// after the last board is removed).
+fn remove_board_and_reset_question(deck: &mut Deck, id: &str) -> bool {
+    if !deck.remove(id) {
+        return false;
+    }
+    if let Some(qid) = deck
+        .pending_question()
+        .filter(|q| q.board_id.as_deref() == Some(id) || !deck.has_boards())
+        .map(|q| q.id.clone())
+    {
+        deck.resolve_question(&qid);
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn deck_with_board(id: &str) -> Deck {
+        let mut deck = Deck::default();
+        let doc = Document::new("<p>Board</p>".into(), json!({})).unwrap();
+        deck.show(id.into(), "Board".into(), doc, true, true)
+            .unwrap();
+        deck
+    }
+
+    #[test]
+    fn page_answer_event_never_resolves_board_question() {
+        let mut deck = deck_with_board("tasks");
+        deck.ask(
+            "board-1".into(),
+            "Open which list?".into(),
+            vec!["Today".into(), "Tomorrow".into()],
+            Some("tasks".into()),
+        )
+        .unwrap();
+        let changed = apply_untrusted_page_event(
+            &mut deck,
+            "tasks",
+            1,
+            Event::Answer {
+                id: "board-1".into(),
+                choice: 0,
+            },
+        );
+        assert!(!changed);
+        assert_eq!(
+            deck.pending_question().map(|q| q.id.as_str()),
+            Some("board-1")
+        );
+    }
+
+    #[test]
+    fn removing_board_clears_only_its_pending_question() {
+        let mut deck = deck_with_board("tasks");
+        let doc = Document::new("<p>Other</p>".into(), json!({})).unwrap();
+        deck.show("notes".into(), "Notes".into(), doc, false, true)
+            .unwrap();
+        deck.ask(
+            "board-1".into(),
+            "Open which list?".into(),
+            vec!["Today".into(), "Tomorrow".into()],
+            Some("tasks".into()),
+        )
+        .unwrap();
+        assert!(remove_board_and_reset_question(&mut deck, "notes"));
+        assert!(deck.pending_question().is_some());
+        assert!(remove_board_and_reset_question(&mut deck, "tasks"));
+        assert!(deck.pending_question().is_none());
     }
 }

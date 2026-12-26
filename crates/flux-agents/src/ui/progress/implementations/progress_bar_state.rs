@@ -48,7 +48,17 @@ impl ProgressBarState {
 
     /// Sets or clears a board/MCP question in the strip.
     pub fn set_question(&mut self, question: Option<ProgressQuestion>) {
+        let had_question = self
+            .model
+            .override_data
+            .as_ref()
+            .and_then(|d| d.question.as_ref())
+            .is_some();
+        let clearing = question.is_none();
         self.model.set_question(question, Instant::now());
+        if clearing && had_question {
+            self.model.set_expanded(false);
+        }
     }
 
     /// Clears explicit progress overrides and collapses the drawer.

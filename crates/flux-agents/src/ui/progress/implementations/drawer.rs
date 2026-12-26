@@ -4,12 +4,11 @@ use gpui::prelude::*;
 use gpui::{AnyElement, ClickEvent, Context, FontWeight, SharedString, Window, div, px};
 
 use crate::chat::AgentChat;
-use crate::model::cards::activating;
 use crate::model::progress::{
     ProgressActionKind, ProgressQuestion, ProgressSnapshot, ProgressStep, StepState,
 };
 use crate::ui::cards::ringed;
-use crate::ui::progress::{click_step, run_action, write_custom_reply};
+use crate::ui::progress::{click_step, ignores_activating_click, run_action, write_custom_reply};
 use flux_base::i18n::{tr, trf};
 use flux_base::icons::{IconName, icon};
 use flux_base::motion::{self, Disclosure, glide_height, unfold_style};
@@ -105,7 +104,7 @@ fn render_question_block(
         let button = drawer_button(id, opt.label.clone(), primary, key, ui);
         ringed(button, highlight == Some(index) && !primary, ui).on_click(cx.listener(
             move |chat, event: &ClickEvent, window, cx| {
-                if !activating(event) {
+                if !ignores_activating_click(event) {
                     run_action(chat, kind.clone(), step_count, window, cx);
                 }
             },

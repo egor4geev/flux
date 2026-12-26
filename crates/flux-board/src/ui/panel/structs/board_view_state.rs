@@ -19,6 +19,8 @@ pub struct BoardViewState {
     pub(in crate::ui::panel) last_surface: Option<SurfaceGeometry>,
     /// Set by workspace when modals, pickers, file finder, or menus cover the window.
     pub(in crate::ui::panel) host_occluded: bool,
+    /// Set by chat when a composer popup (picker menu or `@`/`/` suggestions) is on screen.
+    pub(in crate::ui::panel) composer_occluded: bool,
     /// Enabled by workspace only when a real native webview is mounted beneath Flux.
     pub(in crate::ui::panel) native_cutout: bool,
     pub(in crate::ui::panel) menu_open: bool,

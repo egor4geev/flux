@@ -97,6 +97,7 @@ impl AgentSession {
         if let Some(conn) = &self.connection {
             let _ = conn.interrupt();
         }
+        self.clear_board_question_silent();
         self.end_plugin_calls(None, CallEnd::Interrupted, cx);
         self.interrupted_by = Some(by);
         cx.emit(SessionEvent::Interrupted {

@@ -137,10 +137,10 @@ pub mod session {
 pub mod tools {
     pub use super::model::tools::{
         Problem, Query, agent_status, delegation, diagnostics_text, document_problems,
-        format_symbols, hover_text, is_subagent_tool, line_col, messages, new_errors_note,
-        normalized, one_file, open_request, owns_child, places_heading, requested_path,
-        resolve_position, shown, sort_problems, sorted_places, specs, symbol_query, word_at,
-        write_open_file, write_place,
+        format_symbols, hover_text, is_board_tool, is_subagent_tool, line_col, messages,
+        new_errors_note, normalized, one_file, open_request, owns_child, places_heading,
+        requested_path, resolve_position, shown, sort_problems, sorted_places, specs, symbol_query,
+        word_at, write_open_file, write_place,
     };
 }
 

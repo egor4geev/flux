@@ -21,7 +21,15 @@ pub(in crate::ui::panel) fn render_stage(
     let body = match deck.current() {
         None => render_empty(ctx),
         Some(board) => match mode {
-            SurfaceMode::Live => div().size_full().into_any_element(),
+            SurfaceMode::Live => {
+                let radius = surface.corner_radius;
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, _| window.paint_native_surface(bounds, px(radius)),
+                )
+                .size_full()
+                .into_any_element()
+            }
             SurfaceMode::OpaqueBacking | SurfaceMode::SnapshotFallback => {
                 render_static_surface(board, state, ctx)
             }

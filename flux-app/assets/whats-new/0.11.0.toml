@@ -4,6 +4,15 @@ date = "2026-12-26"
 
 [[items]]
 icon = "agents"
+color = "blue"
+action = "claude::ToggleClaude"
+title = "An interactive board in your chat"
+text = "Ask the agent to show a board, for example a task list with a filter. Keep it beside the conversation or above it, or use the whole tab."
+ru.title = "Интерактивная доска в чате"
+ru.text = "Попросите агента показать на доске список дел с фильтром. Оставьте доску рядом с разговором, поместите сверху или разверните на всю вкладку."
+
+[[items]]
+icon = "agents"
 color = "violet"
 action = "claude::ToggleClaude"
 title = "The agent’s step is always in sight"

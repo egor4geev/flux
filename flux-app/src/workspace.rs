@@ -6,6 +6,8 @@ mod actions;
 mod agent_actions;
 mod agent_tools;
 mod areas;
+mod board_host;
+mod board_tools;
 mod bottom_island;
 mod chat_console;
 mod chat_mentions;
@@ -69,6 +71,7 @@ mod structs {
     pub(super) mod home;
     pub(super) mod layout_key;
     pub(super) mod left_island;
+    pub(super) mod live_board;
     pub(super) mod modal;
     pub(super) mod open_error;
     pub(super) mod open_reply;
@@ -283,11 +286,7 @@ impl Workspace {
             store.set_window_parts(git.clone(), lsp.clone(), cx);
         });
         // The plugins' tools for Claude join the window's sessions (API 0.5).
-        claude.update(cx, |s, _| s.set_plugins(tools::window_host(&plugins)));
-        if let Some(tree) = &file_tree {
-            tree.panel
-                .update(cx, |panel, _| panel.set_plugins(plugins.clone()));
-        }
+        Self::wire_plugins(&plugins, &claude, file_tree.as_ref(), cx);
         // A theme that follows macOS changes with it (Settings → Appearance → Sync with OS).
         crate::base::theme::system_appearance_changed(cx);
         plugin_updates::check_on_start(cx);
@@ -378,6 +377,10 @@ impl Workspace {
             flows_view: None,
             claude,
             claude_console,
+            live_board: None,
+            board_epoch: 0,
+            board_answers: Default::default(),
+            board_pending_points: Default::default(),
             claude_last_chat: None,
             claude_chat_subscriptions: Vec::new(),
             claude_pending_mention: None,
@@ -403,6 +406,19 @@ impl Workspace {
 
     pub fn root(&self) -> Option<&Path> {
         self.root.as_deref()
+    }
+
+    fn wire_plugins(
+        plugins: &Entity<PluginStore>,
+        claude: &Entity<AgentStore>,
+        file_tree: Option<&TreePanel>,
+        cx: &mut Context<Self>,
+    ) {
+        claude.update(cx, |s, _| s.set_plugins(tools::window_host(plugins)));
+        if let Some(tree) = file_tree {
+            tree.panel
+                .update(cx, |panel, _| panel.set_plugins(plugins.clone()));
+        }
     }
 
     /// Recent projects, most recent first, as the file has them now: another window may have
@@ -661,6 +677,7 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.update_title(window, cx);
+        self.sync_live_board(window, cx);
         // The tabs or the islands changed since the last frame: the project's state is saved soon.
         let layout = self.layout_key();
         if self.layout.as_ref() != Some(&layout) {

@@ -1,9 +1,20 @@
 //! Click handlers bridging the progress strip to `cards` (single source of truth) and board hooks.
 
-use gpui::{Context, Window};
+use gpui::{ClickEvent, Context, Window};
 
 use crate::chat::AgentChat;
 use crate::model::progress::{ProgressActionKind, ProgressStep};
+
+/// Whether `event` is an activating click on an inactive window that must not confirm a choice.
+/// In background UI scenarios (`FLUX_SCENARIO_BACKGROUND`), the window is a non-activating panel so
+/// AppKit marks every click as `first_mouse`; real builds never compile that branch.
+pub(in crate::ui::progress) fn ignores_activating_click(event: &ClickEvent) -> bool {
+    #[cfg(feature = "scenario")]
+    if flux_base::scenario::background() {
+        return false;
+    }
+    crate::model::cards::activating(event)
+}
 
 /// Executes a progress strip button action.
 pub(in crate::ui::progress) fn run_action(
@@ -21,7 +32,7 @@ pub(in crate::ui::progress) fn run_action(
             if chat.progress.model.mark_custom_answered(&question_id)
                 && let Some(cb) = chat.progress.on_answer_custom.clone()
             {
-                cb(question_id, index, window, cx);
+                window.defer(cx, move |window, cx| cb(question_id, index, window, cx));
             }
             cx.notify();
         }
@@ -33,13 +44,13 @@ pub(in crate::ui::progress) fn run_action(
         }
         ProgressActionKind::ShowBoard => {
             if let Some(cb) = chat.progress.on_show_board.clone() {
-                cb(window, cx);
+                window.defer(cx, move |window, cx| cb(window, cx));
             }
             cx.notify();
         }
         ProgressActionKind::ReturnToChat => {
             if let Some(cb) = chat.progress.on_return_to_chat.clone() {
-                cb(window, cx);
+                window.defer(cx, move |window, cx| cb(window, cx));
             }
             cx.notify();
         }
@@ -103,5 +114,25 @@ pub(in crate::ui::progress) fn click_step(
 ) {
     if let Some(cb) = chat.progress.on_step_click.clone() {
         cb(target, window, cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn activating_clicks_stay_blocked_outside_background_scenarios() {
+        let click = |first_mouse: bool| {
+            ClickEvent::Mouse(gpui::MouseClickEvent {
+                down: gpui::MouseDownEvent {
+                    first_mouse,
+                    ..Default::default()
+                },
+                up: Default::default(),
+            })
+        };
+        assert!(ignores_activating_click(&click(true)));
+        assert!(!ignores_activating_click(&click(false)));
     }
 }
