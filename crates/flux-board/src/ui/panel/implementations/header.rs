@@ -1,0 +1,228 @@
+use std::time::Instant;
+
+use gpui::prelude::*;
+use gpui::{AnyElement, App, FontWeight, SharedString, div, px};
+
+use crate::actions::ToggleBoard;
+use crate::model::implementations::geometry::freshness_at;
+use crate::ui::panel::{BoardCommand, BoardCommandCallback, BoardRenderContext};
+use crate::{Deck, Freshness, Placement};
+use flux_base::components as ui;
+use flux_base::i18n::{tr, trf};
+use flux_base::icons::{IconName, icon};
+use flux_base::motion;
+
+const HEADER_HEIGHT: f32 = 41.;
+
+/// Renders the 41 pt board header: page tabs, freshness label, options menu, full-tab & collapse.
+pub(in crate::ui::panel) fn render_header(
+    deck: &Deck,
+    board_width: f32,
+    ctx: &BoardRenderContext,
+    on_cmd: &BoardCommandCallback,
+    cx: &App,
+) -> AnyElement {
+    let ui = ctx.ui;
+    let tabs = render_tabs(deck, ctx, on_cmd);
+    let freshness = (board_width >= 520.)
+        .then(|| render_freshness(deck, ctx))
+        .flatten();
+    let controls = render_controls(deck, ctx, on_cmd, cx);
+    div()
+        .h(px(HEADER_HEIGHT))
+        .flex_none()
+        .w_full()
+        .min_w_0()
+        .pl(px(8.))
+        .pr(px(6.))
+        .flex()
+        .items_center()
+        .gap(px(2.))
+        .border_b_1()
+        .border_color(ui.divider)
+        .child(tabs)
+        .child(div().flex_1().min_w(px(4.)))
+        .children(freshness)
+        .child(controls)
+        .into_any_element()
+}
+
+fn render_tabs(deck: &Deck, ctx: &BoardRenderContext, on_cmd: &BoardCommandCallback) -> AnyElement {
+    let ui = ctx.ui;
+    if !deck.has_boards() {
+        return div()
+            .h(px(27.))
+            .px(px(9.))
+            .flex()
+            .items_center()
+            .gap(px(7.))
+            .text_size(px(13.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(ui.foreground)
+            .child(icon(IconName::Board, ui.text_muted).size(px(14.)))
+            .child(tr("Board"))
+            .into_any_element();
+    }
+    let many = deck.boards().len() > 1;
+    let current_id = deck.current().map(|b| b.id());
+    div()
+        .min_w_0()
+        .overflow_hidden()
+        .flex()
+        .items_center()
+        .gap(px(2.))
+        .children(deck.boards().iter().enumerate().map(|(idx, board)| {
+            let active = current_id == Some(board.id());
+            let board_id = board.id().to_string();
+            let title = SharedString::from(board.title().to_string());
+            let unread = board.has_unread() && !active;
+            let on_cmd = on_cmd.clone();
+            let tab_id = SharedString::from(format!("{}-board-tab-{idx}", ctx.scope));
+            div()
+                .id(tab_id)
+                .h(px(27.))
+                .px(px(9.))
+                .min_w_0()
+                .max_w(px(220.))
+                .rounded(px(7.))
+                .flex()
+                .items_center()
+                .gap(px(7.))
+                .text_size(px(13.))
+                .cursor_pointer()
+                .text_color(if active { ui.foreground } else { ui.text_muted })
+                .when(active, |el| el.font_weight(FontWeight::MEDIUM))
+                .when(many && active, |el| {
+                    el.bg(ui.elevated).border_1().border_color(ui.island_border)
+                })
+                .when(!active, |el| {
+                    el.hover(move |s| s.bg(ui.hover).text_color(ui.foreground))
+                })
+                .active(motion::press)
+                .on_click(move |_, window, cx| {
+                    on_cmd(BoardCommand::Select(board_id.clone()), window, cx);
+                })
+                .child(
+                    icon(
+                        IconName::Board,
+                        if active { ui.text_soft } else { ui.text_muted },
+                    )
+                    .size(px(14.))
+                    .flex_none(),
+                )
+                .child(div().min_w_0().truncate().child(title))
+                .when(unread, |el| {
+                    el.child(div().flex_none().size(px(6.)).rounded_full().bg(ui.accent))
+                })
+        }))
+        .into_any_element()
+}
+
+fn render_freshness(deck: &Deck, ctx: &BoardRenderContext) -> Option<AnyElement> {
+    let board = deck.current()?;
+    let now = Instant::now();
+    let ui = ctx.ui;
+    if deck.shown_by_agent(now) {
+        let label = trf("{0} is showing", &[&ctx.agent_name]);
+        return Some(
+            div()
+                .flex_none()
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .text_size(px(12.))
+                .text_color(ui.text_muted)
+                .child(icon(ctx.agent_icon, ui.text_muted).size(px(14.)))
+                .child(label)
+                .into_any_element(),
+        );
+    }
+    let updated_at = board.updated_at()?;
+    let text = match freshness_at(updated_at, now) {
+        Freshness::JustNow => tr("updated just now").to_string(),
+        Freshness::Seconds(secs) => trf("{0} s ago", &[&secs.to_string()]),
+        Freshness::Minutes(mins) => trf("{0} min ago", &[&mins.to_string()]),
+    };
+    Some(
+        div()
+            .flex_none()
+            .px(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .text_size(px(12.))
+            .text_color(ui.text_muted)
+            .child(div().flex_none().size(px(6.)).rounded_full().bg(ui.success))
+            .child(text)
+            .into_any_element(),
+    )
+}
+
+fn render_controls(
+    deck: &Deck,
+    ctx: &BoardRenderContext,
+    on_cmd: &BoardCommandCallback,
+    cx: &App,
+) -> AnyElement {
+    let ui = ctx.ui;
+    let full = deck.placement() == Placement::Full;
+    let hide_away = deck.rest_placement() == Placement::Hidden || !deck.has_boards();
+    let full_tip = if full {
+        tr("Back to conversation")
+    } else {
+        tr("Full tab")
+    };
+    let full_icon = if full {
+        IconName::CollapseAll
+    } else {
+        IconName::ExpandAll
+    };
+    let hide_tip = if hide_away {
+        tr("Hide from screen")
+    } else {
+        tr("Collapse to corner")
+    };
+    let hide_icon = if hide_away {
+        IconName::Hidden
+    } else {
+        IconName::LayoutSplit
+    };
+    let on_menu = on_cmd.clone();
+    let on_full = on_cmd.clone();
+    let on_hide = on_cmd.clone();
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(2.))
+        .child(
+            ui::icon_button(
+                SharedString::from(format!("{}-board-menu", ctx.scope)),
+                IconName::More,
+                ui,
+            )
+            .tooltip(ui::tooltip(tr("Board placement and options"), None))
+            .on_click(move |_, window, cx| on_menu(BoardCommand::ToggleMenu, window, cx)),
+        )
+        .child(div().w(px(1.)).h(px(16.)).mx(px(4.)).bg(ui.divider))
+        .child(
+            ui::icon_button(
+                SharedString::from(format!("{}-board-full", ctx.scope)),
+                full_icon,
+                ui,
+            )
+            .tooltip(ui::tooltip(full_tip, None))
+            .on_click(move |_, window, cx| on_full(BoardCommand::ToggleFull, window, cx)),
+        )
+        .child(
+            ui::icon_button(
+                SharedString::from(format!("{}-board-collapse", ctx.scope)),
+                hide_icon,
+                ui,
+            )
+            .tooltip(ui::tooltip(hide_tip, ui::shortcut_for(&ToggleBoard, cx)))
+            .on_click(move |_, window, cx| on_hide(BoardCommand::Collapse, window, cx)),
+        )
+        .into_any_element()
+}

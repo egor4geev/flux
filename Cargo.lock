@@ -2226,6 +2226,8 @@ version = "0.11.0-beta.1"
 dependencies = [
  "flux-base",
  "flux-web",
+ "gpui",
+ "image",
  "serde",
  "serde_json",
 ]

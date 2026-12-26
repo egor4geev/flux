@@ -151,6 +151,8 @@ impl Composer {
             region_refusal,
             sent: Vec::new(),
             docked_above: false,
+            board_recall: None,
+            on_show_board: None,
             draft: None,
             _subscriptions: subscriptions,
         };
@@ -727,6 +729,17 @@ impl Composer {
     /// Tells the composer whether the progress strip sits docked on its top edge (zero top gap).
     pub(crate) fn set_docked_above(&mut self, docked: bool) {
         self.docked_above = docked;
+    }
+
+    /// Shows or hides the "Board" recall button in the composer footer when the board is dismissed
+    /// (`Some(has_news)` shows the button, with a blue news dot when `has_news` is true; part 1.6).
+    pub(crate) fn set_board_recall(
+        &mut self,
+        recall: Option<bool>,
+        on_show: Option<crate::ui::composer::ShowBoardCallback>,
+    ) {
+        self.board_recall = recall;
+        self.on_show_board = on_show;
     }
 }
 

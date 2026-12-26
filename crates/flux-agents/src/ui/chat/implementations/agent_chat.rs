@@ -89,7 +89,6 @@ impl AgentChat {
         }
         // A draft offers the connected agents: they change when an agent is found or signs in.
         subscriptions.push(cx.observe_global::<crate::ReadyAgents>(|_, cx| cx.notify()));
-        // Free decoded transcript thumbnails from gpui's GPU sprite atlas when the chat closes.
         subscriptions.push(cx.on_release(|chat: &mut Self, cx| {
             chat.release_transcript_images(cx);
         }));
@@ -111,6 +110,7 @@ impl AgentChat {
             transcript: TranscriptState::new(cx.weak_entity()),
             cards: CardsState::default(),
             progress: ProgressBarState::default(),
+            board: flux_board::BoardViewState::default(),
             composer,
             agent_composer: None,
             focus_handle: cx.focus_handle(),
@@ -124,7 +124,7 @@ impl AgentChat {
             loading_since: None,
             _subscriptions: subscriptions,
         };
-        chat.update_ticker(cx);
+        chat.init_board_chat(cx);
         chat
     }
 
@@ -305,9 +305,10 @@ impl AgentChat {
         (cards, strip)
     }
 
-    /// Drops every decoded thumbnail from gpui's GPU sprite atlas across main and subagent views.
+    /// Drops every decoded thumbnail and board snapshot from gpui's GPU sprite atlas.
     pub(crate) fn release_transcript_images(&mut self, cx: &mut App) {
         self.transcript.release_images(cx);
+        self.board.release_images(cx);
         for agent in &mut self.agents {
             agent.transcript.release_images(cx);
         }
@@ -393,7 +394,7 @@ impl AgentChat {
     }
 
     /// Starts the clock while Claude works, stops it when it doesn't.
-    fn update_ticker(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::ui::chat) fn update_ticker(&mut self, cx: &mut Context<Self>) {
         let working = self.session.read(cx).model().is_working();
         if !working {
             self.ticker = None;
@@ -473,6 +474,7 @@ impl Render for AgentChat {
         } else {
             Some(self.composer.clone())
         };
+        self.sync_board_state(window, cx);
         let light = without_entries(session.read(cx).model());
         let (cards, strip) = self.render_cards_and_progress(&session, &light, in_agent, window, cx);
         // Files dragged from the tree or a tab, or from the Finder onto the conversation: mentions
@@ -519,18 +521,17 @@ impl Render for AgentChat {
             .on_action(cx.listener(|_, action: &ChooseAgent, _, cx| {
                 cx.emit(AgentChatEvent::SwitchAgent(action.agent_id.to_string()));
             }));
-        let root = transcript::typing_actions(crate::ui::selection::actions(root, cx), cx);
-        let content = frame()
+        let root = self.with_board_handlers(
+            transcript::typing_actions(crate::ui::selection::actions(root, cx), cx),
+            cx,
+        );
+        // The cards and the field keep to the conversation's column.
+        let body = frame()
             .children(agent_header)
             .children(search_bar)
             .child(over_scenery(scenery, transcript))
-            // The cards and the field keep to the conversation's column; the field's own inset
-            // is 10 px.
-            .children(cards.map(|cards| transcript::column(cards).flex_none()))
-            .children(strip.map(|strip| transcript::column(strip).flex_none()))
-            .children(field.map(|field| {
-                transcript::column_inset(field, transcript::COLUMN_INSET - 10.).flex_none()
-            }));
+            .children(cards.map(|cards| transcript::column(cards).flex_none()));
+        let content = self.compose_chat_with_board(in_agent, body, strip, field, cx);
         search::actions(root, cx).child(content)
     }
 }

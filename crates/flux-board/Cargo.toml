@@ -7,5 +7,12 @@ license.workspace = true
 [dependencies]
 flux-web.workspace = true
 flux-base.workspace = true
+gpui = { version = "0.2.2", default-features = false, features = [
+    "font-kit",
+    "runtime_shaders",
+    "wayland",
+    "x11",
+] }
+image = "0.25"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

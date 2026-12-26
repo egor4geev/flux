@@ -73,6 +73,8 @@ pub struct AgentSession {
     /// A chat drew the conversation since its last read began ([`Self::note_drawn`]): a read for
     /// the commit panel's lists doesn't let a chat on screen go ([`Self::read_for_lists`]).
     pub(in crate::model::session) drawn: Cell<bool>,
+    /// Chat-local board state (pages, placement, unread news, split ratios; parts 1.3 & 1.6).
+    pub(in crate::model::session) board: flux_board::Deck,
 }
 
 /// Gives the text the agent reads in front of the user's message, or nothing.

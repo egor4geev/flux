@@ -16,6 +16,9 @@ mod structs {
 /// Methods, trait implementations and free functions.
 mod implementations {
     mod agent_chat;
+    mod board;
+    #[cfg(feature = "scenario")]
+    pub(super) mod board_scenario;
     mod dragged_agent_chat;
     pub(super) mod empty_chat;
     pub(super) mod frame;

@@ -1,0 +1,32 @@
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gpui::{App, Bounds, Pixels, Point, Window};
+
+use crate::api::{BoardHostEvent, SurfaceGeometry};
+use crate::ui::panel::{BoardCommand, CachedSnapshot, FlingDrag, SplitDrag, StretchDrag};
+
+/// Host listener notified of geometry, placement, active board, and snapshot events.
+pub type BoardHostCallback = Rc<dyn Fn(BoardHostEvent, &mut Window, &mut App)>;
+
+/// Callback invoked by board UI controls to mutate the owning chat session's `Deck`.
+pub type BoardCommandCallback = Rc<dyn Fn(BoardCommand, &mut Window, &mut App)>;
+
+/// Transient UI state for one chat tab's board view (geometry, gestures, menu, decoded snapshot).
+pub struct BoardViewState {
+    pub(in crate::ui::panel) chat_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    pub(in crate::ui::panel) stage_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    pub(in crate::ui::panel) last_surface: Option<SurfaceGeometry>,
+    /// Set by workspace when modals, pickers, file finder, or menus cover the window.
+    pub(in crate::ui::panel) host_occluded: bool,
+    /// Enabled by workspace only when a real native webview is mounted beneath Flux.
+    pub(in crate::ui::panel) native_cutout: bool,
+    pub(in crate::ui::panel) menu_open: bool,
+    pub(in crate::ui::panel) menu_anchor: Option<Point<Pixels>>,
+    pub(in crate::ui::panel) dragging_split: Option<SplitDrag>,
+    pub(in crate::ui::panel) stretching: Option<StretchDrag>,
+    pub(in crate::ui::panel) flinging: Option<FlingDrag>,
+    pub(in crate::ui::panel) suppress_next_cover_click: bool,
+    pub(in crate::ui::panel) decoded_snapshot: Option<CachedSnapshot>,
+    pub(in crate::ui::panel) on_host_event: Option<BoardHostCallback>,
+}

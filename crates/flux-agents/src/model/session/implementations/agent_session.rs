@@ -26,8 +26,7 @@ use crate::services::session::{find_edit_point, load_session, matches_original, 
 use flux_base::i18n::tr;
 use flux_base::region_guard::{self, Gate, Refusal, RegionEvent};
 
-/// How long an edit hook waits for the window's language servers before answering without
-/// diagnostics (the agent blocks on the hook until answered).
+/// How long an edit hook waits for LSP diagnostics before answering without them.
 const EDIT_HOOK_WAIT: Duration = Duration::from_secs(4);
 
 /// While a `!` command runs, the chat is redrawn this often (its clock).
@@ -290,6 +289,7 @@ impl AgentSession {
             history_only: false,
             history_failed: false,
             drawn: Cell::new(false),
+            board: flux_board::Deck::default(),
         }
     }
 
