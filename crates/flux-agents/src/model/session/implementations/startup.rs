@@ -27,6 +27,13 @@ impl AgentSession {
                     }
                     specs.extend(self.plugin_tools.refresh(&taken, cx));
                     options.mcp_tools = specs;
+                    if !self.is_subagent() && flux_base::settings::agents(cx).flux_instructions {
+                        let prompt = options.system_prompt_append.get_or_insert_default();
+                        if !prompt.is_empty() {
+                            prompt.push_str("\n\n");
+                        }
+                        prompt.push_str("Flux supports delegation through spawn_agent when appropriate and authorized. Use read_only for inspection, edit only when changes are needed. Final replies arrive automatically. Use get_agent_status for progress and send_agent_message for follow-ups. A partial message is unfinished.");
+                    }
                 } else {
                     options.mcp_tools.clear();
                 }
@@ -57,6 +64,7 @@ impl AgentSession {
                 .extend(["Agent".into(), "Task".into()]);
             if self.read_only_child() {
                 options.strip_user_extra_args = true;
+                options.system_prompt_append.get_or_insert_default().push_str("\nUse file reading and search tools only. Shell commands are unavailable, including directory listing commands. If a path is missing, report that limitation.");
                 options.builtin_tools =
                     Some(["Read", "Grep", "Glob", "LS"].map(String::from).to_vec());
                 options.mcp_tools.retain(|spec| spec.read_only);

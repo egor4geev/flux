@@ -43,7 +43,15 @@ fn parse_project(project: &Value) -> ConsoleState {
             Some((id.clone(), policy))
         })
         .collect();
+    let receipts = session_parents
+        .keys()
+        .filter_map(|id| {
+            let read = serde_json::from_value(project["receipts"][id].clone()).ok()?;
+            Some((id.clone(), read))
+        })
+        .collect();
     ConsoleState {
+        receipts,
         subagents,
         now,
         archived,
@@ -174,6 +182,9 @@ pub(crate) fn serialize_console(projects: &BTreeMap<String, ConsoleState>) -> St
             let archived: Vec<&String> = state.archived.iter().take(MAX_CONSOLE).collect();
             let mut obj = json!({ "now": now, "archived": archived });
             if let Some(map) = obj.as_object_mut() {
+                if !state.receipts.is_empty() {
+                    map.insert("receipts".into(), json!(state.receipts));
+                }
                 if !state.agents.is_empty() {
                     map.insert("agents".into(), json!(state.agents));
                 }
@@ -235,6 +246,7 @@ mod tests {
                     folders: Vec::new(),
                     session_folders: BTreeMap::new(),
                     session_parents: BTreeMap::new(),
+                    receipts: BTreeMap::new(),
                     subagents: BTreeMap::new(),
                 },
             )])
@@ -285,6 +297,10 @@ mod tests {
                 ("closed-history-1".into(), "f1".into()),
                 ("closed-subagent-1".into(), "f1".into()),
             ]),
+            receipts: BTreeMap::from([(
+                "closed-subagent-1".into(),
+                BTreeMap::from([(2, (45, 123))]),
+            )]),
             subagents: BTreeMap::from([(
                 "closed-subagent-1".into(),
                 crate::model::history::SavedSubagent {

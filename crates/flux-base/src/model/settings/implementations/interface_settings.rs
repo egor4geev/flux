@@ -139,6 +139,7 @@ mod tests {
             default: Some("gemini".to_string()),
             diff_tabs: false,
             flux_tools: false,
+            flux_instructions: false,
             subagent_worktree: SubagentWorktree::Keep,
             share_selection: false,
             restore_sessions: false,

@@ -22,6 +22,9 @@ const MAX_BASE_BYTES: usize = 4 * 1024 * 1024;
 /// The ignored files and directories of a repository as absolute paths (none if git fails); runs
 /// in the store's background task.
 pub(crate) fn read_ignored(repo: &Repo) -> HashSet<PathBuf> {
+    if !repo.work_dir.is_dir() {
+        return HashSet::new();
+    }
     let paths = flux_git::ignored_paths(repo).unwrap_or_default();
     paths
         .iter()
@@ -41,7 +44,10 @@ pub(crate) fn read_status(
     previous: Arc<RepoStatus>,
     previous_dirs: Arc<Vec<PathBuf>>,
     first: bool,
-) -> Result<StatusRead, GitError> {
+) -> Result<Option<StatusRead>, GitError> {
+    if !repo.work_dir.is_dir() {
+        return Ok(None);
+    }
     let started = Instant::now();
     let status = flux_git::status(repo)?;
     let operation = flux_git::operation(repo);
@@ -60,7 +66,7 @@ pub(crate) fn read_status(
         let dirs = flux_git::untracked_dirs(repo).unwrap_or_default();
         Arc::new(dirs.iter().map(|dir| repo.absolute(dir)).collect())
     };
-    Ok::<_, GitError>((status, dirs, operation, started.elapsed()))
+    Ok(Some((status, dirs, operation, started.elapsed())))
 }
 
 /// The HEAD version of a file (relative path) as text: `None` — not in HEAD, binary, or too large;
@@ -203,4 +209,19 @@ pub(crate) fn write_favorites(path: &Path, text: String) {
     if std::fs::write(&temp, text).is_ok() && std::fs::rename(&temp, path).is_err() {
         std::fs::remove_file(&temp).ok();
     }
+}
+
+#[test]
+fn deleted_worktree_skips_git() {
+    let path = std::env::temp_dir().join(format!("flux-missing-tree-{}", std::process::id()));
+    let repo = Repo {
+        work_dir: path.clone(),
+        git_dir: path.join(".git"),
+        common_dir: path.join(".git"),
+    };
+    assert!(matches!(
+        read_status(&repo, Default::default(), Default::default(), true),
+        Ok(None)
+    ));
+    assert!(read_ignored(&repo).is_empty());
 }

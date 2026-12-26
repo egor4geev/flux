@@ -14,6 +14,11 @@ impl MailboxBook {
     /// Move pending follow-ups and the exchange budget together when the CLI assigns its id.
     pub(crate) fn bind_draft(&mut self, draft: &str, id: &str) {
         if draft != id
+            && let Some(read) = self.receipts.remove(draft)
+        {
+            self.receipts.entry(id.to_owned()).or_default().extend(read);
+        }
+        if draft != id
             && let Some(state) = self.entries.remove(draft)
         {
             self.entries.insert(id.to_owned(), state);
@@ -29,6 +34,7 @@ impl MailboxBook {
     pub fn with_default_limit(default_max_auto_exchanges: u32) -> Self {
         Self {
             entries: HashMap::new(),
+            receipts: Default::default(),
             default_max_auto_exchanges,
         }
     }
@@ -191,12 +197,14 @@ impl MailboxBook {
 
     /// Removes all mailbox state for a deleted session.
     pub fn remove(&mut self, session_id: &str) -> bool {
+        self.receipts.remove(session_id);
         self.entries.remove(session_id).is_some()
     }
 
     /// Drops all mailbox state (for example when switching project roots).
     pub fn clear_all(&mut self) {
         self.entries.clear();
+        self.receipts.clear();
     }
 
     /// Read-only access to `session_id`'s mailbox state, if initialized.

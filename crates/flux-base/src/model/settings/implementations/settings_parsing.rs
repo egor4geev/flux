@@ -486,6 +486,7 @@ const SHARED_AGENT_KEYS: &[&str] = &[
     "default",
     "diff_tabs",
     "flux_tools",
+    "flux_instructions",
     "subagent_worktree",
     "share_selection",
     "restore_sessions",
@@ -539,6 +540,10 @@ fn parse_agents(value: &Value, legacy_claude: &Value) -> AgentsSettings {
                     .as_ref()
                     .map_or(defaults.flux_tools, |c| c.flux_tools)
             }),
+        flux_instructions: obj
+            .get("flux_instructions")
+            .and_then(Value::as_bool)
+            .unwrap_or(defaults.flux_instructions),
         subagent_worktree: obj
             .get("subagent_worktree")
             .and_then(Value::as_str)

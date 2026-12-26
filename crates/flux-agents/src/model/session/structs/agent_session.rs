@@ -23,6 +23,8 @@ pub struct AgentSession {
     pub(in crate::model::session) interrupted_by: Option<InterruptedBy>,
     /// Set when a parent-initiated mailbox envelope is sent; consumed once when the turn ends.
     pub(in crate::model::session) pending_parent_reply: bool,
+    pub(in crate::model::session) denied_child_tool: Option<String>,
+    pub(in crate::model::session) retried_child: bool,
     pub(in crate::model::session) model: Session,
     pub(in crate::model::session) options: SessionStartOptions,
     pub(in crate::model::session) connection: Option<Box<dyn AgentConnection>>,
