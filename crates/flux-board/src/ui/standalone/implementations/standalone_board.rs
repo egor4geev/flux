@@ -97,6 +97,11 @@ impl StandaloneBoard {
         self.session.index()
     }
 
+    /// True only when a live native page can receive input behind the stage.
+    pub fn page_ready(&self) -> bool {
+        self.session.page_ready()
+    }
+
     /// Host notifies whether the native web page rendered its first frame over the stage.
     pub fn set_page_ready(&mut self, ready: bool, cx: &mut Context<Self>) {
         if self.session.page_ready() != ready {
@@ -204,7 +209,7 @@ impl StandaloneBoard {
         cx.notify();
     }
 
-    pub(in crate::ui::standalone) fn open_refresh_confirm(&mut self, cx: &mut Context<Self>) {
+    pub fn open_refresh_confirm(&mut self, cx: &mut Context<Self>) {
         if !self.session.can_refresh()
             || matches!(
                 self.session.refresh_status(),

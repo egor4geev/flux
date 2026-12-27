@@ -1,6 +1,39 @@
 //! Russian translations for the saved boards gallery (3.2).
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
+    // Quick search
+    ("Search files and boards…", "Поиск файлов и досок…"),
+    ("Search boards…", "Поиск досок…"),
+    ("Recent boards", "Недавние доски"),
+    ("Boards", "Доски"),
+    ("Boards from other projects", "Доски других проектов"),
+    ("No recent boards", "Нет недавних досок"),
+    (
+        "Type to search boards from other projects.",
+        "Введите запрос для поиска досок в других проектах.",
+    ),
+    ("Board saved", "Доска сохранена"),
+    ("Couldn’t open the board", "Не удалось открыть доску"),
+    ("Couldn’t save the board", "Не удалось сохранить доску"),
+    ("Couldn’t update the gallery", "Не удалось обновить галерею"),
+    (
+        "The original chat is unavailable in this project",
+        "Исходный чат недоступен в этом проекте",
+    ),
+    (
+        "Open a chat to attach this board",
+        "Откройте чат, чтобы добавить в него доску",
+    ),
+    ("Couldn’t open a chat", "Не удалось открыть чат"),
+    ("The board is unavailable", "Доска недоступна"),
+    (
+        "Wait for the current agent response",
+        "Дождитесь ответа агента",
+    ),
+    (
+        "Refresh the data for board {0} using update_board with this ID. Keep its layout.",
+        "Обнови данные доски {0} через update_board с этим идентификатором. Сохрани вёрстку.",
+    ),
     // Categories
     ("Dashboard", "Дашборд"),
     ("Page", "Страница"),

@@ -20,11 +20,13 @@ mod enums {
 mod structs {
     pub mod board_point;
     pub mod board_question;
+    pub mod board_source;
     pub mod logical_rect;
     pub mod saved_board_summary;
     pub mod snapshot_bytes;
     pub mod snapshot_request;
     pub mod standalone_page_bounds;
+    pub mod stored_board;
     pub mod surface_geometry;
     pub mod surface_key;
 }
@@ -39,7 +41,9 @@ pub use enums::board_host_event::BoardHostEvent;
 pub use enums::surface_mode::SurfaceMode;
 pub use structs::board_point::BoardPoint;
 pub use structs::board_question::BoardQuestion;
+pub use structs::board_source::BoardSource;
 pub use structs::logical_rect::LogicalRect;
+pub use structs::stored_board::StoredBoard;
 pub use structs::surface_geometry::SurfaceGeometry;
 pub use structs::surface_key::SurfaceKey;
 

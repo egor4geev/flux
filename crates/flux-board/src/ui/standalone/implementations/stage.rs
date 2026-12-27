@@ -70,6 +70,9 @@ impl StandaloneBoard {
                 .absolute()
                 .inset_0(),
             )
+            .when(self.session.page_ready(), |surface| {
+                surface.child(native_surface(0.))
+            })
             .when(!self.session.page_ready(), |stage| {
                 stage.child(self.render_stage_placeholder(board, ui))
             })
@@ -149,6 +152,9 @@ impl StandaloneBoard {
                         .absolute()
                         .inset_0(),
                     )
+                    .when(self.session.page_ready(), |surface| {
+                        surface.child(native_surface(26.))
+                    })
                     .when(!self.session.page_ready(), |frame| {
                         frame.child(self.render_stage_placeholder(board, ui))
                     }),
@@ -259,6 +265,16 @@ fn paint_dot_grid(bounds: Bounds<Pixels>, color: gpui::Hsla, window: &mut Window
         }
         y += DOT_GRID_STEP;
     }
+}
+
+/// Cut through every layer only after the platform has placed and enabled the page.
+fn native_surface(radius: f32) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| window.paint_native_surface(bounds, px(radius)),
+    )
+    .absolute()
+    .inset_0()
 }
 
 #[cfg(test)]

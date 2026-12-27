@@ -46,6 +46,7 @@ impl Workspace {
             && !self.git_open
             && !self.problems_open
             && !self.flows_open
+            && !self.library.open()
             && self.right_tool.is_none()
             && self.left_tool().is_none()
     }
@@ -63,6 +64,7 @@ impl Workspace {
         if self.home_shown() {
             return;
         }
+        self.close_library(window, cx);
         self.home.open = true;
         self.home.page_shown = false;
         self.sync_covered(cx);

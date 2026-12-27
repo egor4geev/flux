@@ -1,10 +1,11 @@
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::{App, Bounds, Pixels, Point, Window};
 
 use crate::api::{BoardHostEvent, SurfaceGeometry};
-use crate::ui::panel::{BoardCommand, CachedSnapshot, FlingDrag, SplitDrag, StretchDrag};
+use crate::ui::panel::{BoardCommand, CachedSnapshot, FlingDrag, SaveForm, SplitDrag, StretchDrag};
 
 /// Host listener notified of geometry, placement, active board, and snapshot events.
 pub type BoardHostCallback = Rc<dyn Fn(BoardHostEvent, &mut Window, &mut App)>;
@@ -26,6 +27,9 @@ pub struct BoardViewState {
     pub(in crate::ui::panel) composer_occluded: bool,
     /// Enabled by workspace only when a real native webview is mounted beneath Flux.
     pub(in crate::ui::panel) native_cutout: bool,
+    /// Host-confirmed gallery titles and scopes, indexed by this chat's board IDs.
+    pub(in crate::ui::panel) saved: HashMap<String, (String, bool)>,
+    pub(in crate::ui::panel) save_form: Option<SaveForm>,
     pub(in crate::ui::panel) menu_open: bool,
     pub(in crate::ui::panel) menu_anchor: Option<Point<Pixels>>,
     pub(in crate::ui::panel) dragging_split: Option<SplitDrag>,

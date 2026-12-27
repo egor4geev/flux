@@ -1,6 +1,10 @@
 pub(super) const STRINGS: &[(&str, &str)] = &[
     // Chat board UI, placement menu, empty state, and dismiss/recall controls (parts 1.3 & 1.6).
-    ("Board", "Доска"),
+    ("Save board", "Сохранить доску"),
+    ("Saved in this project", "Сохранена в этом проекте"),
+    ("Saved for all projects", "Сохранена для всех проектов"),
+    ("This project", "Этот проект"),
+    ("Every project", "Все проекты"),
     ("Show board", "Показать доску"),
     ("Board placement and options", "Место и настройки доски"),
     ("Where to keep", "Где держать"),

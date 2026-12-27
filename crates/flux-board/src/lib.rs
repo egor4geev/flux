@@ -31,6 +31,7 @@ mod model {
     }
     pub(crate) mod implementations {
         mod board;
+        pub(crate) mod board_text;
         pub(crate) mod deck;
         pub mod gallery_dates;
         pub mod gallery_filter;
@@ -48,9 +49,10 @@ mod ui {
     pub mod standalone;
 }
 
-#[cfg(any(test, feature = "scenario"))]
 mod services {
+    #[cfg(any(test, feature = "scenario"))]
     pub mod gallery_fixtures;
+    pub mod storage;
 }
 
 pub use api::gallery::{
@@ -61,8 +63,8 @@ pub use api::standalone::{
     StandaloneChatTarget, StandaloneEvent, StandalonePageBounds, StandaloneRefreshStatus,
 };
 pub use api::{
-    BoardHostEvent, BoardPoint, BoardQuestion, LogicalRect, SurfaceGeometry, SurfaceKey,
-    SurfaceMode,
+    BoardHostEvent, BoardPoint, BoardQuestion, BoardSource, LogicalRect, StoredBoard,
+    SurfaceGeometry, SurfaceKey, SurfaceMode,
 };
 pub use flux_web::{Command, Document, Event};
 pub use model::enums::{
@@ -75,6 +77,7 @@ pub use model::structs::{
     board::Board, deck::Deck, live_arbiter::LiveBoardArbiter, saved_board::SavedBoard,
     saved_deck::SavedDeck, stretch_target::StretchTarget,
 };
+pub use services::storage::BoardStore;
 pub use ui::panel::{
     BoardCommand, BoardCommandCallback, BoardHostCallback, BoardRenderContext, BoardViewState,
     FlingDrag, SplitDrag, StretchDrag, board_surface_color, render_ghost, render_menu,

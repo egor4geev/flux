@@ -24,6 +24,12 @@ pub enum BoardHostEvent {
         width: u32,
         height: u32,
     },
+    /// The user explicitly requested a gallery save. Only the host can confirm it.
+    SaveRequested {
+        board_id: String,
+        title: String,
+        shared: bool,
+    },
     /// The user removed a page from the board.
     BoardRemoved { board_id: String },
     /// Highlight a selector on the active page (`Command::Point`).

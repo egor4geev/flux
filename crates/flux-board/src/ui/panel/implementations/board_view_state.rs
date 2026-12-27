@@ -11,7 +11,7 @@ use crate::model::implementations::geometry::{
 };
 use crate::ui::panel::structs::board_view_state::StageResizeCallback;
 use crate::ui::panel::{
-    BoardHostCallback, BoardViewState, CachedSnapshot, FlingDrag, SplitDrag, StretchDrag,
+    BoardHostCallback, BoardViewState, CachedSnapshot, FlingDrag, SaveForm, SplitDrag, StretchDrag,
 };
 use crate::{Board, Deck, Placement, StretchTarget};
 
@@ -26,6 +26,8 @@ impl Default for BoardViewState {
             host_occluded: false,
             composer_occluded: false,
             native_cutout: false,
+            saved: Default::default(),
+            save_form: None,
             menu_open: false,
             menu_anchor: None,
             dragging_split: None,
@@ -80,11 +82,12 @@ impl BoardViewState {
         self.native_cutout
     }
 
-    /// True whenever a chat-local or board-local overlay (composer popup, board menu, or drag
+    /// True whenever a chat-local or board-local overlay (composer popup, board menu, save form, or drag
     /// gesture) overlaps the stage.
     pub fn has_local_occlusion(&self) -> bool {
         self.composer_occluded
             || self.menu_open
+            || self.save_form.is_some()
             || self.dragging_split.is_some()
             || self.stretching.is_some()
             || self.flinging.as_ref().is_some_and(|f| f.active)
@@ -93,6 +96,52 @@ impl BoardViewState {
     /// True whenever a workspace modal/popup or board/composer menu or gesture overlaps the stage.
     pub fn is_occluded(&self) -> bool {
         self.host_occluded || self.has_local_occlusion()
+    }
+
+    /// Only confirmed saves affect the tab, thumbnail and bookmark.
+    pub fn set_saved(&mut self, board_id: &str, saved: Option<(String, bool)>) -> bool {
+        if self.saved.get(board_id) == saved.as_ref() {
+            return false;
+        }
+        if let Some(saved) = saved {
+            self.saved.insert(board_id.to_owned(), saved);
+        } else {
+            self.saved.remove(board_id);
+        }
+        true
+    }
+
+    pub(in crate::ui::panel) fn display_title<'a>(&'a self, board: &'a Board) -> &'a str {
+        self.saved
+            .get(board.id())
+            .map_or(board.title(), |(title, _)| title)
+    }
+
+    pub fn save_board_id(&self) -> Option<&str> {
+        self.save_form.as_ref().map(|form| form.board_id.as_str())
+    }
+
+    pub fn begin_save(&mut self, board_id: String, title: &str, window: &mut Window, cx: &mut App) {
+        self.close_menu();
+        let saved = self.saved.get(&board_id);
+        self.save_form = Some(SaveForm::new(board_id, title, saved, window, cx));
+    }
+
+    pub fn set_save_scope(&mut self, shared: bool, window: &mut Window, cx: &App) {
+        if let Some(form) = &mut self.save_form {
+            form.set_scope(shared, window, cx);
+        }
+    }
+
+    /// A missing title means cancellation, including when a different board took the stage.
+    pub fn finish_save(&mut self, original_title: Option<&str>, window: &mut Window, cx: &mut App) {
+        let Some(form) = self.save_form.take() else {
+            return;
+        };
+        form.restore_focus(window, cx);
+        if let Some(original) = original_title {
+            self.emit_host_event(form.request(original, cx), window, cx);
+        }
     }
 
     pub fn is_menu_open(&self) -> bool {
@@ -479,6 +528,27 @@ mod tests {
             size(px(480.), px(600.)),
         )));
         state
+    }
+
+    #[test]
+    fn bookmark_tracks_confirmed_title_and_scope_per_board_without_changing_the_deck() {
+        let deck = ready_open_deck();
+        let board = deck.current().unwrap();
+        let mut state = BoardViewState::default();
+        assert!(!state.set_saved("tasks", None));
+        assert!(state.set_saved("other", Some(("Other".into(), true))));
+        assert_eq!(state.display_title(board), "Tasks");
+        let project = Some(("План".to_owned(), false));
+        assert!(state.set_saved("tasks", project.clone()));
+        assert!(!state.set_saved("tasks", project));
+        assert_eq!(state.display_title(board), "План");
+        assert_eq!(board.title(), "Tasks");
+        assert!(state.set_saved("tasks", Some(("План".into(), true))));
+        assert!(state.set_saved("tasks", Some(("Updated".into(), true))));
+        assert_eq!(state.display_title(board), "Updated");
+        assert!(state.set_saved("tasks", None));
+        assert_eq!(state.display_title(board), "Tasks");
+        assert!(state.saved.contains_key("other"));
     }
 
     #[test]

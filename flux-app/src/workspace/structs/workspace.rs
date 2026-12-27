@@ -40,6 +40,7 @@ pub(in crate::workspace) type BoardAnswerWait = (
 /// Root view of the window: the tabs (one editor per document, terminal tabs moved from the panel)
 /// and the active one among them, the search panels, the terminal panel, the overlay windows.
 pub struct Workspace {
+    pub(in crate::workspace) library: crate::workspace::library::LibraryView,
     pub(in crate::workspace) live_board: Option<super::live_board::LiveBoard>,
     pub(in crate::workspace) board_epoch: u64,
     pub(in crate::workspace) board_answers: HashMap<EntityId, BoardAnswerWait>,

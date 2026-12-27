@@ -17,6 +17,7 @@ pub enum Tool {
     Agents,
     /// Full-content Automations workspace (ADR-045, ⇧⌘2).
     Flows,
+    Boards,
     /// The notifications: a popup at the bell of the status bar.
     Notifications,
     /// The settings; the gear of the title bar opens them too.

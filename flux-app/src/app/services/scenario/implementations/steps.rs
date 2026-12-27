@@ -17,8 +17,6 @@ const START_DELAY: Duration = Duration::from_millis(1500);
 pub(in crate::app::services::scenario) const STEP_PAUSE: Duration = Duration::from_millis(150);
 
 pub fn run(window: AnyWindowHandle, cx: &mut App) {
-    flux_board::gallery::init(cx);
-    flux_board::standalone::init(cx);
     if background() {
         let_the_mouse_through();
     }

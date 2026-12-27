@@ -1,185 +1,104 @@
-use std::collections::HashSet;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
-use flux_search::{PathMatch, PathMatcher, walk_files};
-use futures::StreamExt;
-use futures::channel::mpsc;
+use flux_board::gallery::board_count_label;
 use gpui::prelude::*;
-use gpui::{AnyElement, AppContext, Context, DismissEvent, SharedString, WeakEntity, Window, div};
+use gpui::{AnyElement, Context, DismissEvent, SharedString, Window, div};
 
-use crate::base::picker::{Picker, PickerDelegate, picker_heading};
+use crate::base::keymap;
+use crate::base::picker::{Picker, PickerDelegate, ROW_HEIGHT, picker_heading};
 use crate::base::theme::Theme;
-use crate::i18n::tr;
+use crate::i18n::{tr, trf};
 use crate::search::model::file_finder::{FileQuery, FileRow, FileRows};
-use crate::search::ui::file_finder::{FileFinder, PathRow, ProjectFiles, file_row, footer_text};
-use crate::workspace::Workspace;
-
-/// Redraws on nucleo signals happen at most once per frame.
-const REFRESH_INTERVAL: Duration = Duration::from_millis(16);
+use crate::search::ui::file_finder::{FileFinder, PathRow, board_row, file_row, footer_text};
 
 impl FileFinder {
-    /// Immediately starts walking the project in the background.
-    pub(in crate::search::ui::file_finder) fn new(
-        project: ProjectFiles,
-        workspace: WeakEntity<Workspace>,
-        cx: &mut Context<Picker<Self>>,
-    ) -> Self {
-        // nucleo calls `notify` from its own threads for every added path and every computed
-        // result; each call goes into a channel, and the UI task coalesces them.
-        let (notify, mut signals) = mpsc::unbounded::<()>();
-        let matcher = PathMatcher::new(Arc::new(move || {
-            notify.unbounded_send(()).ok();
-        }));
-        let refresh = cx.spawn(async move |picker, cx| {
-            while signals.next().await.is_some() {
-                while signals.try_recv().is_ok() {}
-                let refreshed = picker.update(cx, |picker, cx| {
-                    picker.delegate.matcher.tick();
-                    cx.notify();
-                });
-                if refreshed.is_err() {
-                    break;
-                }
-                cx.background_executor().timer(REFRESH_INTERVAL).await;
-            }
-        });
-
-        let cancel = Arc::new(AtomicBool::new(false));
-        let injector = matcher.injector();
-        let walking = cx.background_spawn({
-            let (root, cancel) = (project.root.clone(), cancel.clone());
-            let recent: HashSet<String> = project.recent.iter().map(|path| slashed(path)).collect();
-            // The injector lives until the walk ends: while it is alive, `is_running` considers the
-            // list to be still growing.
-            async move {
-                let paths = Mutex::new(Vec::<Arc<str>>::new());
-                let summary = walk_files(&root, &cancel, |path| {
-                    injector.push(path);
-                    let path = slashed(path);
-                    if !recent.contains(&path) {
-                        let mut paths = paths.lock().unwrap_or_else(|e| e.into_inner());
-                        paths.push(path.into());
-                    }
-                });
-                let mut paths = paths.into_inner().unwrap_or_else(|e| e.into_inner());
-                paths.sort_unstable();
-                (summary, paths)
-            }
-        });
-        let walk = cx.spawn(async move |picker, cx| {
-            let (summary, paths) = walking.await;
-            picker
-                .update(cx, |picker, cx| {
-                    picker.delegate.walk = Some(summary);
-                    picker.delegate.listing = Some(paths);
-                    picker.delegate.matcher.tick();
-                    cx.notify();
-                })
-                .ok();
-        });
-
-        Self {
-            project,
-            workspace,
-            query: FileQuery::default(),
-            matcher,
-            listing: None,
-            walk: None,
-            cancel,
-            _tasks: [refresh, walk],
-        }
-    }
-
     fn rows(&self) -> FileRows {
-        if !self.query.path.is_empty() {
-            return FileRows {
-                recent: 0,
-                files: self.matcher.match_count(),
-            };
-        }
-        FileRows {
-            recent: self.project.recent.len(),
-            files: match &self.listing {
-                Some(listing) => listing.len(),
-                None => self.matcher.match_count(),
-            },
-        }
-    }
-
-    /// The path of row `index` inside the project, `/`-separated, with its matched characters;
-    /// `None` — a heading.
-    fn found(&mut self, index: usize) -> Option<PathMatch> {
-        let plain = |path: Arc<str>| PathMatch {
-            path,
-            positions: Vec::new(),
+        let (boards, other_boards) = self.boards.counts();
+        let mut rows = FileRows {
+            boards,
+            other_boards,
+            ..FileRows::default()
         };
-        match self.rows().at(index)? {
-            FileRow::Recent(index) => {
-                let path = self.project.recent.get(index)?;
-                Some(plain(slashed(path).into()))
-            }
-            FileRow::File(index) => match &self.listing {
-                Some(listing) if self.query.path.is_empty() => {
-                    listing.get(index).cloned().map(plain)
+        if let Some(project) = &self.project {
+            rows.files = project.matcher.match_count();
+            if self.query.path.is_empty() {
+                rows.recent = project.recent.len();
+                if let Some(listing) = &project.listing {
+                    rows.files = listing.len();
                 }
-                _ => self.matcher.get(index),
-            },
-            FileRow::RecentHeading | FileRow::FilesHeading => None,
+            }
         }
-    }
-}
-
-/// A path of the project as the finder keeps it: `/`-separated on every system.
-fn slashed(path: &Path) -> String {
-    let path = path.to_string_lossy();
-    match cfg!(windows) {
-        true => path.replace('\\', "/"),
-        false => path.into_owned(),
-    }
-}
-
-impl Drop for FileFinder {
-    fn drop(&mut self) {
-        self.cancel.store(true, Ordering::Relaxed);
+        rows
     }
 }
 
 impl PickerDelegate for FileFinder {
     fn placeholder(&self) -> SharedString {
-        tr("Search files by name…").into()
+        match (self.boards.is_empty(), self.project.is_some()) {
+            (true, _) => tr("Search files by name…"),
+            (false, true) => tr("Search files and boards…"),
+            (false, false) => tr("Search boards…"),
+        }
+        .into()
     }
 
     fn match_count(&self) -> usize {
         self.rows().count()
     }
 
+    fn row_height(&self) -> f32 {
+        if self.boards.get(0).is_some() {
+            46.
+        } else {
+            ROW_HEIGHT
+        }
+    }
+
     fn selectable(&self, index: usize) -> bool {
         matches!(
             self.rows().at(index),
-            Some(FileRow::Recent(_) | FileRow::File(_))
+            Some(FileRow::Recent(_) | FileRow::File(_) | FileRow::Board(_))
         )
     }
 
     fn loading(&self) -> bool {
-        self.walk.is_none()
+        self.project.as_ref().is_some_and(|p| p.walk.is_none())
     }
 
     fn update_matches(&mut self, query: &str, _: &mut Window, cx: &mut Context<Picker<Self>>) {
         self.query = FileQuery::parse(query);
-        self.matcher.set_query(&self.query.path);
-        self.matcher.tick();
+        let root = self.project.as_ref().map(|p| p.root.as_path());
+        self.boards.update(root, query, &self.query);
+        if let Some(project) = &mut self.project {
+            project.matcher.set_query(&self.query.path);
+            project.matcher.tick();
+        }
         cx.notify();
     }
 
     fn confirm(&mut self, index: usize, window: &mut Window, cx: &mut Context<Picker<Self>>) {
-        let Some(found) = self.found(index) else {
+        let Some(row) = self.rows().at(index) else {
             return;
         };
-        // The finder's paths are `/`-separated: joined in the system's separators.
-        let path = flux_platform::join_slashed(&self.project.root, &found.path);
+        if let FileRow::Board(index) = row {
+            if let Some((board, _)) = self.boards.get(index) {
+                self.workspace
+                    .update(cx, |workspace, cx| {
+                        // Dismiss synchronously so a queued DismissEvent cannot close the viewer.
+                        workspace.dismiss_modal(window, cx);
+                        workspace.open_saved_board(&board.id, window, cx);
+                    })
+                    .ok();
+            }
+            return;
+        }
+        let Some(project) = &mut self.project else {
+            return;
+        };
+        let Some(found) = project.found(row, self.query.path.is_empty()) else {
+            return;
+        };
+        let path = flux_platform::join_slashed(&project.root, &found.path);
         let location = self.query.location(path.clone());
         cx.emit(DismissEvent);
         self.workspace
@@ -198,58 +117,96 @@ impl PickerDelegate for FileFinder {
         cx: &mut Context<Picker<Self>>,
     ) -> AnyElement {
         let ui = Theme::ui(cx);
-        let heading = match self.rows().at(index) {
-            Some(FileRow::RecentHeading) => Some(tr("Recent")),
-            Some(FileRow::FilesHeading) => Some(tr("Project files")),
-            _ => None,
+        let Some(row) = self.rows().at(index) else {
+            return div().into_any_element();
         };
-        if let Some(heading) = heading {
-            return picker_heading(heading, ui);
+        match row {
+            FileRow::RecentHeading => return picker_heading(tr("Recent"), ui),
+            FileRow::FilesHeading => return picker_heading(tr("Project files"), ui),
+            FileRow::BoardsHeading => {
+                let title = if self.query.path.is_empty() {
+                    tr("Recent boards")
+                } else {
+                    tr("Boards")
+                };
+                return picker_heading(title, ui);
+            }
+            FileRow::OtherBoardsHeading => {
+                return picker_heading(tr("Boards from other projects"), ui);
+            }
+            FileRow::Board(index) => {
+                return match self.boards.get(index) {
+                    Some((board, hit)) => board_row(board, hit, ui),
+                    None => div().into_any_element(),
+                };
+            }
+            _ => {}
         }
-        let Some(found) = self.found(index) else {
+        let width = self.width().min(f32::from(window.viewport_size().width));
+        let Some(project) = &mut self.project else {
+            return div().into_any_element();
+        };
+        let Some(found) = project.found(row, self.query.path.is_empty()) else {
             return div().into_any_element();
         };
         let path = Path::new(&*found.path);
-        let absolute = flux_platform::join_slashed(&self.project.root, &found.path);
-        let status = self.project.git.read(cx).status_of(&absolute);
-        let open = self.project.open.contains(path);
+        let absolute = flux_platform::join_slashed(&project.root, &found.path);
+        let status = project.git.read(cx).status_of(&absolute);
+        let open = project.open.contains(path);
         let row = match found.positions.is_empty() {
             true => PathRow::plain(&found.path),
             false => PathRow::new(&found),
         };
-        let width = self.width().min(f32::from(window.viewport_size().width));
         file_row(row, open, status, width, ui)
     }
 
     fn render_footer(&self, _: &mut Window, _: &mut Context<Picker<Self>>) -> Option<AnyElement> {
-        let total = self.matcher.item_count();
-        let truncated = self.walk.is_some_and(|walk| walk.truncated);
-        let mut footer = footer_text(
-            match self.query.path.is_empty() {
-                true => total,
-                false => self.matcher.match_count(),
-            },
-            total,
-            truncated,
-        );
-        if self.walk.is_none() {
-            footer.push_str(" · ");
-            footer.push_str(tr("indexing…"));
+        let (near, other) = self.boards.counts();
+        let mut parts = Vec::new();
+        if near + other > 0 {
+            parts.push(board_count_label(near + other));
         }
-        Some(footer.into_any_element())
+        if let Some(project) = &self.project {
+            let total = project.matcher.item_count();
+            let truncated = project.walk.is_some_and(|walk| walk.truncated);
+            let matched = if self.query.path.is_empty() {
+                total
+            } else {
+                project.matcher.match_count()
+            };
+            parts.push(footer_text(matched, total, truncated));
+            if self.loading() {
+                parts.push(tr("indexing…").to_string());
+            }
+        }
+        (!parts.is_empty()).then(|| parts.join(" · ").into_any_element())
     }
 
     fn empty_message(&self) -> SharedString {
-        match self.matcher.item_count() {
-            0 => tr("No files in the project yet").into(),
-            _ => tr("No matching files").into(),
+        match &self.project {
+            None if self.boards.is_empty() => tr("No project folder"),
+            _ if !self.boards.is_empty() && self.query.path.is_empty() => tr("No recent boards"),
+            _ if !self.boards.is_empty() => tr("No matches"),
+            Some(p) if p.matcher.item_count() == 0 => tr("No files in the project yet"),
+            _ => tr("No matching files"),
         }
+        .into()
     }
 
     fn empty_detail(&self) -> SharedString {
-        match self.matcher.item_count() {
-            0 => SharedString::default(),
-            _ => tr("Files that Git ignores are not listed here.").into(),
+        if !self.boards.is_empty() && self.query.path.is_empty() {
+            return tr("Type to search boards from other projects.").into();
+        }
+        match &self.project {
+            None if self.boards.is_empty() => trf(
+                "Open a folder with {0} to search across its files.",
+                &[&keymap::shortcut("workspace::Open", "cmd-o")],
+            )
+            .into(),
+            Some(p) if p.matcher.item_count() > 0 => {
+                tr("Files that Git ignores are not listed here.").into()
+            }
+            _ => SharedString::default(),
         }
     }
 }

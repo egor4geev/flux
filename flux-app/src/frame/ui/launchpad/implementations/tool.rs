@@ -4,7 +4,7 @@ use crate::base::icons::IconName;
 use crate::editor::diagnostics;
 use crate::flows::view;
 use crate::frame::ui::launchpad::{
-    ToggleClaude, ToggleCommit, ToggleProblems, ToggleTerminal, Tool,
+    ToggleBoards, ToggleClaude, ToggleCommit, ToggleProblems, ToggleTerminal, Tool,
 };
 use crate::frame::{notifications_panel, settings_view};
 use crate::git;
@@ -21,6 +21,7 @@ impl Tool {
             "project" => Tool::Project,
             "search" => Tool::FindInFiles,
             "commit" => Tool::Commit,
+            "boards" => Tool::Boards,
             "flows" => Tool::Flows,
             "terminal" => Tool::Terminal,
             "git" => Tool::Git,
@@ -40,6 +41,7 @@ impl Tool {
             Tool::Git => IconName::GitLog,
             Tool::Problems => IconName::Warning,
             Tool::Agents => IconName::Agents,
+            Tool::Boards => IconName::Board,
             Tool::Flows => IconName::Flows,
             Tool::Notifications => IconName::Bell,
             Tool::Settings => IconName::Settings,
@@ -55,6 +57,7 @@ impl Tool {
             Tool::Git => tr("Git"),
             Tool::Problems => tr("Problems"),
             Tool::Agents => tr("Agents"),
+            Tool::Boards => tr("Boards"),
             Tool::Flows => tr("Automations"),
             Tool::Notifications => tr("Notifications"),
             Tool::Settings => tr("Settings"),
@@ -71,6 +74,7 @@ impl Tool {
             Tool::Git => Box::new(git::ToggleGitWindow),
             Tool::Problems => Box::new(ToggleProblems),
             Tool::Agents => Box::new(ToggleClaude),
+            Tool::Boards => Box::new(ToggleBoards),
             Tool::Flows => Box::new(view::Toggle),
             Tool::Notifications => Box::new(notifications_panel::Toggle),
             Tool::Settings => Box::new(settings_view::Toggle),

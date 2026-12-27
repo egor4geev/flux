@@ -16,6 +16,7 @@ actions!(
         /// The Claude icon: shows the console, or hides it when shown, whatever has the focus
         /// (⌘Esc, `claude::ToggleClaude`, goes by the focus). Not in the command palette.
         ToggleClaude,
+        ToggleBoards,
         /// The Commit icon toggles the visible panel regardless of focus.
         ToggleCommit,
         /// The Terminal icon toggles the visible panel regardless of focus.
