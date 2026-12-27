@@ -5,7 +5,8 @@ use gpui::{AnyElement, App, FontWeight, SharedString, div, px};
 
 use crate::actions::ToggleBoard;
 use crate::model::implementations::geometry::freshness_at;
-use crate::ui::panel::{BoardCommand, BoardCommandCallback, BoardRenderContext};
+use crate::ui::panel::implementations::save_form::bookmark;
+use crate::ui::panel::{BoardCommand, BoardCommandCallback, BoardRenderContext, BoardViewState};
 use crate::{Deck, Freshness, Placement};
 use flux_base::components as ui;
 use flux_base::i18n::{tr, trf};
@@ -17,17 +18,21 @@ const HEADER_HEIGHT: f32 = 41.;
 /// Renders the 41 pt board header: page tabs, freshness label, options menu, full-tab & collapse.
 pub(in crate::ui::panel) fn render_header(
     deck: &Deck,
+    state: &BoardViewState,
     board_width: f32,
     ctx: &BoardRenderContext,
     on_cmd: &BoardCommandCallback,
     cx: &App,
 ) -> AnyElement {
+    if let Some(form) = &state.save_form {
+        return form.render(board_width, ctx, on_cmd);
+    }
     let ui = ctx.ui;
-    let tabs = render_tabs(deck, ctx, on_cmd);
+    let tabs = render_tabs(deck, state, ctx, on_cmd);
     let freshness = (board_width >= 520.)
         .then(|| render_freshness(deck, ctx))
         .flatten();
-    let controls = render_controls(deck, ctx, on_cmd, cx);
+    let controls = render_controls(deck, state, ctx, on_cmd, cx);
     div()
         .h(px(HEADER_HEIGHT))
         .flex_none()
@@ -47,7 +52,12 @@ pub(in crate::ui::panel) fn render_header(
         .into_any_element()
 }
 
-fn render_tabs(deck: &Deck, ctx: &BoardRenderContext, on_cmd: &BoardCommandCallback) -> AnyElement {
+fn render_tabs(
+    deck: &Deck,
+    state: &BoardViewState,
+    ctx: &BoardRenderContext,
+    on_cmd: &BoardCommandCallback,
+) -> AnyElement {
     let ui = ctx.ui;
     if !deck.has_boards() {
         return div()
@@ -74,7 +84,7 @@ fn render_tabs(deck: &Deck, ctx: &BoardRenderContext, on_cmd: &BoardCommandCallb
         .children(deck.boards().iter().enumerate().map(|(idx, board)| {
             let active = current_id == Some(board.id());
             let board_id = board.id().to_string();
-            let title = SharedString::from(board.title().to_string());
+            let title = SharedString::from(state.display_title(board).to_string());
             let unread = board.has_unread() && !active;
             let on_cmd = on_cmd.clone();
             let tab_id = SharedString::from(format!("{}-board-tab-{idx}", ctx.scope));
@@ -161,6 +171,7 @@ fn render_freshness(deck: &Deck, ctx: &BoardRenderContext) -> Option<AnyElement>
 
 fn render_controls(
     deck: &Deck,
+    state: &BoardViewState,
     ctx: &BoardRenderContext,
     on_cmd: &BoardCommandCallback,
     cx: &App,
@@ -196,6 +207,10 @@ fn render_controls(
         .flex()
         .items_center()
         .gap(px(2.))
+        .children(deck.current().map(|board| {
+            let shared = state.saved.get(board.id()).map(|(_, shared)| *shared);
+            bookmark_button(board.id().to_owned(), shared, ctx, on_cmd)
+        }))
         .child(
             ui::icon_button(
                 SharedString::from(format!("{}-board-menu", ctx.scope)),
@@ -224,5 +239,42 @@ fn render_controls(
             .tooltip(ui::tooltip(hide_tip, ui::shortcut_for(&ToggleBoard, cx)))
             .on_click(move |_, window, cx| on_hide(BoardCommand::Collapse, window, cx)),
         )
+        .into_any_element()
+}
+
+fn bookmark_button(
+    board_id: String,
+    shared: Option<bool>,
+    ctx: &BoardRenderContext,
+    on_cmd: &BoardCommandCallback,
+) -> AnyElement {
+    let ui = ctx.ui;
+    let tip = match shared {
+        None => tr("Save board"),
+        Some(false) => tr("Saved in this project"),
+        Some(true) => tr("Saved for all projects"),
+    };
+    let on_cmd = on_cmd.clone();
+    let color = if shared.is_some() {
+        ui.accent_text
+    } else {
+        ui.text_muted
+    };
+    div()
+        .id(SharedString::from(format!("{}-board-bookmark", ctx.scope)))
+        .flex_none()
+        .size(px(ui::ICON_BUTTON_SIZE))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(ui::RADIUS_SM))
+        .cursor_pointer()
+        .hover(move |style| style.bg(ui.hover))
+        .active(move |style| motion::press(style.bg(ui.pressed)))
+        .tooltip(ui::tooltip(tip, None))
+        .on_click(move |_, window, cx| {
+            on_cmd(BoardCommand::BeginSave(board_id.clone()), window, cx);
+        })
+        .child(bookmark(shared.is_some(), color))
         .into_any_element()
 }

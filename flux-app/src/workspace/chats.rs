@@ -437,6 +437,7 @@ impl Workspace {
                 ControlFlow::Continue(())
             }
             AgentStoreEvent::Finished { session, is_error } => {
+                self.finish_board_updates(session, *is_error, cx);
                 self.on_session_finished(session, *is_error, window, cx)
             }
             AgentStoreEvent::Failed {

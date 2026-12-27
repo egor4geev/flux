@@ -27,7 +27,7 @@ pub fn render_open_board(
     cx: &App,
 ) -> AnyElement {
     let ui = ctx.ui;
-    let header = render_header(deck, board_width, ctx, on_cmd, cx);
+    let header = render_header(deck, state, board_width, ctx, on_cmd, cx);
     let stage = render_stage(deck, state, ctx);
     let card = div()
         .id(SharedString::from(format!("{}-board-panel", ctx.scope)))

@@ -18,6 +18,15 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
+        #[cfg(feature = "scenario")]
+        if let Some(gallery) = crate::app::scenario::active_gallery(cx) {
+            return ui::island(look.ui, look.style)
+                .bg(look.ui.editor)
+                .flex_1()
+                .min_h_0()
+                .overflow_hidden()
+                .child(gallery);
+        }
         let drawn = self.lay_out_areas(&look, window, cx);
         self.sync_areas_in_sight(cx);
         self.follow_focus(window, cx);

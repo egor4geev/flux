@@ -2191,6 +2191,7 @@ dependencies = [
  "toml 1.1.6+spec-1.1.0",
  "tree-sitter",
  "tree-sitter-bash",
+ "uuid",
  "windows 0.61.3",
  "windows-sys 0.61.2",
 ]
@@ -2227,6 +2228,7 @@ name = "flux-board"
 version = "0.11.0-beta.2.1"
 dependencies = [
  "flux-base",
+ "flux-platform",
  "flux-web",
  "gpui",
  "image",

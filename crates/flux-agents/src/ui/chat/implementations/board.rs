@@ -228,6 +228,7 @@ impl AgentChat {
         self.board
             .set_composer_occluded(self.composer_has_overlay(cx));
         self.adapt_auto_placement(cx);
+        self.sync_save_form(window, cx);
         let (snapshot_entry, deck_has_boards, deck_placement, deck_has_news, board_question) = {
             let session = self.session.read(cx);
             let deck = session.board_deck();
@@ -696,7 +697,7 @@ impl AgentChat {
         cx.notify();
     }
 
-    fn request_current_snapshot(&self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn request_current_snapshot(&self, window: &mut Window, cx: &mut Context<Self>) {
         let current = self
             .session
             .read(cx)
@@ -728,19 +729,11 @@ impl AgentChat {
                 self.session
                     .update(cx, |session, cx| session.set_board_auto_open(next, cx));
             }
-            BoardCommand::Remove(id) => {
-                self.board.close_menu();
-                if self
-                    .session
-                    .update(cx, |session, cx| session.drop_board(&id, cx))
-                {
-                    self.board.emit_host_event(
-                        BoardHostEvent::BoardRemoved { board_id: id },
-                        window,
-                        cx,
-                    );
-                }
-            }
+            BoardCommand::Remove(id) => self.remove_board_tab(id, window, cx),
+            BoardCommand::BeginSave(id) => self.begin_board_save(id, window, cx),
+            BoardCommand::SetSaveScope(shared) => self.board.set_save_scope(shared, window, cx),
+            BoardCommand::ConfirmSave => self.confirm_board_save(window, cx),
+            BoardCommand::CancelSave => self.board.finish_save(None, window, cx),
             BoardCommand::ToggleMenu => {
                 if !self.board.is_menu_open() {
                     self.request_current_snapshot(window, cx);

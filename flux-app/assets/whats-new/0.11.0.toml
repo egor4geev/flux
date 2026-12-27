@@ -4,6 +4,15 @@ date = "2026-12-27"
 
 [[items]]
 icon = "agents"
+color = "green"
+action = "launchpad::ToggleBoards"
+title = "Keep your boards in a gallery"
+text = "Click the bookmark on a board and choose this project or all projects. Open Boards on the left or use Quick Open to find it by name or content."
+ru.title = "Галерея сохранённых досок"
+ru.text = "Нажмите закладку на доске и выберите, где её сохранить — в этом проекте или во всех. Откройте «Доски» слева или найдите доску по названию и содержимому через быстрый поиск."
+
+[[items]]
+icon = "agents"
 color = "blue"
 action = "claude::ToggleClaude"
 title = "An interactive board in your chat"

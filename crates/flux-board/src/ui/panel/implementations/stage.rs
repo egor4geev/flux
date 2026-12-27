@@ -149,7 +149,7 @@ fn render_static_surface(
                 .text_size(px(14.))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(ui.foreground)
-                .child(SharedString::from(board.title().to_string())),
+                .child(SharedString::from(state.display_title(board).to_string())),
         )
         .child(
             div()

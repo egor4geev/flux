@@ -23,6 +23,7 @@ mod git_tabs;
 mod home;
 mod islands;
 mod left_island;
+mod library;
 mod lsp;
 mod lsp_edits;
 mod lsp_navigation;
@@ -186,6 +187,7 @@ actions!(
 );
 
 pub fn init(cx: &mut App) {
+    library::init(cx);
     bind_keys(cx);
     editor::problems::init(cx);
     editor_actions::install_highlighter_provider(cx);
@@ -292,6 +294,7 @@ impl Workspace {
         crate::base::theme::system_appearance_changed(cx);
         plugin_updates::check_on_start(cx);
         let mut subscriptions = Self::window_subscriptions(window, cx);
+        subscriptions.push(library::observe(cx));
         subscriptions.extend(Self::search_subscriptions(
             &find_bar,
             &project_search,
@@ -378,6 +381,7 @@ impl Workspace {
             flows_view: None,
             claude,
             claude_console,
+            library: Default::default(),
             live_board: None,
             board_epoch: 0,
             board_answers: Default::default(),
@@ -399,10 +403,19 @@ impl Workspace {
         };
         // The project comes back as it was left (part 10.1); the files from the command line open
         // after its documents.
-        let state = workspace.root.as_deref().and_then(project_state::load);
-        workspace.restore_state(state, paths, Source::CommandLine, window, cx);
-        cx.defer(|cx| remember_open_projects(None, cx));
+        workspace.restore_initial(paths, window, cx);
         workspace
+    }
+
+    fn restore_initial(
+        &mut self,
+        paths: Vec<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let state = self.root.as_deref().and_then(project_state::load);
+        self.restore_state(state, paths, Source::CommandLine, window, cx);
+        cx.defer(|cx| remember_open_projects(None, cx));
     }
 
     pub fn root(&self) -> Option<&Path> {

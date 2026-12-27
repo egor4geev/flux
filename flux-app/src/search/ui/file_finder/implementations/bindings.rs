@@ -4,8 +4,9 @@ use std::path::{Path, PathBuf};
 use gpui::{App, Context, KeyBinding, Window, actions};
 
 use crate::base::picker::Picker;
+use crate::search::model::file_finder::BoardSearch;
 use crate::search::recent_files;
-use crate::search::ui::file_finder::{FileFinder, NoProject, ProjectFiles};
+use crate::search::ui::file_finder::{FileFinder, ProjectFiles};
 use crate::workspace::Workspace;
 
 actions!(file_finder, [Toggle]);
@@ -18,19 +19,25 @@ pub fn init(cx: &mut App) {
 }
 
 pub fn toggle(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
-    let Some(root) = workspace.root().map(Path::to_path_buf) else {
-        workspace.toggle_modal(window, cx, |window, cx| Picker::new(NoProject, window, cx));
-        return;
-    };
-    let place = ProjectFiles {
-        recent: recent_paths(workspace, &root, cx),
-        open: open_paths(workspace, &root, cx),
-        git: workspace.git().clone(),
-        root,
-    };
+    let boards = workspace.saved_board_summaries(cx);
+    let place = workspace.root().map(|root| {
+        (
+            root.to_owned(),
+            recent_paths(workspace, root, cx),
+            open_paths(workspace, root, cx),
+            workspace.git().clone(),
+        )
+    });
     let weak = cx.entity().downgrade();
     workspace.toggle_modal(window, cx, move |window, cx| {
-        let finder = FileFinder::new(place, weak, cx);
+        let project =
+            place.map(|(root, recent, open, git)| ProjectFiles::new(root, recent, open, git, cx));
+        let finder = FileFinder {
+            project,
+            boards: BoardSearch::new(boards),
+            workspace: weak,
+            query: Default::default(),
+        };
         Picker::new(finder, window, cx)
     });
 }

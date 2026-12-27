@@ -54,6 +54,14 @@ impl Workspace {
                 }
                 return;
             }
+            BoardHostEvent::SaveRequested {
+                board_id,
+                title,
+                shared,
+            } => {
+                self.save_page(chat, &board_id, title, shared, cx);
+                return;
+            }
             BoardHostEvent::BoardRemoved { board_id } => {
                 self.on_board_removed(chat, owner, &board_id, cx);
                 return;
@@ -69,7 +77,10 @@ impl Workspace {
             return;
         }
         match event {
-            BoardHostEvent::SurfaceChanged(geo) => self.place_page(chat, &geo, win, cx),
+            BoardHostEvent::SurfaceChanged(geo) => {
+                self.sync_bookmark(chat, cx);
+                self.place_page(chat, &geo, win, cx);
+            }
             BoardHostEvent::SnapshotRequested { .. } => self.capture_page(),
             _ => {}
         }
@@ -78,6 +89,11 @@ impl Workspace {
     /// The page is beneath gpui. Hide its input before showing a modal, menu, card, or drag.
     pub(super) fn sync_live_board(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         self.prune_board_state(cx);
+        if self.library.open() {
+            self.close_board(cx);
+            self.sync_standalone(win, cx);
+            return;
+        }
         let current = self.current_claude_chat(win, cx);
         if self.live_board.as_ref().is_some_and(|live| {
             current.as_ref().map(|c| c.read(cx).session().entity_id()) != Some(live.owner)
@@ -103,14 +119,17 @@ impl Workspace {
     }
 
     fn workspace_occluded(&self, cx: &App) -> bool {
+        self.covered() || self.over_board(cx)
+    }
+
+    pub(super) fn over_board(&self, cx: &App) -> bool {
         let cards = !self
             .notification_center
             .read(cx)
             .cards()
             .read(cx)
             .is_empty();
-        self.covered()
-            || self.modal.is_some()
+        self.modal.is_some()
             || self.leaving_modal.as_ref().is_some_and(|l| !l.done())
             || self.over.is_some()
             || self.leaving_over.as_ref().is_some_and(|l| !l.done())
@@ -249,7 +268,7 @@ impl Workspace {
         }
     }
 
-    fn close_board(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn close_board(&mut self, cx: &mut Context<Self>) {
         let Some(live) = self.live_board.take() else {
             return;
         };
@@ -614,7 +633,7 @@ impl Workspace {
 /// Converts GPUI layout coordinates (`platform_points / ui_scale`) to the native view's unit:
 /// AppKit points on macOS (`ui_scale`), physical pixels on Windows (`scale_factor`, which in GPUI
 /// already equals `platform_scale * ui_scale`).
-fn native_surface_scale(windows: bool, ui_scale: f32, scale_factor: f32) -> f32 {
+pub(super) fn native_surface_scale(windows: bool, ui_scale: f32, scale_factor: f32) -> f32 {
     if windows { scale_factor } else { ui_scale }
 }
 
@@ -636,7 +655,7 @@ fn take_pending_point<K: Eq + std::hash::Hash>(
 }
 
 // Compare actual color tokens so accent edits also reach the page without a reload.
-fn page_palette(cx: &App) -> [u32; 7] {
+pub(super) fn page_palette(cx: &App) -> [u32; 7] {
     let ui = Theme::ui(cx);
     [
         ui.editor,
@@ -650,7 +669,7 @@ fn page_palette(cx: &App) -> [u32; 7] {
     .map(|color| u32::from(color.to_rgb()))
 }
 
-fn page_colors(palette: [u32; 7]) -> serde_json::Value {
+pub(super) fn page_colors(palette: [u32; 7]) -> serde_json::Value {
     let [background, text, muted, accent, success, warning, error] =
         palette.map(|color| format!("#{:06x}", color >> 8));
     serde_json::json!({

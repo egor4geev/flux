@@ -82,7 +82,7 @@ fn render_wide_card(
         ui.island_border
     };
     let preview = render_preview_image(board, state, ctx);
-    let footer = render_card_footer(board, has_news, ctx);
+    let footer = render_card_footer(state.display_title(board), has_news, ctx);
     let dismiss = (stretching.is_none()).then(|| render_dismiss_button(ctx, on_cmd, cx, false));
     let grip = render_stretch_grip(ctx, on_cmd);
     let on_open = on_cmd.clone();
@@ -230,7 +230,7 @@ fn render_narrow_pill(
                 .text_size(px(12.))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(ui.foreground)
-                .child(SharedString::from(board.title().to_string())),
+                .child(SharedString::from(state.display_title(board).to_string())),
         )
         .when(has_news, |el| {
             el.child(div().flex_none().size(px(7.)).rounded_full().bg(ui.accent))
@@ -259,7 +259,7 @@ fn render_preview_image(
         .into_any_element()
 }
 
-fn render_card_footer(board: &Board, has_news: bool, ctx: &BoardRenderContext) -> AnyElement {
+fn render_card_footer(title: &str, has_news: bool, ctx: &BoardRenderContext) -> AnyElement {
     let ui = ctx.ui;
     let dot_id = SharedString::from(format!("{}-board-thumb-news", ctx.scope));
     div()
@@ -287,7 +287,7 @@ fn render_card_footer(board: &Board, has_news: bool, ctx: &BoardRenderContext) -
                 .text_size(px(12.))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(ui.foreground)
-                .child(SharedString::from(board.title().to_string())),
+                .child(SharedString::from(title.to_string())),
         )
         .child(
             div()

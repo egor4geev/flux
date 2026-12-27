@@ -11,7 +11,7 @@ path = "src/main.rs"
 [features]
 # UI check scenarios for agents: key presses and automatic dialog answers taken from environment
 # variables (`src/app/scenario.rs`; wrapper script: `scripts/ui-scenario.sh`).
-scenario = ["flux-base/scenario", "flux-media-ui/scenario", "flux-editor/scenario", "flux-agents/scenario", "flux-plugins/scenario", "flux-flows/scenario"]
+scenario = ["flux-base/scenario", "flux-board/scenario", "flux-media-ui/scenario", "flux-editor/scenario", "flux-agents/scenario", "flux-plugins/scenario", "flux-flows/scenario"]
 
 [dependencies]
 flux-base.workspace = true
@@ -45,6 +45,7 @@ flux-terminal.workspace = true
 flux-update.workspace = true
 # Channels between the background search threads and gpui UI tasks.
 futures = "0.3.34"
+uuid = { version = "1", features = ["v4"] }
 # `runtime_shaders`: the shaders are compiled when Flux starts (Metal; on Windows HLSL, Flux's
 # patch), so a build needs neither Xcode's Metal compiler nor fxc.exe. gpui's defaults without
 # `windows-manifest`: Flux.exe embeds its own manifest (`build.rs`), and a binary takes only one.
