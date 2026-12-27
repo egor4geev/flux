@@ -2082,7 +2082,7 @@ dependencies = [
 
 [[package]]
 name = "flux-acp"
-version = "0.11.0-beta.2.1"
+version = "0.11.0-beta.3"
 dependencies = [
  "base64 0.22.1",
  "flux-agent",
@@ -2094,7 +2094,7 @@ dependencies = [
 
 [[package]]
 name = "flux-agent"
-version = "0.11.0-beta.2.1"
+version = "0.11.0-beta.3"
 dependencies = [
  "base64 0.22.1",
  "flux-platform",
@@ -2108,7 +2108,7 @@ dependencies = [
 
 [[package]]
 name = "flux-agents"
-version = "0.11.0-beta.2.1"
+version = "0.11.0-beta.3"
 dependencies = [
  "block",
  "flux-agent",
@@ -2143,7 +2143,7 @@ dependencies = [
 
 [[package]]
 name = "flux-app"
-version = "0.11.0-beta.2.1"
+version = "0.11.0-beta.3"
 dependencies = [
  "anyhow",
  "block",
@@ -2198,7 +2198,7 @@ dependencies = [
 
 [[package]]
 name = "flux-base"
-version = "0.11.0-beta.2.1"
+version = "0.11.0-beta.3"
 dependencies = [
  "anyhow",
  "core-foundation 0.10.0",
@@ -2225,7 +2225,7 @@ dependencies = [
 
 [[package]]
 name = "flux-board"
-version = "0.11.0-beta.2.1"
+version = "0.11.0-beta.3"
 dependencies = [
  "flux-base",
  "flux-platform",
@@ -2238,7 +2238,7 @@ dependencies = [
 
 [[package]]
 name = "flux-claude"
-version = "0.11.0-beta.2.1"
+version = "0.11.0-beta.3"
 dependencies = [
  "base64 0.22.1",
  "flux-agent",
@@ -2251,7 +2251,7 @@ dependencies = [
 
 [[package]]
 name = "flux-codex"
-version = "0.11.0-beta.2.1"
+version = "0.11.0-beta.3"
 dependencies = [
  "base64 0.22.1",
  "flux-agent",
@@ -2264,7 +2264,7 @@ dependencies = [
 
 [[package]]
 name = "flux-core"
-version = "0.11.0-beta.2.1"
+version = "0.11.0-beta.3"
 dependencies = [
  "ropey",
  "unicode-segmentation",
@@ -2272,7 +2272,7 @@ dependencies = [
 
 [[package]]
 name = "flux-editor"
-version = "0.11.0-beta.2.1"
+version = "0.11.0-beta.3"
 dependencies = [
  "flux-agent",
  "flux-base",
@@ -2296,7 +2296,7 @@ dependencies = [
 
 [[package]]
 name = "flux-flow"
-version = "0.11.0-beta.2.1"
+version = "0.11.0-beta.3"
 dependencies = [
  "flux-agent",
  "flux-platform",
@@ -2311,7 +2311,7 @@ dependencies = [
 
 [[package]]
 name = "flux-flows"
-version = "0.11.0-beta.2.1"
+version = "0.11.0-beta.3"
 dependencies = [
  "flux-agent",
  "flux-agents",
@@ -2329,7 +2329,7 @@ dependencies = [
 
 [[package]]
 name = "flux-fs"
-version = "0.11.0-beta.2.1"
+version = "0.11.0-beta.3"
 dependencies = [
  "flux-platform",
  "ignore",
@@ -2342,7 +2342,7 @@ dependencies = [
 
 [[package]]
 name = "flux-git"
-version = "0.11.0-beta.2.1"
+version = "0.11.0-beta.3"
 dependencies = [
  "flux-platform",
  "imara-diff",
@@ -2353,7 +2353,7 @@ dependencies = [
 
 [[package]]
 name = "flux-git-store"
-version = "0.11.0-beta.2.1"
+version = "0.11.0-beta.3"
 dependencies = [
  "flux-base",
  "flux-git",
@@ -2365,7 +2365,7 @@ dependencies = [
 
 [[package]]
 name = "flux-git-ui"
-version = "0.11.0-beta.2.1"
+version = "0.11.0-beta.3"
 dependencies = [
  "flux-agent",
  "flux-base",
@@ -2382,7 +2382,7 @@ dependencies = [
 
 [[package]]
 name = "flux-lsp"
-version = "0.11.0-beta.2.1"
+version = "0.11.0-beta.3"
 dependencies = [
  "flux-core",
  "flux-platform",
@@ -2398,7 +2398,7 @@ dependencies = [
 
 [[package]]
 name = "flux-media"
-version = "0.11.0-beta.2.1"
+version = "0.11.0-beta.3"
 dependencies = [
  "block2",
  "core-foundation 0.10.0",
@@ -2424,7 +2424,7 @@ dependencies = [
 
 [[package]]
 name = "flux-media-ui"
-version = "0.11.0-beta.2.1"
+version = "0.11.0-beta.3"
 dependencies = [
  "flux-base",
  "flux-media",
@@ -2438,7 +2438,7 @@ dependencies = [
 
 [[package]]
 name = "flux-platform"
-version = "0.11.0-beta.2.1"
+version = "0.11.0-beta.3"
 dependencies = [
  "libc",
  "mach2",
@@ -2448,7 +2448,7 @@ dependencies = [
 
 [[package]]
 name = "flux-plugin"
-version = "0.11.0-beta.2.1"
+version = "0.11.0-beta.3"
 dependencies = [
  "bytes",
  "flate2",
@@ -2474,7 +2474,7 @@ dependencies = [
 
 [[package]]
 name = "flux-plugin-api"
-version = "0.11.0-beta.2.1"
+version = "0.11.0-beta.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -2483,7 +2483,7 @@ dependencies = [
 
 [[package]]
 name = "flux-plugins"
-version = "0.11.0-beta.2.1"
+version = "0.11.0-beta.3"
 dependencies = [
  "flux-agent",
  "flux-agents",
@@ -2509,7 +2509,7 @@ dependencies = [
 
 [[package]]
 name = "flux-search"
-version = "0.11.0-beta.2.1"
+version = "0.11.0-beta.3"
 dependencies = [
  "flux-core",
  "flux-fs",
@@ -2524,7 +2524,7 @@ dependencies = [
 
 [[package]]
 name = "flux-syntax"
-version = "0.11.0-beta.2.1"
+version = "0.11.0-beta.3"
 dependencies = [
  "flux-core",
  "flux-platform",
@@ -2545,7 +2545,7 @@ dependencies = [
 
 [[package]]
 name = "flux-term"
-version = "0.11.0-beta.2.1"
+version = "0.11.0-beta.3"
 dependencies = [
  "alacritty_terminal",
  "flux-platform",
@@ -2556,7 +2556,7 @@ dependencies = [
 
 [[package]]
 name = "flux-terminal"
-version = "0.11.0-beta.2.1"
+version = "0.11.0-beta.3"
 dependencies = [
  "flux-base",
  "flux-platform",
@@ -2567,7 +2567,7 @@ dependencies = [
 
 [[package]]
 name = "flux-update"
-version = "0.11.0-beta.2.1"
+version = "0.11.0-beta.3"
 dependencies = [
  "base64 0.22.1",
  "flux-platform",
@@ -2581,7 +2581,7 @@ dependencies = [
 
 [[package]]
 name = "flux-web"
-version = "0.11.0-beta.2.1"
+version = "0.11.0-beta.3"
 dependencies = [
  "async-channel 2.5.0",
  "cc",
