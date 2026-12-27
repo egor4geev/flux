@@ -4,6 +4,7 @@
 ; "Open with Flux" in the menu of folders. Built by CI next to the zip
 ; (.github/workflows/release.yml):
 ;
+;   Place the Microsoft-signed Evergreen bootstrapper in dist\MicrosoftEdgeWebview2Setup.exe.
 ;   iscc /DVersion=0.3.0 /DArch=x64 scripts\windows\flux.iss
 ;     dist\app\{Flux.exe,LICENSE.txt} → dist\Flux-0.3.0-windows-x86_64-setup.exe
 ;
@@ -75,6 +76,8 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [CustomMessages]
+en.WebViewMissing=Interactive boards need Microsoft Edge WebView2. Setup could not install it. Install the WebView2 Runtime when online and restart Flux.
+ru.WebViewMissing=Для интерактивных досок нужен Microsoft Edge WebView2. Установить его не удалось. Подключитесь к сети, установите WebView2 Runtime и перезапустите Flux.
 en.OpenWithFlux=Open with Flux
 ru.OpenWithFlux=Открыть в Flux
 en.OpenWithFluxTask=Add "Open with Flux" to the menu of folders
@@ -86,6 +89,7 @@ ru.Explorer=Проводник:
 Name: "openwith"; Description: "{cm:OpenWithFluxTask}"; GroupDescription: "{cm:Explorer}"; Flags: unchecked
 
 [Files]
+Source: "{#OutputDir}\MicrosoftEdgeWebview2Setup.exe"; Flags: dontcopy
 Source: "{#AppDir}\Flux.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#AppDir}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 
@@ -112,3 +116,32 @@ Filename: "{app}\Flux.exe"; Description: "{cm:LaunchProgram,Flux}"; Flags: nowai
 Type: filesandordirs; Name: "{app}\.flux-old-*"
 Type: filesandordirs; Name: "{app}\.flux-new-*"
 Type: dirifempty; Name: "{app}"
+
+[Code]
+// https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution
+function WebViewInstalled: Boolean;
+var
+  Version: String;
+  Key: String;
+begin
+  Key := 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
+  Result := RegQueryStringValue(HKLM32, Key, 'pv', Version) and
+    (Version <> '') and (Version <> '0.0.0.0');
+  if not Result then
+    Result := RegQueryStringValue(HKCU, Key, 'pv', Version) and
+      (Version <> '') and (Version <> '0.0.0.0');
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  ExitCode: Integer;
+begin
+  if (CurStep <> ssPostInstall) or WebViewInstalled then
+    Exit;
+  ExtractTemporaryFile('MicrosoftEdgeWebview2Setup.exe');
+  if not Exec(ExpandConstant('{tmp}\MicrosoftEdgeWebview2Setup.exe'), '/silent /install',
+              '', SW_HIDE, ewWaitUntilTerminated, ExitCode) then
+    Log('Could not launch WebView2 setup.');
+  if not WebViewInstalled then
+    SuppressibleMsgBox(CustomMessage('WebViewMissing'), mbInformation, MB_OK, IDOK);
+end;
