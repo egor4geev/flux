@@ -1,20 +1,37 @@
 //! Host integration contracts: window-logical stage geometry, surface lifecycle, and board events.
 
-pub mod gallery;
-pub mod standalone;
+mod traits {
+    pub mod board_snapshot_loader;
+}
+
 mod enums {
+    pub mod board_category;
     pub mod board_host_event;
+    pub mod gallery_event;
+    pub mod gallery_sort;
+    pub mod gallery_view_mode;
+    pub mod gallery_when_filter;
+    pub mod list_column;
+    pub mod standalone_chat_target;
+    pub mod standalone_event;
+    pub mod standalone_refresh_status;
     pub mod surface_mode;
 }
 mod structs {
     pub mod board_point;
     pub mod board_question;
     pub mod logical_rect;
+    pub mod saved_board_summary;
+    pub mod snapshot_bytes;
+    pub mod snapshot_request;
+    pub mod standalone_page_bounds;
     pub mod surface_geometry;
     pub mod surface_key;
 }
 mod implementations {
+    mod board_category;
     mod logical_rect;
+    mod saved_board_summary;
     mod surface_geometry;
 }
 
@@ -25,3 +42,23 @@ pub use structs::board_question::BoardQuestion;
 pub use structs::logical_rect::LogicalRect;
 pub use structs::surface_geometry::SurfaceGeometry;
 pub use structs::surface_key::SurfaceKey;
+
+pub mod gallery {
+    pub use super::enums::board_category::BoardCategory;
+    pub use super::enums::gallery_event::GalleryEvent;
+    pub use super::enums::gallery_sort::GallerySort;
+    pub use super::enums::gallery_view_mode::GalleryViewMode;
+    pub use super::enums::gallery_when_filter::GalleryWhenFilter;
+    pub use super::enums::list_column::ListColumn;
+    pub use super::structs::saved_board_summary::SavedBoardSummary;
+    pub use super::structs::snapshot_bytes::SnapshotBytes;
+    pub use super::structs::snapshot_request::SnapshotRequest;
+    pub use super::traits::board_snapshot_loader::BoardSnapshotLoader;
+}
+
+pub mod standalone {
+    pub use super::enums::standalone_chat_target::StandaloneChatTarget;
+    pub use super::enums::standalone_event::StandaloneEvent;
+    pub use super::enums::standalone_refresh_status::StandaloneRefreshStatus;
+    pub use super::structs::standalone_page_bounds::StandalonePageBounds;
+}
