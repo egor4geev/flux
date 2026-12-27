@@ -43,6 +43,7 @@ pub struct Composer {
     pub(in crate::ui::composer) chips_leaving: Option<motion::Leaving<Chips>>,
     pub(in crate::ui::composer) chips_height: Rc<Cell<f32>>,
     /// Where the card and the pickers were drawn: the list and the menus open above them.
+    pub(in crate::ui) recall_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     pub(in crate::ui::composer) card_bounds: Option<Bounds<Pixels>>,
     pub(in crate::ui::composer) picker_bounds: HashMap<Picker, Bounds<Pixels>>,
     /// `!` typed first in the empty field: what's typed is a shell command (part 10.2).

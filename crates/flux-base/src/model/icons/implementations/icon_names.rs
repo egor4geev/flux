@@ -47,6 +47,7 @@ icons! {
     Board => "board",
     Easel => "easel",
     Gallery => "gallery",
+    PlaceMini => "place-mini",
     Bolt => "bolt",
     Bulb => "bulb",
     Branch => "branch",

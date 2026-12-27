@@ -1,4 +1,4 @@
-//! Board UI components rendered inside a chat tab: open panel (side, top, full), floating corner
+//! Board UI components rendered inside a chat tab: open panel (side, full), floating corner
 //! thumbnail with stretch and swipe-to-dismiss gestures, placement menu, resize split handle, and
 //! exact stage geometry reporting for the native page host.
 
@@ -24,6 +24,7 @@ mod implementations {
     pub(super) mod split_handle;
     pub(super) mod stage;
     pub(super) mod thumbnail;
+    mod transition;
 }
 
 pub use enums::board_command::BoardCommand;

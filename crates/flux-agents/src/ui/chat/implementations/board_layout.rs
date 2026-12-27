@@ -1,10 +1,9 @@
-//! Chat and board layout for the three open placements.
+//! Chat and board layout for the two open placements.
 
 use crate::composer::Composer;
 use crate::transcript;
 use crate::ui::chat::AgentChat;
 use flux_base::icons::agent_icon_name;
-use flux_base::motion::{self, TransitionExt};
 use flux_base::theme::{Appearance, Theme};
 use flux_board::{
     BoardCommandCallback, BoardRenderContext, Placement, WIDE_CHAT_THRESHOLD, render_ghost,
@@ -59,11 +58,8 @@ impl AgentChat {
         let note_input = self.render_annotation_input(cx);
         let deck = self.session.read(cx).board_deck();
         let main_area = match deck.placement() {
-            Placement::Side => {
+            Placement::Side | Placement::Top => {
                 self.render_side_layout(talk, deck, &render_ctx, note_input, &on_cmd, cx)
-            }
-            Placement::Top => {
-                self.render_top_layout(talk, deck, &render_ctx, note_input, &on_cmd, cx)
             }
             Placement::Full => {
                 self.render_full_layout(strip, field, deck, &render_ctx, note_input, &on_cmd, cx)
@@ -83,6 +79,7 @@ impl AgentChat {
             .child(main_area)
             .children(ghost)
             .children(thumbnail)
+            .children(self.board.render_transition(deck, &render_ctx))
             .children(menu)
             .child(self.chat_bounds_observer(cx))
             .into_any_element()
@@ -114,34 +111,25 @@ impl AgentChat {
         cx: &App,
     ) -> AnyElement {
         let dragging = self.board.dragging_split().is_some();
-        let max_w = (ctx.chat_width - 180.).max(180.);
-        let target_w = (ctx.chat_width * deck.side_fraction() - 9.).clamp(180., max_w);
-        let panel = render_open_board(deck, &self.board, target_w, ctx, note_input, on_cmd, cx);
-        let handle = render_split_handle(false, dragging, ctx, on_cmd);
-        let board_wrap = if dragging {
-            div()
-                .flex_none()
-                .w(px(target_w))
-                .h_full()
-                .py(px(9.))
-                .pr(px(9.))
-                .child(panel)
-                .into_any_element()
-        } else {
-            div()
-                .flex_none()
-                .h_full()
-                .py(px(9.))
-                .pr(px(9.))
-                .with_transition(
-                    SharedString::from(format!("{}-board-side-w", ctx.scope)),
-                    target_w,
-                    motion::SMOOTH,
-                    |wrap, w| wrap.w(px(w)),
-                )
-                .child(panel)
-                .into_any_element()
-        };
+        let max_w = (ctx.chat_width - 270.).max(230.);
+        let target_w = (ctx.chat_width * deck.side_fraction()).clamp(230., max_w);
+        let panel = render_open_board(
+            deck,
+            &self.board,
+            target_w - 9.,
+            ctx,
+            note_input,
+            on_cmd,
+            cx,
+        );
+        let handle = render_split_handle(dragging, ctx, on_cmd);
+        let board_wrap = div()
+            .flex_none()
+            .w(px(target_w))
+            .h_full()
+            .py(px(9.))
+            .pr(px(9.))
+            .child(panel);
         div()
             .absolute()
             .inset_0()
@@ -152,64 +140,6 @@ impl AgentChat {
             .child(div().relative().flex_1().min_w_0().h_full().child(talk))
             .child(handle)
             .child(board_wrap)
-            .into_any_element()
-    }
-
-    fn render_top_layout(
-        &self,
-        talk: Div,
-        deck: &flux_board::Deck,
-        ctx: &BoardRenderContext,
-        note_input: Option<AnyElement>,
-        on_cmd: &BoardCommandCallback,
-        cx: &App,
-    ) -> AnyElement {
-        let dragging = self.board.dragging_split().is_some();
-        let target_h = (ctx.chat_height * deck.top_fraction() - 9.).max(160.);
-        let panel = render_open_board(
-            deck,
-            &self.board,
-            ctx.chat_width - 18.,
-            ctx,
-            note_input,
-            on_cmd,
-            cx,
-        );
-        let handle = render_split_handle(true, dragging, ctx, on_cmd);
-        let board_wrap = if dragging {
-            div()
-                .flex_none()
-                .w_full()
-                .h(px(target_h))
-                .px(px(9.))
-                .pt(px(9.))
-                .child(panel)
-                .into_any_element()
-        } else {
-            div()
-                .flex_none()
-                .w_full()
-                .px(px(9.))
-                .pt(px(9.))
-                .with_transition(
-                    SharedString::from(format!("{}-board-top-h", ctx.scope)),
-                    target_h,
-                    motion::SMOOTH,
-                    |wrap, h| wrap.h(px(h)),
-                )
-                .child(panel)
-                .into_any_element()
-        };
-        div()
-            .absolute()
-            .inset_0()
-            .flex()
-            .flex_col()
-            .min_w_0()
-            .min_h_0()
-            .child(board_wrap)
-            .child(handle)
-            .child(div().relative().flex_1().min_h_0().w_full().child(talk))
             .into_any_element()
     }
 

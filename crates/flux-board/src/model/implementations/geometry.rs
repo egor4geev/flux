@@ -2,8 +2,8 @@ use std::time::Instant;
 
 use crate::{Freshness, Placement, StretchTarget};
 
-/// Chat width at or above which `Auto` places the board alongside the conversation.
-pub const WIDE_CHAT_THRESHOLD: f32 = 800.;
+/// Minimum width for two usable columns, the divider and the outer inset.
+pub const WIDE_CHAT_THRESHOLD: f32 = 600.;
 
 /// Chat width below which the corner thumbnail collapses into a compact pill.
 pub const NARROW_THUMBNAIL_THRESHOLD: f32 = 560.;
@@ -13,9 +13,7 @@ pub const THUMBNAIL_WIDTH: f32 = 188.;
 pub const THUMBNAIL_HEIGHT: f32 = 128.;
 pub const THUMBNAIL_FOOTER_HEIGHT: f32 = 30.;
 
-/// Default split fractions matching the prototype (`--bw: 58%`, `--bh: 47%`).
-pub const DEFAULT_SIDE_FRACTION: f32 = 0.56;
-pub const DEFAULT_TOP_FRACTION: f32 = 0.47;
+pub const DEFAULT_SIDE_FRACTION: f32 = 0.5;
 
 /// Minimum horizontal drag distance to start a right-swipe fling gesture.
 pub const FLING_START_DX: f32 = 7.;
@@ -27,10 +25,6 @@ pub fn clamp_side_fraction(fraction: f32) -> f32 {
     fraction.clamp(0.34, 0.74)
 }
 
-pub fn clamp_top_fraction(fraction: f32) -> f32 {
-    fraction.clamp(0.24, 0.76)
-}
-
 /// Computes the target placement and split fractions as the user stretches the corner thumbnail
 /// from its bottom-left corner, matching `board-hands.js::stretch`.
 pub fn stretch_preview(
@@ -40,37 +34,26 @@ pub fn stretch_preview(
     card_height: f32,
     preferred_open: Placement,
     current_side: f32,
-    current_top: f32,
 ) -> StretchTarget {
     let chat_w = chat_width.max(1.);
     let chat_h = chat_height.max(1.);
     let x = card_width / chat_w;
     let y = card_height / chat_h;
-    let middle = match preferred_open {
-        Placement::Top => Placement::Top,
-        _ => Placement::Side,
-    };
     let placement = if card_width < 270. && card_height < 210. {
         Placement::Thumbnail
     } else if x > 0.80 && y > 0.62 {
         Placement::Full
     } else {
-        middle
+        preferred_open
     };
     let side_fraction = if placement == Placement::Side {
         (x + 0.02).clamp(0.38, 0.72)
     } else {
         current_side
     };
-    let top_fraction = if placement == Placement::Top {
-        (y + 0.03).clamp(0.34, 0.72)
-    } else {
-        current_top
-    };
     StretchTarget {
         placement,
         side_fraction,
-        top_fraction,
     }
 }
 
@@ -102,18 +85,17 @@ mod tests {
 
     #[test]
     fn stretch_transitions_from_thumbnail_to_middle_to_full() {
-        let small = stretch_preview(1000., 700., 220., 160., Placement::Side, 0.56, 0.47);
+        let small = stretch_preview(1000., 700., 220., 160., Placement::Side, 0.5);
         assert_eq!(small.placement, Placement::Thumbnail);
 
-        let side = stretch_preview(1000., 700., 520., 360., Placement::Side, 0.56, 0.47);
+        let side = stretch_preview(1000., 700., 520., 360., Placement::Side, 0.5);
         assert_eq!(side.placement, Placement::Side);
         assert!((side.side_fraction - 0.54).abs() < 0.01);
 
-        let top = stretch_preview(700., 700., 400., 320., Placement::Top, 0.56, 0.47);
-        assert_eq!(top.placement, Placement::Top);
-        assert!((top.top_fraction - (320. / 700. + 0.03)).abs() < 0.01);
+        let narrow = stretch_preview(540., 700., 400., 320., Placement::Full, 0.5);
+        assert_eq!(narrow.placement, Placement::Full);
 
-        let full = stretch_preview(1000., 700., 850., 500., Placement::Side, 0.56, 0.47);
+        let full = stretch_preview(1000., 700., 850., 500., Placement::Side, 0.5);
         assert_eq!(full.placement, Placement::Full);
     }
 

@@ -14,7 +14,7 @@ use flux_base::theme::{Appearance, Theme};
 actions!(
     flux_board_scenario,
     [
-        /// Loads scenarios 1, 2, 4, 7 with rich PNG snapshots (multi-board deck, side/top open).
+        /// Loads scenarios 1, 2, 4, 7 with rich PNG snapshots (multi-board deck, side/full open).
         LoadDemo,
         /// Resets deck and opens the empty board ("Agent hasn't shown anything yet").
         LoadEmpty,
@@ -120,7 +120,7 @@ impl AgentChat {
             let open = if wide {
                 Placement::Side
             } else {
-                Placement::Top
+                Placement::Full
             };
             s.set_board_placement(open, cx);
         });

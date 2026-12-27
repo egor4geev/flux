@@ -2,11 +2,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use flux_board::actions::{
-    AnnotateBoard, DismissBoard, PlaceSide, PlaceThumbnail, PlaceTop, ToggleBoard, ToggleFullBoard,
+    AnnotateBoard, DismissBoard, PlaceSide, PlaceThumbnail, ToggleBoard, ToggleFullBoard,
 };
 use flux_board::{
     BoardCommand, BoardHostCallback, BoardHostEvent, BoardPoint, BoardQuestion, Document, Event,
-    Placement, PlacementPreference, SurfaceGeometry, WIDE_CHAT_THRESHOLD,
+    Placement, SurfaceGeometry, WIDE_CHAT_THRESHOLD,
 };
 use gpui::prelude::*;
 use gpui::{App, Context, Div, MouseButton, MouseMoveEvent, MouseUpEvent, Window, point, px};
@@ -217,12 +217,14 @@ impl AgentChat {
     ) {
         self.board
             .set_composer_occluded(self.composer_has_overlay(cx));
-        self.adapt_auto_placement(cx);
+        self.adapt_board_width(cx);
         self.sync_save_form(window, cx);
         self.sync_annotation_target(window, cx);
         let (snapshot_entry, deck_has_boards, deck_placement, deck_has_news, board_question) = {
             let session = self.session.read(cx);
             let deck = session.board_deck();
+            self.board
+                .sync_transition(deck, self.composer.read(cx).recall_bounds.get(), window);
             self.progress.sync_deck(deck);
             let snapshot_entry = deck.current().and_then(|board| {
                 Some((
@@ -233,7 +235,7 @@ impl AgentChat {
             });
             (
                 snapshot_entry,
-                deck.has_boards(),
+                deck.has_boards() || deck.has_visible_thumbnail(),
                 deck.placement(),
                 deck.has_news(),
                 deck.pending_question().cloned(),
@@ -250,16 +252,10 @@ impl AgentChat {
         self.flush_board_host_updates(window, cx);
     }
 
-    fn adapt_auto_placement(&self, cx: &mut Context<Self>) {
+    fn adapt_board_width(&self, cx: &mut Context<Self>) {
         let wide = self.board_is_wide();
         let deck = self.session.read(cx).board_deck();
-        if deck.preference() != PlacementPreference::Auto {
-            return;
-        }
-        let placement = deck.placement();
-        let mismatch =
-            (placement == Placement::Side && !wide) || (placement == Placement::Top && wide);
-        if mismatch {
+        if self.board.chat_bounds_cell().get().is_some() && deck.needs_width_adaptation(wide) {
             let session = self.session.clone();
             cx.defer(move |cx| {
                 session.update(cx, |s, cx| {
@@ -361,18 +357,7 @@ impl AgentChat {
                 this.apply_board_command(BoardCommand::ToggleFull, window, cx);
             }))
             .on_action(cx.listener(|this, _: &PlaceSide, window, cx| {
-                this.apply_board_command(
-                    BoardCommand::SetPreference(PlacementPreference::Side),
-                    window,
-                    cx,
-                );
-            }))
-            .on_action(cx.listener(|this, _: &PlaceTop, window, cx| {
-                this.apply_board_command(
-                    BoardCommand::SetPreference(PlacementPreference::Top),
-                    window,
-                    cx,
-                );
+                this.apply_board_command(BoardCommand::Open, window, cx);
             }))
             .on_action(cx.listener(|this, _: &PlaceThumbnail, window, cx| {
                 this.apply_board_command(BoardCommand::Tuck, window, cx);
@@ -420,6 +405,7 @@ impl AgentChat {
 
     fn toggle_board_action(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let wide = self.board_is_wide();
+        self.board.cancel_gestures();
         let was_open = self.session.read(cx).board_deck().is_open();
         if was_open {
             self.cancel_board_annotation(cx);
@@ -460,10 +446,8 @@ impl AgentChat {
         }
         match cmd {
             BoardCommand::Select(id) => self.cmd_select_board(id, window, cx),
-            BoardCommand::Place(_)
-            | BoardCommand::SetPreference(_)
+            BoardCommand::Full
             | BoardCommand::ToggleFull
-            | BoardCommand::Collapse
             | BoardCommand::Tuck
             | BoardCommand::Dismiss
             | BoardCommand::Open => self.apply_placement_command(cmd, window, cx),
@@ -489,14 +473,19 @@ impl AgentChat {
             BoardCommand::OpenMenuAt { x, y } => {
                 self.board.open_menu(Some(point(px(x), px(y))));
             }
-            BoardCommand::StartSplit { vertical } => {
+            BoardCommand::StartSplit => {
                 self.request_current_snapshot(window, cx);
-                self.board.begin_split(vertical);
+                self.board.begin_split();
             }
             BoardCommand::StartStretch { start_x, start_y } => {
                 let session = self.session.read(cx);
                 self.board
                     .begin_stretch(start_x, start_y, session.board_deck());
+            }
+            BoardCommand::OpenCover => {
+                if !self.board.take_suppress_cover_click() {
+                    self.apply_placement_command(BoardCommand::Open, window, cx);
+                }
             }
             BoardCommand::StartFling { start_x } => {
                 self.board.begin_fling(start_x);
@@ -543,80 +532,39 @@ impl AgentChat {
         cx: &mut Context<Self>,
     ) {
         let wide = self.board_is_wide();
-        if !matches!(cmd, BoardCommand::Open) {
-            self.board.cancel_gestures();
+        let deck = self.session.read(cx).board_deck();
+        if matches!(cmd, BoardCommand::Dismiss) && !deck.has_visible_thumbnail() {
+            return;
         }
-        match cmd {
-            BoardCommand::Place(placement) => {
-                self.board.close_menu();
-                if matches!(placement, Placement::Thumbnail | Placement::Hidden) {
-                    self.cancel_board_annotation(cx);
-                    self.request_current_snapshot(window, cx);
-                }
-                self.session
-                    .update(cx, |session, cx| session.set_board_placement(placement, cx));
-                self.emit_placement(placement, window, cx);
-                if matches!(placement, Placement::Thumbnail | Placement::Hidden) {
-                    self.focus_composer(window, cx);
-                }
-            }
-            BoardCommand::SetPreference(pref) => {
-                self.board.close_menu();
-                self.session.update(cx, |session, cx| {
-                    session.set_board_preference(pref, wide, cx)
-                });
-                let next = self.session.read(cx).board_deck().placement();
-                self.emit_placement(next, window, cx);
-            }
-            BoardCommand::ToggleFull => {
-                self.board.close_menu();
-                let next = self
-                    .session
-                    .update(cx, |session, cx| session.toggle_full_board(wide, cx));
-                self.emit_placement(next, window, cx);
-            }
-            BoardCommand::Collapse => {
-                self.board.close_menu();
-                self.cancel_board_annotation(cx);
-                self.request_current_snapshot(window, cx);
-                let next = self
-                    .session
-                    .update(cx, |session, cx| session.collapse_board(cx));
-                self.emit_placement(next, window, cx);
-                self.focus_composer(window, cx);
-            }
-            BoardCommand::Tuck => {
-                self.board.close_menu();
-                self.cancel_board_annotation(cx);
-                self.request_current_snapshot(window, cx);
-                let next = self
-                    .session
-                    .update(cx, |session, cx| session.tuck_board(cx));
-                self.emit_placement(next, window, cx);
-                self.focus_composer(window, cx);
-            }
-            BoardCommand::Dismiss => {
-                self.board.close_menu();
-                self.cancel_board_annotation(cx);
-                self.request_current_snapshot(window, cx);
-                let next = self
-                    .session
-                    .update(cx, |session, cx| session.dismiss_board(cx));
-                self.emit_placement(next, window, cx);
-                self.focus_composer(window, cx);
-            }
-            BoardCommand::Open => {
-                if self.board.take_suppress_cover_click() {
-                    return;
-                }
-                self.board.close_menu();
-                let next = self.session.read(cx).board_deck().open_placement(wide);
-                self.session
-                    .update(cx, |session, cx| session.set_board_placement(next, cx));
-                self.emit_placement(next, window, cx);
-            }
-            _ => {}
+        let cmd = if matches!(cmd, BoardCommand::ToggleFull)
+            && !wide
+            && deck.placement() == Placement::Full
+        {
+            BoardCommand::Tuck
+        } else {
+            cmd
+        };
+        if deck.is_open() {
+            self.request_current_snapshot(window, cx);
         }
+        self.board.close_menu();
+        self.board.cancel_gestures();
+        let next = self.session.update(cx, |session, cx| match cmd {
+            BoardCommand::Full => {
+                session.set_board_placement(Placement::Full, cx);
+                Placement::Full
+            }
+            BoardCommand::ToggleFull => session.toggle_full_board(wide, cx),
+            BoardCommand::Tuck => session.tuck_board(cx),
+            BoardCommand::Dismiss => session.dismiss_board(cx),
+            BoardCommand::Open => session.open_board(wide, cx),
+            _ => session.board_deck().placement(),
+        });
+        if matches!(next, Placement::Thumbnail | Placement::Hidden) {
+            self.cancel_board_annotation(cx);
+            self.focus_composer(window, cx);
+        }
+        self.emit_placement(next, window, cx);
     }
 
     fn emit_placement(&self, placement: Placement, window: &mut Window, cx: &mut Context<Self>) {
@@ -640,10 +588,9 @@ impl AgentChat {
         if !self.board.has_active_gesture() {
             return;
         }
-        if let Some((vertical, fraction)) = self.board.update_split(event.position) {
-            self.session.update(cx, |session, cx| {
-                session.set_board_split(vertical, fraction, cx)
-            });
+        if let Some(fraction) = self.board.update_split(event.position) {
+            self.session
+                .update(cx, |session, cx| session.set_board_split(fraction, cx));
             cx.notify();
             return;
         }

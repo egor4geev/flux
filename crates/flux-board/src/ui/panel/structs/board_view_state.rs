@@ -1,13 +1,14 @@
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::time::Instant;
 
 use gpui::{App, Bounds, Pixels, Point, Window};
 
 use crate::api::{BoardHostEvent, SurfaceGeometry};
 use crate::ui::panel::{BoardCommand, CachedSnapshot, FlingDrag, SaveForm, SplitDrag, StretchDrag};
 
-use crate::{AnnotationDraft, BoardAnnotation};
+use crate::{AnnotationDraft, BoardAnnotation, LogicalRect, Placement};
 
 /// Host listener notified of geometry, placement, active board, and snapshot events.
 pub type BoardHostCallback = Rc<dyn Fn(BoardHostEvent, &mut Window, &mut App)>;
@@ -20,6 +21,12 @@ pub type StageResizeCallback = Rc<dyn Fn(&mut App)>;
 
 /// Transient UI state for one chat tab's board view (geometry, gestures, menu, decoded snapshot).
 pub struct BoardViewState {
+    /// Destination measured at its final layout size throughout the transition.
+    pub(in crate::ui::panel) card_bounds: Rc<Cell<Option<LogicalRect>>>,
+    pub(in crate::ui::panel) last_placement: Placement,
+    pub(in crate::ui::panel) recall_rect: Option<LogicalRect>,
+    pub(in crate::ui::panel) transition: Option<(Instant, LogicalRect, bool)>,
+    pub(in crate::ui::panel) progress: f32,
     pub(in crate::ui::panel) chat_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     pub(in crate::ui::panel) stage_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     pub(in crate::ui::panel) last_surface: Option<SurfaceGeometry>,

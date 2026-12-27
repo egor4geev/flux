@@ -9,8 +9,8 @@ use crate::model::implementations::annotations::{
     MAX_STAGED_ANNOTATIONS, sanitize_annotation_text,
 };
 use crate::model::implementations::geometry::{
-    FLING_START_DX, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH, clamp_side_fraction, clamp_top_fraction,
-    should_dismiss_fling, stretch_preview,
+    FLING_START_DX, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH, clamp_side_fraction, should_dismiss_fling,
+    stretch_preview,
 };
 use crate::ui::panel::structs::board_view_state::StageResizeCallback;
 use crate::ui::panel::{
@@ -23,6 +23,11 @@ const BOARD_CORNER_RADIUS: f32 = 12.;
 impl Default for BoardViewState {
     fn default() -> Self {
         Self {
+            card_bounds: Rc::new(Cell::new(None)),
+            last_placement: Placement::Hidden,
+            recall_rect: None,
+            transition: None,
+            progress: 1.,
             chat_bounds: Rc::new(Cell::new(None)),
             stage_bounds: Rc::new(Cell::new(None)),
             last_surface: None,
@@ -93,6 +98,7 @@ impl BoardViewState {
     /// gesture) overlaps the stage.
     pub fn has_local_occlusion(&self) -> bool {
         self.composer_occluded
+            || self.transition.is_some()
             || self.menu_open
             || self.save_form.is_some()
             || self.is_annotating()
@@ -445,25 +451,16 @@ impl BoardViewState {
         );
     }
 
-    pub fn begin_split(&mut self, vertical: bool) {
-        self.dragging_split = Some(SplitDrag { vertical });
+    pub fn begin_split(&mut self) {
+        self.dragging_split = Some(SplitDrag);
     }
 
-    pub fn update_split(&self, pos: Point<Pixels>) -> Option<(bool, f32)> {
-        let drag = self.dragging_split?;
+    pub fn update_split(&self, pos: Point<Pixels>) -> Option<f32> {
+        self.dragging_split?;
         let bounds = self.chat_bounds.get()?;
-        let left = f32::from(bounds.origin.x);
-        let top = f32::from(bounds.origin.y);
         let width = f32::from(bounds.size.width).max(1.);
-        let height = f32::from(bounds.size.height).max(1.);
-        if drag.vertical {
-            let fraction = clamp_top_fraction((f32::from(pos.y) - top) / height);
-            Some((true, fraction))
-        } else {
-            let right = left + width;
-            let fraction = clamp_side_fraction((right - f32::from(pos.x)) / width);
-            Some((false, fraction))
-        }
+        let right = f32::from(bounds.origin.x) + width;
+        Some(clamp_side_fraction((right - f32::from(pos.x) - 5.) / width))
     }
 
     pub fn end_split(&mut self) -> bool {
@@ -486,7 +483,6 @@ impl BoardViewState {
             target: StretchTarget {
                 placement: Placement::Thumbnail,
                 side_fraction: deck.side_fraction(),
-                top_fraction: deck.top_fraction(),
             },
         });
     }
@@ -516,7 +512,6 @@ impl BoardViewState {
             drag.card_height,
             deck.open_placement(wide),
             deck.side_fraction(),
-            deck.top_fraction(),
         );
         true
     }
@@ -526,6 +521,7 @@ impl BoardViewState {
     }
 
     pub fn begin_fling(&mut self, start_x: f32) {
+        self.suppress_next_cover_click = false;
         self.flinging = Some(FlingDrag {
             start_x,
             dx: 0.,
@@ -679,7 +675,7 @@ mod tests {
         assert!(state.set_composer_occluded(false));
 
         // Split handle drag.
-        state.begin_split(false);
+        state.begin_split();
         assert!(!state.compute_surface_geometry(&deck).live_wanted);
         assert!(state.end_split());
 

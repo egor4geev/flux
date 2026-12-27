@@ -5,7 +5,6 @@ use crate::ui::panel::implementations::header::render_header;
 use crate::ui::panel::implementations::stage::render_stage;
 use crate::ui::panel::{BoardCommandCallback, BoardRenderContext, BoardViewState};
 use crate::{Deck, Placement};
-use flux_base::motion::Appear;
 use flux_base::theme::{self, UiColors};
 
 /// Opaque theme-derived board surface matching the prototype's `--board` token across all themes.
@@ -17,7 +16,7 @@ pub fn board_surface_color(ui: UiColors, dark: bool) -> Hsla {
     }
 }
 
-/// Renders the open board container (`Side`, `Top`, or `Full`): rounded card, header, and stage.
+/// Renders the open board container (`Side`, or `Full`): rounded card, header, and stage.
 pub fn render_open_board(
     deck: &Deck,
     state: &BoardViewState,
@@ -31,7 +30,7 @@ pub fn render_open_board(
     let annotating = state.is_annotating();
     let header = render_header(deck, state, board_width, ctx, on_cmd, cx);
     let stage = render_stage(deck, state, ctx, note_input, on_cmd);
-    let card = div()
+    div()
         .id(SharedString::from(format!("{}-board-panel", ctx.scope)))
         .relative()
         .size_full()
@@ -49,11 +48,10 @@ pub fn render_open_board(
         .font_family(theme::ui_font())
         .text_color(ui.foreground)
         .child(header)
-        .child(stage);
-    Appear::fade().apply(
-        SharedString::from(format!("{}-board-appear", ctx.scope)),
-        card,
-    )
+        .child(stage)
+        .child(state.observe_card())
+        .opacity(state.card_opacity())
+        .into_any_element()
 }
 
 /// Renders the dashed accent preview outline while stretching the corner thumbnail.
@@ -75,10 +73,6 @@ pub fn render_ghost(state: &BoardViewState, ctx: &BoardRenderContext) -> Option<
         Placement::Side => {
             let w = (ctx.chat_width * target.side_fraction - 9.).max(200.);
             base.top(px(9.)).right(px(9.)).bottom(px(9.)).w(px(w))
-        }
-        Placement::Top => {
-            let h = (ctx.chat_height * target.top_fraction - 9.).max(140.);
-            base.top(px(9.)).left(px(9.)).right(px(9.)).h(px(h))
         }
         Placement::Full => base.top(px(9.)).left(px(9.)).right(px(9.)).bottom(px(62.)),
         _ => return None,
@@ -107,12 +101,9 @@ pub fn render_menu(
 }
 
 pub fn render_split_handle(
-    vertical: bool,
     dragging: bool,
     ctx: &BoardRenderContext,
     on_cmd: &BoardCommandCallback,
 ) -> AnyElement {
-    crate::ui::panel::implementations::split_handle::render_split_handle(
-        vertical, dragging, ctx, on_cmd,
-    )
+    crate::ui::panel::implementations::split_handle::render_split_handle(dragging, ctx, on_cmd)
 }

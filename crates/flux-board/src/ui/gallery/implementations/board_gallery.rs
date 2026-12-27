@@ -88,6 +88,7 @@ impl BoardGallery {
             wall_list: ListState::new(0, ListAlignment::Top, px(520.)),
             table_scroll: UniformListScrollHandle::new(),
             selected: None,
+            motion: Default::default(),
             viewer_id: None,
             last_preview_open: None,
             viewer_title,
@@ -161,6 +162,7 @@ impl BoardGallery {
         }
         if self.viewer_id.as_deref() == Some(id) {
             self.viewer_id = None;
+            self.motion.borrow_mut().finish();
             self.editing_title = false;
         }
         self.rebuild_preserving_state(selected_id, anchor, cx);
@@ -204,9 +206,19 @@ impl BoardGallery {
         if (next - self.row_height).abs() < 0.5 {
             return;
         }
-        let anchor = self.current_wall_anchor_board();
+        // A repack changes row numbers but keeps the filtered order. Anchor to the first
+        // visible card and its offset before resetting the list's measured row heights.
+        let mut top = self.wall_list.logical_scroll_top();
+        let anchor = self.wall_anchor(top.item_ix);
+        self.motion.borrow_mut().resize();
         self.row_height = next;
-        self.repack_wall(anchor);
+        self.repack_wall(None);
+        if let Some((index, headers)) = anchor
+            && let Some(&(row, _)) = self.wall_layout.card_positions.get(index)
+        {
+            top.item_ix = row.saturating_sub(headers);
+            self.wall_list.scroll_to(top);
+        }
         cx.notify();
     }
 
@@ -219,16 +231,28 @@ impl BoardGallery {
         else {
             return;
         };
-        let now = self.now_unix();
+        self.preview_at(pos, window, cx);
+    }
+
+    pub(in crate::ui::gallery) fn preview_at(
+        &mut self,
+        pos: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let board_index = self.filtered[pos].board_index;
-        self.boards[board_index].opened_at_unix = Some(now);
+        self.boards[board_index].opened_at_unix = Some(self.now_unix());
+        let id = &self.boards[board_index].id;
+        self.motion
+            .borrow_mut()
+            .open(pos, id, self.viewer_filtered_index());
         self.selected = Some(pos);
-        self.viewer_id = Some(id.to_string());
-        self.last_preview_open = Some((id.to_string(), Instant::now()));
+        self.viewer_id = Some(id.clone());
+        self.last_preview_open = Some(Instant::now());
         self.editing_title = false;
         self.menu = None;
         window.focus(&self.focus_handle);
-        cx.emit(GalleryEvent::MarkOpened { id: id.to_string() });
+        cx.emit(GalleryEvent::MarkOpened { id: id.clone() });
         cx.notify();
     }
 
@@ -271,6 +295,7 @@ impl BoardGallery {
     /// mode, and zoom while selecting and scrolling to `id` (the board last viewed in standalone).
     pub fn focus_board(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.viewer_id = None;
+        self.motion.borrow_mut().finish();
         self.editing_title = false;
         self.menu = None;
         if let Some(pos) = self
@@ -344,6 +369,7 @@ impl BoardGallery {
             self.search_index = build_search_index(&self.boards);
         }
         let now = self.now_unix();
+        self.motion.borrow_mut().reset_wall();
         self.filtered = filter_and_sort_indexed(
             &self.boards,
             &self.search_index,
@@ -367,6 +393,7 @@ impl BoardGallery {
             });
             if !still_visible {
                 self.viewer_id = None;
+                self.motion.borrow_mut().finish();
                 self.editing_title = false;
             }
         }
@@ -398,18 +425,28 @@ impl BoardGallery {
     }
 
     pub(in crate::ui::gallery) fn current_wall_anchor_board(&self) -> Option<String> {
-        let top_row = self.wall_list.logical_scroll_top().item_ix;
-        for row in self.wall_layout.rows.iter().skip(top_row) {
-            if let crate::model::enums::gallery_wall_row::GalleryWallRow::CardLine { items, .. } =
-                row
-                && let Some(first) = items.first()
-                && let Some(matched) = self.filtered.get(first.filtered_index)
-                && let Some(board) = self.boards.get(matched.board_index)
-            {
-                return Some(board.id.clone());
-            }
-        }
-        None
+        let (index, _) = self.wall_anchor(self.wall_list.logical_scroll_top().item_ix)?;
+        let matched = self.filtered.get(index)?;
+        Some(self.boards.get(matched.board_index)?.id.clone())
+    }
+
+    fn wall_anchor(&self, top: usize) -> Option<(usize, usize)> {
+        self.wall_layout
+            .rows
+            .iter()
+            .skip(top)
+            .enumerate()
+            .find_map(|(headers, row)| {
+                if let crate::model::enums::gallery_wall_row::GalleryWallRow::CardLine {
+                    items,
+                    ..
+                } = row
+                {
+                    items.first().map(|card| (card.filtered_index, headers))
+                } else {
+                    None
+                }
+            })
     }
 
     pub(in crate::ui::gallery) fn leave_search(
@@ -438,7 +475,7 @@ impl BoardGallery {
         }
     }
 
-    fn move_selection(&mut self, next: usize, cx: &mut Context<Self>) {
+    pub(in crate::ui::gallery) fn move_selection(&mut self, next: usize, cx: &mut Context<Self>) {
         if self.filtered.is_empty() {
             return;
         }
@@ -519,10 +556,9 @@ impl BoardGallery {
             return;
         }
         if let Some(idx) = self.selected
-            && let Some(matched) = self.filtered.get(idx)
+            && idx < self.filtered.len()
         {
-            let id = self.boards[matched.board_index].id.clone();
-            self.open_preview(&id, window, cx);
+            self.preview_at(idx, window, cx);
         }
     }
 
@@ -563,6 +599,7 @@ fn collect_origin_paths(boards: &[SavedBoardSummary]) -> HashMap<String, PathBuf
 impl Render for BoardGallery {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.snapshots.begin_render_pass();
+        self.motion.borrow_mut().begin_frame(window);
         // Re-pack wall rows when the container width changed by more than 1 px (window resize).
         let measured = self.wall_width.get();
         if self.mode == GalleryViewMode::Wall

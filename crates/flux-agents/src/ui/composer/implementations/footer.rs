@@ -101,6 +101,7 @@ impl Composer {
     /// with a bouncing accent dot while unseen updates wait on the board.
     fn render_board_recall(&self, ui: UiColors, cx: &mut Context<Self>) -> Option<AnyElement> {
         let has_news = self.board_recall?;
+        let origin = self.recall_bounds.clone();
         let on_show = self.on_show_board.clone();
         let color = if has_news {
             ui.accent_text
@@ -151,6 +152,14 @@ impl Composer {
                     }
                 })
                 .child(flux_base::icons::glyph(IconName::Easel, color, 16.))
+                .child(
+                    canvas(
+                        move |bounds, _, _| origin.set(Some(bounds)),
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .inset_0(),
+                )
                 .child(dot)
                 .into_any_element(),
         )

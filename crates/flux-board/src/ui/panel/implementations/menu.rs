@@ -6,7 +6,7 @@ use gpui::{
 
 use crate::actions::DismissBoard;
 use crate::ui::panel::{BoardCommand, BoardCommandCallback, BoardRenderContext, BoardViewState};
-use crate::{Deck, Placement, PlacementPreference};
+use crate::{Deck, Placement, WIDE_CHAT_THRESHOLD};
 use flux_base::components as ui;
 use flux_base::i18n::tr;
 use flux_base::icons::{IconName, icon};
@@ -84,69 +84,53 @@ fn placement_items(
     on_cmd: &BoardCommandCallback,
     cx: &App,
 ) -> Vec<AnyElement> {
-    vec![
-        placement_row(
-            "auto",
-            tr("Match chat width"),
-            IconName::LayoutSplit,
-            deck.preference() == PlacementPreference::Auto
-                && matches!(deck.placement(), Placement::Side | Placement::Top),
-            None,
-            BoardCommand::SetPreference(PlacementPreference::Auto),
-            ctx,
-            on_cmd,
-        ),
-        placement_row(
+    let mut items = Vec::new();
+    if ctx.chat_width >= WIDE_CHAT_THRESHOLD {
+        items.push(placement_row(
             "side",
             tr("Next to conversation"),
             IconName::SplitRight,
-            deck.preference() == PlacementPreference::Side && deck.placement() == Placement::Side,
+            deck.placement() == Placement::Side,
             None,
-            BoardCommand::SetPreference(PlacementPreference::Side),
+            BoardCommand::Open,
             ctx,
             on_cmd,
-        ),
-        placement_row(
-            "top",
-            tr("On top"),
-            IconName::SplitDown,
-            deck.preference() == PlacementPreference::Top && deck.placement() == Placement::Top,
-            None,
-            BoardCommand::SetPreference(PlacementPreference::Top),
-            ctx,
-            on_cmd,
-        ),
-        placement_row(
-            "full",
-            tr("Full tab"),
-            IconName::ExpandAll,
-            deck.placement() == Placement::Full,
-            None,
-            BoardCommand::Place(Placement::Full),
-            ctx,
-            on_cmd,
-        ),
-        placement_row(
-            "thumb",
-            tr("Thumbnail in corner"),
-            IconName::Fit,
-            deck.placement() == Placement::Thumbnail,
-            None,
-            BoardCommand::Tuck,
-            ctx,
-            on_cmd,
-        ),
-        placement_row(
+        ));
+    }
+    items.push(placement_row(
+        "full",
+        tr("Full tab"),
+        IconName::ExpandAll,
+        deck.placement() == Placement::Full,
+        None,
+        BoardCommand::Full,
+        ctx,
+        on_cmd,
+    ));
+    if deck.has_visible_thumbnail() {
+        items.push(placement_row(
             "hide",
             tr("Hide from screen"),
             IconName::Hidden,
-            deck.placement() == Placement::Hidden,
+            false,
             ui::shortcut_for(&DismissBoard, cx),
             BoardCommand::Dismiss,
             ctx,
             on_cmd,
-        ),
-    ]
+        ));
+    } else if deck.is_open() {
+        items.push(placement_row(
+            "thumb",
+            tr("Collapse to corner"),
+            IconName::Fit,
+            false,
+            None,
+            BoardCommand::Tuck,
+            ctx,
+            on_cmd,
+        ));
+    }
+    items
 }
 
 fn resolve_anchor(state: &BoardViewState, ctx: &BoardRenderContext) -> Point<gpui::Pixels> {

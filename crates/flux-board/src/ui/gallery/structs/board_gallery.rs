@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -17,6 +17,7 @@ use crate::model::structs::gallery_match::GalleryMatch;
 use crate::model::structs::gallery_search_entry::GallerySearchEntry;
 use crate::model::structs::gallery_wall_layout::GalleryWallLayout;
 use crate::ui::gallery::structs::gallery_menu_state::GalleryMenuState;
+use crate::ui::gallery::structs::gallery_motion::GalleryMotion;
 use crate::ui::gallery::structs::gallery_undo_banner::GalleryUndoBanner;
 use crate::ui::gallery::structs::snapshot_cache::SnapshotCache;
 
@@ -36,8 +37,9 @@ pub struct BoardGallery {
     pub(in crate::ui::gallery) wall_list: ListState,
     pub(in crate::ui::gallery) table_scroll: UniformListScrollHandle,
     pub(in crate::ui::gallery) selected: Option<usize>,
+    pub(in crate::ui::gallery) motion: Rc<RefCell<GalleryMotion>>,
     pub(in crate::ui::gallery) viewer_id: Option<String>,
-    pub(in crate::ui::gallery) last_preview_open: Option<(String, Instant)>,
+    pub(in crate::ui::gallery) last_preview_open: Option<Instant>,
     pub(in crate::ui::gallery) viewer_title: Entity<TextInput>,
     pub(in crate::ui::gallery) editing_title: bool,
     pub(in crate::ui::gallery) search: Entity<TextInput>,

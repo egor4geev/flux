@@ -25,10 +25,10 @@ pub(in crate::ui::panel) fn render_header(
     cx: &App,
 ) -> AnyElement {
     if let Some(form) = &state.save_form {
-        return form.render(board_width, ctx, on_cmd);
+        return with_corner(form.render(board_width - 36., ctx, on_cmd), ctx, on_cmd, cx);
     }
     if state.is_annotating() {
-        return render_annotation_bar(ctx, on_cmd);
+        return with_corner(render_annotation_bar(ctx, on_cmd), ctx, on_cmd, cx);
     }
     let ui = ctx.ui;
     let tabs = render_tabs(deck, state, ctx, on_cmd);
@@ -263,7 +263,6 @@ fn render_controls(
 ) -> AnyElement {
     let ui = ctx.ui;
     let full = deck.placement() == Placement::Full;
-    let hide_away = deck.rest_placement() == Placement::Hidden || !deck.has_boards();
     let full_tip = if full {
         tr("Back to conversation")
     } else {
@@ -273,16 +272,6 @@ fn render_controls(
         IconName::CollapseAll
     } else {
         IconName::ExpandAll
-    };
-    let hide_tip = if hide_away {
-        tr("Hide from screen")
-    } else {
-        tr("Collapse to corner")
-    };
-    let hide_icon = if hide_away {
-        IconName::Hidden
-    } else {
-        IconName::LayoutSplit
     };
     let annotate = deck.current().is_some().then(|| {
         let on_mark = on_cmd.clone();
@@ -310,7 +299,6 @@ fn render_controls(
     });
     let on_menu = on_cmd.clone();
     let on_full = on_cmd.clone();
-    let on_hide = on_cmd.clone();
     div()
         .flex_none()
         .flex()
@@ -331,25 +319,54 @@ fn render_controls(
             .on_click(move |_, window, cx| on_menu(BoardCommand::ToggleMenu, window, cx)),
         )
         .child(div().w(px(1.)).h(px(16.)).mx(px(4.)).bg(ui.divider))
-        .child(
-            ui::icon_button(
-                SharedString::from(format!("{}-board-full", ctx.scope)),
-                full_icon,
-                ui,
-            )
-            .tooltip(ui::tooltip(full_tip, None))
-            .on_click(move |_, window, cx| on_full(BoardCommand::ToggleFull, window, cx)),
+        .when(
+            !full || ctx.chat_width >= crate::WIDE_CHAT_THRESHOLD,
+            |el| {
+                el.child(
+                    ui::icon_button(
+                        SharedString::from(format!("{}-board-full", ctx.scope)),
+                        full_icon,
+                        ui,
+                    )
+                    .tooltip(ui::tooltip(full_tip, None))
+                    .on_click(move |_, window, cx| on_full(BoardCommand::ToggleFull, window, cx)),
+                )
+            },
         )
-        .child(
-            ui::icon_button(
-                SharedString::from(format!("{}-board-collapse", ctx.scope)),
-                hide_icon,
-                ui,
-            )
-            .tooltip(ui::tooltip(hide_tip, ui::shortcut_for(&ToggleBoard, cx)))
-            .on_click(move |_, window, cx| on_hide(BoardCommand::Collapse, window, cx)),
-        )
+        .child(corner_button(ctx, on_cmd, cx))
         .into_any_element()
+}
+
+fn with_corner(
+    bar: AnyElement,
+    ctx: &BoardRenderContext,
+    on_cmd: &BoardCommandCallback,
+    cx: &App,
+) -> AnyElement {
+    div()
+        .w_full()
+        .flex_none()
+        .flex()
+        .items_center()
+        .pr(px(6.))
+        .child(div().flex_1().min_w_0().overflow_hidden().child(bar))
+        .child(corner_button(ctx, on_cmd, cx))
+        .into_any_element()
+}
+
+fn corner_button(ctx: &BoardRenderContext, on_cmd: &BoardCommandCallback, cx: &App) -> AnyElement {
+    let on_tuck = on_cmd.clone();
+    ui::icon_button(
+        SharedString::from(format!("{}-board-collapse", ctx.scope)),
+        IconName::PlaceMini,
+        ctx.ui,
+    )
+    .tooltip(ui::tooltip(
+        tr("Collapse to corner"),
+        ui::shortcut_for(&ToggleBoard, cx),
+    ))
+    .on_click(move |_, window, cx| on_tuck(BoardCommand::Tuck, window, cx))
+    .into_any_element()
 }
 
 fn bookmark_button(

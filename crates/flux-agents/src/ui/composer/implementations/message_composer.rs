@@ -136,6 +136,7 @@ impl Composer {
             menu_leaving: None,
             chips_leaving: None,
             chips_height: Rc::default(),
+            recall_bounds: Rc::default(),
             card_bounds: None,
             picker_bounds: HashMap::new(),
             shell_mode: false,
