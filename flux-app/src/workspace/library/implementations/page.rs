@@ -121,7 +121,10 @@ impl Workspace {
         let Some(live) = &mut self.library.page else {
             return;
         };
-        let bounds = self.library.bounds.filter(|b| b.visible && !covered);
+        // The Ask Agent menu changes hit testing, not the page viewport. WebKit stays
+        // painted under GPUI. Replacing it with the original chat thumbnail here would
+        // rescale a different viewport and discard the current scroll position on screen.
+        let bounds = self.library.bounds.filter(|_| !covered);
         if let Some(rect) = bounds {
             let dark = Theme::get(cx).appearance == Appearance::Dark;
             let palette = page_palette(cx);
@@ -138,7 +141,7 @@ impl Workspace {
                 [rect.x, rect.y, rect.width, rect.height],
                 scale,
                 if rect.phone_frame { 26. } else { 0. },
-                live.ready,
+                live.ready && rect.visible,
             );
         } else {
             live.page.hide();

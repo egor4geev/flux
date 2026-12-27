@@ -383,7 +383,7 @@ impl StandaloneBoard {
             width,
             height,
             phone_frame: self.session.is_phone_layout(),
-            visible: self.ask_menu.is_none(),
+            visible: cfg!(windows) || self.ask_menu.is_none(),
         };
         if let Some(changed) = self.session.record_bounds(next) {
             cx.emit(StandaloneEvent::PageBoundsChanged(changed));
@@ -492,7 +492,9 @@ impl Render for StandaloneBoard {
                     .child(self.render_bar(window, cx))
                     .child(self.render_stage(cx)),
             )
-            .children(self.render_ask_menu(cx))
+            .when(!cfg!(windows), |board| {
+                board.children(self.render_ask_menu(cx))
+            })
     }
 }
 

@@ -16,9 +16,9 @@ icon = "agents"
 color = "blue"
 action = "claude::ToggleClaude"
 title = "An interactive board in your chat"
-text = "Open Board below the message field and ask the agent for a task list with a filter. Reopen the chat to see its boards and the latest data from the agent."
+text = "Click the easel on the right below the message field and ask the agent for a task list with a filter. Reopen the chat to see its boards and the latest data from the agent."
 ru.title = "Интерактивная доска в чате"
-ru.text = "Нажмите «Доска» под полем ввода и попросите агента показать список дел с фильтром. Когда откроете чат снова, доски вернутся с последними данными от агента."
+ru.text = "Нажмите значок мольберта справа под полем ввода и попросите агента показать список дел с фильтром. Когда откроете чат снова, доски вернутся с последними данными от агента."
 
 [[items]]
 icon = "agents"

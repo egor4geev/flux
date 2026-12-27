@@ -188,6 +188,9 @@ impl StandaloneBoard {
     ) -> Option<AnyElement> {
         let (position, selected) = self.ask_menu?;
         let ui = Theme::ui(cx);
+        // A windowed WebView2 child receives pointer events ahead of a GPUI popup.
+        // On Windows keep the same choices inside the existing toolbar, never over the page.
+        let inline = cfg!(windows);
         let options = self.ask_menu_options();
         let rows: Vec<AnyElement> = options
             .into_iter()
@@ -196,7 +199,10 @@ impl StandaloneBoard {
                 let on = idx == selected;
                 div()
                     .id(("standalone-ask-opt", idx))
-                    .flex_none()
+                    .when(!inline, |item| item.flex_none())
+                    .when(inline, |item| {
+                        item.min_w_0().overflow_hidden().whitespace_nowrap()
+                    })
                     .h(px(ITEM_HEIGHT))
                     .px_2p5()
                     .rounded(px(RADIUS_POPUP - MENU_PADDING))
@@ -212,12 +218,42 @@ impl StandaloneBoard {
                     })
                     .child(icon(glyph, ui.text_muted).size(px(14.)))
                     .child(label)
+                    .when(inline, |row| row.tooltip(ui::tooltip(label, None)))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.run_ask_target(target, cx);
                     }))
                     .into_any_element()
             })
             .collect();
+
+        if inline {
+            let close = div()
+                .id("standalone-ask-cancel")
+                .size(px(28.))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .rounded(px(7.))
+                .hover(move |style| style.bg(ui.hover))
+                .tooltip(ui::tooltip(flux_base::i18n::tr("Cancel"), None))
+                .child(icon(flux_base::icons::IconName::Close, ui.text_muted).size(px(14.)))
+                .on_click(cx.listener(|this, _, _, cx| this.close_ask_menu(cx)));
+            return Some(
+                div()
+                    .id("standalone-ask-inline")
+                    .size_full()
+                    .px_2()
+                    .flex()
+                    .justify_end()
+                    .items_center()
+                    .gap_1()
+                    .children(rows)
+                    .child(close)
+                    .into_any_element(),
+            );
+        }
 
         let panel = popup::panel(ui)
             .id("standalone-ask-menu")

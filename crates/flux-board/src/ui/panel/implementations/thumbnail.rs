@@ -255,7 +255,7 @@ fn render_preview_image(
         .flex()
         .items_center()
         .justify_center()
-        .child(icon(IconName::Board, ctx.ui.text_muted).size(px(20.)))
+        .child(icon(IconName::Easel, ctx.ui.text_muted).size(px(20.)))
         .into_any_element()
 }
 
@@ -275,7 +275,7 @@ fn render_card_footer(title: &str, has_news: bool, ctx: &BoardRenderContext) -> 
         .items_center()
         .gap(px(6.))
         .child(
-            icon(IconName::Board, ui.text_muted)
+            icon(IconName::Easel, ui.text_muted)
                 .size(px(13.))
                 .flex_none(),
         )

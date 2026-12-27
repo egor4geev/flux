@@ -45,6 +45,8 @@ icons! {
     ArrowUpRight => "arrow-up-right",
     Bell => "bell",
     Board => "board",
+    Easel => "easel",
+    Gallery => "gallery",
     Bolt => "bolt",
     Bulb => "bulb",
     Branch => "branch",

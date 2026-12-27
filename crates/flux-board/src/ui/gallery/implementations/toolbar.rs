@@ -287,7 +287,7 @@ impl BoardGallery {
         let parts: [AnyElement; 2] = [
             mode_icon_part(
                 "gallery-mode-wall",
-                IconName::Board,
+                IconName::Gallery,
                 tr("Wall"),
                 mode_index == 0,
                 ui,

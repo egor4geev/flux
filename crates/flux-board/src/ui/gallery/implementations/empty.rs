@@ -25,7 +25,7 @@ pub(in crate::ui::gallery) fn render_empty_state(
             .items_center()
             .justify_center()
             .child(ui::empty_state(
-                IconName::Board,
+                IconName::Gallery,
                 tr("No saved boards yet"),
                 tr("Save any board from a chat to find and revisit it here."),
                 ui,

@@ -436,7 +436,7 @@ fn render_action_button(
 ) -> gpui::Stateful<gpui::Div> {
     let kind = action.kind.clone();
     let icon_name = match kind {
-        ProgressActionKind::ShowBoard => Some(IconName::Board),
+        ProgressActionKind::ShowBoard => Some(IconName::Easel),
         ProgressActionKind::ReturnToChat => Some(IconName::Chat),
         _ => None,
     };

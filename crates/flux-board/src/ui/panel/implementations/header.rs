@@ -153,7 +153,7 @@ fn render_tabs(
             .text_size(px(13.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(ui.foreground)
-            .child(icon(IconName::Board, ui.text_muted).size(px(14.)))
+            .child(icon(IconName::Easel, ui.text_muted).size(px(14.)))
             .child(tr("Board"))
             .into_any_element();
     }
@@ -198,7 +198,7 @@ fn render_tabs(
                 })
                 .child(
                     icon(
-                        IconName::Board,
+                        IconName::Easel,
                         if active { ui.text_soft } else { ui.text_muted },
                     )
                     .size(px(14.))

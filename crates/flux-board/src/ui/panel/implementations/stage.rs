@@ -1,5 +1,8 @@
 use gpui::prelude::*;
-use gpui::{AnyElement, FontWeight, ImageSource, ObjectFit, SharedString, canvas, div, img, px};
+use gpui::{
+    AnyElement, Focusable, FontWeight, ImageSource, MouseButton, ObjectFit, SharedString, canvas,
+    div, img, px,
+};
 
 use crate::api::{LogicalRect, SurfaceMode};
 use crate::ui::panel::implementations::annotations_overlay::render_annotation_layer;
@@ -68,6 +71,19 @@ pub(in crate::ui::panel) fn render_stage(
             .inset_0(),
         )
         .children(overlay)
+        // The page is a noninteractive preview while naming a board. Clicking it should
+        // leave Enter and Escape on the save form, never move focus to the composer.
+        .when_some(state.save_form.as_ref(), |stage, form| {
+            let input = form.input.clone();
+            stage.child(div().absolute().inset_0().occlude().on_mouse_down(
+                MouseButton::Left,
+                move |_, window, cx| {
+                    cx.stop_propagation();
+                    window.prevent_default();
+                    window.focus(&input.focus_handle(cx));
+                },
+            ))
+        })
         .into_any_element()
 }
 
@@ -91,7 +107,7 @@ fn render_empty(ctx: &BoardRenderContext) -> AnyElement {
         .child(
             div()
                 .mb(px(if compact { 0. } else { 4. }))
-                .child(icon(IconName::Board, ui.accent).size(px(icon_sz))),
+                .child(icon(IconName::Easel, ui.accent).size(px(icon_sz))),
         )
         .child(
             div()
@@ -150,7 +166,7 @@ fn render_static_surface(
         .items_center()
         .justify_center()
         .gap(px(8.))
-        .child(icon(IconName::Board, ui.text_muted).size(px(24.)))
+        .child(icon(IconName::Easel, ui.text_muted).size(px(24.)))
         .child(
             div()
                 .text_size(px(14.))
