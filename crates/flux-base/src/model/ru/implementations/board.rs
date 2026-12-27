@@ -35,4 +35,25 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("updated just now", "обновлено сейчас"),
     ("{0} s ago", "{0} с назад"),
     ("{0} min ago", "{0} мин назад"),
+    // Board page annotations (part 4.1).
+    ("Mark up", "Поправить"),
+    (
+        "Mark a spot on the page and write what to change",
+        "Отметить место на странице и написать, что не так",
+    ),
+    (
+        "Click what needs to change",
+        "Нажмите на то, что нужно поправить",
+    ),
+    ("What should change here?", "Что здесь поправить?"),
+    (
+        "Add a general note or press Enter to send",
+        "Можно дописать общее или сразу отправить",
+    ),
+    ("From the board · “{0}”", "С доски · «{0}»"),
+    (
+        "From the board · “{0}” (notes: {1})",
+        "С доски · «{0}» (замечаний: {1})",
+    ),
+    ("Board note · {0} ({1})", "С доски · {0} ({1})"),
 ];
