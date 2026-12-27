@@ -6,6 +6,7 @@
 //!
 //! - `FLUX_SCENARIO` — steps separated by spaces:
 //!   - `cmd-s`, `enter`, `space`, `left` — a keystroke in gpui keymap syntax;
+//!   - `native-k` — type k through the AppKit responder of the scenario window;
 //!   - `type:text` — type the text character by character (a space is a separate `space` step);
 //!   - `wait:500` — a pause in ms;
 //!   - `move:x,y` — the mouse moves to a point of the Flux window opened last (points from its top
@@ -135,7 +136,8 @@ mod implementations {
 }
 
 use implementations::appkit_calls::{
-    keep_panels_off_the_keyboard, let_the_mouse_through, post_click, post_mouse, request_terminate,
+    keep_panels_off_the_keyboard, let_the_mouse_through, native_k, post_click, post_mouse,
+    request_terminate,
 };
 use implementations::dialog_answers::{ANSWERS, SHOT_PAUSE, auto_prompt};
 use implementations::flows_steps::flows_step;

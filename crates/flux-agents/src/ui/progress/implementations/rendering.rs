@@ -158,7 +158,7 @@ fn render_header_row(
     window: &Window,
     cx: &mut Context<AgentChat>,
 ) -> AnyElement {
-    let main = render_main_section(snapshot, layout, tint, ui, cx);
+    let main = render_main_section(snapshot, layout, expanded, tint, ui, cx);
     let folded = !question_fits(&chat.progress, snapshot, window);
     let highlight = question_highlight(chat, snapshot, window);
     let acts = render_actions(snapshot, folded, expanded, highlight, ui, cx);
@@ -186,6 +186,7 @@ fn render_header_row(
 fn render_main_section(
     snapshot: &ProgressSnapshot,
     layout: StripLayout,
+    expanded: bool,
     tint: Hsla,
     ui: UiColors,
     cx: &mut Context<AgentChat>,
@@ -253,7 +254,11 @@ fn render_main_section(
                         .min_w_0()
                         .truncate()
                         .text_color(if asking { ui.foreground } else { ui.text_soft })
-                        .child(snapshot.text.clone()),
+                        .child(if asking && expanded {
+                            tr("Question").into()
+                        } else {
+                            snapshot.text.clone()
+                        }),
                 ),
         )
         .when(show_side, |el| {

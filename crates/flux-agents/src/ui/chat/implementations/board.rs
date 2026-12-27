@@ -158,6 +158,11 @@ impl AgentChat {
     /// Finishes `AgentChat::new` initialization: wires board strip callbacks and starts the ticker.
     pub(in crate::ui::chat) fn init_board_chat(&mut self, cx: &mut Context<Self>) {
         self.wire_board_progress_callbacks(cx);
+        let weak_resize = cx.weak_entity();
+        self.board
+            .set_stage_resize_callback(Some(Rc::new(move |cx| {
+                weak_resize.update(cx, |_, cx| cx.notify()).ok();
+            })));
         let composer = self.composer.clone();
         self._subscriptions
             .push(cx.observe(&composer, |chat, composer, cx| {
@@ -302,24 +307,14 @@ impl AgentChat {
             .as_ref()
             .and_then(|d| d.question.as_ref());
         if current_strip_q != strip_q.as_ref() {
-            let clearing = strip_q.is_none();
             self.progress.set_question(strip_q);
-            if clearing {
-                let empty_override = self.progress.model.override_data.as_ref().is_some_and(|d| {
-                    d.kind.is_none()
-                        && d.title.is_none()
-                        && d.text.is_none()
-                        && d.side.is_none()
-                        && d.steps.is_none()
-                        && d.question.is_none()
-                        && d.actions.is_empty()
-                });
-                if empty_override {
-                    self.progress.clear_progress();
-                }
-            }
         }
-        let recall = (has_boards && placement == Placement::Hidden).then_some(has_news);
+        // An empty interactive chat starts as Thumbnail but has no thumbnail to click.
+        let allows_board = {
+            let s = self.session.read(cx);
+            !s.is_subagent() && !s.is_flow()
+        };
+        let recall = board_recall_state(has_boards, placement, has_news, allows_board);
         let weak = cx.weak_entity();
         let on_show: Option<crate::ui::composer::ShowBoardCallback> = recall.map(|_| {
             Rc::new(move |window: &mut Window, cx: &mut App| {
@@ -389,6 +384,16 @@ impl AgentChat {
             }))
             .on_action(cx.listener(|this, _: &PlaceThumbnail, window, cx| {
                 this.apply_board_command(BoardCommand::Tuck, window, cx);
+            }))
+            .capture_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape"
+                    && !event.keystroke.modifiers.modified()
+                    && this.board.close_menu()
+                {
+                    cx.stop_propagation();
+                    this.focus_composer(window, cx);
+                    cx.notify();
+                }
             }))
             .on_action(cx.listener(|this, _: &Cancel, window, cx| {
                 if this.board.close_menu() {
@@ -510,7 +515,8 @@ impl AgentChat {
         cx: &App,
     ) -> AnyElement {
         let dragging = self.board.dragging_split().is_some();
-        let target_w = (ctx.chat_width * deck.side_fraction() - 9.).max(220.);
+        let max_w = (ctx.chat_width - 180.).max(180.);
+        let target_w = (ctx.chat_width * deck.side_fraction() - 9.).clamp(180., max_w);
         let panel = render_open_board(deck, &self.board, target_w, ctx, on_cmd, cx);
         let handle = render_split_handle(false, dragging, ctx, on_cmd);
         let board_wrap = if dragging {
@@ -915,6 +921,7 @@ impl AgentChat {
 
     fn on_board_mouse_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.board.end_split() {
+            self.session.read(cx).persist_board(cx);
             cx.notify();
             return;
         }
@@ -929,5 +936,63 @@ impl AgentChat {
                 cx.notify();
             }
         }
+    }
+}
+
+/// Decides whether the composer footer's "Board" button is shown and whether it carries a news dot.
+fn board_recall_state(
+    has_boards: bool,
+    placement: Placement,
+    has_news: bool,
+    allows_board: bool,
+) -> Option<bool> {
+    let empty = !has_boards && placement == Placement::Thumbnail;
+    (allows_board && (empty || placement == Placement::Hidden)).then_some(has_news)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_chat_shows_board_button_and_respects_open_hidden_and_chat_kind() {
+        // Empty interactive chat shows the visible "Board" button with no news dot.
+        assert_eq!(
+            board_recall_state(false, Placement::Thumbnail, false, true),
+            Some(false)
+        );
+        // Opening the empty board hides the recall button while the panel is visible.
+        assert_eq!(
+            board_recall_state(false, Placement::Side, false, true),
+            None
+        );
+        assert_eq!(board_recall_state(false, Placement::Top, false, true), None);
+        assert_eq!(
+            board_recall_state(false, Placement::Full, false, true),
+            None
+        );
+        // Subagent and flow tabs do not offer the empty-chat "Board" button.
+        assert_eq!(
+            board_recall_state(false, Placement::Thumbnail, false, false),
+            None
+        );
+        assert_eq!(
+            board_recall_state(false, Placement::Hidden, false, false),
+            None
+        );
+        // A chat with boards uses the floating thumbnail instead of the footer button.
+        assert_eq!(
+            board_recall_state(true, Placement::Thumbnail, true, true),
+            None
+        );
+        // Dismissed board shows the footer recall button with news state.
+        assert_eq!(
+            board_recall_state(true, Placement::Hidden, false, true),
+            Some(false)
+        );
+        assert_eq!(
+            board_recall_state(true, Placement::Hidden, true, true),
+            Some(true)
+        );
     }
 }

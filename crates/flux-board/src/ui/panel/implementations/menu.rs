@@ -14,7 +14,7 @@ use flux_base::motion::Appear;
 use flux_base::popup;
 use flux_base::theme;
 
-const MENU_WIDTH: f32 = 248.;
+const MENU_WIDTH: f32 = 272.;
 
 /// Renders the board's elevated placement and options menu (and a click-outside dismissal layer).
 pub(in crate::ui::panel) fn render_menu(
@@ -89,7 +89,8 @@ fn placement_items(
             "auto",
             tr("Match chat width"),
             IconName::LayoutSplit,
-            deck.preference() == PlacementPreference::Auto && deck.placement() != Placement::Full,
+            deck.preference() == PlacementPreference::Auto
+                && matches!(deck.placement(), Placement::Side | Placement::Top),
             None,
             BoardCommand::SetPreference(PlacementPreference::Auto),
             ctx,

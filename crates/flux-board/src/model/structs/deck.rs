@@ -4,7 +4,7 @@ use crate::api::{BoardPoint, BoardQuestion};
 use crate::{Board, Placement, PlacementPreference};
 
 /// Chat-local board state. The workspace owns the one live renderer shared by all tabs.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Deck {
     pub(in crate::model) boards: Vec<Board>,
     pub(in crate::model) current: Option<usize>,

@@ -1,4 +1,7 @@
-use crate::model::session::{AfterRead, History, HistoryState};
+use crate::api::SessionEvent;
+use crate::model::session::{AfterRead, AgentSession, History, HistoryState};
+use crate::services::session::load_session;
+use gpui::{AppContext, Context};
 
 impl History {
     pub(in crate::model::session) fn new(state: HistoryState) -> Self {
@@ -34,5 +37,59 @@ impl History {
     /// Something waits for the read.
     pub(in crate::model::session) fn has_waiting(&self) -> bool {
         self.start || !self.inputs.is_empty()
+    }
+}
+
+impl AgentSession {
+    /// Reads the saved conversation when it is only on disk (a restored chat coming into sight,
+    /// a message to it, a remote call that needs it); nothing when it is in memory or being read.
+    pub fn ensure_loaded(&mut self, cx: &mut Context<Self>) {
+        if !self.history.begin_read() {
+            return;
+        }
+        self.drawn.set(false);
+        let factory = self.factory.clone();
+        let cwd = self.options.cwd.clone();
+        let settings = self.options.settings.clone();
+        let session_id = self.cli_id().unwrap_or_default().to_string();
+        let parent = self.parent_session_id().map(str::to_owned);
+        let restore = self.history.loads == 0 && self.keeps_chat_boards();
+        let agent = self.agent_id().clone();
+        let read = cx.background_spawn(async move {
+            let board = if restore {
+                crate::services::chat_boards::load(&cwd, agent.as_str(), &session_id)
+            } else {
+                None
+            };
+            (
+                load_session(factory, settings, cwd, session_id, parent),
+                board,
+            )
+        });
+        #[cfg(feature = "scenario")]
+        let since = std::time::Instant::now();
+        self._load = Some(cx.spawn(async move |this, cx| {
+            let (loaded, board) = read.await;
+            this.update(cx, |this, cx| {
+                if let Some(board) = board
+                    && !this.board.has_boards()
+                    && this.keeps_chat_boards()
+                {
+                    this.board = board;
+                    cx.notify();
+                }
+                this.loaded(loaded, cx);
+                #[cfg(feature = "scenario")]
+                eprintln!(
+                    "flux: scenario: chat {} read in {} ms ({} entries)",
+                    this.cli_id().unwrap_or_default(),
+                    since.elapsed().as_millis(),
+                    this.model.entries.len()
+                );
+            })
+            .ok();
+        }));
+        cx.emit(SessionEvent::Changed);
+        cx.notify();
     }
 }

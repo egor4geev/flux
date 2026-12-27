@@ -14,6 +14,38 @@ impl AgentSession {
         &self.board
     }
 
+    pub(in crate::model::session) fn keeps_chat_boards(&self) -> bool {
+        !self.is_flow() && !self.is_subagent() && !self.history_only && !self.options.ephemeral
+    }
+
+    /// Saves this interactive chat's durable board state (pages, data, placement) under
+    /// `(project, agent_id, session_id)`. Skips flow, subagent, ephemeral, and history-only chats.
+    pub(crate) fn persist_board(&self, cx: &gpui::App) {
+        // Opening an empty panel while history is loading is not a request to delete a deck.
+        if self.board.has_boards() {
+            self.queue_board_save(cx);
+        }
+    }
+
+    fn queue_board_save(&self, cx: &gpui::App) {
+        if !self.keeps_chat_boards() {
+            return;
+        }
+        let Some(id) = self.cli_id() else {
+            return;
+        };
+        if let Some(save) = crate::services::chat_boards::queue(
+            &self.options.cwd,
+            self.agent_id().as_str(),
+            id,
+            &self.board,
+        ) {
+            cx.background_executor()
+                .spawn(async move { save() })
+                .detach();
+        }
+    }
+
     /// MCP `show_board`: adds or replaces a board page on this chat session. Returns the new
     /// board revision. Respects `Placement::Hidden` and manual tab selection.
     pub fn show_board(
@@ -27,6 +59,7 @@ impl AgentSession {
     ) -> Result<u64, &'static str> {
         let lookup = id.clone();
         self.board.show(id, title, document, attention, wide)?;
+        self.persist_board(cx);
         let rev = self
             .board
             .boards()
@@ -46,6 +79,7 @@ impl AgentSession {
         cx: &mut Context<Self>,
     ) -> Result<u64, &'static str> {
         self.board.update(id, data)?;
+        self.persist_board(cx);
         let rev = self
             .board
             .boards()
@@ -179,6 +213,7 @@ impl AgentSession {
         if !self.board.select(id) {
             return false;
         }
+        self.persist_board(cx);
         cx.emit(SessionEvent::Changed);
         cx.notify();
         true
@@ -186,6 +221,7 @@ impl AgentSession {
 
     pub fn set_board_placement(&mut self, placement: Placement, cx: &mut Context<Self>) {
         self.board.place(placement);
+        self.persist_board(cx);
         cx.emit(SessionEvent::Changed);
         cx.notify();
     }
@@ -197,18 +233,21 @@ impl AgentSession {
         cx: &mut Context<Self>,
     ) {
         self.board.set_preference(preference, wide);
+        self.persist_board(cx);
         cx.emit(SessionEvent::Changed);
         cx.notify();
     }
 
     pub fn set_board_auto_open(&mut self, enabled: bool, cx: &mut Context<Self>) {
         self.board.set_auto_open(enabled);
+        self.persist_board(cx);
         cx.emit(SessionEvent::Changed);
         cx.notify();
     }
 
     pub fn toggle_board(&mut self, wide: bool, cx: &mut Context<Self>) -> Placement {
         let next = self.board.toggle(wide);
+        self.persist_board(cx);
         cx.emit(SessionEvent::Changed);
         cx.notify();
         next
@@ -216,6 +255,7 @@ impl AgentSession {
 
     pub fn collapse_board(&mut self, cx: &mut Context<Self>) -> Placement {
         let next = self.board.collapse();
+        self.persist_board(cx);
         cx.emit(SessionEvent::Changed);
         cx.notify();
         next
@@ -223,6 +263,7 @@ impl AgentSession {
 
     pub fn tuck_board(&mut self, cx: &mut Context<Self>) -> Placement {
         let next = self.board.tuck();
+        self.persist_board(cx);
         cx.emit(SessionEvent::Changed);
         cx.notify();
         next
@@ -230,6 +271,7 @@ impl AgentSession {
 
     pub fn dismiss_board(&mut self, cx: &mut Context<Self>) -> Placement {
         let next = self.board.dismiss();
+        self.persist_board(cx);
         cx.emit(SessionEvent::Changed);
         cx.notify();
         next
@@ -237,6 +279,7 @@ impl AgentSession {
 
     pub fn toggle_full_board(&mut self, wide: bool, cx: &mut Context<Self>) -> Placement {
         let next = self.board.toggle_full(wide);
+        self.persist_board(cx);
         cx.emit(SessionEvent::Changed);
         cx.notify();
         next
@@ -246,6 +289,7 @@ impl AgentSession {
         if !remove_board_and_reset_question(&mut self.board, id) {
             return false;
         }
+        self.queue_board_save(cx);
         cx.emit(SessionEvent::Changed);
         cx.notify();
         true
@@ -263,6 +307,7 @@ impl AgentSession {
 
     pub fn commit_board_stretch(&mut self, target: StretchTarget, cx: &mut Context<Self>) {
         self.board.commit_stretch(target);
+        self.persist_board(cx);
         cx.emit(SessionEvent::Changed);
         cx.notify();
     }
@@ -271,6 +316,7 @@ impl AgentSession {
         if !self.board.adapt_to_width(wide) {
             return false;
         }
+        self.persist_board(cx);
         cx.emit(SessionEvent::Changed);
         cx.notify();
         true

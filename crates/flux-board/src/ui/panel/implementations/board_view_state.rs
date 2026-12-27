@@ -9,6 +9,7 @@ use crate::model::implementations::geometry::{
     FLING_START_DX, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH, clamp_side_fraction, clamp_top_fraction,
     should_dismiss_fling, stretch_preview,
 };
+use crate::ui::panel::structs::board_view_state::StageResizeCallback;
 use crate::ui::panel::{
     BoardHostCallback, BoardViewState, CachedSnapshot, FlingDrag, SplitDrag, StretchDrag,
 };
@@ -33,6 +34,7 @@ impl Default for BoardViewState {
             suppress_next_cover_click: false,
             decoded_snapshot: None,
             on_host_event: None,
+            on_stage_resize: None,
         }
     }
 }
@@ -40,6 +42,14 @@ impl Default for BoardViewState {
 impl BoardViewState {
     pub fn set_host_callback(&mut self, callback: Option<BoardHostCallback>) {
         self.on_host_event = callback;
+    }
+
+    pub fn set_stage_resize_callback(&mut self, callback: Option<StageResizeCallback>) {
+        self.on_stage_resize = callback;
+    }
+
+    pub(in crate::ui::panel) fn stage_resize_callback(&self) -> Option<StageResizeCallback> {
+        self.on_stage_resize.clone()
     }
 
     pub fn set_host_occluded(&mut self, occluded: bool) -> bool {
@@ -164,7 +174,11 @@ impl BoardViewState {
     pub fn decoded_image_for(&self, board: &Board) -> Option<Arc<RenderImage>> {
         self.decoded_snapshot
             .as_ref()
-            .filter(|c| c.board_id == board.id() && c.revision == board.revision())
+            .filter(|c| {
+                board
+                    .snapshot()
+                    .is_some_and(|png| c.matches(board.id(), board.revision(), png))
+            })
             .map(|c| c.image.clone())
     }
 
@@ -190,7 +204,7 @@ impl BoardViewState {
         let already = self
             .decoded_snapshot
             .as_ref()
-            .is_some_and(|c| c.board_id == board_id && c.revision == revision);
+            .is_some_and(|c| c.matches(&board_id, revision, &bytes));
         if already {
             return;
         }
@@ -199,6 +213,7 @@ impl BoardViewState {
             self.decoded_snapshot = Some(CachedSnapshot {
                 board_id,
                 revision,
+                source: bytes,
                 image,
             });
         }
@@ -402,6 +417,12 @@ impl BoardViewState {
 }
 
 /// Decodes PNG bytes into a GPUI BGRA `RenderImage` without panicking on corrupt input.
+impl CachedSnapshot {
+    fn matches(&self, id: &str, revision: u64, source: &Arc<[u8]>) -> bool {
+        self.board_id == id && self.revision == revision && Arc::ptr_eq(&self.source, source)
+    }
+}
+
 fn decode_png(bytes: &[u8]) -> Option<Arc<RenderImage>> {
     let mut rgba = image::load_from_memory(bytes).ok()?.to_rgba8();
     // GPUI expects BGRA pixel order inside `RenderImage`.
@@ -418,6 +439,25 @@ mod tests {
     use flux_web::Document;
     use gpui::{point, px, size};
     use serde_json::json;
+
+    #[test]
+    fn resize_replaces_cached_snapshot_without_a_document_change() {
+        let mut deck = ready_open_deck();
+        let mut state = BoardViewState::default();
+        let source: Arc<[u8]> = Arc::from([1u8]);
+        assert!(deck.set_snapshot("tasks", 1, source.clone()));
+        state.decoded_snapshot = Some(CachedSnapshot {
+            board_id: "tasks".into(),
+            revision: 1,
+            source,
+            image: Arc::new(RenderImage::new(vec![image::Frame::new(
+                image::RgbaImage::new(1, 1),
+            )])),
+        });
+        assert!(state.decoded_image_for(deck.current().unwrap()).is_some());
+        assert!(deck.set_snapshot("tasks", 1, Arc::from([2u8])));
+        assert!(state.decoded_image_for(deck.current().unwrap()).is_none());
+    }
 
     fn ready_open_deck() -> Deck {
         let mut deck = Deck::default();

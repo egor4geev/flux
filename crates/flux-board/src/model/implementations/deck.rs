@@ -8,9 +8,13 @@ use crate::api::{BoardPoint, BoardQuestion};
 use crate::model::implementations::geometry::{
     DEFAULT_SIDE_FRACTION, DEFAULT_TOP_FRACTION, clamp_side_fraction, clamp_top_fraction,
 };
-use crate::{Board, Deck, Placement, PlacementPreference, StretchTarget};
+use crate::{Board, Deck, Placement, PlacementPreference, SavedBoard, SavedDeck, StretchTarget};
 
 const AGENT_SHOWING_DURATION: Duration = Duration::from_millis(3200);
+
+pub(in crate::model) fn default_auto_open() -> bool {
+    true
+}
 
 impl Default for Deck {
     fn default() -> Self {
@@ -232,13 +236,8 @@ impl Deck {
     /// Collapses back to the last resting place (`Thumbnail` or `Hidden`).
     pub fn collapse(&mut self) -> Placement {
         self.selected_by_user = false;
-        let target = if self.boards.is_empty() {
-            Placement::Hidden
-        } else {
-            self.rest
-        };
-        self.placement = target;
-        target
+        self.placement = self.rest;
+        self.placement
     }
 
     /// Collapses to the floating corner thumbnail and remembers it as the resting place.
@@ -483,6 +482,103 @@ impl Deck {
         }
     }
 
+    /// Captures durable per-chat board state (pages, latest data, and placement) without any
+    /// WebKit runtime state, snapshots, pending pointers, or pending questions.
+    pub fn to_saved(&self) -> Option<SavedDeck> {
+        if self.boards.is_empty() {
+            return None;
+        }
+        let boards = self
+            .boards
+            .iter()
+            .map(|b| SavedBoard {
+                id: b.id.clone(),
+                title: b.title.clone(),
+                html: b.document.html().to_owned(),
+                data: b.document.data().clone(),
+            })
+            .collect();
+        Some(SavedDeck {
+            boards,
+            current_id: self.current().map(|b| b.id.clone()),
+            placement: self.placement,
+            preference: self.preference,
+            rest: self.rest,
+            auto_open: self.auto_open,
+            has_news: self.has_news,
+            side_fraction: Some(self.side_fraction),
+            top_fraction: Some(self.top_fraction),
+        })
+    }
+
+    /// Restores a previously saved chat deck. Re-validates every document under `Document::new`
+    /// limits and leaves all WebKit flags, snapshots, pointers, and questions clean.
+    pub fn from_saved(saved: SavedDeck) -> Self {
+        let mut boards = Vec::new();
+        let mut revision = 0_u64;
+        for entry in saved.boards {
+            if entry.id.trim().is_empty()
+                || entry.id.len() > 128
+                || entry.title.trim().is_empty()
+                || entry.title.len() > 512
+                || boards.iter().any(|b: &Board| b.id == entry.id)
+            {
+                continue;
+            }
+            let Ok(document) = Document::new(entry.html, entry.data) else {
+                continue;
+            };
+            revision += 1;
+            boards.push(Board {
+                id: entry.id,
+                title: entry.title,
+                document,
+                revision,
+                snapshot: None,
+                unread: false,
+                native_failed: false,
+                ready: false,
+                updated_at: None,
+                reported_size: None,
+                last_error: None,
+            });
+        }
+        if boards.is_empty() {
+            return Self::default();
+        }
+        let current = saved
+            .current_id
+            .as_deref()
+            .and_then(|id| boards.iter().position(|b| b.id == id))
+            .or(Some(0));
+        let rest = match saved.rest {
+            Placement::Hidden => Placement::Hidden,
+            _ => Placement::Thumbnail,
+        };
+        let is_open = matches!(
+            saved.placement,
+            Placement::Side | Placement::Top | Placement::Full
+        );
+        Self {
+            boards,
+            current,
+            placement: saved.placement,
+            preference: saved.preference,
+            rest,
+            auto_open: saved.auto_open,
+            selected_by_user: false,
+            has_news: saved.has_news && !is_open,
+            revision,
+            side_fraction: clamp_side_fraction(
+                saved.side_fraction.unwrap_or(DEFAULT_SIDE_FRACTION),
+            ),
+            top_fraction: clamp_top_fraction(saved.top_fraction.unwrap_or(DEFAULT_TOP_FRACTION)),
+            shown_by_agent_until: None,
+            pending_point: None,
+            pending_question: None,
+        }
+    }
+
     /// Removes a page from the deck. When none remain, resets `current` and collapses if needed.
     pub fn remove(&mut self, id: &str) -> bool {
         let Some(index) = self.boards.iter().position(|b| b.id == id) else {
@@ -636,5 +732,79 @@ mod tests {
         assert!(!deck.fail_native_page("plan", rev));
         assert!(!deck.current().unwrap().native_failed());
         assert!(deck.current().unwrap().last_error().is_none());
+    }
+
+    #[test]
+    fn saved_deck_restores_id_html_latest_data_and_placement_without_reviving_runtime_state() {
+        let mut deck = Deck::default();
+        let doc = Document::new("<h1>Tasks</h1>".into(), json!({"step": 1})).unwrap();
+        deck.show("tasks".into(), "Tasks".into(), doc, true, true)
+            .unwrap();
+        deck.update("tasks", json!({"step": 2, "done": true}))
+            .unwrap();
+        let rev = deck.current().unwrap().revision();
+        deck.set_ready("tasks", rev, true);
+        deck.set_snapshot("tasks", rev, Arc::from([1, 2, 3]));
+        deck.point(Some("tasks"), "#item".into(), true).unwrap();
+        deck.ask(
+            "q-1".into(),
+            "Continue?".into(),
+            vec!["Yes".into(), "No".into()],
+            Some("tasks".into()),
+        )
+        .unwrap();
+        deck.set_side_fraction(0.62);
+
+        let saved = deck.to_saved().expect("non-empty deck saves");
+        let restored = Deck::from_saved(saved);
+
+        assert_eq!(restored.placement(), Placement::Side);
+        assert_eq!(restored.rest_placement(), Placement::Thumbnail);
+        assert!((restored.side_fraction() - 0.62).abs() < 0.001);
+        let board = restored.current().expect("board restored");
+        assert_eq!(board.id(), "tasks");
+        assert_eq!(board.title(), "Tasks");
+        assert_eq!(board.document().html(), "<h1>Tasks</h1>");
+        assert_eq!(board.document().data(), &json!({"step": 2, "done": true}));
+        // Never revive pending questions, pointers, snapshots, or WebKit ready/error state.
+        assert!(restored.pending_question().is_none());
+        assert!(restored.pending_point().is_none());
+        assert!(!board.is_ready());
+        assert!(board.snapshot().is_none());
+        assert!(!board.native_failed());
+        assert!(board.last_error().is_none());
+    }
+
+    #[test]
+    fn saved_deck_preserves_explicit_dismissal_and_empty_deck_returns_none() {
+        let mut deck = Deck::default();
+        assert!(deck.to_saved().is_none());
+        show(&mut deck, "notes", true);
+        deck.dismiss();
+        deck.update("notes", json!({"v": 2})).unwrap();
+        assert!(deck.has_news());
+
+        let restored = Deck::from_saved(deck.to_saved().unwrap());
+        assert_eq!(restored.placement(), Placement::Hidden);
+        assert_eq!(restored.rest_placement(), Placement::Hidden);
+        assert!(restored.has_news());
+        assert_eq!(restored.current().unwrap().id(), "notes");
+        assert_eq!(restored.current().unwrap().document().data()["v"], 2);
+    }
+
+    #[test]
+    fn collapsing_an_empty_board_keeps_auto_open_available_for_first_show() {
+        let mut deck = Deck::default();
+        deck.place(Placement::Side);
+        assert_eq!(deck.collapse(), Placement::Thumbnail);
+        show(&mut deck, "first", true);
+        assert_eq!(deck.placement(), Placement::Side);
+
+        // Explicit dismissal still prevents auto-open.
+        let mut dismissed = Deck::default();
+        dismissed.place(Placement::Side);
+        assert_eq!(dismissed.dismiss(), Placement::Hidden);
+        show(&mut dismissed, "first", true);
+        assert_eq!(dismissed.placement(), Placement::Hidden);
     }
 }

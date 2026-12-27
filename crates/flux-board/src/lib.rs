@@ -13,11 +13,13 @@ mod model {
         pub mod board;
         pub mod deck;
         pub mod live_arbiter;
+        pub mod saved_board;
+        pub mod saved_deck;
         pub mod stretch_target;
     }
     pub(crate) mod implementations {
         mod board;
-        mod deck;
+        pub(crate) mod deck;
         pub(crate) mod geometry;
         mod live_arbiter;
     }
@@ -39,7 +41,8 @@ pub use model::implementations::geometry::{
     NARROW_THUMBNAIL_THRESHOLD, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH, WIDE_CHAT_THRESHOLD,
 };
 pub use model::structs::{
-    board::Board, deck::Deck, live_arbiter::LiveBoardArbiter, stretch_target::StretchTarget,
+    board::Board, deck::Deck, live_arbiter::LiveBoardArbiter, saved_board::SavedBoard,
+    saved_deck::SavedDeck, stretch_target::StretchTarget,
 };
 pub use ui::panel::{
     BoardCommand, BoardCommandCallback, BoardHostCallback, BoardRenderContext, BoardViewState,

@@ -20,6 +20,11 @@ static NSString *utf8(const void *p, size_t n) {
 - (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender { return NSDragOperationNone; }
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender { return NO; }
 - (void)rightMouseDown:(NSEvent *)event {}
+- (BOOL)performKeyEquivalent:(NSEvent *)event {
+    NSResponder *target=self.window.firstResponder;
+    if (![target isKindOfClass:NSView.class] || ![(NSView *)target isDescendantOf:self]) return NO;
+    return [super performKeyEquivalent:event];
+}
 @end
 
 @interface FluxBoardPage : NSObject<WKNavigationDelegate,WKScriptMessageHandler, WKUIDelegate>
@@ -31,22 +36,62 @@ static NSString *utf8(const void *p, size_t n) {
 @property(nonatomic,strong) NSMutableArray<NSString *> *pending;
 @end
 
+static BOOL webHasFocus(FluxBoardPage *owner, NSWindow *win) {
+    NSResponder *target=win.firstResponder;
+    return [target isKindOfClass:NSView.class] && [(NSView *)target isDescendantOf:owner.web];
+}
+static void restoreFocus(FluxBoardPage *owner) {
+    NSWindow *win=owner.web.window;
+    if (win && owner.metal && webHasFocus(owner, win)) [win makeFirstResponder:owner.metal];
+}
+static void forwardToMetal(NSView *metal, NSEvent *e) {
+    if ((e.modifierFlags & NSEventModifierFlagCommand)!=0) {
+        if (![metal performKeyEquivalent:e]) [NSApp.mainMenu performKeyEquivalent:e];
+    } else {
+        [metal keyDown:e];
+    }
+}
+
 // Intercept only events in this page, before AppKit dispatches key equivalents to WebKit.
 // Physical keys work even while typing with a non-Latin layout.
 static id monitorKeys(FluxBoardPage *page) {
     __weak FluxBoardPage *weak=page;
-    return [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *e) {
+    NSEventMask mask=NSEventMaskKeyDown | NSEventMaskLeftMouseDown |
+        NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown;
+    return [NSEvent addLocalMonitorForEventsMatchingMask:mask handler:^NSEvent *(NSEvent *e) {
         FluxBoardPage *owner=weak;
-        if(!owner.interactive || !e.window || owner.web.window!=e.window) return e;
-        NSResponder *target=e.window.firstResponder;
-        if(![target isKindOfClass:NSView.class] || ![(NSView *)target isDescendantOf:owner.web]) return e;
+        if(!owner || !e.window || owner.web.window!=e.window || !webHasFocus(owner, e.window)) return e;
+        // GPUI handles clicks in a single view. Returning its logical focus to the composer
+        // alone does not move AppKit's responder out of WebKit when clicking outside the page
+        // or while an overlay disables page interactivity.
+        if (e.type!=NSEventTypeKeyDown) {
+            if (!owner.interactive) {
+                [e.window makeFirstResponder:owner.metal];
+                return e;
+            }
+            NSView *root=e.window.contentView;
+            NSPoint pt=root.superview ? [root.superview convertPoint:e.locationInWindow fromView:nil]
+                                      : e.locationInWindow;
+            NSView *hit=[root hitTest:pt];
+            if (!hit || ![hit isDescendantOf:owner.web]) [e.window makeFirstResponder:owner.metal];
+            return e;
+        }
+        NSView *metal=owner.metal;
+        if (!owner.interactive) {
+            [e.window makeFirstResponder:metal];
+            forwardToMetal(metal, e);
+            return nil;
+        }
         BOOL command=(e.modifierFlags & NSEventModifierFlagCommand)!=0;
         if(command && (e.keyCode==8 || e.keyCode==9 || e.keyCode==7)) return nil;
-        BOOL board=(e.modifierFlags & NSEventModifierFlagOption) && e.keyCode==2;
+        BOOL otherMod=(e.modifierFlags & (NSEventModifierFlagControl | NSEventModifierFlagOption))!=0;
+        // Keep text-field editing shortcuts (Cmd+A/Z/Backspace/Arrows) inside the board input.
+        if(command && !otherMod && (e.keyCode==0 || e.keyCode==6 || e.keyCode==51 ||
+            (e.keyCode>=123 && e.keyCode<=126))) return e;
+        BOOL board=(e.modifierFlags & NSEventModifierFlagOption)!=0 && e.keyCode==2;
         if(!command && !board && e.keyCode!=53) return e;
-        NSView *metal=owner.metal;
         [e.window makeFirstResponder:metal];
-        [metal keyDown:e];
+        forwardToMetal(metal, e);
         return nil;
     }];
 }
@@ -151,18 +196,22 @@ void flux_web_position(void *ptr,const float *r, float radius,bool interactive) 
     NSView *metal=owner.metal;
     if (!metal.superview) return;
     NSRect frame=NSMakeRect(r[0],metal.flipped?r[1]:NSHeight(metal.bounds)-r[1]-r[3],r[2],r[3]);
-    owner.web.frame=[metal convertRect:frame toView:metal.superview];
-    owner.web.layer.cornerRadius=MAX(0,radius);
-    owner.web.hidden=NO;
+    NSRect next=[metal convertRect:frame toView:metal.superview];
+    if (!NSEqualRects(owner.web.frame, next)) owner.web.frame=next;
+    CGFloat clamped=MAX(0,radius);
+    if (fabs(owner.web.layer.cornerRadius-clamped)>0.25) owner.web.layer.cornerRadius=clamped;
+    if (owner.web.hidden) owner.web.hidden=NO;
     owner.interactive=interactive;
-    [metal fluxSetNativeRect:interactive ? owner.web.frame : NSZeroRect];
+    [metal fluxSetNativeRect:interactive ? next : NSZeroRect];
+    if (!interactive) restoreFocus(owner);
 }
 void flux_web_send(void *ptr,const void *bytes,size_t n) {
     [(__bridge FluxBoardPage *)ptr send:utf8(bytes,n)];
 }
 void flux_web_snapshot(void *ptr) {
     FluxBoardPage *owner=(__bridge FluxBoardPage *)ptr;
-    if (owner.capturing || owner.web.hidden || !owner.initialized) {
+    if (owner.capturing || owner.web.hidden || !owner.initialized ||
+        NSWidth(owner.web.bounds)<1. || NSHeight(owner.web.bounds)<1.) {
         flux_web_receive(owner.context,4,NULL,0);
         return;
     }
@@ -184,9 +233,7 @@ void flux_web_hide(void *ptr) {
     FluxBoardPage *owner=(__bridge FluxBoardPage *)ptr;
     owner.interactive=NO;
     [owner.metal fluxSetNativeRect:NSZeroRect];
-    NSWindow *win=owner.web.window;
-    if ([win.firstResponder isKindOfClass:NSView.class] &&
-        [(NSView *)win.firstResponder isDescendantOf:owner.web]) [win makeFirstResponder:owner.metal];
+    restoreFocus(owner);
     owner.web.hidden=YES;
 }
 void flux_web_close(void *ptr) {

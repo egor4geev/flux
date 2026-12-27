@@ -12,6 +12,9 @@ pub type BoardHostCallback = Rc<dyn Fn(BoardHostEvent, &mut Window, &mut App)>;
 /// Callback invoked by board UI controls to mutate the owning chat session's `Deck`.
 pub type BoardCommandCallback = Rc<dyn Fn(BoardCommand, &mut Window, &mut App)>;
 
+/// Callback notified when stage bounds change during layout or smooth resize transitions.
+pub type StageResizeCallback = Rc<dyn Fn(&mut App)>;
+
 /// Transient UI state for one chat tab's board view (geometry, gestures, menu, decoded snapshot).
 pub struct BoardViewState {
     pub(in crate::ui::panel) chat_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
@@ -31,4 +34,6 @@ pub struct BoardViewState {
     pub(in crate::ui::panel) suppress_next_cover_click: bool,
     pub(in crate::ui::panel) decoded_snapshot: Option<CachedSnapshot>,
     pub(in crate::ui::panel) on_host_event: Option<BoardHostCallback>,
+    /// Notifies the owning chat when stage bounds settle after a transition or layout shift.
+    pub(in crate::ui::panel) on_stage_resize: Option<StageResizeCallback>,
 }

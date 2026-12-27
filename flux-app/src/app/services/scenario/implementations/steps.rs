@@ -116,6 +116,10 @@ fn run_step(step: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration 
         );
         return STEP_PAUSE;
     }
+    if step == "native-k" {
+        crate::app::services::scenario::native_k();
+        return STEP_PAUSE;
+    }
     if let Some(pause) = pointer_step(step, window, cx) {
         return pause;
     }
@@ -123,14 +127,7 @@ fn run_step(step: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration 
         return shift_drag(points, window, cx);
     }
     if let Some(point) = step.strip_prefix("click:") {
-        let point = point
-            .split_once(',')
-            .and_then(|(x, y)| Some((x.parse::<f64>().ok()?, y.parse::<f64>().ok()?)));
-        let clicked = point.is_some_and(|(x, y)| post_click(x, y));
-        println!(
-            "CLICK {point:?} -> {}",
-            if clicked { "posted" } else { "no window" }
-        );
+        click_at(point);
         return STEP_PAUSE;
     }
     if let Some(drag) = step.strip_prefix("drag-files:") {
@@ -327,4 +324,15 @@ fn typed(c: char) -> Keystroke {
         key: c.to_lowercase().to_string(),
         key_char: Some(c.to_string()),
     }
+}
+
+fn click_at(point: &str) {
+    let point = point
+        .split_once(',')
+        .and_then(|(x, y)| Some((x.parse::<f64>().ok()?, y.parse::<f64>().ok()?)));
+    let clicked = point.is_some_and(|(x, y)| post_click(x, y));
+    println!(
+        "CLICK {point:?} -> {}",
+        if clicked { "posted" } else { "no window" }
+    );
 }
