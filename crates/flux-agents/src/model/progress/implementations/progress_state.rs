@@ -84,6 +84,9 @@ impl ProgressState {
             None => {
                 if let Some(data) = self.override_data.as_mut() {
                     data.question = None;
+                    if is_empty_override(data) {
+                        self.override_data = None;
+                    }
                 }
             }
         }
@@ -99,6 +102,9 @@ impl ProgressState {
             && data.question.as_ref().is_some_and(|q| q.id == id)
         {
             data.question = None;
+            if is_empty_override(data) {
+                self.override_data = None;
+            }
         }
         self.expanded = false;
         true
@@ -147,9 +153,43 @@ impl ProgressState {
     }
 }
 
+fn is_empty_override(d: &ProgressOverride) -> bool {
+    d.kind.is_none()
+        && d.title.is_none()
+        && d.text.is_none()
+        && d.side.is_none()
+        && d.steps.is_none()
+        && d.question.is_none()
+        && d.actions.is_empty()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::progress::ProgressOption;
+
+    #[test]
+    fn answering_a_board_question_clears_an_otherwise_empty_override() {
+        let mut state = ProgressState::default();
+        state.set_question(
+            Some(ProgressQuestion {
+                id: "board-1".into(),
+                text: "Pick one".into(),
+                options: vec![ProgressOption {
+                    label: "A".into(),
+                    description: None,
+                    recommended: false,
+                }],
+                allows_custom_answer: false,
+                from_session: false,
+            }),
+            Instant::now(),
+        );
+        assert!(state.override_data.is_some());
+        assert!(state.mark_custom_answered("board-1"));
+        assert!(state.override_data.is_none());
+        assert!(!state.is_expanded());
+    }
 
     #[test]
     fn the_drawer_closes_once_its_question_is_answered() {

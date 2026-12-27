@@ -197,7 +197,7 @@ fn	113	examples/remote-playground/src/lib.rs	RemotePlayground::status
 fn	108	flux-app/src/app/services/memory_report/report/implementations/memory_report.rs	tests::the_text_has_every_section
 fn	468	flux-app/src/app/services/scenario/implementations/flows_steps.rs	flows_step
 fn	176	flux-app/src/app/services/scenario/implementations/hub_steps.rs	hub_step
-fn	176	flux-app/src/app/services/scenario/implementations/steps.rs	run_step
+fn	173	flux-app/src/app/services/scenario/implementations/steps.rs	run_step
 fn	103	flux-app/src/app/ui/update_notes/implementations/release_notes.rs	ReleaseNotes::render_footer
 fn	162	flux-app/src/frame/ui/notifications_panel/implementations/notifications_panel.rs	<NotificationsPanel as Render>::render
 fn	224	flux-app/src/frame/ui/notifications_panel/implementations/notifications_panel.rs	NotificationsPanel::render_entry

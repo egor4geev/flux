@@ -13,8 +13,11 @@ workspace's `Cargo.toml`. Every change is marked in the code with a `Flux patch`
   the change of blend mode so later quads can cover the opening. The shader layout stays
   the same. On macOS GPUIView registers `fluxSetNativeRect:` and `hitTest:` at creation.
   The rect is in the parent view's points and is empty until a page can receive input.
-  Clear it before hiding the page or taking down its view. Check overlays, zoom, switching
-  tabs and restoring a hidden page on both platforms.
+  Clear it before hiding the page or taking down its view. `GPUIView` also returns `YES`
+  from `acceptsFirstResponder` so clicking back into GPUI returns AppKit's responder from
+  a sibling `WKWebView`. On Windows, clicking the parent while a child view holds
+  the keyboard returns focus to GPUI before the input callback runs. Check overlays, zoom, switching tabs and restoring a hidden page
+  on both platforms.
 
 - **Warnings** (`src/taffy.rs`): `f32` literals in `to_grid_repeat` (two warnings of newer rustc).
 - **Interface scale** (part 10.4, `crates/flux-app/src/ui_scale.rs`): the whole window larger or

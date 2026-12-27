@@ -105,7 +105,6 @@ impl AgentSession {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut session = Self::resumed(factory, options, None, cx);
-        session.ensure_loaded(cx);
         session.origin = SessionOrigin::Flow(FlowSessionPolicy {
             private: false,
             grants: Default::default(),
@@ -119,6 +118,7 @@ impl AgentSession {
             protected_branches: Vec::new(),
         });
         session.history_only = true;
+        session.ensure_loaded(cx);
         session
     }
 

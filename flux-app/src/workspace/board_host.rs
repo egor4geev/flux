@@ -257,7 +257,11 @@ impl Workspace {
         if let Some(chat) = live.chat.upgrade() {
             chat.update(cx, |c, cx| {
                 c.set_board_native_cutout(false, cx);
-                c.set_board_ready(&live.id, live.revision, false, cx);
+            });
+        }
+        if let Some(session) = live.session.upgrade() {
+            session.update(cx, |s, cx| {
+                s.set_board_ready(&live.id, live.revision, false, cx);
             });
         }
     }
@@ -295,6 +299,7 @@ impl Workspace {
             if let Some(live) = &self.live_board {
                 live.page.hide();
             }
+            chat.update(cx, |c, cx| c.set_board_native_cutout(false, cx));
             return;
         };
         if self.live_board.is_none() {
@@ -309,10 +314,12 @@ impl Workspace {
             }
             return;
         };
-        let Some(live) = self.live_board.as_ref() else {
+        let Some(live) = self.live_board.as_mut() else {
             return;
         };
         let scale = native_surface_scale(cfg!(windows), win.ui_scale(), win.scale_factor());
+        let size = [(rect.width * scale).round(), (rect.height * scale).round()];
+        let resized = live.capture_size.replace(size) != Some(size);
         live.page.position(
             [rect.x, rect.y, rect.width, rect.height],
             scale,
@@ -330,7 +337,7 @@ impl Workspace {
         if ready && !geo.page_ready {
             session.update(cx, |s, cx| s.set_board_ready(&id, geo.revision, true, cx));
         }
-        if revision_changed {
+        if ready && (revision_changed || resized) {
             self.schedule_capture(win, cx);
         }
     }
@@ -402,6 +409,7 @@ impl Workspace {
         });
         self.live_board = Some(LiveBoard {
             owner: session.entity_id(),
+            session: session.downgrade(),
             chat: chat.downgrade(),
             id,
             revision,
@@ -411,6 +419,8 @@ impl Workspace {
             dark,
             retried,
             palette,
+            capture_size: None,
+            capture_timer: None,
             capture_again: false,
             snapshot_revision: None,
         });
@@ -495,9 +505,13 @@ impl Workspace {
         }
     }
 
-    fn schedule_capture(&self, window: &mut Window, cx: &mut Context<Self>) {
+    fn schedule_capture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let epoch = self.board_epoch;
-        cx.spawn_in(window, async move |ws, cx| {
+        let Some(live) = &mut self.live_board else {
+            return;
+        };
+        // Cancel the previous timer while the splitter is moving.
+        live.capture_timer = Some(cx.spawn_in(window, async move |ws, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(300))
                 .await;
@@ -507,8 +521,7 @@ impl Workspace {
                 }
             })
             .ok();
-        })
-        .detach();
+        }));
     }
 
     fn capture_page(&mut self) {

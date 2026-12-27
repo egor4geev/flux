@@ -1,7 +1,7 @@
 use gpui::prelude::*;
 use gpui::{AnyElement, FontWeight, ImageSource, ObjectFit, SharedString, canvas, div, img, px};
 
-use crate::api::SurfaceMode;
+use crate::api::{LogicalRect, SurfaceMode};
 use crate::ui::panel::implementations::rendering::board_surface_color;
 use crate::ui::panel::{BoardRenderContext, BoardViewState};
 use crate::{Board, Deck};
@@ -36,6 +36,7 @@ pub(in crate::ui::panel) fn render_stage(
         },
     };
     let stage_cell = state.stage_bounds_cell();
+    let on_resize = state.stage_resize_callback();
     div()
         .relative()
         .flex_1()
@@ -46,8 +47,14 @@ pub(in crate::ui::panel) fn render_stage(
         .child(body)
         .child(
             canvas(
-                move |bounds, _, _| {
-                    stage_cell.set(Some(bounds));
+                move |bounds, _, cx| {
+                    let prev = stage_cell.replace(Some(bounds));
+                    let changed = prev.is_none_or(|p| {
+                        !LogicalRect::from_gpui(p).approx_eq(LogicalRect::from_gpui(bounds))
+                    });
+                    if changed && let Some(notify) = &on_resize {
+                        notify(cx);
+                    }
                 },
                 |_, _, _, _| {},
             )
@@ -59,22 +66,30 @@ pub(in crate::ui::panel) fn render_stage(
 
 fn render_empty(ctx: &BoardRenderContext) -> AnyElement {
     let ui = ctx.ui;
+    let compact = ctx.chat_height < 560. || ctx.chat_width < 520.;
+    let (pad_y, gap, icon_sz, title_sz, sub_sz) = if compact {
+        (10., 4., 22., 14., 12.)
+    } else {
+        (24., 8., 30., 17., 13.)
+    };
     div()
         .size_full()
-        .p(px(24.))
+        .px(px(20.))
+        .py(px(pad_y))
         .flex()
         .flex_col()
         .items_center()
         .justify_center()
-        .gap(px(8.))
+        .gap(px(gap))
         .child(
             div()
-                .mb(px(4.))
-                .child(icon(IconName::Board, ui.accent).size(px(30.))),
+                .mb(px(if compact { 0. } else { 4. }))
+                .child(icon(IconName::Board, ui.accent).size(px(icon_sz))),
         )
         .child(
             div()
-                .text_size(px(17.))
+                .text_center()
+                .text_size(px(title_sz))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(ui.foreground)
                 .child(tr("Agent hasn’t shown anything yet")),
@@ -83,7 +98,7 @@ fn render_empty(ctx: &BoardRenderContext) -> AnyElement {
             div()
                 .max_w(px(340.))
                 .text_center()
-                .text_size(px(13.))
+                .text_size(px(sub_sz))
                 .text_color(ui.text_muted)
                 .child(tr(
                     "When the agent has something to show, the board will open automatically.",

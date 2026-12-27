@@ -53,15 +53,31 @@ impl AgentSession {
         let settings = self.options.settings.clone();
         let session_id = self.cli_id().unwrap_or_default().to_string();
         let parent = self.parent_session_id().map(str::to_owned);
-        let read =
-            cx.background_spawn(
-                async move { load_session(factory, settings, cwd, session_id, parent) },
-            );
+        let restore = self.history.loads == 0 && self.keeps_chat_boards();
+        let agent = self.agent_id().clone();
+        let read = cx.background_spawn(async move {
+            let board = if restore {
+                crate::services::chat_boards::load(&cwd, agent.as_str(), &session_id)
+            } else {
+                None
+            };
+            (
+                load_session(factory, settings, cwd, session_id, parent),
+                board,
+            )
+        });
         #[cfg(feature = "scenario")]
         let since = std::time::Instant::now();
         self._load = Some(cx.spawn(async move |this, cx| {
-            let loaded = read.await;
+            let (loaded, board) = read.await;
             this.update(cx, |this, cx| {
+                if let Some(board) = board
+                    && !this.board.has_boards()
+                    && this.keeps_chat_boards()
+                {
+                    this.board = board;
+                    cx.notify();
+                }
                 this.loaded(loaded, cx);
                 #[cfg(feature = "scenario")]
                 eprintln!(

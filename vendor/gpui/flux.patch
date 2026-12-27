@@ -448,7 +448,7 @@ diff -ruN a/src/asset_cache.rs b/src/asset_cache.rs
  }
 diff -ruN a/src/color.rs b/src/color.rs
 --- a/src/color.rs	2006-07-24 05:21:28
-+++ b/src/color.rs	2026-12-26 22:25:00
++++ b/src/color.rs	2026-12-26 22:28:04
 @@ -693,8 +693,10 @@
      pub(crate) solid: Hsla,
      pub(crate) gradient_angle_or_pattern_height: f32,
@@ -1674,7 +1674,7 @@ diff -ruN a/src/elements/surface.rs b/src/elements/surface.rs
              _ => {}
 diff -ruN a/src/elements/text.rs b/src/elements/text.rs
 --- a/src/elements/text.rs	2006-07-24 05:21:28
-+++ b/src/elements/text.rs	2026-12-25 07:10:00
++++ b/src/elements/text.rs	2026-12-25 08:02:19
 @@ -1,9 +1,10 @@
  use crate::{
 -    ActiveTooltip, AnyView, App, Bounds, DispatchPhase, Element, ElementId, GlobalElementId,
@@ -2819,7 +2819,7 @@ diff -ruN a/src/platform/mac/metal_atlas.rs b/src/platform/mac/metal_atlas.rs
  
 diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer.rs
 --- a/src/platform/mac/metal_renderer.rs	2006-07-24 05:21:28
-+++ b/src/platform/mac/metal_renderer.rs	2026-12-22 14:22:42
++++ b/src/platform/mac/metal_renderer.rs	2026-12-26 22:28:04
 @@ -1,8 +1,9 @@
  use super::metal_atlas::MetalAtlas;
  use crate::{
@@ -4535,8 +4535,8 @@ diff -ruN a/src/platform/mac/shaders.metal b/src/platform/mac/shaders.metal
  float4 hsla_to_rgba(Hsla hsla) {
 diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
 --- a/src/platform/mac/window.rs	2006-07-24 05:21:28
-+++ b/src/platform/mac/window.rs	2026-12-22 14:22:42
-@@ -110,7 +110,17 @@
++++ b/src/platform/mac/window.rs	2026-12-27 00:25:51
+@@ -110,7 +110,22 @@
          VIEW_CLASS = {
              let mut decl = ClassDecl::new("GPUIView", class!(NSView)).unwrap();
              decl.add_ivar::<*mut c_void>(WINDOW_STATE_IVAR);
@@ -4551,10 +4551,15 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
 +                    sel!(hitTest:),
 +                    hit_test as extern "C" fn(&Object, Sel, NSPoint) -> id,
 +                );
++                // Flux patch: allow AppKit to return first responder from sibling WKWebView on click.
++                decl.add_method(
++                    sel!(acceptsFirstResponder),
++                    yes as extern "C" fn(&Object, Sel) -> BOOL,
++                );
                  decl.add_method(sel!(dealloc), dealloc_view as extern "C" fn(&Object, Sel));
  
                  decl.add_method(
-@@ -169,7 +179,12 @@
+@@ -169,7 +184,12 @@
                      sel!(swipeWithEvent:),
                      handle_view_event as extern "C" fn(&Object, Sel, id),
                  );
@@ -4567,7 +4572,7 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
                      sel!(flagsChanged:),
                      handle_view_event as extern "C" fn(&Object, Sel, id),
                  );
-@@ -419,6 +434,10 @@
+@@ -419,6 +439,10 @@
      select_previous_tab_callback: Option<Box<dyn FnMut()>>,
      toggle_tab_bar_callback: Option<Box<dyn FnMut()>>,
      activated_least_once: bool,
@@ -4578,7 +4583,7 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
  }
  
  impl MacWindowState {
-@@ -455,6 +474,12 @@
+@@ -455,6 +479,12 @@
                          - traffic_light_position.y
                          - px(close_button_frame.size.height as f32),
                  );
@@ -4591,7 +4596,7 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
                  let button_spacing =
                      px((min_button_frame.origin.x - close_button_frame.origin.x) as f32);
  
-@@ -554,6 +579,14 @@
+@@ -554,6 +584,14 @@
          }
      }
  
@@ -4606,7 +4611,7 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
      fn window_bounds(&self) -> WindowBounds {
          if self.is_fullscreen() {
              WindowBounds::Fullscreen(self.fullscreen_restore_bounds)
-@@ -725,6 +758,7 @@
+@@ -725,6 +763,7 @@
                  select_previous_tab_callback: None,
                  toggle_tab_bar_callback: None,
                  activated_least_once: false,
@@ -4614,7 +4619,7 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
              })));
  
              (*native_window).set_ivar(
-@@ -1474,6 +1508,16 @@
+@@ -1474,6 +1513,16 @@
          this.renderer.draw(scene);
      }
  
@@ -4631,7 +4636,7 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
      fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
          self.0.lock().renderer.sprite_atlas().clone()
      }
-@@ -1498,9 +1542,21 @@
+@@ -1498,9 +1547,21 @@
              .detach()
      }
  
@@ -4653,7 +4658,7 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
          this.executor
              .spawn(async move {
                  unsafe {
-@@ -1620,6 +1676,24 @@
+@@ -1620,6 +1681,24 @@
      }
  }
  
@@ -4678,7 +4683,7 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
  extern "C" fn handle_key_equivalent(this: &Object, _: Sel, native_event: id) -> BOOL {
      handle_key_event(this, native_event, true)
  }
-@@ -1842,6 +1916,11 @@
+@@ -1842,6 +1921,11 @@
  
          match &event {
              PlatformInput::MouseDown(_) => {
@@ -4690,7 +4695,7 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
                  drop(lock);
                  unsafe {
                      let input_context: id = msg_send![this, inputContext];
-@@ -1917,6 +1996,10 @@
+@@ -1917,6 +2001,10 @@
              lock.start_display_link();
          } else {
              lock.stop_display_link();
@@ -4701,7 +4706,7 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
          }
      }
  }
-@@ -1957,6 +2040,15 @@
+@@ -1957,6 +2045,15 @@
      unsafe { NSProcessInfo::processInfo(nil).isOperatingSystemAtLeastVersion(version) }
  }
  
@@ -4717,7 +4722,7 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
  extern "C" fn window_did_move(this: &Object, _: Sel, _: id) {
      let window_state = unsafe { get_window_state(this) };
      let mut lock = window_state.as_ref().lock();
-@@ -2159,7 +2251,12 @@
+@@ -2159,7 +2256,12 @@
      if let Some(mut callback) = lock.request_frame_callback.take() {
          drop(lock);
          callback(Default::default());
@@ -5196,7 +5201,7 @@ diff -ruN a/src/platform/windows/directx_atlas.rs b/src/platform/windows/directx
  
 diff -ruN a/src/platform/windows/directx_renderer.rs b/src/platform/windows/directx_renderer.rs
 --- a/src/platform/windows/directx_renderer.rs	2006-07-24 05:21:28
-+++ b/src/platform/windows/directx_renderer.rs	2026-12-22 14:22:42
++++ b/src/platform/windows/directx_renderer.rs	2026-12-26 22:28:04
 @@ -45,6 +45,8 @@
      pipelines: DirectXRenderPipelines,
      direct_composition: Option<DirectComposition>,
@@ -5646,7 +5651,25 @@ diff -ruN a/src/platform/windows/events.rs b/src/platform/windows/events.rs
      fn handle_mouse_move_msg(&self, handle: HWND, lparam: LPARAM, wparam: WPARAM) -> Option<isize> {
          self.start_tracking_mouse(handle, TME_LEAVE);
  
-@@ -523,7 +548,15 @@
+@@ -448,7 +473,16 @@
+         button: MouseButton,
+         lparam: LPARAM,
+     ) -> Option<isize> {
+-        unsafe { SetCapture(handle) };
++        // Flux patch: a click outside an embedded child returns the keyboard to GPUI.
++        // SetCapture alone only routes mouse events. SetFocus can synchronously re-enter
++        // the window procedure, so do this before borrowing the input callback.
++        unsafe {
++            let focus = GetFocus();
++            if !focus.is_invalid() && focus != handle && IsChild(handle, focus).as_bool() {
++                SetFocus(Some(handle)).log_err();
++            }
++            SetCapture(handle);
++        }
+         let mut lock = self.state.borrow_mut();
+         let Some(mut func) = lock.callbacks.input.take() else {
+             return Some(1);
+@@ -523,7 +557,15 @@
          wparam: WPARAM,
          lparam: LPARAM,
      ) -> Option<isize> {
@@ -5663,7 +5686,7 @@ diff -ruN a/src/platform/windows/events.rs b/src/platform/windows/events.rs
          let mut lock = self.state.borrow_mut();
          let Some(mut func) = lock.callbacks.input.take() else {
              return Some(1);
-@@ -864,18 +897,22 @@
+@@ -864,18 +906,22 @@
              return None;
          }
  
@@ -5692,7 +5715,7 @@ diff -ruN a/src/platform/windows/events.rs b/src/platform/windows/events.rs
              }
          } else {
              drop(lock);
-@@ -883,7 +920,7 @@
+@@ -883,7 +929,7 @@
  
          if !self.hide_title_bar {
              // If the OS draws the title bar, we don't need to handle hit test messages.
@@ -5701,7 +5724,7 @@ diff -ruN a/src/platform/windows/events.rs b/src/platform/windows/events.rs
          }
  
          // default handler for resize areas
-@@ -919,7 +956,7 @@
+@@ -919,7 +965,7 @@
              return Some(HTTOP as _);
          }
  
@@ -6274,7 +6297,7 @@ diff -ruN a/src/text_system/line.rs b/src/text_system/line.rs
  fn aligned_origin_x(
 diff -ruN a/src/text_system/line_wrapper.rs b/src/text_system/line_wrapper.rs
 --- a/src/text_system/line_wrapper.rs	2006-07-24 05:21:28
-+++ b/src/text_system/line_wrapper.rs	2026-12-25 07:10:00
++++ b/src/text_system/line_wrapper.rs	2026-12-25 06:52:52
 @@ -186,9 +186,17 @@
          // `2^3`, `a~b`, `a=1`, `Self::new`, etc.
          matches!(c, '-' | '_' | '.' | '\'' | '$' | '%' | '@' | '#' | '^' | '~' | ',' | '=' | ':') ||
@@ -6353,7 +6376,7 @@ diff -ruN a/src/view.rs b/src/view.rs
                              cache_key: ViewCacheKey {
 diff -ruN a/src/window.rs b/src/window.rs
 --- a/src/window.rs	2006-07-24 05:21:28
-+++ b/src/window.rs	2026-12-24 23:24:08
++++ b/src/window.rs	2026-12-26 22:28:04
 @@ -7,17 +7,22 @@
      DispatchNodeId, DispatchTree, DisplayId, Edges, Effect, Entity, EntityId, EventEmitter,
      FileDropEvent, FontId, Global, GlobalElementId, GlyphId, GpuSpecs, Hsla, InputHandler, IsZero,

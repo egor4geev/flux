@@ -125,14 +125,17 @@ impl Composer {
             .border_1()
             .border_color(ui.editor)
             .with_transition(
-                "claude-board-recall-news",
+                gpui::SharedString::from(format!(
+                    "claude-board-recall-news-{}",
+                    cx.entity_id().as_u64()
+                )),
                 if has_news { 1.0_f32 } else { 0.0_f32 },
                 motion::BOUNCE,
                 |dot, t| dot.opacity(t),
             );
         Some(
             div()
-                .id("claude-board-recall")
+                .id(("claude-board-recall", cx.entity_id()))
                 .relative()
                 .h(px(CHOICE_HEIGHT))
                 .px(px(if show_label { 7. } else { 6.5 }))
@@ -198,7 +201,13 @@ impl Composer {
         let width = self
             .card_bounds
             .map_or(USUAL_WIDTH, |card| card.size.width.into());
-        FooterFit::new(width - CARD_INSETS, &words)
+        // Reserve horizontal space for the "Board" recall button when shown.
+        let board_reserve = if self.board_recall.is_some() {
+            if width >= 420. { 78. } else { 30. }
+        } else {
+            0.
+        };
+        FooterFit::new((width - CARD_INSETS - board_reserve).max(0.), &words)
     }
 
     /// The effort of the session, where its model has levels.

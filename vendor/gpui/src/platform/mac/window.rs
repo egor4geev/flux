@@ -121,6 +121,11 @@ unsafe fn build_classes() {
                     sel!(hitTest:),
                     hit_test as extern "C" fn(&Object, Sel, NSPoint) -> id,
                 );
+                // Flux patch: allow AppKit to return first responder from sibling WKWebView on click.
+                decl.add_method(
+                    sel!(acceptsFirstResponder),
+                    yes as extern "C" fn(&Object, Sel) -> BOOL,
+                );
                 decl.add_method(sel!(dealloc), dealloc_view as extern "C" fn(&Object, Sel));
 
                 decl.add_method(

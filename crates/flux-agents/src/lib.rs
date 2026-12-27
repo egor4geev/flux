@@ -54,6 +54,7 @@ mod ui {
 /// stand-in for scenarios), the system's notifications, composer files and scenario inputs, transcript
 /// scenario settings and generated image files.
 mod services {
+    pub mod chat_boards;
     pub mod composer;
     pub mod drafts;
     pub mod history;
@@ -155,6 +156,7 @@ pub mod status {
 pub mod history {
     pub use super::model::history::{ChatFolder, OpenSessions, SessionPlace};
     pub(crate) use super::model::history::{ConsoleState, now_seconds, seconds, when};
+    pub use super::services::chat_boards::flush_chat_boards;
     pub(crate) use super::services::history::{
         apply_custom_titles, load_console, load_open, load_session_title, save_console, save_open,
         save_session_title,

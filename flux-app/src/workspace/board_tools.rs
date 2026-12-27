@@ -70,7 +70,7 @@ pub(super) fn call(
         .boards()
         .iter()
         .find(|b| b.id() == id)
-        .ok_or("Unknown board in this chat.")?;
+        .ok_or("Unknown board in this chat. Check the id. If you have the original page and data, restore them with show_board before retrying.")?;
     let result = match tool {
         "update_board" => {
             let value = data(input)?;
