@@ -85,6 +85,7 @@ fn parse_value(value: &Value) -> Settings {
                     .collect()
             })
             .unwrap_or_default(),
+        share_usage: value["share_usage"].as_bool().unwrap_or(false),
         confirm_terminate: flag(
             &value["terminal"]["confirm_terminate"],
             defaults.confirm_terminate,

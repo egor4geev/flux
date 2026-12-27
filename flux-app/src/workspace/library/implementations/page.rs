@@ -46,6 +46,7 @@ impl Workspace {
                     colors: &page_colors(palette),
                 });
                 ws.library.page = Some(StandalonePage {
+                    access: Default::default(),
                     page,
                     ready: false,
                     palette,
@@ -63,6 +64,7 @@ impl Workspace {
                         return false;
                     }
                     match event {
+                        PageNotice::Fetch { id, url } => ws.request_network(id, url, cx),
                         PageNotice::Ready => {
                             if let Some(page) = ws.library.page.as_mut() {
                                 page.ready = true;

@@ -5,6 +5,7 @@ use serde::Deserialize;
 #[serde(tag = "flux", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Event {
     Ready,
+    Fetch { id: u32, url: String },
     Size { width: u32, height: u32 },
     Error { message: String },
     Answer { id: String, choice: usize },

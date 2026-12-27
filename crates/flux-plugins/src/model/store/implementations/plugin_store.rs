@@ -495,14 +495,13 @@ impl PluginStore {
         let Some(instance) = self.instances.get(plugin) else {
             return;
         };
-        let known = self
-            .plugin(plugin)
-            .is_some_and(|state| state.entry.manifest.command(command).is_some());
-        if known
+        if let Some(state) = self.plugin(plugin)
+            && state.entry.manifest.command(command).is_some()
             && !self
                 .disabled_commands
                 .contains(&(Arc::from(plugin), command.to_string()))
         {
+            state.record_command();
             instance.run_command(command, context);
         }
     }

@@ -16,13 +16,29 @@
   addEventListener('click',e=>{
     if(e.composedPath().some(el=>el.localName==='a'||el.localName==='area')) e.preventDefault();
   },true);
+  // Text only. The native host owns permission, transport and response limits.
+  const pending=new Map();
+  let next=0;
+  window.fluxFetch=url=>new Promise((resolve,reject)=>{
+    if(typeof url!=='string' || url.length>1024 || next>=32 || pending.size)
+      return reject(new Error('Invalid or busy board request'));
+    const id=++next;
+    pending.set(id,{resolve,reject});
+    parent.postMessage({flux:'fetch',id,url},'*');
+  });
   const error=message=>parent.postMessage({flux:'error',message:String(message).slice(0,512)},'*');
   addEventListener('error',e=>error(e.message||'Page error'));
   addEventListener('unhandledrejection',e=>error(e.reason));
   addEventListener('message',e=>{
     if(e.source!==parent) return;
     const cmd=e.data;
-    if(cmd?.flux==='data') {
+    if(cmd?.flux==='fetch_result'){
+      const request=pending.get(cmd.id);
+      if(!request) return;
+      pending.delete(cmd.id);
+      if(typeof cmd.body==='string') request.resolve(cmd.body);
+      else request.reject(new Error('Board request declined or unavailable'));
+    } else if(cmd?.flux==='data') {
       window.fluxData=cmd.data;
       dispatchEvent(new CustomEvent('flux:data',{detail:cmd.data}));
     } else if(cmd?.flux==='theme'){

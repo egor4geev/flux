@@ -47,6 +47,7 @@ mod implementations {
     mod agent_session;
     pub(super) mod attachments;
     mod board;
+    mod connection;
     mod flow_session_policy;
     mod limits;
     mod mailbox;

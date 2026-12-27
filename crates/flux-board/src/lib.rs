@@ -5,6 +5,7 @@ pub mod api;
 
 mod model {
     pub mod enums {
+        pub mod access_decision;
         pub mod freshness;
         pub mod gallery_date_group;
         pub mod gallery_project_filter;
@@ -14,7 +15,9 @@ mod model {
     }
     pub mod structs {
         pub mod annotation_draft;
+        pub mod approved_get;
         pub mod board;
+        pub mod board_access;
         pub mod board_annotation;
         pub mod deck;
         pub mod gallery_data_freshness;
@@ -34,6 +37,7 @@ mod model {
     pub(crate) mod implementations {
         pub(crate) mod annotations;
         mod board;
+        mod board_access;
         pub(crate) mod board_text;
         pub(crate) mod deck;
         pub mod gallery_dates;
@@ -53,6 +57,7 @@ mod ui {
 }
 
 mod services {
+    pub(crate) mod fetch;
     #[cfg(any(test, feature = "scenario"))]
     pub mod gallery_fixtures;
     pub mod storage;
@@ -81,11 +86,13 @@ pub use model::implementations::annotations::{
 pub use model::implementations::geometry::{
     NARROW_THUMBNAIL_THRESHOLD, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH, WIDE_CHAT_THRESHOLD,
 };
+pub use model::structs::approved_get::ApprovedGet;
 pub use model::structs::{
     annotation_draft::AnnotationDraft, board::Board, board_annotation::BoardAnnotation, deck::Deck,
     live_arbiter::LiveBoardArbiter, saved_board::SavedBoard, saved_deck::SavedDeck,
     stretch_target::StretchTarget,
 };
+pub use model::{enums::access_decision::AccessDecision, structs::board_access::BoardAccess};
 pub use services::storage::BoardStore;
 pub use ui::panel::{
     BoardCommand, BoardCommandCallback, BoardHostCallback, BoardRenderContext, BoardViewState,

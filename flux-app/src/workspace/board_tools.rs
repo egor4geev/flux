@@ -136,6 +136,7 @@ fn show(
             s.show_board(id.clone(), title, doc, attention, wide, cx)
         }) {
             Ok(Ok(revision)) => {
+                flux_base::telemetry::record(flux_base::telemetry::Metric::BoardShow);
                 ToolOutput::text(json!({"id":id,"revision":revision,"status":"queued"}).to_string())
             }
             Ok(Err(message)) => ToolOutput::error(message),

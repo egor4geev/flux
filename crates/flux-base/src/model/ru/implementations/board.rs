@@ -1,4 +1,22 @@
 pub(super) const STRINGS: &[(&str, &str)] = &[
+    ("For this board", "Для этой доски"),
+    ("Allow once", "Разрешить один раз"),
+    ("Revoke", "Отозвать"),
+    (
+        "HTTPS GET only. Access expires when this page closes.",
+        "Только чтение по HTTPS. Доступ действует до закрытия страницы.",
+    ),
+    ("Board permissions", "Разрешения доски"),
+    (
+        "Board requests network access",
+        "Доска запрашивает доступ к сети",
+    ),
+    ("Share data with Flux", "Делиться данными с Flux"),
+    ("Usage statistics", "Статистика использования"),
+    (
+        "Local testing only. Counts feature use and errors without code, messages or file paths.",
+        "Только для локальной проверки. Считаем использование функций и ошибки без кода, сообщений и путей к файлам.",
+    ),
     // Chat board UI, placement menu, empty state, and dismiss/recall controls (parts 1.3 & 1.6).
     ("Save board", "Сохранить доску"),
     ("Saved in this project", "Сохранена в этом проекте"),

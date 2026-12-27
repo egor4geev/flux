@@ -441,7 +441,7 @@ impl Deck {
                 true
             }
             // Only a trusted UI action may resolve an outstanding question.
-            Event::Answer { .. } | Event::Note { .. } => false,
+            Event::Fetch { .. } | Event::Answer { .. } | Event::Note { .. } => false,
         }
     }
 

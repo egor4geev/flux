@@ -1,0 +1,26 @@
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Metric {
+    TimeEditor,
+    TimeChat,
+    TimeGit,
+    TimeBoard,
+    TimeFlow,
+    TimeTerminal,
+    TimeOther,
+    AgentClaude,
+    AgentGemini,
+    AgentChatgpt,
+    AgentOther,
+    Subagent,
+    BoardShow,
+    BoardSave,
+    FlowSuccess,
+    FlowFail,
+    FlowTaint,
+    FlowRemote,
+    RegionBlock,
+    PluginOfficial,
+    Crash,
+    CliError,
+}

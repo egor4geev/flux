@@ -692,6 +692,9 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.update_title(window, cx);
         self.sync_live_board(window, cx);
+        if window.is_window_active() {
+            self.sample_usage();
+        }
         // The tabs or the islands changed since the last frame: the project's state is saved soon.
         let layout = self.layout_key();
         if self.layout.as_ref() != Some(&layout) {
@@ -737,6 +740,7 @@ impl Render for Workspace {
         };
         let journal = self.render_journal(ui, cx);
         root.child(page)
+            .children(self.network_controls(cx))
             .children(cards)
             .children(journal)
             .children(self.render_project_search(cx))

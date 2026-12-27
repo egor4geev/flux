@@ -80,6 +80,7 @@ impl Workspace {
             .saved_id(&session, id, cx)
             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let entry = stored_page(root, agent, board, key.clone(), title, shared);
+        flux_base::telemetry::record(flux_base::telemetry::Metric::BoardSave);
         self.library
             .links
             .insert((session.entity_id(), id.into()), key);

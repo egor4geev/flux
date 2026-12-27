@@ -2203,6 +2203,7 @@ dependencies = [
  "anyhow",
  "core-foundation 0.10.0",
  "core-foundation-sys",
+ "flate2",
  "flux-acp",
  "flux-agent",
  "flux-claude",
@@ -2218,8 +2219,11 @@ dependencies = [
  "log",
  "objc",
  "regex",
+ "serde",
  "serde_json",
  "toml 1.1.6+spec-1.1.0",
+ "ureq",
+ "uuid",
  "windows-sys 0.61.2",
 ]
 
@@ -2234,6 +2238,8 @@ dependencies = [
  "image",
  "serde",
  "serde_json",
+ "ureq",
+ "url",
 ]
 
 [[package]]

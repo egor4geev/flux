@@ -145,7 +145,6 @@ pub use implementations::service_settings::lsp;
 pub use implementations::service_settings::lsp_server;
 pub use implementations::service_settings::notification_display;
 pub use implementations::service_settings::set_auto_install_servers;
-pub use implementations::service_settings::set_confirm_terminate;
 pub use implementations::service_settings::set_do_not_disturb;
 pub use implementations::service_settings::set_ignored_suggestions;
 pub use implementations::service_settings::set_notification_display;
@@ -158,6 +157,7 @@ pub use implementations::service_settings::updates;
 pub use implementations::service_settings::{
     group_changed_files, log_branches, set_group_changed_files, set_log_branches,
 };
+pub use implementations::service_settings::{set_confirm_terminate, set_share_usage, share_usage};
 pub use implementations::settings_file_io::NOT_AN_OBJECT;
 pub use implementations::settings_file_io::file_error;
 pub use implementations::settings_file_io::file_outdated;

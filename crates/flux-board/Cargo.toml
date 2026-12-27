@@ -8,6 +8,8 @@ license.workspace = true
 scenario = ["flux-base/scenario"]
 
 [dependencies]
+url = "2"
+ureq = { version = "3.4", default-features = false, features = ["_ring", "platform-verifier", "rustls-no-provider"] }
 flux-base.workspace = true
 flux-platform.workspace = true
 flux-web.workspace = true
