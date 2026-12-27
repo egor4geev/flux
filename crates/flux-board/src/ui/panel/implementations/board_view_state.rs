@@ -5,6 +5,9 @@ use std::sync::Arc;
 use gpui::{App, Bounds, Pixels, Point, RenderImage, Window};
 
 use crate::api::{BoardHostEvent, LogicalRect, SurfaceGeometry};
+use crate::model::implementations::annotations::{
+    MAX_STAGED_ANNOTATIONS, sanitize_annotation_text,
+};
 use crate::model::implementations::geometry::{
     FLING_START_DX, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH, clamp_side_fraction, clamp_top_fraction,
     should_dismiss_fling, stretch_preview,
@@ -13,7 +16,7 @@ use crate::ui::panel::structs::board_view_state::StageResizeCallback;
 use crate::ui::panel::{
     BoardHostCallback, BoardViewState, CachedSnapshot, FlingDrag, SaveForm, SplitDrag, StretchDrag,
 };
-use crate::{Board, Deck, Placement, StretchTarget};
+use crate::{AnnotationDraft, Board, BoardAnnotation, Deck, Placement, StretchTarget};
 
 const BOARD_CORNER_RADIUS: f32 = 12.;
 
@@ -35,6 +38,10 @@ impl Default for BoardViewState {
             flinging: None,
             suppress_next_cover_click: false,
             decoded_snapshot: None,
+            annotating: None,
+            annotation_draft: None,
+            annotations: Vec::new(),
+            next_annotation_id: 1,
             on_host_event: None,
             on_stage_resize: None,
         }
@@ -88,9 +95,93 @@ impl BoardViewState {
         self.composer_occluded
             || self.menu_open
             || self.save_form.is_some()
+            || self.is_annotating()
             || self.dragging_split.is_some()
             || self.stretching.is_some()
             || self.flinging.as_ref().is_some_and(|f| f.active)
+    }
+
+    pub fn is_annotating(&self) -> bool {
+        self.annotating.is_some()
+    }
+
+    pub fn annotating_board(&self, board: &Board) -> bool {
+        self.annotating
+            .as_ref()
+            .is_some_and(|(id, rev)| id == board.id() && *rev == board.revision())
+    }
+
+    pub fn begin_annotation(&mut self, board: &Board) {
+        self.annotating = Some((board.id().to_owned(), board.revision()));
+        self.annotation_draft = None;
+    }
+
+    pub fn end_annotation(&mut self) {
+        self.annotating = None;
+        self.annotation_draft = None;
+    }
+
+    pub fn annotation_draft(&self) -> Option<&AnnotationDraft> {
+        self.annotation_draft.as_ref()
+    }
+
+    pub fn set_annotation_draft(&mut self, draft: Option<AnnotationDraft>) {
+        self.annotation_draft = draft;
+    }
+
+    pub fn annotations(&self) -> &[BoardAnnotation] {
+        &self.annotations
+    }
+
+    pub fn add_annotation(
+        &mut self,
+        board_id: String,
+        board_title: String,
+        x: f32,
+        y: f32,
+        raw_text: &str,
+    ) -> Option<BoardAnnotation> {
+        if self.annotations.len() >= MAX_STAGED_ANNOTATIONS {
+            return None;
+        }
+        let text = sanitize_annotation_text(raw_text)?;
+        let id = self.next_annotation_id;
+        self.next_annotation_id += 1;
+        let note = BoardAnnotation {
+            id,
+            board_id,
+            board_title,
+            x: x.clamp(0., 1.),
+            y: y.clamp(0., 1.),
+            text,
+        };
+        self.annotations.push(note.clone());
+        self.annotation_draft = None;
+        Some(note)
+    }
+
+    pub fn remove_annotation(&mut self, id: u64) -> bool {
+        let before = self.annotations.len();
+        self.annotations.retain(|item| item.id != id);
+        self.annotations.len() != before
+    }
+
+    pub fn remove_annotations_for_board(&mut self, board_id: &str) -> bool {
+        if self
+            .annotation_draft
+            .as_ref()
+            .is_some_and(|draft| draft.board_id == board_id)
+        {
+            self.annotation_draft = None;
+        }
+        let before = self.annotations.len();
+        self.annotations.retain(|item| item.board_id != board_id);
+        self.annotations.len() != before
+    }
+
+    pub fn take_annotations(&mut self) -> Vec<BoardAnnotation> {
+        self.end_annotation();
+        std::mem::take(&mut self.annotations)
     }
 
     /// True whenever a workspace modal/popup or board/composer menu or gesture overlaps the stage.
@@ -229,6 +320,11 @@ impl BoardViewState {
                     .is_some_and(|png| c.matches(board.id(), board.revision(), png))
             })
             .map(|c| c.image.clone())
+    }
+
+    pub fn snapshot_size_for(&self, board: &Board) -> Option<(u32, u32)> {
+        let size = self.decoded_image_for(board)?.size(0);
+        Some((size.width.into(), size.height.into()))
     }
 
     /// Ensures the current board's PNG snapshot is decoded into a GPU `RenderImage`, releasing any
@@ -503,9 +599,14 @@ mod tests {
                 image::RgbaImage::new(1, 1),
             )])),
         });
+        assert_eq!(
+            state.snapshot_size_for(deck.current().unwrap()),
+            Some((1, 1))
+        );
         assert!(state.decoded_image_for(deck.current().unwrap()).is_some());
         assert!(deck.set_snapshot("tasks", 1, Arc::from([2u8])));
         assert!(state.decoded_image_for(deck.current().unwrap()).is_none());
+        assert_eq!(state.snapshot_size_for(deck.current().unwrap()), None);
     }
 
     fn ready_open_deck() -> Deck {
@@ -589,6 +690,63 @@ mod tests {
         assert!(state.set_host_occluded(false));
 
         // Back to live once all overlays clear.
+        assert!(state.compute_surface_geometry(&deck).live_wanted);
+    }
+
+    #[test]
+    fn annotation_target_expires_on_document_change_without_losing_the_bookmark() {
+        let mut deck = ready_open_deck();
+        let mut state = state_with_stage();
+        state.set_saved("tasks", Some(("Pinned".into(), true)));
+        state.begin_annotation(deck.current().unwrap());
+        deck.update("tasks", json!({"changed": true})).unwrap();
+        assert!(!state.annotating_board(deck.current().unwrap()));
+        state.end_annotation();
+        assert_eq!(state.display_title(deck.current().unwrap()), "Pinned");
+        assert!(state.annotations().is_empty());
+    }
+
+    #[test]
+    fn annotation_mode_hides_live_surface_and_tracks_staged_notes() {
+        let deck = ready_open_deck();
+        let mut state = state_with_stage();
+        state.set_native_cutout(true);
+
+        state.begin_annotation(deck.current().unwrap());
+        assert!(state.annotating_board(deck.current().unwrap()));
+        let geo = state.compute_surface_geometry(&deck);
+        assert!(!geo.live_wanted);
+        assert_eq!(geo.surface_mode(true), SurfaceMode::SnapshotFallback);
+        assert!(state.has_local_occlusion());
+
+        // Rejects empty text, clamps coordinates, keeps board binding.
+        assert!(
+            state
+                .add_annotation("tasks".into(), "Tasks".into(), 0.4, 0.5, "   ")
+                .is_none()
+        );
+        let note = state
+            .add_annotation("tasks".into(), "Tasks".into(), 1.5, -0.2, "  Fix spacing ")
+            .unwrap();
+        assert_eq!(note.x, 1.0);
+        assert_eq!(note.y, 0.0);
+        assert_eq!(note.text, "Fix spacing");
+        assert_eq!(state.annotations().len(), 1);
+
+        // Removing another board leaves this note intact; removing its board clears it.
+        assert!(!state.remove_annotations_for_board("other"));
+        assert!(state.remove_annotations_for_board("tasks"));
+        assert!(state.annotations().is_empty());
+
+        // Exiting annotation mode clears draft and restores live surface.
+        state.set_annotation_draft(Some(AnnotationDraft {
+            board_id: "tasks".into(),
+            board_title: "Tasks".into(),
+            x: 0.2,
+            y: 0.3,
+        }));
+        state.end_annotation();
+        assert!(state.annotation_draft().is_none());
         assert!(state.compute_surface_geometry(&deck).live_wanted);
     }
 }

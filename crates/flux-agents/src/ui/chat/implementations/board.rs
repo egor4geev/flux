@@ -2,29 +2,19 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use flux_board::actions::{
-    DismissBoard, PlaceSide, PlaceThumbnail, PlaceTop, ToggleBoard, ToggleFullBoard,
+    AnnotateBoard, DismissBoard, PlaceSide, PlaceThumbnail, PlaceTop, ToggleBoard, ToggleFullBoard,
 };
 use flux_board::{
-    BoardCommand, BoardCommandCallback, BoardHostCallback, BoardHostEvent, BoardPoint,
-    BoardQuestion, BoardRenderContext, Document, Event, Placement, PlacementPreference,
-    SurfaceGeometry, WIDE_CHAT_THRESHOLD, render_ghost, render_menu, render_open_board,
-    render_split_handle, render_thumbnail,
+    BoardCommand, BoardHostCallback, BoardHostEvent, BoardPoint, BoardQuestion, Document, Event,
+    Placement, PlacementPreference, SurfaceGeometry, WIDE_CHAT_THRESHOLD,
 };
 use gpui::prelude::*;
-use gpui::{
-    AnyElement, App, Context, Div, Entity, MouseButton, MouseMoveEvent, MouseUpEvent, SharedString,
-    Window, canvas, div, point, px,
-};
+use gpui::{App, Context, Div, MouseButton, MouseMoveEvent, MouseUpEvent, Window, point, px};
 use serde_json::Value;
 
-use crate::composer::Composer;
 use crate::model::progress::{ProgressOption, ProgressQuestion};
-use crate::transcript;
 use crate::ui::chat::AgentChat;
 use flux_base::context_menu::Cancel;
-use flux_base::icons::agent_icon_name;
-use flux_base::motion::{self, TransitionExt};
-use flux_base::theme::{Appearance, Theme};
 
 impl AgentChat {
     /// Subscribes the workspace native-page host to geometry, placement, snapshot, and point events.
@@ -229,6 +219,7 @@ impl AgentChat {
             .set_composer_occluded(self.composer_has_overlay(cx));
         self.adapt_auto_placement(cx);
         self.sync_save_form(window, cx);
+        self.sync_annotation_target(window, cx);
         let (snapshot_entry, deck_has_boards, deck_placement, deck_has_news, board_question) = {
             let session = self.session.read(cx);
             let deck = session.board_deck();
@@ -386,21 +377,25 @@ impl AgentChat {
             .on_action(cx.listener(|this, _: &PlaceThumbnail, window, cx| {
                 this.apply_board_command(BoardCommand::Tuck, window, cx);
             }))
+            .on_action(cx.listener(|this, _: &AnnotateBoard, window, cx| {
+                this.apply_board_command(BoardCommand::ToggleAnnotate, window, cx);
+            }))
             .capture_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
-                if event.keystroke.key == "escape"
-                    && !event.keystroke.modifiers.modified()
-                    && this.board.close_menu()
-                {
-                    cx.stop_propagation();
-                    this.focus_composer(window, cx);
-                    cx.notify();
+                if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() {
+                    if this.board.close_menu() {
+                        cx.stop_propagation();
+                        this.focus_composer(window, cx);
+                        cx.notify();
+                    } else if this.handle_annotation_escape(window, cx) {
+                        cx.stop_propagation();
+                    }
                 }
             }))
             .on_action(cx.listener(|this, _: &Cancel, window, cx| {
                 if this.board.close_menu() {
                     this.focus_composer(window, cx);
                     cx.notify();
-                } else {
+                } else if !this.handle_annotation_escape(window, cx) {
                     cx.propagate();
                 }
             }))
@@ -423,267 +418,11 @@ impl AgentChat {
         root
     }
 
-    /// Composes the chat conversation with the board according to `deck.placement()`.
-    pub(in crate::ui::chat) fn compose_chat_with_board(
-        &self,
-        in_agent: bool,
-        body: Div,
-        strip: Option<AnyElement>,
-        field: Option<Entity<Composer>>,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let full_board =
-            !in_agent && self.session.read(cx).board_deck().placement() == Placement::Full;
-        if in_agent {
-            return body
-                .children(strip.map(|strip| transcript::column(strip).flex_none()))
-                .children(field.map(|field| {
-                    transcript::column_inset(field, transcript::COLUMN_INSET - 10.).flex_none()
-                }))
-                .into_any_element();
-        }
-        let (talk, full_strip, full_field) = if full_board {
-            (crate::ui::chat::frame(), strip, field)
-        } else {
-            let talk = body
-                .children(strip.map(|strip| transcript::column(strip).flex_none()))
-                .children(field.map(|field| {
-                    transcript::column_inset(field, transcript::COLUMN_INSET - 10.).flex_none()
-                }));
-            (talk, None, None)
-        };
-        self.layout_with_board(talk, full_strip, full_field, cx)
-    }
-
-    fn layout_with_board(
-        &self,
-        talk: Div,
-        strip: Option<AnyElement>,
-        field: Option<Entity<Composer>>,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let render_ctx = self.board_render_context(cx);
-        let on_cmd = self.board_command_callback(cx);
-        let deck = self.session.read(cx).board_deck();
-        let main_area = match deck.placement() {
-            Placement::Side => self.render_side_layout(talk, deck, &render_ctx, &on_cmd, cx),
-            Placement::Top => self.render_top_layout(talk, deck, &render_ctx, &on_cmd, cx),
-            Placement::Full => {
-                self.render_full_layout(strip, field, deck, &render_ctx, &on_cmd, cx)
-            }
-            Placement::Thumbnail | Placement::Hidden => talk.into_any_element(),
-        };
-        let ghost = render_ghost(&self.board, &render_ctx);
-        let thumbnail = if deck.has_visible_thumbnail() || self.board.stretching().is_some() {
-            render_thumbnail(deck, &self.board, &render_ctx, &on_cmd, cx)
-        } else {
-            None
-        };
-        let menu = render_menu(deck, &self.board, &render_ctx, &on_cmd, cx);
-        div()
-            .absolute()
-            .inset_0()
-            .child(main_area)
-            .children(ghost)
-            .children(thumbnail)
-            .children(menu)
-            .child(self.chat_bounds_observer(cx))
-            .into_any_element()
-    }
-
-    fn board_render_context(&self, cx: &Context<Self>) -> BoardRenderContext {
-        let theme = Theme::get(cx);
-        let (chat_width, chat_height) = self.board.chat_size();
-        let session = self.session.read(cx);
-        let desc = session.descriptor();
-        BoardRenderContext {
-            scope: SharedString::from(format!("chat-{}", cx.entity_id().as_u64())),
-            agent_name: SharedString::from(desc.name.clone()),
-            agent_icon: agent_icon_name(&desc.icon),
-            chat_width,
-            chat_height,
-            dark: theme.appearance == Appearance::Dark,
-            ui: theme.ui,
-        }
-    }
-
-    fn render_side_layout(
-        &self,
-        talk: Div,
-        deck: &flux_board::Deck,
-        ctx: &BoardRenderContext,
-        on_cmd: &BoardCommandCallback,
-        cx: &App,
-    ) -> AnyElement {
-        let dragging = self.board.dragging_split().is_some();
-        let max_w = (ctx.chat_width - 180.).max(180.);
-        let target_w = (ctx.chat_width * deck.side_fraction() - 9.).clamp(180., max_w);
-        let panel = render_open_board(deck, &self.board, target_w, ctx, on_cmd, cx);
-        let handle = render_split_handle(false, dragging, ctx, on_cmd);
-        let board_wrap = if dragging {
-            div()
-                .flex_none()
-                .w(px(target_w))
-                .h_full()
-                .py(px(9.))
-                .pr(px(9.))
-                .child(panel)
-                .into_any_element()
-        } else {
-            div()
-                .flex_none()
-                .h_full()
-                .py(px(9.))
-                .pr(px(9.))
-                .with_transition(
-                    SharedString::from(format!("{}-board-side-w", ctx.scope)),
-                    target_w,
-                    motion::SMOOTH,
-                    |wrap, w| wrap.w(px(w)),
-                )
-                .child(panel)
-                .into_any_element()
-        };
-        div()
-            .absolute()
-            .inset_0()
-            .flex()
-            .flex_row()
-            .min_w_0()
-            .min_h_0()
-            .child(div().relative().flex_1().min_w_0().h_full().child(talk))
-            .child(handle)
-            .child(board_wrap)
-            .into_any_element()
-    }
-
-    fn render_top_layout(
-        &self,
-        talk: Div,
-        deck: &flux_board::Deck,
-        ctx: &BoardRenderContext,
-        on_cmd: &BoardCommandCallback,
-        cx: &App,
-    ) -> AnyElement {
-        let dragging = self.board.dragging_split().is_some();
-        let target_h = (ctx.chat_height * deck.top_fraction() - 9.).max(160.);
-        let panel = render_open_board(deck, &self.board, ctx.chat_width - 18., ctx, on_cmd, cx);
-        let handle = render_split_handle(true, dragging, ctx, on_cmd);
-        let board_wrap = if dragging {
-            div()
-                .flex_none()
-                .w_full()
-                .h(px(target_h))
-                .px(px(9.))
-                .pt(px(9.))
-                .child(panel)
-                .into_any_element()
-        } else {
-            div()
-                .flex_none()
-                .w_full()
-                .px(px(9.))
-                .pt(px(9.))
-                .with_transition(
-                    SharedString::from(format!("{}-board-top-h", ctx.scope)),
-                    target_h,
-                    motion::SMOOTH,
-                    |wrap, h| wrap.h(px(h)),
-                )
-                .child(panel)
-                .into_any_element()
-        };
-        div()
-            .absolute()
-            .inset_0()
-            .flex()
-            .flex_col()
-            .min_w_0()
-            .min_h_0()
-            .child(board_wrap)
-            .child(handle)
-            .child(div().relative().flex_1().min_h_0().w_full().child(talk))
-            .into_any_element()
-    }
-
-    fn render_full_layout(
-        &self,
-        strip: Option<AnyElement>,
-        field: Option<Entity<Composer>>,
-        deck: &flux_board::Deck,
-        ctx: &BoardRenderContext,
-        on_cmd: &BoardCommandCallback,
-        cx: &App,
-    ) -> AnyElement {
-        let panel = render_open_board(deck, &self.board, ctx.chat_width - 18., ctx, on_cmd, cx);
-        div()
-            .absolute()
-            .inset_0()
-            .flex()
-            .flex_col()
-            .min_w_0()
-            .min_h_0()
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .px(px(9.))
-                    .pt(px(9.))
-                    .pb(px(6.))
-                    .child(panel),
-            )
-            .children(strip.map(|strip| {
-                div()
-                    .flex_none()
-                    .w_full()
-                    .px(px(9.))
-                    .pb(px(4.))
-                    .child(strip)
-            }))
-            .children(field.map(|field| {
-                transcript::column_inset(field, transcript::COLUMN_INSET - 10.).flex_none()
-            }))
-            .into_any_element()
-    }
-
-    fn chat_bounds_observer(&self, cx: &Context<Self>) -> AnyElement {
-        let chat_cell = self.board.chat_bounds_cell();
-        let weak = cx.weak_entity();
-        canvas(
-            move |bounds, _, cx| {
-                let prev = chat_cell.replace(Some(bounds));
-                let crossed = prev.is_some_and(|p| {
-                    (f32::from(p.size.width) >= WIDE_CHAT_THRESHOLD)
-                        != (f32::from(bounds.size.width) >= WIDE_CHAT_THRESHOLD)
-                        || (f32::from(p.size.width) - f32::from(bounds.size.width)).abs() > 2.
-                        || (f32::from(p.size.height) - f32::from(bounds.size.height)).abs() > 2.
-                });
-                if prev.is_none() || crossed {
-                    weak.update(cx, |_, cx| cx.notify()).ok();
-                }
-            },
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .inset_0()
-        .into_any_element()
-    }
-
-    fn board_command_callback(&self, cx: &Context<Self>) -> BoardCommandCallback {
-        let weak = cx.weak_entity();
-        Rc::new(move |cmd, window, cx| {
-            weak.update(cx, |chat, cx| {
-                chat.apply_board_command(cmd, window, cx);
-            })
-            .ok();
-        })
-    }
-
     fn toggle_board_action(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let wide = self.board_is_wide();
         let was_open = self.session.read(cx).board_deck().is_open();
         if was_open {
+            self.cancel_board_annotation(cx);
             self.request_current_snapshot(window, cx);
         }
         let next = self
@@ -715,6 +454,10 @@ impl AgentChat {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.handle_annotation_command(&cmd, window, cx) {
+            cx.notify();
+            return;
+        }
         match cmd {
             BoardCommand::Select(id) => self.cmd_select_board(id, window, cx),
             BoardCommand::Place(_)
@@ -763,12 +506,14 @@ impl AgentChat {
                     .update(cx, |session, cx| session.commit_board_stretch(target, cx));
                 self.emit_placement(target.placement, window, cx);
             }
+            _ => {}
         }
         cx.notify();
     }
 
     fn cmd_select_board(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         self.board.close_menu();
+        self.cancel_board_annotation(cx);
         self.request_current_snapshot(window, cx);
         if self
             .session
@@ -805,6 +550,7 @@ impl AgentChat {
             BoardCommand::Place(placement) => {
                 self.board.close_menu();
                 if matches!(placement, Placement::Thumbnail | Placement::Hidden) {
+                    self.cancel_board_annotation(cx);
                     self.request_current_snapshot(window, cx);
                 }
                 self.session
@@ -831,6 +577,7 @@ impl AgentChat {
             }
             BoardCommand::Collapse => {
                 self.board.close_menu();
+                self.cancel_board_annotation(cx);
                 self.request_current_snapshot(window, cx);
                 let next = self
                     .session
@@ -840,6 +587,7 @@ impl AgentChat {
             }
             BoardCommand::Tuck => {
                 self.board.close_menu();
+                self.cancel_board_annotation(cx);
                 self.request_current_snapshot(window, cx);
                 let next = self
                     .session
@@ -849,6 +597,7 @@ impl AgentChat {
             }
             BoardCommand::Dismiss => {
                 self.board.close_menu();
+                self.cancel_board_annotation(cx);
                 self.request_current_snapshot(window, cx);
                 let next = self
                     .session

@@ -3,7 +3,7 @@ use std::time::Instant;
 use gpui::prelude::*;
 use gpui::{AnyElement, App, FontWeight, SharedString, div, px};
 
-use crate::actions::ToggleBoard;
+use crate::actions::{AnnotateBoard, ToggleBoard};
 use crate::model::implementations::geometry::freshness_at;
 use crate::ui::panel::implementations::save_form::bookmark;
 use crate::ui::panel::{BoardCommand, BoardCommandCallback, BoardRenderContext, BoardViewState};
@@ -27,12 +27,15 @@ pub(in crate::ui::panel) fn render_header(
     if let Some(form) = &state.save_form {
         return form.render(board_width, ctx, on_cmd);
     }
+    if state.is_annotating() {
+        return render_annotation_bar(ctx, on_cmd);
+    }
     let ui = ctx.ui;
     let tabs = render_tabs(deck, state, ctx, on_cmd);
-    let freshness = (board_width >= 520.)
+    let freshness = (board_width >= 560.)
         .then(|| render_freshness(deck, ctx))
         .flatten();
-    let controls = render_controls(deck, state, ctx, on_cmd, cx);
+    let controls = render_controls(deck, board_width, state, ctx, on_cmd, cx);
     div()
         .h(px(HEADER_HEIGHT))
         .flex_none()
@@ -49,6 +52,87 @@ pub(in crate::ui::panel) fn render_header(
         .child(div().flex_1().min_w(px(4.)))
         .children(freshness)
         .child(controls)
+        .into_any_element()
+}
+
+fn render_annotation_bar(ctx: &BoardRenderContext, on_cmd: &BoardCommandCallback) -> AnyElement {
+    let ui = ctx.ui;
+    let on_cancel = on_cmd.clone();
+    let on_done = on_cmd.clone();
+    div()
+        .h(px(HEADER_HEIGHT))
+        .flex_none()
+        .w_full()
+        .min_w_0()
+        .pl(px(12.))
+        .pr(px(8.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .border_b_1()
+        .border_color(ui.divider)
+        .child(
+            icon(IconName::Pencil, ui.accent_text)
+                .size(px(14.))
+                .flex_none(),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(px(13.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(ui.accent_text)
+                .child(tr("Click what needs to change")),
+        )
+        .child(
+            div()
+                .id(SharedString::from(format!(
+                    "{}-board-annotate-cancel",
+                    ctx.scope
+                )))
+                .flex_none()
+                .h(px(26.))
+                .px(px(10.))
+                .rounded(px(7.))
+                .bg(ui.elevated)
+                .border_1()
+                .border_color(ui.divider)
+                .flex()
+                .items_center()
+                .text_size(px(12.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(ui.foreground)
+                .cursor_pointer()
+                .hover(move |s| s.bg(ui.hover))
+                .active(motion::press)
+                .tooltip(ui::tooltip(tr("Cancel"), Some("Esc".into())))
+                .on_click(move |_, window, cx| on_cancel(BoardCommand::CancelAnnotate, window, cx))
+                .child(tr("Cancel")),
+        )
+        .child(
+            div()
+                .id(SharedString::from(format!(
+                    "{}-board-annotate-done",
+                    ctx.scope
+                )))
+                .flex_none()
+                .h(px(26.))
+                .px(px(11.))
+                .rounded(px(7.))
+                .bg(ui.accent)
+                .flex()
+                .items_center()
+                .text_size(px(12.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(ui.accent_label())
+                .cursor_pointer()
+                .hover(|s| s.opacity(0.92))
+                .active(motion::press)
+                .on_click(move |_, window, cx| on_done(BoardCommand::ToggleAnnotate, window, cx))
+                .child(tr("Done")),
+        )
         .into_any_element()
 }
 
@@ -171,6 +255,7 @@ fn render_freshness(deck: &Deck, ctx: &BoardRenderContext) -> Option<AnyElement>
 
 fn render_controls(
     deck: &Deck,
+    board_width: f32,
     state: &BoardViewState,
     ctx: &BoardRenderContext,
     on_cmd: &BoardCommandCallback,
@@ -199,6 +284,30 @@ fn render_controls(
     } else {
         IconName::LayoutSplit
     };
+    let annotate = deck.current().is_some().then(|| {
+        let on_mark = on_cmd.clone();
+        let show_word = board_width >= 440.;
+        div()
+            .id(SharedString::from(format!("{}-board-annotate", ctx.scope)))
+            .h(px(26.))
+            .px(px(if show_word { 8. } else { 6. }))
+            .rounded(px(6.))
+            .flex()
+            .items_center()
+            .gap(px(5.))
+            .text_size(px(12.5))
+            .text_color(ui.text_soft)
+            .cursor_pointer()
+            .hover(move |s| s.bg(ui.hover).text_color(ui.foreground))
+            .active(motion::press)
+            .tooltip(ui::tooltip(
+                tr("Mark a spot on the page and write what to change"),
+                ui::shortcut_for(&AnnotateBoard, cx),
+            ))
+            .on_click(move |_, window, cx| on_mark(BoardCommand::ToggleAnnotate, window, cx))
+            .child(icon(IconName::Pencil, ui.text_soft).size(px(14.)))
+            .when(show_word, |el| el.child(tr("Mark up")))
+    });
     let on_menu = on_cmd.clone();
     let on_full = on_cmd.clone();
     let on_hide = on_cmd.clone();
@@ -207,6 +316,7 @@ fn render_controls(
         .flex()
         .items_center()
         .gap(px(2.))
+        .children(annotate)
         .children(deck.current().map(|board| {
             let shared = state.saved.get(board.id()).map(|(_, shared)| *shared);
             bookmark_button(board.id().to_owned(), shared, ctx, on_cmd)

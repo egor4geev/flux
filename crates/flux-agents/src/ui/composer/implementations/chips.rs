@@ -5,6 +5,7 @@ impl Chips {
         self.context.is_none()
             && self.attachments.is_empty()
             && self.images.is_empty()
+            && self.board_annotations.is_empty()
             && self.notice.is_none()
     }
 }

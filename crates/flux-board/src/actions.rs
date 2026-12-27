@@ -20,6 +20,8 @@ actions!(
         PlaceTop,
         /// Collapse the board to a floating thumbnail in the corner.
         PlaceThumbnail,
+        /// ⌥M: toggle board annotation mode to mark a spot on the page snapshot.
+        AnnotateBoard,
     ]
 );
 
@@ -31,6 +33,7 @@ pub fn init(cx: &mut App) {
         [
             KeyBinding::new("alt-d", ToggleBoard, context),
             KeyBinding::new("alt-shift-d", DismissBoard, context),
+            KeyBinding::new("alt-m", AnnotateBoard, context),
         ],
     );
 }

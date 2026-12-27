@@ -72,6 +72,7 @@ impl Composer {
                 context: self.shown_context().cloned(),
                 attachments: self.attachments.clone(),
                 images: self.images.clone(),
+                board_annotations: self.board_annotations.clone(),
                 notice: self.notice.clone(),
             };
             if !own.is_empty() {
@@ -174,12 +175,14 @@ impl Composer {
                 )
                 .child(div().min_w_0().child(notice))
         });
+        let board_notes = self.render_board_annotation_chips(&chips.board_annotations, ui, cx);
         div()
             .flex()
             .flex_wrap()
             .items_center()
             .gap(px(6.))
             .px(px(2.))
+            .children(board_notes)
             .children(attachments)
             .children(context)
             .children(thumbnails)

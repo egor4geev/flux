@@ -7,6 +7,8 @@ use gpui::{App, Bounds, Pixels, Point, Window};
 use crate::api::{BoardHostEvent, SurfaceGeometry};
 use crate::ui::panel::{BoardCommand, CachedSnapshot, FlingDrag, SaveForm, SplitDrag, StretchDrag};
 
+use crate::{AnnotationDraft, BoardAnnotation};
+
 /// Host listener notified of geometry, placement, active board, and snapshot events.
 pub type BoardHostCallback = Rc<dyn Fn(BoardHostEvent, &mut Window, &mut App)>;
 
@@ -37,6 +39,13 @@ pub struct BoardViewState {
     pub(in crate::ui::panel) flinging: Option<FlingDrag>,
     pub(in crate::ui::panel) suppress_next_cover_click: bool,
     pub(in crate::ui::panel) decoded_snapshot: Option<CachedSnapshot>,
+    /// Document identity while the user is marking its snapshot.
+    pub(in crate::ui::panel) annotating: Option<(String, u64)>,
+    /// Active pin waiting for note text input before being added to staged annotations.
+    pub(in crate::ui::panel) annotation_draft: Option<AnnotationDraft>,
+    /// Staged user annotations anchored to board spots, sent explicitly via the chat composer.
+    pub(in crate::ui::panel) annotations: Vec<BoardAnnotation>,
+    pub(in crate::ui::panel) next_annotation_id: u64,
     pub(in crate::ui::panel) on_host_event: Option<BoardHostCallback>,
     /// Notifies the owning chat when stage bounds settle after a transition or layout shift.
     pub(in crate::ui::panel) on_stage_resize: Option<StageResizeCallback>,

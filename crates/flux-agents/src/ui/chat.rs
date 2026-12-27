@@ -17,7 +17,9 @@ mod structs {
 mod implementations {
     mod agent_chat;
     mod board;
+    mod board_annotations;
     mod board_header;
+    mod board_layout;
     #[cfg(feature = "scenario")]
     pub(super) mod board_scenario;
     mod dragged_agent_chat;

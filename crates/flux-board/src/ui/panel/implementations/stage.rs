@@ -2,8 +2,9 @@ use gpui::prelude::*;
 use gpui::{AnyElement, FontWeight, ImageSource, ObjectFit, SharedString, canvas, div, img, px};
 
 use crate::api::{LogicalRect, SurfaceMode};
+use crate::ui::panel::implementations::annotations_overlay::render_annotation_layer;
 use crate::ui::panel::implementations::rendering::board_surface_color;
-use crate::ui::panel::{BoardRenderContext, BoardViewState};
+use crate::ui::panel::{BoardCommandCallback, BoardRenderContext, BoardViewState};
 use crate::{Board, Deck};
 use flux_base::i18n::tr;
 use flux_base::icons::{IconName, icon};
@@ -14,6 +15,8 @@ pub(in crate::ui::panel) fn render_stage(
     deck: &Deck,
     state: &BoardViewState,
     ctx: &BoardRenderContext,
+    note_input: Option<AnyElement>,
+    on_cmd: &BoardCommandCallback,
 ) -> AnyElement {
     let surface = state.compute_surface_geometry(deck);
     let mode = surface.surface_mode(state.native_cutout());
@@ -35,6 +38,9 @@ pub(in crate::ui::panel) fn render_stage(
             }
         },
     };
+    let overlay = (mode != SurfaceMode::Live)
+        .then(|| render_annotation_layer(deck, state, ctx, note_input, on_cmd))
+        .flatten();
     let stage_cell = state.stage_bounds_cell();
     let on_resize = state.stage_resize_callback();
     div()
@@ -61,6 +67,7 @@ pub(in crate::ui::panel) fn render_stage(
             .absolute()
             .inset_0(),
         )
+        .children(overlay)
         .into_any_element()
 }
 

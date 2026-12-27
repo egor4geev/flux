@@ -15,6 +15,7 @@ mod structs {
     pub(super) mod stretch_drag;
 }
 mod implementations {
+    pub(super) mod annotations_overlay;
     mod board_view_state;
     pub(super) mod header;
     pub(super) mod menu;

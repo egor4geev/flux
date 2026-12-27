@@ -89,12 +89,21 @@ impl Workspace {
     /// The page is beneath gpui. Hide its input before showing a modal, menu, card, or drag.
     pub(super) fn sync_live_board(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         self.prune_board_state(cx);
+        let current = if self.library.open() {
+            None
+        } else {
+            self.current_claude_chat(win, cx)
+        };
+        for (chat, _) in &self.claude_chat_subscriptions {
+            if current.as_ref() != Some(chat) && chat.read(cx).is_board_annotating() {
+                chat.update(cx, |chat, cx| chat.cancel_board_annotation(cx));
+            }
+        }
         if self.library.open() {
             self.close_board(cx);
             self.sync_standalone(win, cx);
             return;
         }
-        let current = self.current_claude_chat(win, cx);
         if self.live_board.as_ref().is_some_and(|live| {
             current.as_ref().map(|c| c.read(cx).session().entity_id()) != Some(live.owner)
         }) {

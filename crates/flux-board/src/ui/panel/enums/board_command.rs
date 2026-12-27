@@ -24,4 +24,10 @@ pub enum BoardCommand {
     StartStretch { start_x: f32, start_y: f32 },
     StartFling { start_x: f32 },
     CommitStretch(StretchTarget),
+    ToggleAnnotate,
+    CancelAnnotate,
+    PickAnnotationSpot { x: f32, y: f32 },
+    CancelAnnotationDraft,
+    CommitAnnotationDraft,
+    RemoveAnnotation(u64),
 }

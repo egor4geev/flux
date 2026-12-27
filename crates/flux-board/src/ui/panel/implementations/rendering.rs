@@ -23,12 +23,14 @@ pub fn render_open_board(
     state: &BoardViewState,
     board_width: f32,
     ctx: &BoardRenderContext,
+    note_input: Option<AnyElement>,
     on_cmd: &BoardCommandCallback,
     cx: &App,
 ) -> AnyElement {
     let ui = ctx.ui;
+    let annotating = state.is_annotating();
     let header = render_header(deck, state, board_width, ctx, on_cmd, cx);
-    let stage = render_stage(deck, state, ctx);
+    let stage = render_stage(deck, state, ctx, note_input, on_cmd);
     let card = div()
         .id(SharedString::from(format!("{}-board-panel", ctx.scope)))
         .relative()
@@ -40,8 +42,10 @@ pub fn render_open_board(
         .rounded(px(12.))
         .overflow_hidden()
         .bg(board_surface_color(ui, ctx.dark))
-        .border_1()
-        .border_color(ui.island_border)
+        .when(annotating, |el| el.border_2().border_color(ui.accent))
+        .when(!annotating, |el| {
+            el.border_1().border_color(ui.island_border)
+        })
         .font_family(theme::ui_font())
         .text_color(ui.foreground)
         .child(header)

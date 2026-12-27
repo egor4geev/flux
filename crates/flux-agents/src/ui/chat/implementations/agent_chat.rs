@@ -111,6 +111,7 @@ impl AgentChat {
             cards: CardsState::default(),
             progress: ProgressBarState::default(),
             board: flux_board::BoardViewState::default(),
+            annotation_input: None,
             composer,
             agent_composer: None,
             focus_handle: cx.focus_handle(),
