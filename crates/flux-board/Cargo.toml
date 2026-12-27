@@ -4,9 +4,13 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+scenario = ["flux-base/scenario"]
+
 [dependencies]
-flux-web.workspace = true
 flux-base.workspace = true
+flux-platform.workspace = true
+flux-web.workspace = true
 gpui = { version = "0.2.2", default-features = false, features = [
     "font-kit",
     "runtime_shaders",

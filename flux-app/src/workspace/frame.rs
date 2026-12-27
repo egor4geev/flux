@@ -63,6 +63,10 @@ impl Workspace {
         } = launchpad::render(self, cx);
         let edge = |taken: bool| if taken || flat { 0. } else { gap };
         let status = settings::panels(cx).status_bar;
+        #[cfg(feature = "scenario")]
+        let standalone = crate::app::scenario::active_standalone(cx);
+        #[cfg(not(feature = "scenario"))]
+        let standalone: Option<gpui::AnyElement> = None;
         div()
             .relative()
             .size_full()
@@ -93,7 +97,10 @@ impl Workspace {
                             .children(flows_island),
                     )
                     .children(right_strip)
-                    .children(vacant),
+                    .children(vacant)
+                    .when_some(standalone, |area, solo| {
+                        area.child(div().absolute().inset_0().child(solo))
+                    }),
             )
             .when(status, |frame| {
                 frame.child(self.render_status_row(window, cx))

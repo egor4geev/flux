@@ -1,5 +1,7 @@
 //! Host integration contracts: window-logical stage geometry, surface lifecycle, and board events.
 
+pub mod gallery;
+pub mod standalone;
 mod enums {
     pub mod board_host_event;
     pub mod surface_mode;

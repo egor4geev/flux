@@ -115,6 +115,7 @@
 
 /// The structs, one per file.
 mod structs {
+    pub(super) mod gallery_preview;
     pub(super) mod point;
     pub(super) mod rect;
 }
@@ -125,6 +126,7 @@ mod implementations {
     pub(super) mod appkit_calls;
     pub(super) mod dialog_answers;
     pub(super) mod flows_steps;
+    pub(super) mod gallery_step;
     pub(super) mod headless;
     pub(super) mod hub_steps;
     pub(super) mod memory_report_step;
@@ -141,6 +143,8 @@ use implementations::appkit_calls::{
 };
 use implementations::dialog_answers::{ANSWERS, SHOT_PAUSE, auto_prompt};
 use implementations::flows_steps::flows_step;
+use implementations::gallery_step::gallery_step;
+pub(crate) use implementations::gallery_step::{active_gallery, active_standalone};
 pub use implementations::headless::headless;
 use implementations::headless::pump_frames;
 use implementations::headless::{HEADLESS_FRAME, capture_later, frame_log};

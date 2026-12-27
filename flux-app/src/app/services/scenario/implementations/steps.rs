@@ -4,9 +4,9 @@ use gpui::{AnyWindowHandle, App, AsyncApp, Keystroke, Modifiers};
 
 use crate::app::services::scenario::{
     ANSWERS, SHOT_PAUSE, TARGET, auto_prompt, background, capture_later, drag_files, drop_files,
-    flows_step, frame_log, headless, hub_step, let_the_mouse_through, memory_report_step, pinch_at,
-    pointer_step, post_click, post_mouse, pump_frames, request_terminate, scroll_at, shift_drag,
-    target,
+    flows_step, frame_log, gallery_step, headless, hub_step, let_the_mouse_through,
+    memory_report_step, pinch_at, pointer_step, post_click, post_mouse, pump_frames,
+    request_terminate, scroll_at, shift_drag, target,
 };
 use crate::base::region_guard;
 
@@ -17,6 +17,8 @@ const START_DELAY: Duration = Duration::from_millis(1500);
 pub(in crate::app::services::scenario) const STEP_PAUSE: Duration = Duration::from_millis(150);
 
 pub fn run(window: AnyWindowHandle, cx: &mut App) {
+    flux_board::gallery::init(cx);
+    flux_board::standalone::init(cx);
     if background() {
         let_the_mouse_through();
     }
@@ -44,7 +46,8 @@ pub fn run(window: AnyWindowHandle, cx: &mut App) {
         cx.background_executor().timer(START_DELAY).await;
         for step in scenario.split_whitespace() {
             let target = current_target(window, cx);
-            let pause = run_step(step, target, cx);
+            let pause =
+                gallery_step(step, target, cx).unwrap_or_else(|| run_step(step, target, cx));
             cx.background_executor().timer(pause).await;
         }
         println!("END");

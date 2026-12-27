@@ -141,6 +141,7 @@ pub(in crate::model) const STRINGS: &[&[(&str, &str)]] = &[
 pub(in crate::model) const PLURALS: &[&[(&str, [&str; 3])]] = &[
     common::PLURALS,
     agents::PLURALS,
+    board_gallery::PLURALS,
     git::PLURALS,
     diff::PLURALS,
     branches::PLURALS,
