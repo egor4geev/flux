@@ -47,8 +47,7 @@ pub(in crate::ui::transcript) fn activity_line(
                 )
                 .child(
                     div()
-                        .min_w_0()
-                        .truncate()
+                        .flex_none()
                         .text_color(ui.dim)
                         .child(details.join(" · ")),
                 )
@@ -60,9 +59,15 @@ pub(in crate::ui::transcript) fn activity_line(
                         .child(tr("esc — stop")),
                 )
         }
-        Status::Starting if !model.entries.is_empty() => row()
-            .child(pulse("claude-starting", ui))
-            .child(trf("Starting {0}…", &[&descriptor.name])),
+        Status::Starting if !model.entries.is_empty() => {
+            row().child(pulse("claude-starting", ui)).child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(ui.foreground)
+                    .child(trf("Starting {0}…", &[&descriptor.name])),
+            )
+        }
         _ => return None,
     };
     Some(column(line).flex_none().into_any_element())
@@ -106,11 +111,15 @@ pub(in crate::ui::transcript) fn agent_activity_line(
                 .text_size(px(theme::TEXT_SM))
                 .text_color(ui.text_muted)
                 .child(pulse("claude-agent-activity", ui))
-                .child(div().flex_none().text_color(ui.foreground).child(label))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(ui.foreground)
+                        .child(label),
+                )
                 .children(
-                    details.map(|details| {
-                        div().min_w_0().truncate().text_color(ui.dim).child(details)
-                    }),
+                    details.map(|details| div().flex_none().text_color(ui.dim).child(details)),
                 ),
         )
         .flex_none()

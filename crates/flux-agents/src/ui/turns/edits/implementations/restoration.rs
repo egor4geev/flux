@@ -3,36 +3,63 @@ use std::sync::Arc;
 
 use flux_agent::{EntryId, EntryKind, FileRestore};
 
-/// The files a rollback puts back: a file that is as it was before already (rolled back, a new
-/// file gone) has nothing to lose and nothing to put back. The chat asks about them first; the hub
-/// of remote work checks ([`changed_since`]) and rolls back without a dialog — its plugin has asked
-/// the user (API 0.6).
-pub(crate) fn to_restore(files: Vec<FileRestore>) -> Vec<FileRestore> {
-    files
-        .into_iter()
-        .filter(|file| std::fs::read_to_string(&file.path).ok() != file.before)
-        .collect()
+/// Codex supplies explicit after-images, including absence for deletion. Other providers
+/// can have unknown after-images and retain the existing confirmation workflow.
+pub(crate) fn guard_root(info: &flux_agent::SessionInfo) -> Option<PathBuf> {
+    (info.agent_id.as_str() == "chatgpt").then(|| info.cwd.clone())
 }
 
-/// Whether the file changed on disk after Claude's last edit (by the user, a later turn): putting
-/// it back loses that too.
-pub(crate) fn changed_since(file: &FileRestore) -> bool {
-    let disk = std::fs::read_to_string(&file.path).ok();
-    match (&disk, &file.after) {
-        // The file Claude's edit created is gone already: nothing to lose.
-        (None, _) => false,
-        (Some(disk), Some(after)) => disk != after,
-        (Some(_), None) => true,
+/// A missing file, unreadable file and unsafe path are three different cases.
+pub(crate) fn current(root: Option<&Path>, path: &Path) -> Result<Option<String>, ()> {
+    if let Some(root) = root
+        && flux_agent::project_file(root, path).as_deref() != Some(path)
+    {
+        return Err(());
+    }
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(()),
     }
 }
 
-/// What [`flux_git_ui::commit_panel::restore_originals`] writes back: each file's text before Claude;
-/// `None` — Claude created it (to the Trash).
-pub(crate) fn restore_jobs(files: &[FileRestore]) -> Vec<(PathBuf, Option<Arc<str>>)> {
+pub(crate) fn to_restore(files: Vec<FileRestore>, root: Option<&Path>) -> Vec<FileRestore> {
     files
+        .into_iter()
+        .filter(|file| current(root, &file.path).as_ref() != Ok(&file.before))
+        .collect()
+}
+
+pub(crate) fn changed_since(file: &FileRestore, root: Option<&Path>) -> bool {
+    match current(root, &file.path) {
+        Ok(None) if root.is_none() => false,
+        Ok(disk) => disk != file.after,
+        Err(_) => true,
+    }
+}
+
+/// Recheck *after* the confirmation, on the worker that writes the files. A conflict
+/// blocks the entire group, including the other half of a move.
+pub(crate) fn restore_files(files: &[FileRestore], root: Option<&Path>) -> Vec<String> {
+    let jobs: Vec<_> = files
         .iter()
         .map(|file| (file.path.clone(), file.before.as_deref().map(Arc::from)))
-        .collect()
+        .collect();
+    if root.is_some() {
+        for file in files {
+            let temporary = file.path.with_file_name(format!(
+                ".{}.flux-tmp",
+                file.path.file_name().unwrap_or_default().to_string_lossy()
+            ));
+            if changed_since(file, root)
+                || (file.before.is_some()
+                    && !matches!(temporary.symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound))
+            {
+                return vec![file.path.display().to_string()];
+            }
+        }
+    }
+    crate::services::hub::restore_originals(&jobs)
 }
 
 /// The name and input of the tool call `id` under `entry` (subagents' calls too).

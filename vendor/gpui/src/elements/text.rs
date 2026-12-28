@@ -374,7 +374,41 @@ impl TextSource {
                 )
             }
             (Some(truncate_width), Some(suffix)) => {
-                line_wrapper.truncate_line(self.text.clone(), truncate_width, suffix, &mut runs)
+                // Flux patch: `line_wrapper` sums unkerned per-character widths, which can exceed
+                // CoreText/DirectWrite's kerned line width by 1–2 px. When a shrink-to-fit text
+                // element is later measured at its own shaped width, that unkerned over-estimate
+                // falsely truncated labels like "Работает…" to "Работае…". Check the real shaped
+                // width first before accepting truncation.
+                let truncated = line_wrapper.truncate_line(
+                    self.text.clone(),
+                    truncate_width,
+                    suffix,
+                    &mut runs,
+                );
+                if truncated.len() < self.text.len()
+                    && self.text.len() <= 512
+                    && let Some(full_lines) = window
+                        .text_system()
+                        .shape_text(
+                            self.text.clone(),
+                            self.font_size,
+                            &self.runs,
+                            wrap_width,
+                            self.line_clamp,
+                        )
+                        .log_err()
+                {
+                    let mut full_size: Size<Pixels> = Size::default();
+                    for line in &full_lines {
+                        let line_size = line.size(self.line_height);
+                        full_size.height += line_size.height;
+                        full_size.width = full_size.width.max(line_size.width).ceil();
+                    }
+                    if full_size.width <= truncate_width {
+                        return Some((full_lines, self.text.len(), full_size));
+                    }
+                }
+                truncated
             }
             _ => self.text.clone(),
         };
@@ -1231,6 +1265,41 @@ mod tests {
             let inner = inner.as_ref().unwrap();
             assert_eq!(inner.len, text.len(), "nothing cut at the final width");
             assert_eq!(inner.truncate_width, Some(px(2000.)));
+            window.invalidator.set_phase(DrawPhase::None);
+        });
+    }
+
+    #[gpui::test]
+    fn a_truncated_text_keeps_itself_at_its_own_measured_width(cx: &mut TestAppContext) {
+        let cx = cx.add_empty_window();
+        cx.update(|window, cx| {
+            window.invalidator.set_phase(DrawPhase::Prepaint);
+            let style = TextStyleRefinement {
+                white_space: Some(WhiteSpace::Nowrap),
+                text_overflow: Some(TextOverflow::Truncate("…".into())),
+                ..Default::default()
+            };
+            for sample in [
+                "Работает…",
+                "Думает…",
+                "Пишет…",
+                "Выполняет Bash…",
+                "Сжимает переписку…",
+                "Запуск Gemini…",
+                "Working…",
+            ] {
+                let text = SharedString::from(sample);
+                let intrinsic = measured(&text, px(2000.), Some(style.clone()), window, cx);
+                let own_width = intrinsic.0.borrow().as_ref().unwrap().size.unwrap().width;
+                let exact = measured(&text, own_width, Some(style.clone()), window, cx);
+                let inner = exact.0.borrow();
+                let inner = inner.as_ref().unwrap();
+                assert_eq!(
+                    inner.len,
+                    text.len(),
+                    "'{sample}' was falsely truncated at its own width {own_width:?}"
+                );
+            }
             window.invalidator.set_phase(DrawPhase::None);
         });
     }

@@ -144,17 +144,25 @@ mod tests {
         let ask = pending(PendingKind::Questions(vec![
             question(&["Heap", "Memory (Recommended)"], false),
             question(
-                &["Cache (Recommended)", "Code", "Limit (Recommended)"],
+                &["(Recommended) Cache", "Code", "Limit (Recommended)"],
                 true,
             ),
             question(&["Yes", "No"], false),
         ]));
         let first = |step| first_highlight(&ask, &[], step);
         assert_eq!((first(0), first(1), first(2)), (1, 0, 0));
-        // Of several answers the recommended ones are already picked; a single one is the user's.
+        // Neither single-select nor multi-select pre-selects answers for the user.
         let card = new_card(&ask);
-        assert_eq!(card.chosen, [vec![], vec![0, 2], vec![]]);
+        assert_eq!(card.chosen, [Vec::<usize>::new(), vec![], vec![]]);
         assert_eq!(card.highlighted, 1);
+        assert_eq!(
+            recommended_options(&question(&["Yes", "No"], false)),
+            Vec::<usize>::new()
+        );
+        assert_eq!(
+            recommended_options(&question(&["(Recommended) A", "B (Recommended)"], true)),
+            vec![0, 1]
+        );
     }
 
     #[test]

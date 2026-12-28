@@ -46,7 +46,7 @@ pub(crate) fn load(doc: &Document) -> String {
     let inspect = if doc.preview().is_some() {
         include_str!("../../../native/diagnostics.js")
     } else {
-        ""
+        include_str!("../../../native/board_fetch.js")
     };
     let picker = include_str!("../../../native/inspect.js");
     let (policy, base) = match doc.preview() {
@@ -79,6 +79,8 @@ mod tests {
         let mut doc = Document::new("<div>Hi</div>".into(), serde_json::Value::Null).unwrap();
         assert_eq!(host(false), HOST);
         assert!(!load(&doc).contains(VIRTUAL));
+        assert!(load(&doc).contains("window.fetch = async"));
+        assert!(load(&doc).contains("connect-src 'none'"));
         doc.preview = Some(crate::PreviewTarget::parse("localhost:8080/a?q=b&x=3").unwrap());
         assert!(host(true).contains(VIRTUAL));
         assert!(load(&doc).contains(&format!("{VIRTUAL}/a?q=b&amp;x=3")));

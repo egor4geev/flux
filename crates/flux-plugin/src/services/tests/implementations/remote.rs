@@ -98,6 +98,57 @@ fn claude_remote_needs_its_permission() {
 }
 
 #[test]
+fn remote_photo_only_reaches_the_chosen_live_watcher() {
+    use crate::claude_remote::ImageTarget;
+    let _guard = remote_broadcast_lock();
+    let recipient = "test.photo-target";
+    let Some(entry) = remote_probe(recipient, "claude-remote = true", false) else {
+        return;
+    };
+    let other = remote_probe("test.photo-other", "claude-remote = true", false).unwrap();
+    let mut target = start(entry, None, Map::new());
+    let mut observer = start(other, None, Map::new());
+    assert!(ImageTarget::for_plugin(recipient).is_none());
+    for probe in [&mut target, &mut observer] {
+        probe.instance.run_command("remote:watch", palette());
+        assert_eq!(
+            probe.remote_call(RemoteReply::Done),
+            RemoteCall::Watch(true)
+        );
+        assert_eq!(probe.notification(), "watching");
+    }
+    let image = RemoteImage {
+        media_type: "image/png".into(),
+        data: vec![8, 9],
+        caption: Some("example".into()),
+        filename: Some("photo.png".into()),
+    };
+    let first = ImageTarget::for_plugin(recipient).unwrap();
+    let stale = ImageTarget::for_plugin(recipient).unwrap();
+    assert!(first.enqueue("session1".into(), image.clone()));
+    assert_eq!(
+        target.notification(),
+        "session1 image/png [8, 9] example photo.png"
+    );
+    target.instance.run_command("remote:unwatch", palette());
+    assert_eq!(
+        target.remote_call(RemoteReply::Done),
+        RemoteCall::Watch(false)
+    );
+    assert_eq!(target.notification(), "unwatched");
+    target.instance.run_command("remote:watch", palette());
+    assert_eq!(
+        target.remote_call(RemoteReply::Done),
+        RemoteCall::Watch(true)
+    );
+    assert_eq!(target.notification(), "watching");
+    assert!(!stale.enqueue("session2".into(), image));
+    broadcast(RemoteEvent::SessionGone("end".into()));
+    assert_eq!(observer.notification(), "gone end");
+    assert_eq!(target.notification(), "gone end");
+}
+
+#[test]
 fn a_watching_instance_hears_the_sessions() {
     let _guard = remote_broadcast_lock();
     let Some(entry) = remote_probe("test.remote-watch", "claude-remote = true", false) else {

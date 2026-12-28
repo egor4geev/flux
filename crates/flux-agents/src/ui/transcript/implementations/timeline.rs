@@ -10,9 +10,9 @@ use gpui::{AnyElement, FontWeight, SharedString, div, px};
 use crate::chat::AgentChatEvent;
 use crate::model::composer::{effort_short, reported_model_name};
 use crate::model::transcript::{
-    BackgroundRun, CallPath, FoldKey, StepRow, background_run, exit_code, first_line,
-    group_summary, is_long_run, plugin_group_title, plugin_icon, plugin_of, plugin_summary,
-    shell_command_chain, stands_out, step_rows, step_title, thinking_label, tool_summary,
+    ActionSummary, CallPath, FoldKey, StepRow, action_status, first_line, group_summary, is_step,
+    plugin_group_title, plugin_icon, plugin_of, plugin_summary, shell_command_chain, step_rows,
+    step_title, thinking_label, tool_summary,
 };
 use crate::ui::blocks::{self, Step};
 use crate::ui::transcript::{
@@ -91,67 +91,65 @@ impl Renderer<'_> {
 
     // --- The timeline ---
 
-    /// A run of steps, a line each; reads and searches in a row share one. A long run folds into
-    /// one line once it is over — what failed, runs or waits stays in sight.
-    pub(in crate::ui::transcript) fn group(&self, entries: &[Entry], live: bool) -> AnyElement {
-        let owner = |entry: &Entry| plugin_of(entry, self.plugin_tools);
-        let rows = step_rows(entries, !self.agent, &owner);
-        let Some(first) = rows.first() else {
+    /// One disclosure from the first call onward. Build the interactive rows and cards only
+    /// when the user opens the group, or while it is folding away.
+    pub(in crate::ui::transcript) fn group(&self, entries: &[Entry], depth: usize) -> AnyElement {
+        let Some(first) = entries.first() else {
             return div().into_any_element();
         };
-        let id = first.lead(entries);
-        let timeline = blocks::steps(self.ui);
-        if !is_long_run(&rows) {
-            let lines = rows.iter().map(|row| self.arriving_row(entries, row, id));
-            return timeline.children(lines).into_any_element();
-        }
-        let open = self.state.group_open(FoldKey::Group(id), live);
-        let folding = self.state.folding(FoldKey::Group(id), false).is_some();
-        let shown: Vec<&Entry> = rows
-            .iter()
-            .flat_map(|row| row.entries())
-            .map(|index| &entries[*index])
-            .collect();
+        let id = first.id;
+        let key = FoldKey::Group(id);
+        let open = self.state.group_open(key);
+        let summary = ActionSummary::for_run(self.model, entries);
         let head = Step {
-            icon: self.step_icon(IconName::Checklist, ToolState::Done),
-            title: trn(rows.len(), "{n} step", "{n} steps").into(),
-            detail: Some(self.quiet(group_summary(&shown))),
-            meta: failures(&shown).map(|failed| {
+            icon: if summary.running {
+                pulse(("agent-actions", id), self.ui)
+            } else {
+                self.step_icon(IconName::Checklist, ToolState::Done)
+            },
+            title: trn(summary.actions, "{n} action", "{n} actions").into(),
+            detail: (summary.files > 0)
+                .then(|| self.quiet(format!("· {}", trn(summary.files, "{n} file", "{n} files")))),
+            meta: (summary.errors > 0).then(|| {
                 div()
                     .text_color(self.ui.error)
-                    .child(failed)
+                    .child(trn(summary.errors, "{n} error", "{n} errors"))
                     .into_any_element()
             }),
             open: Some(open),
         };
         let head = blocks::step(("claude-group", id), head, self.ui)
-            .on_click(self.toggle_group(FoldKey::Group(id), open));
-        let body = (open || folding).then(|| {
+            .on_click(self.toggle_group(key, open));
+        let body = (open || self.state.folding(key, false).is_some()).then(|| {
+            let owner = |entry: &Entry| plugin_of(entry, self.plugin_tools);
+            let rows = step_rows(entries, &owner);
             div()
                 .w_full()
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .gap(px(1.))
-                .children(rows.iter().map(|row| self.arriving_row(entries, row, id)))
+                .gap(px(4.))
+                .children(
+                    rows.iter()
+                        .map(|row| self.arriving_row(entries, row, id, depth)),
+                )
                 .into_any_element()
         });
-        let standing = (!open && !folding).then(|| {
-            rows.iter()
-                .filter(|row| stands_out(row, entries))
-                .map(|row| self.step_row(entries, row))
-                .collect::<Vec<_>>()
-        });
-        timeline
+        blocks::steps(self.ui)
             .child(head)
-            .children(self.fold_body(FoldKey::Group(id), open, body))
-            .children(standing.into_iter().flatten())
+            .children(self.fold_body(key, open, body))
             .into_any_element()
     }
 
     /// A step that joined the run fades in — not the run's first, which came with it.
-    fn arriving_row(&self, entries: &[Entry], row: &StepRow, first: EntryId) -> AnyElement {
-        let line = self.step_row(entries, row);
+    fn arriving_row(
+        &self,
+        entries: &[Entry],
+        row: &StepRow,
+        first: EntryId,
+        depth: usize,
+    ) -> AnyElement {
+        let line = self.step_row(entries, row, depth);
         let lead = &entries[row.entries()[0]];
         match lead.id == first {
             true => line,
@@ -166,9 +164,14 @@ impl Renderer<'_> {
             .into_any_element()
     }
 
-    fn step_row(&self, entries: &[Entry], row: &StepRow) -> AnyElement {
+    fn step_row(&self, entries: &[Entry], row: &StepRow, depth: usize) -> AnyElement {
         if let StepRow::One(index) = row {
-            return self.step_line(&entries[*index]);
+            let entry = &entries[*index];
+            return if is_step(&entry.kind) {
+                self.step_line(entry)
+            } else {
+                self.entry(entry, depth)
+            };
         }
         let id = row.lead(entries);
         let steps: Vec<&Entry> = row.entries().iter().map(|index| &entries[*index]).collect();
@@ -199,7 +202,7 @@ impl Renderer<'_> {
             }
         };
         let key = FoldKey::Row(id);
-        let open = self.state.group_open(key, false);
+        let open = self.state.group_open(key);
         let folding = self.state.folding(key, false).is_some();
         let line = Step {
             icon,
@@ -393,24 +396,8 @@ impl Renderer<'_> {
         background: bool,
     ) -> AnyElement {
         let ui = self.ui;
-        // In the background the call ends at once and the command goes on as a task: the line
-        // shows the task's state.
-        let task = (background && tool.state == ToolState::Done)
-            .then(|| background_run(self.model, tool))
-            .flatten();
-        let state = match task {
-            Some(BackgroundRun::Running) => ToolState::Running,
-            Some(BackgroundRun::Failed) => ToolState::Failed,
-            Some(BackgroundRun::Stopped) => ToolState::Interrupted,
-            Some(BackgroundRun::Exited(_)) | None => tool.state,
-        };
-        let exit = match task {
-            Some(BackgroundRun::Exited(code)) => Some(code),
-            _ => exit_code(tool),
-        };
-        let failed = state == ToolState::Failed
-            || exit.is_some_and(|code| code != 0)
-            || tool.result.as_ref().is_some_and(|result| result.is_error);
+        let (state, exit) = action_status(self.model, tool);
+        let failed = state == ToolState::Failed;
         let chain = shell_command_chain(command);
         // Marked before the output, as the search counts them (`entry_texts`).
         let chip = self.code_chip(self.marked(id, first_line(command)));
@@ -422,7 +409,6 @@ impl Renderer<'_> {
             (_, Some(code)) if code != 0 => {
                 note(&trf("exit {0}", &[&code]), ui.error).into_any_element()
             }
-            (ToolState::Done, _) if failed => note(tr("failed"), ui.error).into_any_element(),
             (ToolState::Done, _) => note(&trf("exit {0}", &[&0]), ui.text_muted).into_any_element(),
             (ToolState::Streaming | ToolState::Running, _) => {
                 note(tr("in progress"), ui.accent_text).into_any_element()
@@ -437,9 +423,8 @@ impl Renderer<'_> {
                 meta.child(note(tr("in the background"), ui.text_muted))
             })
             .child(end);
-        let shown_state = if failed { ToolState::Failed } else { state };
         let line = Step {
-            icon: self.step_icon(IconName::Terminal, shown_state),
+            icon: self.step_icon(IconName::Terminal, state),
             title: step_title(tool, is_running(state)),
             detail: Some(chip),
             meta: Some(meta.into_any_element()),
@@ -584,7 +569,7 @@ impl Renderer<'_> {
             .into_any_element()
     }
 
-    /// Opens or closes a long run or a line of several steps (`open` now).
+    /// Opens or closes a run or a line of several steps (`open` now).
     fn toggle_group(
         &self,
         key: FoldKey,
@@ -594,7 +579,11 @@ impl Renderer<'_> {
         move |_, _, cx| {
             chat.update(cx, |chat, cx| {
                 let transcript = chat.shown_transcript_mut();
-                transcript.opened.insert(key, !open);
+                if open {
+                    transcript.opened.remove(&key);
+                } else {
+                    transcript.opened.insert(key);
+                }
                 transcript.fold(key, !open, Redraw::Frame);
                 transcript.invalidate();
                 cx.notify();
@@ -606,16 +595,4 @@ impl Renderer<'_> {
 
 pub(in crate::ui::transcript) fn is_running(state: ToolState) -> bool {
     matches!(state, ToolState::Streaming | ToolState::Running)
-}
-
-/// "2 errors": how many of the steps failed.
-fn failures(steps: &[&Entry]) -> Option<String> {
-    let failed = steps
-        .iter()
-        .filter(|entry| {
-            matches!(&entry.kind, EntryKind::Tool(tool) if tool.state == ToolState::Failed
-                || tool.result.as_ref().is_some_and(|result| result.is_error))
-        })
-        .count();
-    (failed > 0).then(|| trn(failed, "{n} error", "{n} errors"))
 }

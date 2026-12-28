@@ -7,7 +7,7 @@ use flux_agent::EntryId;
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum FoldKey {
     Entry(EntryId),
-    /// A long run of steps folded into one line.
+    /// A run of one or more actions folded into one line.
     Group(EntryId),
     /// Several steps on one line of the timeline.
     Row(EntryId),

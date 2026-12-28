@@ -5,7 +5,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 use serde_json::Value;
 
-use crate::model::transcript::{agent_answer, agent_progress, clip_chars, host, is_hidden};
+use crate::model::transcript::{Item, agent_answer, agent_progress, chat_items, clip_chars, host};
 use crate::ui::transcript::Renderer;
 use crate::ui::transcript::implementations::renderer::{TOOL_PREVIEW_MAX_H, TOOL_PREVIEW_MAX_W};
 use flux_base::icons::{IconName, icon};
@@ -95,11 +95,13 @@ impl Renderer<'_> {
         let ui = self.ui;
         let small = || div().text_size(px(theme::TEXT_XS)).text_color(ui.dim);
         let answer = agent_answer(tool).filter(|_| tool.children.is_empty());
-        let steps = tool
-            .children
-            .iter()
-            .filter(|child| !is_hidden(&child.kind))
-            .map(|child| self.entry(child, 1));
+        let children = &tool.children;
+        let steps = chat_items(children, false)
+            .into_iter()
+            .map(|item| match item {
+                Item::Entry(index) => self.entry(&children[index], 1),
+                Item::Group { start, end } => self.group(&children[start..end], 1),
+            });
         Some(
             div()
                 .flex()

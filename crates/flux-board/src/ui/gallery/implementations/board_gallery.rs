@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
-use flux_base::components::Segments;
+use flux_base::components::{RADIUS_MD, Segments};
 use flux_base::i18n::tr;
 use flux_base::icons::IconName;
 use flux_base::input::{InputEvent, TextInput};
@@ -16,7 +16,7 @@ use flux_base::theme::Theme;
 use gpui::prelude::*;
 use gpui::{
     App, Context, EventEmitter, FocusHandle, Focusable, ListAlignment, ListState, Render,
-    UniformListScrollHandle, Window, div, px,
+    RenderImage, UniformListScrollHandle, Window, div, px,
 };
 
 use crate::api::gallery::{BoardSnapshotLoader, GalleryEvent, GalleryViewMode, SavedBoardSummary};
@@ -37,6 +37,7 @@ use crate::ui::gallery::implementations::keys::{
 };
 use crate::ui::gallery::structs::board_gallery::BoardGallery;
 use crate::ui::gallery::structs::snapshot_cache::SnapshotCache;
+use crate::ui::standalone::StandaloneHandoff;
 
 const INITIAL_WALL_WIDTH: f32 = 960.;
 const ZOOM_STEP: f32 = 32.;
@@ -289,6 +290,72 @@ impl BoardGallery {
     /// Returns the lazy snapshot loader attached to this gallery so standalone view can share it.
     pub fn snapshot_loader(&self) -> Option<Arc<dyn BoardSnapshotLoader>> {
         self.loader.clone()
+    }
+
+    /// Captures the exact painted card or preview bounds and already-decoded snapshot for `id` so
+    /// [`StandaloneBoard`](crate::standalone::StandaloneBoard) starts on frame 1 without flicker.
+    pub fn standalone_handoff(&self, id: &str, dark_theme: bool) -> StandaloneHandoff {
+        let idx = self
+            .filtered
+            .iter()
+            .position(|m| self.boards[m.board_index].id == id);
+        let from_preview = self.viewer_id.as_deref() == Some(id);
+        let motion = self.motion.borrow();
+        let preview_bounds = from_preview.then_some(motion.preview).flatten();
+        let origin_bounds =
+            preview_bounds.or_else(|| idx.and_then(|i| motion.visible.get(&i).copied()));
+        let origin_radius = if preview_bounds.is_some() {
+            13.
+        } else {
+            self.card_corner_radius()
+        };
+        drop(motion);
+        let (snapshot, snapshot_high_res) = self.cached_snapshot(id, dark_theme);
+        StandaloneHandoff {
+            origin_bounds,
+            origin_radius,
+            snapshot,
+            snapshot_high_res,
+        }
+    }
+
+    /// Returns the best already-decoded snapshot image cached in the gallery for `id`.
+    pub fn cached_snapshot(&self, id: &str, dark_theme: bool) -> (Option<Arc<RenderImage>>, bool) {
+        let Some(key) = self
+            .boards
+            .iter()
+            .find(|b| b.id == id)
+            .and_then(|b| b.snapshot_key.as_deref())
+        else {
+            return (None, false);
+        };
+        self.snapshots.peek_decoded(key, dark_theme)
+    }
+
+    /// Returns a live paint-time lookup for `id`'s card rectangle and corner radius in the gallery
+    /// so a closing full-screen view can glide smoothly back onto the card (even after scrolling).
+    pub fn card_target_lookup(&self, id: &str) -> Option<crate::ui::standalone::TargetRectLookup> {
+        let idx = self
+            .filtered
+            .iter()
+            .position(|m| self.boards[m.board_index].id == id)?;
+        let motion = self.motion.clone();
+        let radius = self.card_corner_radius();
+        Some(Rc::new(move || {
+            motion
+                .borrow()
+                .visible
+                .get(&idx)
+                .copied()
+                .map(|b| (b, radius))
+        }))
+    }
+
+    fn card_corner_radius(&self) -> f32 {
+        match self.mode {
+            GalleryViewMode::Wall => RADIUS_MD + 1.,
+            GalleryViewMode::List => 6.,
+        }
     }
 
     /// Returns focus to the gallery after closing standalone mode, preserving all active filters,

@@ -7,9 +7,9 @@ use crate::chat::AgentChat;
 use crate::model::progress::{
     ProgressActionKind, ProgressQuestion, ProgressSnapshot, ProgressStep, StepState,
 };
-use crate::ui::cards::ringed;
+use crate::ui::cards::{recommended_badge, ringed};
 use crate::ui::progress::{click_step, ignores_activating_click, run_action, write_custom_reply};
-use flux_base::i18n::{tr, trf};
+use flux_base::i18n::tr;
 use flux_base::icons::{IconName, icon};
 use flux_base::motion::{self, Disclosure, glide_height, unfold_style};
 use flux_base::theme::{self, UiColors};
@@ -77,13 +77,9 @@ fn render_question_block(
     ui: UiColors,
     cx: &mut Context<AgentChat>,
 ) -> AnyElement {
-    let primary_index = question
-        .options
-        .iter()
-        .position(|opt| opt.recommended)
-        .unwrap_or(0);
+    let primary_index = question.options.iter().position(|opt| opt.recommended);
     let buttons = question.options.iter().enumerate().map(|(index, opt)| {
-        let primary = loud_primary && index == primary_index;
+        let primary = loud_primary && primary_index == Some(index);
         let kind = if question.from_session {
             ProgressActionKind::PendingOption {
                 pending_id: question.id.clone(),
@@ -97,12 +93,20 @@ fn render_question_block(
         };
         let id = SharedString::from(format!("claude-progress-ask-opt-{}-{index}", question.id));
         let key = if question.from_session {
-            crate::ui::cards::answer_key(index, index == primary_index, false, cx)
+            crate::ui::cards::answer_key(index, primary_index == Some(index), false, cx)
         } else {
             None
         };
-        let button = drawer_button(id, opt.label.clone(), primary, key, ui);
-        ringed(button, highlight == Some(index) && !primary, ui).on_click(cx.listener(
+        let button = drawer_option_row(
+            id,
+            opt.label.clone(),
+            opt.description.as_deref(),
+            opt.recommended,
+            primary,
+            key,
+            ui,
+        );
+        ringed(button, highlight == Some(index), ui).on_click(cx.listener(
             move |chat, event: &ClickEvent, window, cx| {
                 if !ignores_activating_click(event) {
                     run_action(chat, kind.clone(), step_count, window, cx);
@@ -114,14 +118,13 @@ fn render_question_block(
         let pending_id = question.id.clone();
         let id = SharedString::from(format!("claude-progress-ask-own-{}", question.id));
         let key = crate::ui::cards::answer_key(question.options.len(), false, false, cx);
-        let button = drawer_button(id, tr("Your answer…").to_string(), false, key, ui);
+        let button = drawer_own_button(id, key, ui);
         ringed(button, highlight == Some(question.options.len()), ui).on_click(cx.listener(
             move |chat, _: &ClickEvent, window, cx| {
                 write_custom_reply(chat, &pending_id, window, cx);
             },
         ))
     });
-    let hints = option_hints(question);
     div()
         .w_full()
         .min_w_0()
@@ -136,6 +139,7 @@ fn render_question_block(
                 .w_full()
                 .min_w_0()
                 .text_size(px(12.5))
+                .font_weight(FontWeight::SEMIBOLD)
                 .line_height(px(18.))
                 .text_color(ui.foreground)
                 .child(question.text.clone()),
@@ -145,80 +149,119 @@ fn render_question_block(
                 .w_full()
                 .min_w_0()
                 .flex()
-                .flex_wrap()
-                .gap(px(6.))
-                .children(buttons)
-                .children(own),
+                .flex_col()
+                .gap(px(5.))
+                .children(buttons),
         )
-        .when(!hints.is_empty(), |col| {
+        .children(own.map(|own| div().w_full().min_w_0().flex().items_center().child(own)))
+        .into_any_element()
+}
+
+fn drawer_option_row(
+    id: SharedString,
+    label: String,
+    description: Option<&str>,
+    recommended: bool,
+    primary: bool,
+    key: Option<SharedString>,
+    ui: UiColors,
+) -> gpui::Stateful<gpui::Div> {
+    let dark = ui.editor.l < 0.5;
+    let (bg, border, hovered) = if primary || recommended {
+        let bg = ui
+            .editor
+            .blend(UiColors::tint(ui.accent, if dark { 0.16 } else { 0.10 }));
+        let border = UiColors::tint(ui.accent, if dark { 0.50 } else { 0.46 });
+        let hovered = ui
+            .editor
+            .blend(UiColors::tint(ui.accent, if dark { 0.24 } else { 0.16 }));
+        (bg, border, hovered)
+    } else {
+        (ui.elevated, ui.divider, ui.elevated.blend(ui.hover))
+    };
+    let desc = description.map(str::trim).filter(|d| !d.is_empty());
+    div()
+        .id(id)
+        .w_full()
+        .min_w_0()
+        .px(px(10.))
+        .py(px(7.))
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(border)
+        .bg(bg)
+        .cursor_pointer()
+        .hover(move |s| s.bg(hovered))
+        .active(motion::press)
+        .when_some(key, |el, key| {
+            el.tooltip(flux_base::components::tooltip(label.clone(), Some(key)))
+        })
+        .when(recommended, |col| {
             col.child(
                 div()
                     .w_full()
                     .min_w_0()
                     .flex()
-                    .flex_col()
-                    .gap(px(2.))
-                    .text_size(px(theme::TEXT_XS))
-                    .text_color(ui.text_muted)
-                    .children(hints),
+                    .items_center()
+                    .child(recommended_badge(false, ui)),
             )
         })
-        .into_any_element()
-}
-
-/// What the options mean, a line each.
-fn option_hints(question: &ProgressQuestion) -> Vec<gpui::Div> {
-    question
-        .options
-        .iter()
-        .filter_map(|opt| {
-            let desc = opt.description.as_deref()?;
-            let line = if opt.recommended {
-                trf("Recommended: “{0}” — {1}", &[&opt.label, &desc])
-            } else {
-                trf("“{0}” — {1}", &[&opt.label, &desc])
-            };
-            Some(div().w_full().min_w_0().child(line))
+        .child(
+            div()
+                .w_full()
+                .min_w_0()
+                .text_size(px(12.5))
+                .font_weight(if recommended {
+                    FontWeight::SEMIBOLD
+                } else {
+                    FontWeight::MEDIUM
+                })
+                .text_color(ui.foreground)
+                .child(label),
+        )
+        .when_some(desc, |col, desc| {
+            col.child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .text_size(px(theme::TEXT_XS))
+                    .text_color(ui.text_muted)
+                    .child(desc.to_string()),
+            )
         })
-        .collect()
 }
 
-fn drawer_button(
+fn drawer_own_button(
     id: SharedString,
-    label: String,
-    primary: bool,
     key: Option<SharedString>,
     ui: UiColors,
 ) -> gpui::Stateful<gpui::Div> {
-    let base = div()
+    div()
         .id(id)
-        .max_w_full()
-        .h(px(25.))
+        .h(px(26.))
         .px(px(10.))
         .flex()
         .items_center()
+        .gap(px(5.))
         .rounded(px(7.))
-        .text_size(px(12.5))
+        .border_1()
+        .border_color(ui.divider)
+        .bg(ui.elevated)
+        .text_size(px(12.))
         .font_weight(FontWeight::MEDIUM)
+        .text_color(ui.text_soft)
         .cursor_pointer()
+        .hover(move |s| s.bg(ui.hover).text_color(ui.foreground))
         .active(motion::press)
-        // One line, as a card's answers (`blocks::answer_with`): the tooltip has the whole text.
-        .whitespace_nowrap()
-        .text_ellipsis()
-        .overflow_hidden()
-        .tooltip(flux_base::components::tooltip(label.clone(), key))
-        .child(label);
-    if primary {
-        base.bg(ui.accent)
-            .text_color(ui.accent_label())
-            .hover(move |s| s.opacity(0.92))
-    } else {
-        base.bg(ui.elevated)
-            .border_1()
-            .border_color(ui.divider)
-            .text_color(ui.foreground)
-            .hover(move |s| s.bg(ui.hover))
-    }
+        .tooltip(flux_base::components::tooltip(
+            tr("Write the answer in the message field"),
+            key,
+        ))
+        .child(icon(IconName::Pencil, ui.text_muted).size(px(12.)))
+        .child(tr("Your answer…"))
 }
 
 fn render_step_row(

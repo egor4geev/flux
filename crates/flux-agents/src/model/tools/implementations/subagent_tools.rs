@@ -24,6 +24,7 @@ pub(crate) fn specs_for(origin: &SessionOrigin) -> Vec<ToolSpec> {
     if matches!(origin, SessionOrigin::User) {
         specs.extend(NAMES.map(spec));
         specs.extend(super::board_specs::specs());
+        specs.push(super::remote_photo::spec());
     }
     specs
 }
@@ -260,8 +261,14 @@ mod tests {
         assert!(flow.is_empty());
         assert_eq!(
             user.len(),
-            child.len() + NAMES.len() + super::super::board_specs::NAMES.len()
+            child.len() + NAMES.len() + super::super::board_specs::NAMES.len() + 1
         );
+        let photo = user
+            .iter()
+            .find(|t| t.name == crate::model::tools::REMOTE_PHOTO)
+            .unwrap();
+        assert!(photo.self_confirm && !photo.read_only);
+        assert!(!child.iter().any(|t| t.name == photo.name));
         assert!(child.iter().any(|s| s.name == "get_diagnostics"));
         for name in NAMES {
             assert!(!child.iter().any(|s| s.name == name));

@@ -1,4 +1,7 @@
-use crate::base::notifications::Notification;
+use crate::base::{
+    notifications::Notification,
+    theme::{Appearance, Theme},
+};
 use crate::i18n::tr;
 use crate::workspace::{
     Workspace,
@@ -17,7 +20,14 @@ impl LibraryView {
         self.gallery.is_some() || self.standalone.is_some()
     }
     pub(in crate::workspace) fn standalone(&self) -> Option<AnyElement> {
-        self.standalone.clone().map(IntoElement::into_any_element)
+        self.standalone
+            .clone()
+            .map(IntoElement::into_any_element)
+            .or_else(|| {
+                self.closing_standalone
+                    .clone()
+                    .map(|view| flux_base::motion::inert(view).into_any_element())
+            })
     }
     pub(in crate::workspace) fn gallery(&self) -> Option<AnyElement> {
         self.gallery.as_ref().map(|view| {
@@ -157,13 +167,22 @@ impl Workspace {
                 (all, i)
             }
         };
+        let dark = Theme::get(cx).appearance == Appearance::Dark;
+        let handoff = self
+            .library
+            .gallery
+            .as_ref()
+            .map(|v| v.read(cx).standalone_handoff(id, dark))
+            .unwrap_or_default();
         if !self.library.open() {
             self.uncover(win, cx);
         }
         self.close_board(cx);
         self.leave_standalone();
         let loader = Library::loader(cx);
-        let view = cx.new(|cx| StandaloneBoard::new(neighbors, index, loader, win, cx));
+        let view = cx.new(|cx| {
+            StandaloneBoard::new(neighbors, index, loader, win, cx).with_opening(handoff, dark)
+        });
         self.library.solo_sub = Some(cx.subscribe_in(&view, win, Self::solo_event));
         self.library.standalone = Some(view);
         self.sync_covered(cx);
@@ -174,9 +193,12 @@ impl Workspace {
     fn leave_standalone(&mut self) {
         self.library.epoch += 1;
         self.library.page = None;
+        self.library.pending_board = None;
         self.library.bounds = None;
         self.library.solo_sub = None;
         self.library.standalone = None;
+        self.library.closing_sub = None;
+        self.library.closing_standalone = None;
     }
 
     fn solo_event(
@@ -192,17 +214,48 @@ impl Workspace {
         match event {
             StandaloneEvent::Back { last_id } => {
                 if let Some(gallery) = self.library.gallery.clone() {
-                    self.leave_standalone();
+                    self.library.epoch += 1;
+                    self.library.page = None;
+                    self.library.pending_board = None;
+                    self.library.bounds = None;
+                    self.library.solo_sub = None;
+                    let leaving = self.library.standalone.take();
                     gallery.update(cx, |g, cx| g.focus_board(last_id, win, cx));
+                    let target = gallery.read(cx).card_target_lookup(last_id);
+                    if let Some(leaving) = leaving
+                        && leaving.update(cx, |v, cx| v.begin_closing(target, cx))
+                    {
+                        self.library.closing_sub = Some(cx.subscribe(
+                            &leaving,
+                            |ws, view, ev: &StandaloneEvent, cx| {
+                                if matches!(ev, StandaloneEvent::CloseFinished)
+                                    && ws.library.closing_standalone.as_ref() == Some(&view)
+                                {
+                                    ws.library.closing_sub = None;
+                                    ws.library.closing_standalone = None;
+                                    cx.notify();
+                                }
+                            },
+                        ));
+                        self.library.closing_standalone = Some(leaving);
+                    }
                     cx.notify();
                 } else {
                     self.close_library(win, cx);
                 }
             }
             StandaloneEvent::MarkOpened { id } => Library::mark(id.clone(), cx),
-            StandaloneEvent::Navigated { id, .. } => self.mount_standalone(id, win, cx),
+            StandaloneEvent::Navigated { id, .. } => {
+                if let Some(gallery) = self.library.gallery.as_ref() {
+                    let dark = Theme::get(cx).appearance == Appearance::Dark;
+                    let (snapshot, high_res) = gallery.read(cx).cached_snapshot(id, dark);
+                    view.update(cx, |v, cx| v.prime_snapshot(snapshot, high_res, dark, cx));
+                }
+                self.mount_standalone(id, win, cx);
+            }
             StandaloneEvent::PageBoundsChanged(bounds) => {
                 self.library.bounds = Some(*bounds);
+                self.try_open_pending_standalone(win, cx);
                 self.sync_standalone(win, cx);
             }
             StandaloneEvent::RefreshData { id, target, .. } => {
@@ -211,6 +264,7 @@ impl Workspace {
             StandaloneEvent::AskAgent { id, target, prompt } => {
                 self.board_chat(id, *target, prompt.clone(), win, cx)
             }
+            StandaloneEvent::CloseFinished => {}
         }
     }
 }

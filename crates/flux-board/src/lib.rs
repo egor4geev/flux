@@ -151,6 +151,6 @@ pub mod standalone {
     pub use super::model::structs::standalone_session::StandaloneSession;
     pub use super::ui::standalone::{
         Back, FirstBoard, LastBoard, MenuConfirm, MenuDown, MenuUp, NextBoard, PrevBoard,
-        RequestRefresh, StandaloneBoard, ToggleBar, init,
+        RequestRefresh, StandaloneBoard, StandaloneHandoff, ToggleBar, init,
     };
 }

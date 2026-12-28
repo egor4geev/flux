@@ -62,6 +62,7 @@ mod services {
     pub mod hub;
     #[cfg(feature = "scenario")]
     pub mod hub_fake;
+    pub(crate) mod remote_photo;
     pub mod session;
     pub mod store;
     pub mod system_notify;

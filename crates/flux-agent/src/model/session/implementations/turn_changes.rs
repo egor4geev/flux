@@ -5,7 +5,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use crate::model::session::{
-    Entry, EntryKind, FileRestore, ToolCall, ToolEntry, ToolState, TurnFile,
+    Entry, EntryKind, FileDiff, FileRestore, ToolCall, ToolEntry, ToolState, TurnFile,
 };
 
 pub(in crate::model::session) fn collect_turn_changes(
@@ -96,6 +96,11 @@ pub(in crate::model::session) fn collect_restores(entries: &[Entry], files: &mut
         collect_restores(&tool.children, files);
         for restore in restores_of(tool) {
             match files.iter_mut().find(|file| file.path == restore.path) {
+                // A gap between snapshots means someone else wrote the file in between.
+                // Keep only the latest uninterrupted sequence, never undo across that gap.
+                Some(file) if file.after.is_some() && file.after != restore.before => {
+                    *file = restore
+                }
                 Some(file) => file.after = restore.after,
                 None => files.push(restore),
             }
@@ -124,14 +129,21 @@ fn restores_of(tool: &ToolEntry) -> Vec<FileRestore> {
         return result
             .diffs
             .iter()
-            .map(|diff| FileRestore {
-                path: diff.path.clone(),
-                before: diff.old_text.clone(),
-                after: Some(diff.new_text.clone()),
-            })
+            .map(|diff| diff_restore(tool, diff))
             .collect();
     }
     restore_of(tool).into_iter().collect()
+}
+
+fn diff_restore(tool: &ToolEntry, diff: &FileDiff) -> FileRestore {
+    // Deleting a file differs from leaving an empty file. In particular a subsequent
+    // empty file at a deleted path must not be overwritten when restoring it.
+    let deleted = tool.input["delete"] == true && diff.new_text.is_empty();
+    FileRestore {
+        path: diff.path.clone(),
+        before: diff.old_text.clone(),
+        after: (!deleted).then(|| diff.new_text.clone()),
+    }
 }
 
 pub(in crate::model::session) fn restore_of(tool: &ToolEntry) -> Option<FileRestore> {
@@ -140,11 +152,7 @@ pub(in crate::model::session) fn restore_of(tool: &ToolEntry) -> Option<FileRest
     }
     let result = tool.result.as_ref()?;
     if let Some(diff) = result.diffs.first() {
-        return Some(FileRestore {
-            path: diff.path.clone(),
-            before: diff.old_text.clone(),
-            after: Some(diff.new_text.clone()),
-        });
+        return Some(diff_restore(tool, diff));
     }
     let path = tool
         .call
