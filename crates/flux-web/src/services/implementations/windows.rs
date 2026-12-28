@@ -1,5 +1,5 @@
 use super::{
-    isolation::{HOST, load},
+    isolation::{host, load, resource_path},
     native_page::receive,
 };
 use crate::{
@@ -36,6 +36,9 @@ pub(super) fn mount(
         .map_err(|_| "No private WebView2 directory")?;
     let user_data = HSTRING::from(directory.path().as_os_str());
     let inner = Rc::new(WindowsPage {
+        preview: doc.preview().is_some(),
+        resources: Default::default(),
+        next_resource: Default::default(),
         hwnd,
         directory: Some(directory),
         tx,
@@ -129,12 +132,12 @@ fn configure(
         let forms: ICoreWebView2Settings4 = settings.cast()?;
         forms.SetIsGeneralAutofillEnabled(false)?;
         forms.SetIsPasswordAutosaveEnabled(false)?;
-        protect(&web, env)?;
+        protect(&web, env, page)?;
         bind(&web, page)?;
         route_keys(&c, hwnd)?;
         c.SetBounds(page.bounds.get())?;
         c.SetIsVisible(page.live.get())?;
-        web.NavigateToString(&HSTRING::from(HOST))?;
+        web.NavigateToString(&HSTRING::from(host(page.preview)))?;
         *page.controller.borrow_mut() = Some(c);
         Ok(())
     }
@@ -184,7 +187,11 @@ fn route_keys(controller: &ICoreWebView2Controller, hwnd: isize) -> WinResult<()
     }
 }
 
-fn protect(web: &ICoreWebView2, env: &ICoreWebView2Environment) -> WinResult<()> {
+fn protect(
+    web: &ICoreWebView2,
+    env: &ICoreWebView2Environment,
+    page: &Rc<WindowsPage>,
+) -> WinResult<()> {
     let mut token = 0;
     let first = std::cell::Cell::new(true);
     unsafe {
@@ -250,6 +257,8 @@ fn protect(web: &ICoreWebView2, env: &ICoreWebView2Environment) -> WinResult<()>
             &HSTRING::from("*"),
             COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
         )?;
+        let weak = Rc::downgrade(page);
+        let environment = env.clone();
         web.add_WebResourceRequested(
             &WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
                 let args = args.ok_or(E_POINTER)?;
@@ -260,7 +269,14 @@ fn protect(web: &ICoreWebView2, env: &ICoreWebView2Environment) -> WinResult<()>
                     && !uri.starts_with("data:")
                     && !uri.starts_with("blob:null/")
                 {
+                    // Fail closed even if an asynchronous handler exits early.
                     args.SetResponse(&deny)?;
+                    if let Some(page) = weak.upgrade()
+                        && page.preview
+                        && let Some(path) = resource_path(&uri)
+                    {
+                        request_local(&page, &environment, &args, path)?;
+                    }
                 }
                 Ok(())
             })),
@@ -402,7 +418,78 @@ fn restore_focus(hwnd: isize) {
         }
     }
 }
+fn request_local(
+    page: &WindowsPage,
+    env: &ICoreWebView2Environment,
+    args: &ICoreWebView2WebResourceRequestedEventArgs,
+    path: &str,
+) -> WinResult<()> {
+    use crate::services::structs::windows_resource::WindowsResource;
+    if page.resources.borrow().len() >= 16 || page.next_resource.get() >= 1024 {
+        return Ok(());
+    }
+    let id = page.next_resource.get() + 1;
+    unsafe {
+        let mut method = PWSTR::null();
+        args.Request()?.Method(&mut method)?;
+        if take_pwstr(method) != "GET" {
+            return Ok(());
+        }
+        let deferral = args.GetDeferral()?;
+        page.next_resource.set(id);
+        if page
+            .tx
+            .try_send(PageNotice::Resource {
+                id,
+                path: path.to_owned(),
+            })
+            .is_err()
+        {
+            return deferral.Complete();
+        }
+        page.resources.borrow_mut().insert(
+            id,
+            WindowsResource {
+                env: env.clone(),
+                args: args.clone(),
+                deferral,
+            },
+        );
+    }
+    Ok(())
+}
+
+pub(super) fn respond(page: &NativePage, id: u32, response: Option<&crate::PreviewResponse>) {
+    let Some(pending) = page.inner.resources.borrow_mut().remove(&id) else {
+        return;
+    };
+    unsafe {
+        if let Some(r) = response {
+            let headers = format!(
+                "Content-Type: {}\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff",
+                r.media_type
+            );
+            if let Some(stream) = SHCreateMemStream(Some(&r.bytes))
+                && let Ok(result) = pending.env.CreateWebResourceResponse(
+                    &stream,
+                    r.status.into(),
+                    &HSTRING::from("Local"),
+                    &HSTRING::from(headers),
+                )
+            {
+                let _ = pending.args.SetResponse(&result);
+            }
+        }
+        let _ = pending.deferral.Complete();
+    }
+}
+
 pub(super) fn close(page: &mut NativePage) {
+    for pending in page.inner.resources.take().into_values() {
+        unsafe {
+            let _ = pending.deferral.Complete();
+        }
+    }
     if let Some(ctrl) = page.inner.controller.take() {
         unsafe {
             let _ = ctrl.Close();

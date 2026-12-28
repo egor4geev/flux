@@ -48,6 +48,10 @@ impl NativePage {
     pub fn send(&self, command: Command<'_>) -> Result<(), &'static str> {
         platform::send(self, &command.encode()?)
     }
+    /// Complete a resource requested by this page. IDs are local to the native view.
+    pub fn respond(&self, id: u32, response: Option<&crate::PreviewResponse>) {
+        platform::respond(self, id, response)
+    }
     pub fn snapshot(&self) {
         platform::snapshot(self)
     }

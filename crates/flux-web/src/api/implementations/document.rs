@@ -10,9 +10,15 @@ impl Document {
         }
         Command::Data { data: &data }.encode()?;
         Ok(Self {
+            preview: None,
             html: html.into(),
             data: data.into(),
         })
+    }
+
+    /// Only a live, human-opened document carries this grant. HTML cannot recreate it.
+    pub fn preview(&self) -> Option<&crate::PreviewTarget> {
+        self.preview.as_ref()
     }
 
     pub fn html(&self) -> &str {

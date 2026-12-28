@@ -499,7 +499,32 @@ impl Workspace {
         let id = live.id.clone();
         let revision = live.revision;
         match event {
-            PageNotice::Fetch { id, url } => self.request_network(id, url, cx),
+            PageNotice::Resource { id, path } => {
+                let Some(target) = live.document.preview().cloned() else {
+                    live.page.respond(id, None);
+                    return;
+                };
+                let epoch = self.board_epoch;
+                let read = cx
+                    .background_executor()
+                    .spawn(async move { target.read_resource(&path) });
+                cx.spawn(async move |weak, cx| {
+                    let result = read.await;
+                    let _ = weak.update(cx, |workspace, _| {
+                        if workspace.board_epoch == epoch
+                            && let Some(live) = workspace.live_board.as_ref()
+                        {
+                            live.page.respond(id, result.as_ref());
+                        }
+                    });
+                })
+                .detach();
+            }
+            PageNotice::Fetch { id, url } => {
+                if live.document.preview().is_none() {
+                    self.request_network(id, url, cx);
+                }
+            }
             PageNotice::Ready => {
                 live.ready = true;
                 self.deliver_pending_point();
