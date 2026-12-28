@@ -74,15 +74,16 @@ pub use api::{
     BoardHostEvent, BoardPoint, BoardQuestion, BoardSource, LogicalRect, StoredBoard,
     SurfaceGeometry, SurfaceKey, SurfaceMode,
 };
-pub use flux_web::{Command, Document, Event};
+pub use flux_web::{Command, Document, Event, PreviewTarget};
 pub use model::enums::{
     freshness::Freshness, placement::Placement, placement_preference::PlacementPreference,
 };
 pub use model::implementations::annotations::{
     MAX_ANNOTATION_BYTES, MAX_STAGED_ANNOTATIONS, content_rect, format_board_annotations_message,
     format_spot_coords, normalized_to_stage_local, point_to_normalized, popover_position,
-    sanitize_annotation_text,
+    preview_evidence, sanitize_annotation_text,
 };
+pub use model::implementations::deck::PREVIEW_ID;
 pub use model::implementations::geometry::{
     NARROW_THUMBNAIL_THRESHOLD, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH, WIDE_CHAT_THRESHOLD,
 };

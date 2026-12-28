@@ -35,6 +35,7 @@ impl Default for BoardViewState {
             composer_occluded: false,
             native_cutout: false,
             saved: Default::default(),
+            preview_form: None,
             save_form: None,
             menu_open: false,
             menu_anchor: None,
@@ -100,6 +101,7 @@ impl BoardViewState {
         self.composer_occluded
             || self.transition.is_some()
             || self.menu_open
+            || self.preview_form.is_some()
             || self.save_form.is_some()
             || self.is_annotating()
             || self.dragging_split.is_some()
@@ -153,7 +155,13 @@ impl BoardViewState {
         let text = sanitize_annotation_text(raw_text)?;
         let id = self.next_annotation_id;
         self.next_annotation_id += 1;
+        let draft = self
+            .annotation_draft
+            .as_ref()
+            .filter(|d| d.board_id == board_id && d.x == x && d.y == y);
         let note = BoardAnnotation {
+            element: draft.and_then(|d| d.element.clone()),
+            screenshot: draft.and_then(|d| d.screenshot.clone()),
             id,
             board_id,
             board_title,
@@ -736,6 +744,8 @@ mod tests {
 
         // Exiting annotation mode clears draft and restores live surface.
         state.set_annotation_draft(Some(AnnotationDraft {
+            element: None,
+            screenshot: None,
             board_id: "tasks".into(),
             board_title: "Tasks".into(),
             x: 0.2,

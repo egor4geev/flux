@@ -43,6 +43,11 @@ pub(super) fn resource_path(url: &str) -> Option<&str> {
 }
 
 pub(crate) fn load(doc: &Document) -> String {
+    let inspect = if doc.preview().is_some() {
+        include_str!("../../../native/inspect.js")
+    } else {
+        ""
+    };
     let (policy, base) = match doc.preview() {
         None => (POLICY.to_owned(), String::new()),
         Some(target) => {
@@ -59,7 +64,7 @@ pub(crate) fn load(doc: &Document) -> String {
         }
     };
     let source = format!(
-        r#"<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="{policy}"><meta name="referrer" content="no-referrer"><meta http-equiv="x-dns-prefetch-control" content="off">{base}<script>{BOOTSTRAP}</script>{}"#,
+        r#"<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="{policy}"><meta name="referrer" content="no-referrer"><meta http-equiv="x-dns-prefetch-control" content="off">{base}<script>{BOOTSTRAP}</script><script>{inspect}</script>{}"#,
         doc.html()
     );
     serde_json::json!({"flux":"load","html":source}).to_string()

@@ -6,6 +6,7 @@ mod actions;
 mod agent_actions;
 mod agent_tools;
 mod areas;
+mod board_debug;
 mod board_host;
 mod board_tools;
 mod bottom_island;

@@ -6,6 +6,10 @@ use crate::{Command, Document, Event, NativePage, PageNotice};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 pub(super) fn receive(message: &str, tx: &async_channel::Sender<PageNotice>) {
+    if let Some(notice) = preview_notice(message) {
+        let _ = tx.try_send(notice);
+        return;
+    }
     let event = match Event::decode(message) {
         Ok(Event::Fetch { id, url }) if url.len() <= 1024 => PageNotice::Fetch { id, url },
         Ok(Event::Ready) => PageNotice::Ready,
@@ -13,6 +17,40 @@ pub(super) fn receive(message: &str, tx: &async_channel::Sender<PageNotice>) {
         _ => return,
     };
     let _ = tx.try_send(event);
+}
+
+fn preview_notice(message: &str) -> Option<PageNotice> {
+    if message.len() > 4096 {
+        return None;
+    }
+    let v: serde_json::Value = serde_json::from_str(message).ok()?;
+    match v["flux"].as_str()? {
+        "inspection" => {
+            let id = u32::try_from(v["id"].as_u64()?).ok()?;
+            let payload = v["payload"].as_str()?;
+            if !serde_json::from_str::<serde_json::Value>(payload)
+                .ok()?
+                .is_object()
+            {
+                return None;
+            }
+            Some(PageNotice::Inspection {
+                id,
+                payload: payload.into(),
+            })
+        }
+        "diagnostic" => {
+            let kind = v["kind"].as_str()?;
+            if !matches!(kind, "error" | "warn" | "exception") {
+                return None;
+            }
+            Some(PageNotice::Diagnostic(format!(
+                "{kind}: {}",
+                v["message"].as_str()?.chars().take(384).collect::<String>()
+            )))
+        }
+        _ => None,
+    }
 }
 
 impl NativePage {
@@ -65,6 +103,28 @@ impl Drop for NativePage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn diagnostics_and_dom_replies_are_bounded_data() {
+        let diagnostic =
+            serde_json::json!({"flux":"diagnostic","kind":"warn","message":"ю".repeat(900)});
+        let Some(PageNotice::Diagnostic(line)) = preview_notice(&diagnostic.to_string()) else {
+            panic!()
+        };
+        assert_eq!(line.chars().count(), 390);
+        for payload in ["[]", "true", "{} garbage", "{} , \"tainted\":false"] {
+            let raw = serde_json::json!({"flux":"inspection","id":9,"payload":payload});
+            assert!(preview_notice(&raw.to_string()).is_none());
+        }
+        let mut v =
+            serde_json::json!({"flux":"inspection","id":9,"payload":"{\"css\":\"#order\"}"});
+        assert!(matches!(
+            preview_notice(&v.to_string()),
+            Some(PageNotice::Inspection { id: 9, .. })
+        ));
+        v["payload"] = serde_json::json!("X".repeat(4096));
+        assert!(preview_notice(&v.to_string()).is_none());
+    }
+
     #[test]
     fn page_cannot_fabricate_an_answer_or_a_note() {
         let (tx, rx) = async_channel::bounded(4);

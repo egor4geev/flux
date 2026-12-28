@@ -54,6 +54,15 @@ pub(super) fn call(
     if tool == "show_progress" {
         return progress(&chat.ok_or("No open chat for progress.")?, input, cx);
     }
+    if (matches!(tool, "board_errors" | "board_dom" | "reload_board")
+        || input["id"].as_str() == Some(flux_board::PREVIEW_ID))
+        && !session.read(cx).allows_preview_data()
+    {
+        return Err("Local previews require ask-before-edits or plan mode.".into());
+    }
+    if matches!(tool, "board_errors" | "board_dom" | "reload_board") {
+        return workspace.preview_tool(caller, tool, input, cx);
+    }
     let id = text(input, "id", 128)?;
     if tool == "ask_on_board" && chat.is_none() {
         return Err("Open the chat before asking a question.".into());
@@ -61,6 +70,9 @@ pub(super) fn call(
     let wide = chat
         .as_ref()
         .is_some_and(|chat| chat.read(cx).board_is_wide());
+    if id == flux_board::PREVIEW_ID && tool != "board_snapshot" {
+        return Err("Only the user can control the local preview.".into());
+    }
     if tool == "show_board" {
         return show(&session, workspace.root(), id, input, wide, cx);
     }
@@ -83,11 +95,14 @@ pub(super) fn call(
             ToolOutput::text("Pointer queued.")
         }
         "board_snapshot" => {
-            let info = json!({"id":id,"revision":board.revision(),"ready":board.is_ready(),"page_error":board.last_error(),"snapshot":board.snapshot().is_some()});
-            let images = board.snapshot().map(|png| ImageAttachment {
-                media_type: "image/png".into(),
-                data: png.to_vec().into(),
-            });
+            let images = board
+                .snapshot()
+                .filter(|png| png.len() <= 4 * 1024 * 1024)
+                .map(|png| ImageAttachment {
+                    media_type: "image/png".into(),
+                    data: png.to_vec().into(),
+                });
+            let info = json!({"tainted":true,"id":id,"revision":board.revision(),"ready":board.is_ready(),"page_error":board.last_error(),"snapshot":images.is_some()});
             ToolOutput::text(info.to_string()).with_images(images.into_iter().collect())
         }
         "ask_on_board" => return ask(workspace, &session, id, input, cx),

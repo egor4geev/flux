@@ -168,9 +168,66 @@ pub fn format_board_annotations_message(
     Some(out)
 }
 
+/// Data is separate from the human note and only attached at send time.
+pub fn preview_evidence(annotations: &[BoardAnnotation]) -> Option<String> {
+    if !annotations.iter().any(|a| a.board_id == crate::PREVIEW_ID) {
+        return None;
+    }
+    let mut out = String::new();
+    let mut remaining = 12 * 1024;
+    for (index, note) in annotations.iter().enumerate() {
+        let Some(element) = &note.element else {
+            continue;
+        };
+        if element.len() > remaining {
+            break;
+        }
+        remaining -= element.len();
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(element) {
+            let data = serde_json::json!({"tainted":true,"note":index+1,"element":value});
+            out.push('\n');
+            out.push_str(&data.to_string());
+        }
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_metadata_is_separate_from_notes_and_bounded() {
+        let mut note = BoardAnnotation {
+            id: 1,
+            board_id: "normal".into(),
+            board_title: "Board".into(),
+            element: None,
+            screenshot: None,
+            x: 0.1,
+            y: 0.25,
+            text: "Change this".into(),
+        };
+        assert!(preview_evidence(&[note.clone()]).is_none());
+        note.board_id = crate::PREVIEW_ID.into();
+        note.element = Some(
+            serde_json::json!({"css":"#order","outerHTML":"<button>pay</button>"}).to_string(),
+        );
+        let visible = format_board_annotations_message(
+            &[note.clone()],
+            "",
+            |s| s.to_string(),
+            |_, _| String::new(),
+        )
+        .unwrap();
+        assert!(visible.contains("Change this") && !visible.contains("#order"));
+        let evidence = preview_evidence(&[note.clone()]).unwrap();
+        let data: serde_json::Value = serde_json::from_str(&evidence).unwrap();
+        assert_eq!(data["tainted"], true);
+        assert_eq!(data["element"]["css"], "#order");
+        note.element = Some("x".repeat(13000));
+        assert!(preview_evidence(&[note]).unwrap().is_empty());
+    }
 
     fn stage(x: f32, y: f32, w: f32, h: f32) -> LogicalRect {
         LogicalRect {
@@ -247,6 +304,8 @@ mod tests {
     #[test]
     fn formats_from_board_message_with_coords_and_optional_text() {
         let single = vec![BoardAnnotation {
+            element: None,
+            screenshot: None,
             id: 1,
             board_id: "tasks".into(),
             board_title: "Дела".into(),

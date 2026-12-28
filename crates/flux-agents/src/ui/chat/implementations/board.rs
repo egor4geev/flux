@@ -219,6 +219,9 @@ impl AgentChat {
             .set_composer_occluded(self.composer_has_overlay(cx));
         self.adapt_board_width(cx);
         self.sync_save_form(window, cx);
+        if !self.session.read(cx).board_deck().is_open() {
+            self.board.close_preview_form();
+        }
         self.sync_annotation_target(window, cx);
         let (snapshot_entry, deck_has_boards, deck_placement, deck_has_news, board_question) = {
             let session = self.session.read(cx);
@@ -440,7 +443,9 @@ impl AgentChat {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.handle_annotation_command(&cmd, window, cx) {
+        if self.handle_preview_command(&cmd, window, cx)
+            || self.handle_annotation_command(&cmd, window, cx)
+        {
             cx.notify();
             return;
         }

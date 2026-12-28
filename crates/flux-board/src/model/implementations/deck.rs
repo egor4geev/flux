@@ -8,6 +8,9 @@ use crate::api::{BoardPoint, BoardQuestion};
 use crate::model::implementations::geometry::{DEFAULT_SIDE_FRACTION, clamp_side_fraction};
 use crate::{Board, Deck, Placement, PlacementPreference, SavedBoard, SavedDeck, StretchTarget};
 
+/// Only explicit UI actions create this volatile board.
+pub const PREVIEW_ID: &str = "flux.local-preview";
+
 const AGENT_SHOWING_DURATION: Duration = Duration::from_millis(3200);
 
 pub(in crate::model) fn default_auto_open() -> bool {
@@ -126,6 +129,9 @@ impl Deck {
         attention: bool,
         wide: bool,
     ) -> Result<(), &'static str> {
+        if (id == crate::PREVIEW_ID) != document.preview().is_some() {
+            return Err("Reserved local preview id");
+        }
         if id.trim().is_empty() || id.len() > 128 || title.trim().is_empty() || title.len() > 512 {
             return Err("Invalid board name or title");
         }
@@ -276,6 +282,9 @@ impl Deck {
             .iter_mut()
             .find(|b| b.id == id)
             .ok_or("Unknown board")?;
+        if b.document.preview().is_some() {
+            return Err("Local previews use the development server");
+        }
         b.document.update(data)?;
         self.revision += 1;
         b.revision = self.revision;
@@ -490,7 +499,8 @@ impl Deck {
         let mut boards = Vec::new();
         let mut revision = 0_u64;
         for entry in saved.boards {
-            if entry.id.trim().is_empty()
+            if entry.id == crate::PREVIEW_ID
+                || entry.id.trim().is_empty()
                 || entry.id.len() > 128
                 || entry.title.trim().is_empty()
                 || entry.title.len() > 512
@@ -747,12 +757,35 @@ mod tests {
         let page = target.load_document().unwrap();
         worker.join().unwrap();
         let mut deck = Deck::default();
-        deck.show("dev".into(), "Development".into(), page.clone(), true, true)
-            .unwrap();
+        deck.show(
+            crate::PREVIEW_ID.into(),
+            "Development".into(),
+            page.clone(),
+            true,
+            true,
+        )
+        .unwrap();
         assert!(deck.to_saved().is_none());
         show(&mut deck, "offline", true);
-        deck.show("dev".into(), "Development".into(), page, true, true)
-            .unwrap();
+        deck.show(
+            crate::PREVIEW_ID.into(),
+            "Development".into(),
+            page,
+            true,
+            true,
+        )
+        .unwrap();
+        assert!(
+            deck.show(
+                crate::PREVIEW_ID.into(),
+                "Overwrite".into(),
+                Document::new("x".into(), json!({})).unwrap(),
+                true,
+                true
+            )
+            .is_err()
+        );
+        assert!(deck.update(crate::PREVIEW_ID, json!({})).is_err());
         let saved = deck.to_saved().unwrap();
         assert_eq!(saved.boards.len(), 1);
         assert_eq!(saved.current_id.as_deref(), Some("offline"));
