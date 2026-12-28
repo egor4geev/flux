@@ -36,7 +36,7 @@ impl BoardCategory {
             Self::Scene3d => IconName::LayoutSplit,
             Self::Video => IconName::Play,
             Self::Memo => IconName::Note,
-            Self::Board => IconName::Board,
+            Self::Board => IconName::Easel,
         }
     }
 }

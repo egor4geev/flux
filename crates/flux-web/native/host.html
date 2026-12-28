@@ -17,6 +17,7 @@
   let loaded=false;
   let restored=false;
   const state=new Map();
+  const replies=[];
   const post=cmd=>view.contentWindow.postMessage(cmd,'*');
   window.fluxDeliver=cmd=>{
     if(cmd.flux==='load'){
@@ -24,15 +25,24 @@
       view.srcdoc=cmd.html;
       return;
     }
-    if(cmd.flux!=='point' || !loaded) state.set(cmd.flux,cmd);
+    if(cmd.flux==='fetch_result'){
+      if(loaded) post(cmd);
+      else if(replies.length<32) replies.push(cmd);
+      return;
+    }
+    if(cmd.flux!=='point'  || !loaded) state.set(cmd.flux,cmd);
     if(loaded) post(cmd);
   };
+  let requests=0;
   let errors=0;
   addEventListener('message',e=>{
     if(e.source!==view.contentWindow || e.origin!=='null') return;
     const m=e.data;
     if(m?.flux==='error' && typeof m.message==='string' && errors++<8)
       notify({flux:'error',message:m.message.slice(0,512)});
+    if(m?.flux==='fetch' && Number.isSafeInteger(m.id) && m.id>0 && m.id<=4294967295 &&
+       typeof m.url==='string' && m.url.length<=1024 && requests++<32)
+      notify({flux:'fetch',id:m.id,url:m.url});
     // The untrusted frame cannot send answers, navigate, or call host tools.
   });
   view.addEventListener('load',()=>{
@@ -50,6 +60,7 @@
     }
     loaded=true;
     state.forEach(post);
+    replies.splice(0).forEach(post);
     state.delete('point');
     const ready=()=>{if(!shown){shown=true;notify({flux:'ready'})}};
     requestAnimationFrame(()=>requestAnimationFrame(ready));

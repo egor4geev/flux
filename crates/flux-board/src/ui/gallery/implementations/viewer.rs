@@ -24,6 +24,9 @@ use crate::ui::gallery::enums::gallery_menu_kind::GalleryMenuKind;
 use crate::ui::gallery::implementations::empty::agent_mark;
 use crate::ui::gallery::implementations::keys::{CancelTitle, CommitTitle};
 use crate::ui::gallery::implementations::snapshots::snapshot_for_fields;
+use crate::ui::gallery::implementations::viewer_card::{
+    compute_stage_box, viewer_center_card, viewer_image,
+};
 use crate::ui::gallery::structs::board_gallery::BoardGallery;
 use crate::ui::gallery::structs::gallery_undo_banner::GalleryUndoBanner;
 
@@ -59,11 +62,11 @@ impl BoardGallery {
         if next < 0 || next as usize >= self.filtered.len() {
             return;
         }
-        let next_id = self.boards[self.filtered[next as usize].board_index]
-            .id
-            .clone();
-        self.selected = Some(next as usize);
-        self.open_preview(&next_id, window, cx);
+        let next = next as usize;
+        if !self.motion.borrow().visible.contains_key(&next) {
+            self.move_selection(next, cx);
+        }
+        self.preview_at(next, window, cx);
     }
 
     pub(in crate::ui::gallery) fn close_viewer(
@@ -71,7 +74,9 @@ impl BoardGallery {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.viewer_id.take().is_some() {
+        let index = self.viewer_filtered_index();
+        if let Some(id) = self.viewer_id.take() {
+            self.motion.borrow_mut().close(id, index);
             self.last_preview_open = None;
             self.editing_title = false;
             self.menu = None;
@@ -82,11 +87,10 @@ impl BoardGallery {
 
     /// True when the viewer was just opened by click 1 of a double-click on a card.
     fn is_recent_preview_open(&self, id: &str) -> bool {
-        self.last_preview_open
-            .as_ref()
-            .is_some_and(|(opened_id, at)| {
-                opened_id == id && at.elapsed() <= DOUBLE_CLICK_PROMOTE_WINDOW
-            })
+        self.viewer_id.as_deref() == Some(id)
+            && self
+                .last_preview_open
+                .is_some_and(|at| at.elapsed() <= DOUBLE_CLICK_PROMOTE_WINDOW)
     }
 
     pub(in crate::ui::gallery) fn start_title_edit(
@@ -264,7 +268,18 @@ impl BoardGallery {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let idx = self.viewer_filtered_index()?;
+        let animation = self.motion.borrow();
+        let closing = animation.leaving_id().is_some();
+        let id = self
+            .viewer_id
+            .as_deref()
+            .or_else(|| animation.leaving_id())?;
+        let idx = self
+            .filtered
+            .iter()
+            .position(|m| self.boards[m.board_index].id == id)?;
+        let chrome = animation.chrome();
+        drop(animation);
         let total = self.filtered.len();
         let board_idx = self.filtered[idx].board_index;
         let prev_idx = idx.checked_sub(1).map(|i| self.filtered[i].board_index);
@@ -281,7 +296,7 @@ impl BoardGallery {
         let viewport = window.viewport_size();
         let (card_w, card_h) = compute_stage_box(
             board.aspect_ratio(),
-            f32::from(viewport.width),
+            self.wall_width.get(),
             f32::from(viewport.height),
         );
         let show_peeks = f32::from(viewport.width) > 960.;
@@ -291,7 +306,7 @@ impl BoardGallery {
             .occlude()
             .absolute()
             .inset_0()
-            .bg(UiColors::tint(ui.editor, 0.94))
+            .bg(UiColors::tint(ui.editor, 0.94 * chrome))
             .flex()
             .flex_col()
             .on_scroll_wheel(|_: &ScrollWheelEvent, _, cx| cx.stop_propagation())
@@ -305,24 +320,34 @@ impl BoardGallery {
                     }
                 }),
             )
-            .child(self.render_viewer_header(board, idx + 1, total, ui, cx))
+            .child(
+                self.render_viewer_header(board, idx + 1, total, ui, cx)
+                    .opacity(chrome)
+                    .transform_translate(px(0.), px(-6. * (1. - chrome))),
+            )
             .child(self.render_viewer_stage(
+                idx,
                 board,
                 main_img,
                 (card_w, card_h),
+                viewport.height,
                 show_peeks,
                 prev.zip(Some(prev_img)),
                 next.zip(Some(next_img)),
                 ui,
                 cx,
             ))
-            .child(self.render_viewer_footer(board, ui, cx));
+            .child(
+                self.render_viewer_footer(board, ui, cx)
+                    .opacity(chrome)
+                    .transform_translate(px(0.), px(10. * (1. - chrome))),
+            );
 
-        Some(
-            Appear::fade()
-                .apply("gallery-viewer-appear", overlay)
-                .into_any_element(),
-        )
+        Some(if closing {
+            motion::inert(overlay).into_any_element()
+        } else {
+            overlay.into_any_element()
+        })
     }
 
     fn load_viewer_snapshots(
@@ -334,39 +359,20 @@ impl BoardGallery {
         cx: &mut Context<Self>,
     ) -> [Option<std::sync::Arc<gpui::RenderImage>>; 3] {
         let before_pending = self.snapshots.pending.len();
-        let main_img = {
-            let b = &self.boards[board_idx];
+        let mut load = |i: usize, high_res| {
+            let b = &self.boards[i];
             snapshot_for_fields(
                 &self.loader,
                 &mut self.snapshots,
                 &b.id,
                 b.snapshot_key.as_deref(),
                 dark_theme,
-                true,
+                high_res,
             )
         };
-        let prev_img = prev_idx.and_then(|i| {
-            let b = &self.boards[i];
-            snapshot_for_fields(
-                &self.loader,
-                &mut self.snapshots,
-                &b.id,
-                b.snapshot_key.as_deref(),
-                dark_theme,
-                false,
-            )
-        });
-        let next_img = next_idx.and_then(|i| {
-            let b = &self.boards[i];
-            snapshot_for_fields(
-                &self.loader,
-                &mut self.snapshots,
-                &b.id,
-                b.snapshot_key.as_deref(),
-                dark_theme,
-                false,
-            )
-        });
+        let main_img = load(board_idx, true);
+        let prev_img = prev_idx.and_then(|i| load(i, false));
+        let next_img = next_idx.and_then(|i| load(i, false));
         if self.snapshots.pending.len() > before_pending {
             let weak = cx.weak_entity();
             cx.defer(move |cx| {
@@ -514,9 +520,11 @@ impl BoardGallery {
     #[allow(clippy::too_many_arguments)]
     fn render_viewer_stage(
         &self,
+        idx: usize,
         board: &SavedBoardSummary,
         main_img: Option<std::sync::Arc<gpui::RenderImage>>,
         (card_w, card_h): (f32, f32),
+        viewport_height: Pixels,
         show_peeks: bool,
         prev: Option<(
             &SavedBoardSummary,
@@ -532,6 +540,29 @@ impl BoardGallery {
         let has_prev = prev.is_some();
         let has_next = next.is_some();
         let stage_board_id = board.id.clone();
+        let animation = self.motion.borrow();
+        let chrome = animation.chrome();
+        let center = viewer_center_card(board, main_img, (card_w, card_h), ui, cx)
+            .opacity(animation.card_opacity());
+        let outgoing = animation.slide().and_then(|(dx, t)| {
+            let (old, pic) = if dx > 0. {
+                prev.as_ref()?
+            } else {
+                next.as_ref()?
+            };
+            let dims = compute_stage_box(
+                old.aspect_ratio(),
+                self.wall_width.get(),
+                f32::from(viewport_height),
+            );
+            Some(motion::inert(
+                viewer_image(old, pic.clone(), dims, ui)
+                    .absolute()
+                    .opacity(1. - t)
+                    .transform_scale(1. - 0.05 * t)
+                    .transform_translate(px(-dx * t), px(0.)),
+            ))
+        });
         div()
             .id("gallery-viewer-stage")
             .relative()
@@ -540,7 +571,7 @@ impl BoardGallery {
             .flex()
             .items_center()
             .justify_center()
-            .px(px(64.))
+            .px(px(32.))
             .py(px(8.))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 cx.stop_propagation();
@@ -552,32 +583,22 @@ impl BoardGallery {
                     this.close_viewer(window, cx);
                 }
             }))
-            .children(
-                show_peeks
-                    .then(|| {
-                        prev.map(|(b, pic)| peek_card("gallery-peek-prev", true, b, pic, ui, cx))
-                    })
-                    .flatten(),
-            )
-            .children(
-                show_peeks
-                    .then(|| {
-                        next.map(|(b, pic)| peek_card("gallery-peek-next", false, b, pic, ui, cx))
-                    })
-                    .flatten(),
-            )
-            .child(viewer_center_card(
-                board,
-                main_img,
-                (card_w, card_h),
-                ui,
-                cx,
-            ))
+            .when(show_peeks, |stage| {
+                stage
+                    .children(prev.map(|(b, pic)| {
+                        peek_card("gallery-peek-prev", true, b, pic, ui, cx).opacity(0.45 * chrome)
+                    }))
+                    .children(next.map(|(b, pic)| {
+                        peek_card("gallery-peek-next", false, b, pic, ui, cx).opacity(0.45 * chrome)
+                    }))
+            })
+            .children(outgoing)
+            .child(self.moving_card(center, idx, None, true))
             .when(has_prev, |stage| {
-                stage.child(viewer_nav_button(true, ui, cx))
+                stage.child(viewer_nav_button(true, ui, cx).opacity(chrome))
             })
             .when(has_next, |stage| {
-                stage.child(viewer_nav_button(false, ui, cx))
+                stage.child(viewer_nav_button(false, ui, cx).opacity(chrome))
             })
     }
 
@@ -682,52 +703,6 @@ impl BoardGallery {
                 .into_any_element(),
         )
     }
-}
-
-fn viewer_center_card(
-    board: &SavedBoardSummary,
-    main_img: Option<std::sync::Arc<gpui::RenderImage>>,
-    (card_w, card_h): (f32, f32),
-    ui: UiColors,
-    cx: &mut Context<BoardGallery>,
-) -> Stateful<Div> {
-    let thumb_bg = if board.is_site {
-        gpui::white()
-    } else {
-        ui.island
-    };
-    let card_board_id = board.id.clone();
-    div()
-        .id("gallery-viewer-card")
-        .w(px(card_w))
-        .h(px(card_h))
-        .rounded(px(13.))
-        .overflow_hidden()
-        .bg(thumb_bg)
-        .border_1()
-        .border_color(ui.elevated_border)
-        .shadow(ui::popover_shadow(ui))
-        .flex()
-        .items_center()
-        .justify_center()
-        .on_click(cx.listener(move |_, event: &ClickEvent, _, cx| {
-            cx.stop_propagation();
-            if event.click_count() >= 2 {
-                cx.emit(GalleryEvent::OpenFullScreen {
-                    id: card_board_id.clone(),
-                });
-            }
-        }))
-        .child(match main_img {
-            Some(image) => img(image)
-                .w_full()
-                .h_full()
-                .object_fit(ObjectFit::Cover)
-                .into_any_element(),
-            None => icon(board.category.icon(), ui.dim)
-                .size(px(48.))
-                .into_any_element(),
-        })
 }
 
 fn viewer_solo_button(
@@ -864,19 +839,6 @@ fn viewer_more_button(ui: UiColors, cx: &mut Context<BoardGallery>) -> Stateful<
                 );
             }),
         )
-}
-
-fn compute_stage_box(aspect_ratio: f32, viewport_w: f32, viewport_h: f32) -> (f32, f32) {
-    let margin_x = if viewport_w <= 860. { 64. } else { 220. };
-    let room_w = (viewport_w - margin_x).clamp(240., 1120.);
-    let room_h = (viewport_h - 210.).clamp(200., 760.);
-    let mut w = room_w;
-    let mut h = w / aspect_ratio.max(0.2);
-    if h > room_h {
-        h = room_h;
-        w = h * aspect_ratio.max(0.2);
-    }
-    (w.round(), h.round())
 }
 
 fn viewer_nav_button(prev: bool, ui: UiColors, cx: &mut Context<BoardGallery>) -> Stateful<Div> {

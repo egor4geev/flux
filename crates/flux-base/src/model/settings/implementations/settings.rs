@@ -20,6 +20,7 @@ impl Default for Settings {
             group_changed_files: false,
             do_not_disturb: false,
             notification_displays: BTreeMap::new(),
+            share_usage: false,
             confirm_terminate: true,
             disabled_plugins: BTreeSet::new(),
             dev_plugins: Vec::new(),

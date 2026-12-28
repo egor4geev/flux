@@ -8,6 +8,6 @@ pub struct StandalonePageBounds {
     pub height: f32,
     /// True when the board uses a narrow mobile phone frame centered inside the stage.
     pub phone_frame: bool,
-    /// False while a dropdown menu or overlay covers the stage (host swaps to snapshot).
+    /// False when a native menu takes input above the stage. Preserve the viewport.
     pub visible: bool,
 }

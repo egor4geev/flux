@@ -1,8 +1,6 @@
 use std::sync::Arc;
 
-use flux_board::{
-    BoardPoint, BoardQuestion, Deck, Document, Event, Placement, PlacementPreference, StretchTarget,
-};
+use flux_board::{BoardPoint, BoardQuestion, Deck, Document, Event, Placement, StretchTarget};
 use gpui::Context;
 use serde_json::Value;
 
@@ -220,22 +218,21 @@ impl AgentSession {
     }
 
     pub fn set_board_placement(&mut self, placement: Placement, cx: &mut Context<Self>) {
+        if placement == Placement::Hidden && !self.board.has_visible_thumbnail() {
+            return;
+        }
         self.board.place(placement);
         self.persist_board(cx);
         cx.emit(SessionEvent::Changed);
         cx.notify();
     }
 
-    pub fn set_board_preference(
-        &mut self,
-        preference: PlacementPreference,
-        wide: bool,
-        cx: &mut Context<Self>,
-    ) {
-        self.board.set_preference(preference, wide);
+    pub fn open_board(&mut self, wide: bool, cx: &mut Context<Self>) -> Placement {
+        let next = self.board.open(wide);
         self.persist_board(cx);
         cx.emit(SessionEvent::Changed);
         cx.notify();
+        next
     }
 
     pub fn set_board_auto_open(&mut self, enabled: bool, cx: &mut Context<Self>) {
@@ -270,6 +267,9 @@ impl AgentSession {
     }
 
     pub fn dismiss_board(&mut self, cx: &mut Context<Self>) -> Placement {
+        if !self.board.has_visible_thumbnail() {
+            return self.board.placement();
+        }
         let next = self.board.dismiss();
         self.persist_board(cx);
         cx.emit(SessionEvent::Changed);
@@ -295,12 +295,8 @@ impl AgentSession {
         true
     }
 
-    pub fn set_board_split(&mut self, vertical: bool, fraction: f32, cx: &mut Context<Self>) {
-        if vertical {
-            self.board.set_top_fraction(fraction);
-        } else {
-            self.board.set_side_fraction(fraction);
-        }
+    pub fn set_board_split(&mut self, fraction: f32, cx: &mut Context<Self>) {
+        self.board.set_side_fraction(fraction);
         cx.emit(SessionEvent::Changed);
         cx.notify();
     }

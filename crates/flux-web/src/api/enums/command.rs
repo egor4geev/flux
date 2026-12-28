@@ -5,6 +5,10 @@ use serde_json::Value;
 #[derive(Debug, Serialize)]
 #[serde(tag = "flux", rename_all = "snake_case")]
 pub enum Command<'a> {
+    FetchResult {
+        id: u32,
+        body: Option<&'a str>,
+    },
     Data {
         data: &'a Value,
     },

@@ -112,6 +112,11 @@ pub(in crate::model::settings) fn to_json(settings: &Settings) -> String {
     {
         map.shift_remove("flux_instructions");
     }
+    if !settings.share_usage
+        && let Some(map) = value.as_object_mut()
+    {
+        map.shift_remove("share_usage");
+    }
     restore_unknown(&mut value, &settings.unknown);
     serde_json::to_string_pretty(&value).unwrap_or_default() + "\n"
 }
@@ -134,6 +139,7 @@ pub(in crate::model::settings) fn known_json(settings: &Settings) -> Value {
                 .map(|(key, display)| (key.clone(), Value::from(display.key())))
                 .collect::<serde_json::Map<_, _>>(),
         },
+        "share_usage": settings.share_usage,
         "terminal": { "confirm_terminate": settings.confirm_terminate },
         "plugins": {
             "disabled": settings.disabled_plugins.iter().collect::<Vec<_>>(),

@@ -18,7 +18,7 @@ impl AgentChat {
         }
     }
 
-    fn visible_board<'a>(&self, cx: &'a App) -> Option<&'a Board> {
+    pub(super) fn visible_board<'a>(&self, cx: &'a App) -> Option<&'a Board> {
         let deck = self.session.read(cx).board_deck();
         if self.agents.is_empty() && deck.is_open() {
             deck.current()
@@ -72,6 +72,7 @@ impl AgentChat {
             .session
             .update(cx, |session, cx| session.drop_board(&id, cx))
         {
+            self.on_board_removed_annotations(&id, cx);
             self.board.set_saved(&id, None);
             self.board
                 .emit_host_event(BoardHostEvent::BoardRemoved { board_id: id }, window, cx);

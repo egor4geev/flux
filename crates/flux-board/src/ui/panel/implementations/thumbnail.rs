@@ -28,7 +28,7 @@ pub(in crate::ui::panel) fn render_thumbnail(
     on_cmd: &BoardCommandCallback,
     cx: &App,
 ) -> Option<AnyElement> {
-    let board = deck.current()?;
+    let board = deck.current();
     let stretching = state.stretching();
     let narrow = ctx.chat_width < NARROW_THUMBNAIL_THRESHOLD && stretching.is_none();
     let flinging = state.flinging().filter(|f| f.active);
@@ -39,33 +39,19 @@ pub(in crate::ui::panel) fn render_thumbnail(
     } else {
         render_wide_card(board, deck.has_news(), state, ctx, on_cmd, cx)
     };
-    let id = SharedString::from(format!("{}-board-thumb-motion", ctx.scope));
-    let positioned = if flinging.is_some() {
-        div()
-            .absolute()
-            .top(px(12.))
-            .right(px(12. - fling_dx))
-            .opacity(opacity)
-            .child(card)
-            .into_any_element()
-    } else {
-        div()
-            .absolute()
-            .top(px(12.))
-            .with_transition(
-                id,
-                (0.0_f32, 1.0_f32),
-                motion::POP,
-                move |wrap, (dx, op)| wrap.right(px(12. - dx)).opacity(op),
-            )
-            .child(card)
-            .into_any_element()
-    };
+    let positioned = div()
+        .absolute()
+        .top(px(12.))
+        .right(px(12. - fling_dx))
+        .opacity(opacity * state.card_opacity())
+        .child(card)
+        .child(state.observe_card())
+        .into_any_element();
     Some(positioned)
 }
 
 fn render_wide_card(
-    board: &Board,
+    board: Option<&Board>,
     has_news: bool,
     state: &BoardViewState,
     ctx: &BoardRenderContext,
@@ -82,7 +68,11 @@ fn render_wide_card(
         ui.island_border
     };
     let preview = render_preview_image(board, state, ctx);
-    let footer = render_card_footer(state.display_title(board), has_news, ctx);
+    let footer = render_card_footer(
+        board.map_or_else(|| tr("Board"), |page| state.display_title(page)),
+        has_news,
+        ctx,
+    );
     let dismiss = (stretching.is_none()).then(|| render_dismiss_button(ctx, on_cmd, cx, false));
     let grip = render_stretch_grip(ctx, on_cmd);
     let on_open = on_cmd.clone();
@@ -130,7 +120,7 @@ fn render_wide_card(
             },
         )
         .on_click(move |_, window, cx| {
-            on_open(BoardCommand::Open, window, cx);
+            on_open(BoardCommand::OpenCover, window, cx);
         })
         .child(
             div()
@@ -147,7 +137,7 @@ fn render_wide_card(
 }
 
 fn render_narrow_pill(
-    board: &Board,
+    board: Option<&Board>,
     has_news: bool,
     state: &BoardViewState,
     ctx: &BoardRenderContext,
@@ -220,7 +210,7 @@ fn render_narrow_pill(
             },
         )
         .on_click(move |_, window, cx| {
-            on_open(BoardCommand::Open, window, cx);
+            on_open(BoardCommand::OpenCover, window, cx);
         })
         .child(mini_preview)
         .child(
@@ -230,7 +220,11 @@ fn render_narrow_pill(
                 .text_size(px(12.))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(ui.foreground)
-                .child(SharedString::from(state.display_title(board).to_string())),
+                .child(SharedString::from(
+                    board
+                        .map_or_else(|| tr("Board"), |page| state.display_title(page))
+                        .to_string(),
+                )),
         )
         .when(has_news, |el| {
             el.child(div().flex_none().size(px(7.)).rounded_full().bg(ui.accent))
@@ -239,12 +233,12 @@ fn render_narrow_pill(
         .into_any_element()
 }
 
-fn render_preview_image(
-    board: &Board,
+pub(super) fn render_preview_image(
+    board: Option<&Board>,
     state: &BoardViewState,
     ctx: &BoardRenderContext,
 ) -> AnyElement {
-    if let Some(image) = state.decoded_image_for(board) {
+    if let Some(image) = board.and_then(|page| state.decoded_image_for(page)) {
         return img(ImageSource::Render(image))
             .size_full()
             .object_fit(ObjectFit::Cover)
@@ -255,7 +249,7 @@ fn render_preview_image(
         .flex()
         .items_center()
         .justify_center()
-        .child(icon(IconName::Board, ctx.ui.text_muted).size(px(20.)))
+        .child(icon(IconName::Easel, ctx.ui.text_muted).size(px(20.)))
         .into_any_element()
 }
 
@@ -275,7 +269,7 @@ fn render_card_footer(title: &str, has_news: bool, ctx: &BoardRenderContext) -> 
         .items_center()
         .gap(px(6.))
         .child(
-            icon(IconName::Board, ui.text_muted)
+            icon(IconName::Easel, ui.text_muted)
                 .size(px(13.))
                 .flex_none(),
         )

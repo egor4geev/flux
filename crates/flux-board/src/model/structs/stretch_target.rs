@@ -5,5 +5,4 @@ use crate::Placement;
 pub struct StretchTarget {
     pub placement: Placement,
     pub side_fraction: f32,
-    pub top_fraction: f32,
 }

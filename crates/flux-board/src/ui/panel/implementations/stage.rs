@@ -1,9 +1,13 @@
 use gpui::prelude::*;
-use gpui::{AnyElement, FontWeight, ImageSource, ObjectFit, SharedString, canvas, div, img, px};
+use gpui::{
+    AnyElement, Focusable, FontWeight, ImageSource, MouseButton, ObjectFit, SharedString, canvas,
+    div, img, px,
+};
 
 use crate::api::{LogicalRect, SurfaceMode};
+use crate::ui::panel::implementations::annotations_overlay::render_annotation_layer;
 use crate::ui::panel::implementations::rendering::board_surface_color;
-use crate::ui::panel::{BoardRenderContext, BoardViewState};
+use crate::ui::panel::{BoardCommandCallback, BoardRenderContext, BoardViewState};
 use crate::{Board, Deck};
 use flux_base::i18n::tr;
 use flux_base::icons::{IconName, icon};
@@ -14,6 +18,8 @@ pub(in crate::ui::panel) fn render_stage(
     deck: &Deck,
     state: &BoardViewState,
     ctx: &BoardRenderContext,
+    note_input: Option<AnyElement>,
+    on_cmd: &BoardCommandCallback,
 ) -> AnyElement {
     let surface = state.compute_surface_geometry(deck);
     let mode = surface.surface_mode(state.native_cutout());
@@ -35,6 +41,9 @@ pub(in crate::ui::panel) fn render_stage(
             }
         },
     };
+    let overlay = (mode != SurfaceMode::Live)
+        .then(|| render_annotation_layer(deck, state, ctx, note_input, on_cmd))
+        .flatten();
     let stage_cell = state.stage_bounds_cell();
     let on_resize = state.stage_resize_callback();
     div()
@@ -61,6 +70,20 @@ pub(in crate::ui::panel) fn render_stage(
             .absolute()
             .inset_0(),
         )
+        .children(overlay)
+        // The page is a noninteractive preview while naming a board. Clicking it should
+        // leave Enter and Escape on the save form, never move focus to the composer.
+        .when_some(state.save_form.as_ref(), |stage, form| {
+            let input = form.input.clone();
+            stage.child(div().absolute().inset_0().occlude().on_mouse_down(
+                MouseButton::Left,
+                move |_, window, cx| {
+                    cx.stop_propagation();
+                    window.prevent_default();
+                    window.focus(&input.focus_handle(cx));
+                },
+            ))
+        })
         .into_any_element()
 }
 
@@ -84,7 +107,7 @@ fn render_empty(ctx: &BoardRenderContext) -> AnyElement {
         .child(
             div()
                 .mb(px(if compact { 0. } else { 4. }))
-                .child(icon(IconName::Board, ui.accent).size(px(icon_sz))),
+                .child(icon(IconName::Easel, ui.accent).size(px(icon_sz))),
         )
         .child(
             div()
@@ -143,7 +166,7 @@ fn render_static_surface(
         .items_center()
         .justify_center()
         .gap(px(8.))
-        .child(icon(IconName::Board, ui.text_muted).size(px(24.)))
+        .child(icon(IconName::Easel, ui.text_muted).size(px(24.)))
         .child(
             div()
                 .text_size(px(14.))

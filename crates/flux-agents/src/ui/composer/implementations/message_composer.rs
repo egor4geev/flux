@@ -136,6 +136,7 @@ impl Composer {
             menu_leaving: None,
             chips_leaving: None,
             chips_height: Rc::default(),
+            recall_bounds: Rc::default(),
             card_bounds: None,
             picker_bounds: HashMap::new(),
             shell_mode: false,
@@ -153,6 +154,9 @@ impl Composer {
             docked_above: false,
             board_recall: None,
             on_show_board: None,
+            board_annotations: Vec::new(),
+            on_remove_annotation: None,
+            on_annotations_sent: None,
             draft: None,
             _subscriptions: subscriptions,
         };
@@ -447,7 +451,9 @@ impl Composer {
         if self.shell_mode {
             return self.run_command(body, priority.is_some(), window, cx);
         }
-        if self.send_reply(body, priority.is_some(), cx) {
+        if self.send_reply(body, priority.is_some(), cx)
+            || self.send_board_annotations(body, priority, window, cx)
+        {
             return;
         }
         if body.is_empty() && self.images.is_empty() && self.attachments.is_empty() {
@@ -543,14 +549,12 @@ impl Composer {
         );
         // The chips go with the message: they fade out as their row folds away (when none
         // stays).
+        // Staged board notes are sent via `send_board_annotations` above.
         let leaving = Chips {
             context: self.shown_context().cloned(),
-            attachments: if attach {
-                self.attachments.clone()
-            } else {
-                Vec::new()
-            },
+            attachments: self.sent_attachments(attach),
             images: self.images.clone(),
+            board_annotations: Vec::new(),
             notice: self.notice.clone(),
         };
         self.input.update(cx, |input, cx| input.set_text("", cx));
@@ -657,6 +661,18 @@ impl Composer {
     }
 
     // --- The country check (part «Флаг страны») ---
+
+    pub(in crate::ui::composer) fn sent_attachments(&self, attach: bool) -> Vec<Attachment> {
+        if attach {
+            self.attachments.clone()
+        } else {
+            Vec::new()
+        }
+    }
+
+    pub(in crate::ui::composer) fn remember_sent(&mut self, message: String, returned: Returned) {
+        self.remember(message, returned);
+    }
 
     fn remember(&mut self, message: String, returned: Returned) {
         if self.sent.len() == SENT_KEPT {
@@ -775,8 +791,8 @@ impl Render for Composer {
         let placeholder = self.placeholder(&agent_name, blocked || rechecking, cx);
         self.input
             .update(cx, |input, _| input.set_placeholder(placeholder));
-        let has_message =
-            !self.input.read(cx).is_empty() || !self.shell_mode && !self.images.is_empty();
+        let has_message = !self.input.read(cx).is_empty()
+            || !self.shell_mode && (!self.images.is_empty() || !self.board_annotations.is_empty());
         self.note_buttons(has_message, window, cx);
         let focused = self.input.focus_handle(cx).is_focused(window);
         let queue = self.render_queue(self.narrow(), ui, cx);

@@ -7,6 +7,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 pub(super) fn receive(message: &str, tx: &async_channel::Sender<PageNotice>) {
     let event = match Event::decode(message) {
+        Ok(Event::Fetch { id, url }) if url.len() <= 1024 => PageNotice::Fetch { id, url },
         Ok(Event::Ready) => PageNotice::Ready,
         Ok(Event::Error { message }) => PageNotice::Error(message),
         _ => return,

@@ -217,6 +217,7 @@ mod tests {
                 ("git".to_string(), Display::StickyBalloon),
                 ("plugin:claude".to_string(), Display::Hidden),
             ]),
+            share_usage: true,
             confirm_terminate: false,
             disabled_plugins: BTreeSet::from(["flux.todo".to_string()]),
             dev_plugins: vec![PathBuf::from("/Users/me/dev/hello")],

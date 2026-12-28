@@ -1,6 +1,15 @@
 # What's New in Flux 0.11
 version = "0.11.0"
-date = "2026-12-27"
+date = "2026-12-28"
+
+[[items]]
+icon = "agents"
+color = "blue"
+action = "claude::ToggleClaude"
+title = "Mark a spot on a board"
+text = "Click the pencil, choose a spot and describe the change. Review the notes in your message and send them together. To make room for the chat, tuck the board into a corner."
+ru.title = "Замечания прямо на доске"
+ru.text = "Нажмите карандаш, укажите место и напишите, что поправить. Замечания появятся в поле ввода. Их можно проверить и отправить вместе. Чтобы освободить место для чата, сверните доску в угол."
 
 [[items]]
 icon = "agents"
@@ -16,9 +25,9 @@ icon = "agents"
 color = "blue"
 action = "claude::ToggleClaude"
 title = "An interactive board in your chat"
-text = "Open Board below the message field and ask the agent for a task list with a filter. Reopen the chat to see its boards and the latest data from the agent."
+text = "Click the easel on the right below the message field and ask the agent for a task list with a filter. Reopen the chat to see its boards and the latest data from the agent."
 ru.title = "Интерактивная доска в чате"
-ru.text = "Нажмите «Доска» под полем ввода и попросите агента показать список дел с фильтром. Когда откроете чат снова, доски вернутся с последними данными от агента."
+ru.text = "Нажмите значок мольберта справа под полем ввода и попросите агента показать список дел с фильтром. Когда откроете чат снова, доски вернутся с последними данными от агента."
 
 [[items]]
 icon = "agents"

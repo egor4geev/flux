@@ -56,6 +56,7 @@ mod structs {
 mod implementations {
     mod banners;
     pub(super) mod bindings;
+    mod board_annotations;
     mod chips;
     mod chips_row;
     pub(super) mod controls;
@@ -98,7 +99,9 @@ use structs::choice_look::ChoiceLook;
 use structs::draft_keeper::DraftKeeper;
 use structs::menu_entry::MenuEntry;
 pub use structs::message_composer::Composer;
-pub(crate) use structs::message_composer::ShowBoardCallback;
+pub(crate) use structs::message_composer::{
+    AnnotationsSentCallback, RemoveAnnotationCallback, ShowBoardCallback,
+};
 use structs::open_menu::OpenMenu;
 use structs::picker_menu::PickerMenu;
 use structs::taken::Taken;

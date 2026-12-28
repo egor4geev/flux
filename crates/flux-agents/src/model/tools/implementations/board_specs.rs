@@ -1,6 +1,11 @@
 use flux_agent::ToolSpec;
 use serde_json::{Value, json};
 
+/// Shared by the tool schema and the optional instructions sent at chat startup.
+pub(crate) const BOARD_NETWORK: &str = "Direct network and file access are blocked. Only on explicit \
+    request, use await window.fluxFetch(canonicalHttpsUrl) for a public HTTPS GET with user \
+    permission (UTF-8 text, 32 KiB max, one at a time).";
+
 pub(crate) const NAMES: [&str; 6] = [
     "show_board",
     "update_board",
@@ -21,7 +26,9 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
         spec(
             "show_board",
             "Show Board",
-            "Display a self-contained offline document in this chat. Supply exactly one of html or a relative project path. Listen for flux:data CustomEvents (detail is your data), or read window.fluxData. No network, external resources or file access. Reuse an id to replace a page.",
+            &format!(
+                "Display a self-contained document in this chat. Supply exactly one of html or a relative .html project path. Listen on window for flux:data (event.detail), or read window.fluxData. Reuse the id to replace the page. {BOARD_NETWORK}"
+            ),
             json!({
                 "id":id,"title":text,"html":{"type":"string"},"path":{"type":"string"},"data":data,"attention":{"type":"boolean","description":"Expand a new board without overriding a user's dismissal."}
             }),
@@ -30,7 +37,7 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
         spec(
             "update_board",
             "Update Board",
-            "Update data on an existing board without reloading it.",
+            "Update data without reloading the page. Use the same id as show_board in this chat.",
             json!({"id":id,"data":data}),
             &["id", "data"],
         ),
@@ -44,7 +51,7 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
         spec(
             "ask_on_board",
             "Ask on Board",
-            "Ask one short question with choices in the chat's board controls and wait for the user. Not for permissions or confirmation of external actions.",
+            "Use the same id as show_board in this chat. Ask one short question with choices in the board controls and wait for the user. Not for permissions or confirmation of external actions.",
             json!({"id":id,"question":text,"choices":{"type":"array","minItems":2,"maxItems":8,"items":text}}),
             &["id", "question", "choices"],
         ),

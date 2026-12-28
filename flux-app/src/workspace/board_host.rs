@@ -89,12 +89,21 @@ impl Workspace {
     /// The page is beneath gpui. Hide its input before showing a modal, menu, card, or drag.
     pub(super) fn sync_live_board(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         self.prune_board_state(cx);
+        let current = if self.library.open() {
+            None
+        } else {
+            self.current_claude_chat(win, cx)
+        };
+        for (chat, _) in &self.claude_chat_subscriptions {
+            if current.as_ref() != Some(chat) && chat.read(cx).is_board_annotating() {
+                chat.update(cx, |chat, cx| chat.cancel_board_annotation(cx));
+            }
+        }
         if self.library.open() {
             self.close_board(cx);
             self.sync_standalone(win, cx);
             return;
         }
-        let current = self.current_claude_chat(win, cx);
         if self.live_board.as_ref().is_some_and(|live| {
             current.as_ref().map(|c| c.read(cx).session().entity_id()) != Some(live.owner)
         }) {
@@ -105,6 +114,7 @@ impl Workspace {
             self.close_board(cx);
             return;
         }
+        self.reconcile_network(cx);
         let host_covered = self.workspace_occluded(cx);
         chat.update(cx, |c, cx| c.set_board_occluded(host_covered, cx));
         if host_covered || chat.read(cx).has_board_overlay(cx) {
@@ -129,7 +139,8 @@ impl Workspace {
             .cards()
             .read(cx)
             .is_empty();
-        self.modal.is_some()
+        self.network_open()
+            || self.modal.is_some()
             || self.leaving_modal.as_ref().is_some_and(|l| !l.done())
             || self.over.is_some()
             || self.leaving_over.as_ref().is_some_and(|l| !l.done())
@@ -427,6 +438,7 @@ impl Workspace {
             colors: &page_colors(palette),
         });
         self.live_board = Some(LiveBoard {
+            access: Default::default(),
             owner: session.entity_id(),
             session: session.downgrade(),
             chat: chat.downgrade(),
@@ -487,6 +499,7 @@ impl Workspace {
         let id = live.id.clone();
         let revision = live.revision;
         match event {
+            PageNotice::Fetch { id, url } => self.request_network(id, url, cx),
             PageNotice::Ready => {
                 live.ready = true;
                 self.deliver_pending_point();
@@ -537,6 +550,24 @@ impl Workspace {
             ws.update(cx, |ws, _| {
                 if ws.board_epoch == epoch {
                     ws.capture_page()
+                }
+            })
+            .ok();
+        }));
+    }
+
+    pub(super) fn refresh_network_snapshot(&mut self, cx: &mut Context<Self>) {
+        let Some(live) = &mut self.live_board else {
+            return;
+        };
+        let epoch = self.board_epoch;
+        live.capture_timer = Some(cx.spawn(async move |weak, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(350))
+                .await;
+            weak.update(cx, |workspace, _| {
+                if workspace.board_epoch == epoch {
+                    workspace.capture_page()
                 }
             })
             .ok();
@@ -677,6 +708,22 @@ pub(super) fn page_colors(palette: [u32; 7]) -> serde_json::Value {
         "--flux-accent": accent, "--flux-success": success, "--flux-warning": warning,
         "--flux-error": error,
     })
+}
+
+impl Workspace {
+    pub(super) fn sample_usage(&self) {
+        use super::TabItem;
+        use flux_base::telemetry::{Metric, activity};
+        activity(match self.active_item() {
+            _ if self.flows_open => Metric::TimeFlow,
+            _ if self.live_board.is_some() || self.library.open() => Metric::TimeBoard,
+            Some(TabItem::Editor(_)) => Metric::TimeEditor,
+            Some(TabItem::Agent(_)) => Metric::TimeChat,
+            Some(TabItem::Diff(_) | TabItem::Log(_)) => Metric::TimeGit,
+            Some(TabItem::Terminal(_)) => Metric::TimeTerminal,
+            _ => Metric::TimeOther,
+        });
+    }
 }
 
 #[cfg(test)]

@@ -20,7 +20,7 @@ file	1146	crates/flux-agents/src/model/hub/implementations/agent_hub.rs
 fn	119	crates/flux-agents/src/model/hub/implementations/agent_hub.rs	AgentHub::flush
 fn	115	crates/flux-agents/src/model/hub/implementations/new_session.rs	start_new
 fn	115	crates/flux-agents/src/model/hub/implementations/updates.rs	tests::collect_generated_images_only_forwards_completed_non_private_generations
-file	1775	crates/flux-agents/src/model/session/implementations/agent_session.rs
+file	1756	crates/flux-agents/src/model/session/implementations/agent_session.rs
 fn	102	crates/flux-agents/src/model/session/implementations/permissions.rs	check_worktree_shell_command
 fn	277	crates/flux-agents/src/model/session/implementations/permissions.rs	tests::flow_permission_decision_enforces_read_only_and_taint_isolation
 file	1334	crates/flux-agents/src/model/store/implementations/agent_store.rs
@@ -123,10 +123,10 @@ fn	112	crates/flux-flows/src/model/ai_builder/implementations/validation.rs	test
 fn	256	crates/flux-flows/src/model/catalog/implementations/blocks.rs	collect_block_catalog
 fn	241	crates/flux-flows/src/model/catalog/implementations/catalog_template.rs	CatalogTemplate::instantiate
 fn	207	crates/flux-flows/src/model/geometry/implementations/layout.rs	auto_layout_flow
-file	1557	crates/flux-flows/src/model/service/implementations/flows_model.rs
+file	1510	crates/flux-flows/src/model/service/implementations/flows_model.rs
 fn	154	crates/flux-flows/src/model/service/implementations/flows_model.rs	FlowsModel::on_flow_session_event
-fn	255	crates/flux-flows/src/model/service/implementations/flows_model.rs	FlowsModel::on_trace_event
-fn	221	crates/flux-flows/src/model/service/implementations/flows_model.rs	FlowsModel::start_agent_run
+fn	225	crates/flux-flows/src/model/service/implementations/flows_model.rs	FlowsModel::on_trace_event
+fn	203	crates/flux-flows/src/model/service/implementations/flows_model.rs	FlowsModel::start_agent_run
 fn	124	crates/flux-flows/src/model/service/implementations/lifecycle.rs	init
 fn	160	crates/flux-flows/src/model/templates/implementations/creation.rs	build_telegram_responder
 fn	174	crates/flux-flows/src/model/templates/implementations/creation.rs	build_tracker_summon
@@ -171,7 +171,7 @@ fn	109	crates/flux-plugin/tests/fixtures/probe/src/lib.rs	<Probe as Plugin>::run
 fn	129	crates/flux-plugin/tests/fixtures/probe/src/processes.rs	run
 fn	129	crates/flux-plugins/src/model/conversation/markup/implementations/parsing.rs	parse
 fn	186	crates/flux-plugins/src/model/conversation/view/implementations/formatting.rs	format_marks
-file	2198	crates/flux-plugins/src/model/store/implementations/plugin_store.rs
+file	2197	crates/flux-plugins/src/model/store/implementations/plugin_store.rs
 fn	241	crates/flux-plugins/src/model/store/implementations/plugin_store.rs	PluginStore::handle_store_call
 fn	121	crates/flux-plugins/src/model/tools/implementations/tool_list.rs	list
 fn	112	crates/flux-plugins/src/ui/conversation/view/implementations/feed_items.rs	Conversation::render_item
@@ -201,7 +201,7 @@ fn	173	flux-app/src/app/services/scenario/implementations/steps.rs	run_step
 fn	103	flux-app/src/app/ui/update_notes/implementations/release_notes.rs	ReleaseNotes::render_footer
 fn	162	flux-app/src/frame/ui/notifications_panel/implementations/notifications_panel.rs	<NotificationsPanel as Render>::render
 fn	224	flux-app/src/frame/ui/notifications_panel/implementations/notifications_panel.rs	NotificationsPanel::render_entry
-fn	211	flux-app/src/main.rs	main
+fn	210	flux-app/src/main.rs	main
 file	1826	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs
 fn	163	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	<FileTreePanel as Render>::render
 fn	148	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	FileTreePanel::render_row

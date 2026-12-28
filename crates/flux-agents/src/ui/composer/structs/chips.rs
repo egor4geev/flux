@@ -12,5 +12,6 @@ pub(in crate::ui::composer) struct Chips {
     pub(in crate::ui::composer) context: Option<EditorContext>,
     pub(in crate::ui::composer) attachments: Vec<Attachment>,
     pub(in crate::ui::composer) images: Vec<Arc<Image>>,
+    pub(in crate::ui::composer) board_annotations: Vec<flux_board::BoardAnnotation>,
     pub(in crate::ui::composer) notice: Option<SharedString>,
 }

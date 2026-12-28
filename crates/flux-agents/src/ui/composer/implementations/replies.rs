@@ -150,6 +150,9 @@ impl Composer {
             }
             None => {}
         }
+        if !self.board_annotations.is_empty() {
+            return tr("Add a general note or press Enter to send").into();
+        }
         if !model.pending.is_empty() {
             trf("Answer {0} above, or write here", &[&agent]).into()
         } else if model.is_working() {

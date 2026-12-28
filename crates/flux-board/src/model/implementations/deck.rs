@@ -5,9 +5,7 @@ use flux_web::{Document, Event};
 use serde_json::Value;
 
 use crate::api::{BoardPoint, BoardQuestion};
-use crate::model::implementations::geometry::{
-    DEFAULT_SIDE_FRACTION, DEFAULT_TOP_FRACTION, clamp_side_fraction, clamp_top_fraction,
-};
+use crate::model::implementations::geometry::{DEFAULT_SIDE_FRACTION, clamp_side_fraction};
 use crate::{Board, Deck, Placement, PlacementPreference, SavedBoard, SavedDeck, StretchTarget};
 
 const AGENT_SHOWING_DURATION: Duration = Duration::from_millis(3200);
@@ -22,14 +20,13 @@ impl Default for Deck {
             boards: Vec::new(),
             current: None,
             placement: Placement::Thumbnail,
-            preference: PlacementPreference::Auto,
-            rest: Placement::Thumbnail,
+            narrow_full: false,
+            empty_thumbnail: false,
             auto_open: true,
             selected_by_user: false,
             has_news: false,
             revision: 0,
             side_fraction: DEFAULT_SIDE_FRACTION,
-            top_fraction: DEFAULT_TOP_FRACTION,
             shown_by_agent_until: None,
             pending_point: None,
             pending_question: None,
@@ -54,12 +51,12 @@ impl Deck {
         self.placement
     }
 
-    pub fn preference(&self) -> PlacementPreference {
-        self.preference
-    }
-
     pub fn rest_placement(&self) -> Placement {
-        self.rest
+        if self.placement == Placement::Hidden {
+            Placement::Hidden
+        } else {
+            Placement::Thumbnail
+        }
     }
 
     pub fn auto_open(&self) -> bool {
@@ -74,10 +71,6 @@ impl Deck {
         self.side_fraction
     }
 
-    pub fn top_fraction(&self) -> f32 {
-        self.top_fraction
-    }
-
     pub fn is_open(&self) -> bool {
         matches!(
             self.placement,
@@ -85,9 +78,9 @@ impl Deck {
         )
     }
 
-    /// True when a floating corner thumbnail should be rendered (never on an empty chat).
+    /// True when a floating corner thumbnail should be rendered, including after collapsing an empty panel.
     pub fn has_visible_thumbnail(&self) -> bool {
-        self.placement == Placement::Thumbnail && !self.boards.is_empty()
+        self.placement == Placement::Thumbnail && (self.empty_thumbnail || self.has_boards())
     }
 
     pub fn shown_by_agent(&self, now: Instant) -> bool {
@@ -109,19 +102,18 @@ impl Deck {
         }
     }
 
-    /// Open placement chosen by the user's preference and current chat width.
     pub fn open_placement(&self, wide: bool) -> Placement {
-        match self.preference {
-            PlacementPreference::Auto => {
-                if wide {
-                    Placement::Side
-                } else {
-                    Placement::Top
-                }
-            }
-            PlacementPreference::Side => Placement::Side,
-            PlacementPreference::Top => Placement::Top,
+        if wide {
+            Placement::Side
+        } else {
+            Placement::Full
         }
+    }
+
+    pub fn open(&mut self, wide: bool) -> Placement {
+        self.place(self.open_placement(wide));
+        self.narrow_full = !wide;
+        self.placement
     }
 
     /// The agent can draw attention to a page but cannot undo a dismissal or replace a manual
@@ -143,6 +135,7 @@ impl Deck {
             .iter()
             .position(|b| b.id == id)
             .unwrap_or(self.boards.len());
+        self.empty_thumbnail = false;
         self.revision += 1;
         let board = Board {
             id,
@@ -172,7 +165,7 @@ impl Deck {
             && self.current == Some(index)
             && self.placement == Placement::Thumbnail
         {
-            self.placement = self.open_placement(wide);
+            self.open(wide);
             self.shown_by_agent_until = Some(now + AGENT_SHOWING_DURATION);
         } else if attention && self.is_open() && self.current == Some(index) {
             self.shown_by_agent_until = Some(now + AGENT_SHOWING_DURATION);
@@ -198,25 +191,20 @@ impl Deck {
     }
 
     pub fn place(&mut self, placement: Placement) {
-        self.placement = placement;
-        match placement {
-            Placement::Thumbnail => self.rest = Placement::Thumbnail,
-            Placement::Hidden => self.rest = Placement::Hidden,
-            Placement::Side | Placement::Top | Placement::Full => {
-                if self.live_candidate().is_some() {
-                    self.has_news = false;
-                    if let Some(current) = self.current.and_then(|i| self.boards.get_mut(i)) {
-                        current.unread = false;
-                    }
-                }
+        self.empty_thumbnail = placement == Placement::Thumbnail
+            && !self.has_boards()
+            && (self.is_open() || self.empty_thumbnail);
+        self.narrow_full = false;
+        self.placement = match placement {
+            Placement::Top => Placement::Side,
+            other => other,
+        };
+        if self.live_candidate().is_some() {
+            self.has_news = false;
+            if let Some(current) = self.current.and_then(|i| self.boards.get_mut(i)) {
+                current.unread = false;
             }
         }
-    }
-
-    pub fn set_preference(&mut self, preference: PlacementPreference, wide: bool) {
-        self.preference = preference;
-        let next = self.open_placement(wide);
-        self.place(next);
     }
 
     pub fn set_auto_open(&mut self, enabled: bool) {
@@ -227,80 +215,55 @@ impl Deck {
         if self.is_open() {
             self.collapse()
         } else {
-            let next = self.open_placement(wide);
-            self.place(next);
-            next
+            self.open(wide)
         }
     }
 
-    /// Collapses back to the last resting place (`Thumbnail` or `Hidden`).
+    /// A recalled board always collapses into the corner, even after a previous dismissal.
     pub fn collapse(&mut self) -> Placement {
-        self.selected_by_user = false;
-        self.placement = self.rest;
-        self.placement
+        self.tuck()
     }
 
-    /// Collapses to the floating corner thumbnail and remembers it as the resting place.
     pub fn tuck(&mut self) -> Placement {
         self.selected_by_user = false;
-        self.rest = Placement::Thumbnail;
-        self.placement = Placement::Thumbnail;
+        self.place(Placement::Thumbnail);
         self.placement
     }
 
-    /// Dismisses the board completely from the screen and remembers `Hidden` as the resting place.
     pub fn dismiss(&mut self) -> Placement {
         self.selected_by_user = false;
-        self.rest = Placement::Hidden;
-        self.placement = Placement::Hidden;
+        self.place(Placement::Hidden);
         self.placement
     }
 
     pub fn toggle_full(&mut self, wide: bool) -> Placement {
         if self.placement == Placement::Full {
-            let next = self.open_placement(wide);
-            self.place(next);
-            next
+            if wide { self.open(true) } else { self.tuck() }
         } else {
             self.place(Placement::Full);
             Placement::Full
         }
     }
 
-    /// Adapts `Side`/`Top` automatically when chat width crosses the threshold under `Auto`.
+    pub fn needs_width_adaptation(&self, wide: bool) -> bool {
+        (self.placement == Placement::Side && !wide) || (self.narrow_full && wide)
+    }
+
     pub fn adapt_to_width(&mut self, wide: bool) -> bool {
-        if self.preference != PlacementPreference::Auto {
+        if !self.needs_width_adaptation(wide) {
             return false;
         }
-        let target = match self.placement {
-            Placement::Side | Placement::Top => {
-                if wide {
-                    Placement::Side
-                } else {
-                    Placement::Top
-                }
-            }
-            _ => return false,
-        };
-        if target != self.placement {
-            self.placement = target;
-            true
-        } else {
-            false
-        }
+        self.placement = self.open_placement(wide);
+        self.narrow_full = !wide;
+        true
     }
 
     pub fn set_side_fraction(&mut self, fraction: f32) {
         self.side_fraction = clamp_side_fraction(fraction);
     }
 
-    pub fn set_top_fraction(&mut self, fraction: f32) {
-        self.top_fraction = clamp_top_fraction(fraction);
-    }
-
     pub fn commit_stretch(&mut self, target: StretchTarget) {
         self.side_fraction = clamp_side_fraction(target.side_fraction);
-        self.top_fraction = clamp_top_fraction(target.top_fraction);
         self.place(target.placement);
     }
 
@@ -356,7 +319,7 @@ impl Deck {
             self.current = Some(index);
             self.boards[index].unread = false;
             if self.placement == Placement::Thumbnail && self.auto_open {
-                self.placement = self.open_placement(wide);
+                self.open(wide);
                 self.shown_by_agent_until = Some(Instant::now() + AGENT_SHOWING_DURATION);
                 self.has_news = false;
             }
@@ -478,7 +441,7 @@ impl Deck {
                 true
             }
             // Only a trusted UI action may resolve an outstanding question.
-            Event::Answer { .. } | Event::Note { .. } => false,
+            Event::Fetch { .. } | Event::Answer { .. } | Event::Note { .. } => false,
         }
     }
 
@@ -501,13 +464,17 @@ impl Deck {
         Some(SavedDeck {
             boards,
             current_id: self.current().map(|b| b.id.clone()),
-            placement: self.placement,
-            preference: self.preference,
-            rest: self.rest,
+            placement: if self.narrow_full {
+                Placement::Side
+            } else {
+                self.placement
+            },
+            preference: PlacementPreference::Side,
+            rest: self.rest_placement(),
             auto_open: self.auto_open,
             has_news: self.has_news,
             side_fraction: Some(self.side_fraction),
-            top_fraction: Some(self.top_fraction),
+            top_fraction: None,
         })
     }
 
@@ -551,10 +518,6 @@ impl Deck {
             .as_deref()
             .and_then(|id| boards.iter().position(|b| b.id == id))
             .or(Some(0));
-        let rest = match saved.rest {
-            Placement::Hidden => Placement::Hidden,
-            _ => Placement::Thumbnail,
-        };
         let is_open = matches!(
             saved.placement,
             Placement::Side | Placement::Top | Placement::Full
@@ -562,9 +525,13 @@ impl Deck {
         Self {
             boards,
             current,
-            placement: saved.placement,
-            preference: saved.preference,
-            rest,
+            placement: if saved.placement == Placement::Top {
+                Placement::Side
+            } else {
+                saved.placement
+            },
+            narrow_full: false,
+            empty_thumbnail: false,
             auto_open: saved.auto_open,
             selected_by_user: false,
             has_news: saved.has_news && !is_open,
@@ -572,7 +539,6 @@ impl Deck {
             side_fraction: clamp_side_fraction(
                 saved.side_fraction.unwrap_or(DEFAULT_SIDE_FRACTION),
             ),
-            top_fraction: clamp_top_fraction(saved.top_fraction.unwrap_or(DEFAULT_TOP_FRACTION)),
             shown_by_agent_until: None,
             pending_point: None,
             pending_question: None,
@@ -664,22 +630,45 @@ mod tests {
         assert_eq!(deck.placement(), Placement::Hidden);
         assert!(deck.has_news());
 
-        // Toggle restores open, then collapses back to Hidden.
+        // Toggle restores open, then collapses into the corner.
         assert_eq!(deck.toggle(true), Placement::Side);
         assert!(!deck.has_news());
-        assert_eq!(deck.toggle(true), Placement::Hidden);
+        assert_eq!(deck.toggle(true), Placement::Thumbnail);
     }
 
     #[test]
-    fn auto_preference_adapts_to_width_and_manual_preference_sticks() {
+    fn narrow_fallback_does_not_override_explicit_full() {
         let mut deck = Deck::default();
         show(&mut deck, "plan", true);
-        assert_eq!(deck.placement(), Placement::Side);
+        assert_eq!(deck.side_fraction(), 0.5);
         assert!(deck.adapt_to_width(false));
-        assert_eq!(deck.placement(), Placement::Top);
-        deck.set_preference(PlacementPreference::Side, false);
+        assert_eq!(deck.placement(), Placement::Full);
+        assert_eq!(deck.to_saved().unwrap().placement, Placement::Side);
+        assert!(deck.adapt_to_width(true));
         assert_eq!(deck.placement(), Placement::Side);
+        deck.toggle_full(true);
         assert!(!deck.adapt_to_width(false));
+        assert!(!deck.adapt_to_width(true));
+        assert_eq!(deck.toggle_full(false), Placement::Thumbnail);
+    }
+
+    #[test]
+    fn legacy_top_restores_pages_at_side_and_cannot_hide_on_collapse() {
+        let mut deck = Deck::default();
+        show(&mut deck, "first", true);
+        show(&mut deck, "second", true);
+        deck.update("second", json!({"answer":42})).unwrap();
+        let mut saved = serde_json::to_value(deck.to_saved().unwrap()).unwrap();
+        saved["placement"] = json!("top");
+        saved["preference"] = json!("top");
+        saved["rest"] = json!("hidden");
+        saved["side_fraction"] = json!(0.61);
+        let mut restored = Deck::from_saved(serde_json::from_value(saved).unwrap());
+        assert_eq!(restored.placement(), Placement::Side);
+        assert_eq!(restored.side_fraction(), 0.61);
+        assert_eq!(restored.boards().len(), 2);
+        assert_eq!(restored.current().unwrap().document().data()["answer"], 42);
+        assert_eq!(restored.collapse(), Placement::Thumbnail);
     }
 
     #[test]
@@ -797,6 +786,7 @@ mod tests {
         let mut deck = Deck::default();
         deck.place(Placement::Side);
         assert_eq!(deck.collapse(), Placement::Thumbnail);
+        assert!(deck.has_visible_thumbnail());
         show(&mut deck, "first", true);
         assert_eq!(deck.placement(), Placement::Side);
 

@@ -1436,7 +1436,10 @@ impl AgentSession {
                 self.region_wait.start = true;
                 return self.wait_for_region(cx);
             }
-            Gate::Refuse(refusal) => return self.refused(&refusal, cx),
+            Gate::Refuse(refusal) => {
+                flux_base::telemetry::record(flux_base::telemetry::Metric::RegionBlock);
+                return self.refused(&refusal, cx);
+            }
         }
         if matches!(
             self.model.status,
@@ -1446,32 +1449,10 @@ impl AgentSession {
             cx.emit(SessionEvent::Status);
             cx.notify();
         }
-        let options = self.start_options(cx);
-        let (conn, events) = match self.factory.start_session(options) {
-            Ok(started) => started,
-            Err(err) => {
-                let changes = self.model.apply_event(AgentEvent::Exited {
-                    code: None,
-                    stderr: vec![err.to_string()],
-                });
-                self.emit(changes, cx);
-                return;
-            }
-        };
-        self.connection = Some(conn);
-        self._pump = Some(
-            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                let mut events = events;
-                while let Some(event) = events.next().await {
-                    if this.update(cx, |this, cx| this.handle(event, cx)).is_err() {
-                        break;
-                    }
-                }
-            }),
-        );
+        self.connect_backend(cx);
     }
 
-    fn handle(&mut self, event: AgentEvent, cx: &mut Context<Self>) {
+    pub(in crate::model::session) fn handle(&mut self, event: AgentEvent, cx: &mut Context<Self>) {
         if self.restart.is_some() {
             if matches!(event, AgentEvent::Exited { .. }) {
                 self.connection = None;
@@ -1674,7 +1655,7 @@ impl AgentSession {
         }
     }
 
-    fn emit(&mut self, changes: Vec<Change>, cx: &mut Context<Self>) {
+    pub(in crate::model::session) fn emit(&mut self, changes: Vec<Change>, cx: &mut Context<Self>) {
         if changes.is_empty() {
             return;
         }

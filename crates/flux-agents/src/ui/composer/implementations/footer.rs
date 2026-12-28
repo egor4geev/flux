@@ -87,30 +87,27 @@ impl Composer {
             .gap(px(1.))
             .text_size(px(TEXT))
             .children(attach)
-            .children(self.render_board_recall(fit, ui, cx))
             .children(self.render_agent_choice(fit, ui, cx))
             .child(self.render_model_choice(fit, ui, cx))
             .children(self.render_mode_choice(fit, ui, cx))
             .child(div().flex_1())
             .children(checking)
+            .children(self.render_board_recall(ui, cx))
             .children(ring)
             .child(self.render_send(ui, has_message, blocked, cx))
     }
 
     /// Recall button shown when the chat's board is dismissed (`Placement::Hidden`, part 1.6),
     /// with a bouncing accent dot while unseen updates wait on the board.
-    fn render_board_recall(
-        &self,
-        fit: FooterFit,
-        ui: UiColors,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    fn render_board_recall(&self, ui: UiColors, cx: &mut Context<Self>) -> Option<AnyElement> {
         let has_news = self.board_recall?;
+        let origin = self.recall_bounds.clone();
         let on_show = self.on_show_board.clone();
-        let show_label = fit.model
-            && self
-                .card_bounds
-                .is_none_or(|card| f32::from(card.size.width) >= 420.);
+        let color = if has_news {
+            ui.accent_text
+        } else {
+            ui.text_soft
+        };
         let tip = ui::tooltip(
             tr("Show board"),
             ui::shortcut_for(&flux_board::actions::ToggleBoard, cx),
@@ -138,14 +135,12 @@ impl Composer {
                 .id(("claude-board-recall", cx.entity_id()))
                 .relative()
                 .h(px(CHOICE_HEIGHT))
-                .px(px(if show_label { 7. } else { 6.5 }))
+                .w(px(CHOICE_HEIGHT))
                 .flex()
                 .flex_none()
                 .items_center()
-                .gap(px(6.))
+                .justify_center()
                 .rounded(px(RADIUS_SM))
-                .text_color(ui.accent_text)
-                .whitespace_nowrap()
                 .cursor_pointer()
                 .hover(move |style| style.bg(ui.hover))
                 .active(motion::press)
@@ -156,12 +151,15 @@ impl Composer {
                         cb(window, cx);
                     }
                 })
-                .child(flux_base::icons::glyph(
-                    IconName::Board,
-                    ui.accent_text,
-                    ICON,
-                ))
-                .when(show_label, |btn| btn.child(tr("Board")))
+                .child(flux_base::icons::glyph(IconName::Easel, color, 16.))
+                .child(
+                    canvas(
+                        move |bounds, _, _| origin.set(Some(bounds)),
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .inset_0(),
+                )
                 .child(dot)
                 .into_any_element(),
         )
@@ -203,7 +201,7 @@ impl Composer {
             .map_or(USUAL_WIDTH, |card| card.size.width.into());
         // Reserve horizontal space for the "Board" recall button when shown.
         let board_reserve = if self.board_recall.is_some() {
-            if width >= 420. { 78. } else { 30. }
+            CHOICE_HEIGHT + 1.
         } else {
             0.
         };

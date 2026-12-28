@@ -3,7 +3,7 @@ use std::time::Instant;
 use gpui::prelude::*;
 use gpui::{AnyElement, App, FontWeight, SharedString, div, px};
 
-use crate::actions::ToggleBoard;
+use crate::actions::{AnnotateBoard, ToggleBoard};
 use crate::model::implementations::geometry::freshness_at;
 use crate::ui::panel::implementations::save_form::bookmark;
 use crate::ui::panel::{BoardCommand, BoardCommandCallback, BoardRenderContext, BoardViewState};
@@ -25,14 +25,17 @@ pub(in crate::ui::panel) fn render_header(
     cx: &App,
 ) -> AnyElement {
     if let Some(form) = &state.save_form {
-        return form.render(board_width, ctx, on_cmd);
+        return with_corner(form.render(board_width - 36., ctx, on_cmd), ctx, on_cmd, cx);
+    }
+    if state.is_annotating() {
+        return with_corner(render_annotation_bar(ctx, on_cmd), ctx, on_cmd, cx);
     }
     let ui = ctx.ui;
     let tabs = render_tabs(deck, state, ctx, on_cmd);
-    let freshness = (board_width >= 520.)
+    let freshness = (board_width >= 560.)
         .then(|| render_freshness(deck, ctx))
         .flatten();
-    let controls = render_controls(deck, state, ctx, on_cmd, cx);
+    let controls = render_controls(deck, board_width, state, ctx, on_cmd, cx);
     div()
         .h(px(HEADER_HEIGHT))
         .flex_none()
@@ -49,6 +52,87 @@ pub(in crate::ui::panel) fn render_header(
         .child(div().flex_1().min_w(px(4.)))
         .children(freshness)
         .child(controls)
+        .into_any_element()
+}
+
+fn render_annotation_bar(ctx: &BoardRenderContext, on_cmd: &BoardCommandCallback) -> AnyElement {
+    let ui = ctx.ui;
+    let on_cancel = on_cmd.clone();
+    let on_done = on_cmd.clone();
+    div()
+        .h(px(HEADER_HEIGHT))
+        .flex_none()
+        .w_full()
+        .min_w_0()
+        .pl(px(12.))
+        .pr(px(8.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .border_b_1()
+        .border_color(ui.divider)
+        .child(
+            icon(IconName::Pencil, ui.accent_text)
+                .size(px(14.))
+                .flex_none(),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(px(13.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(ui.accent_text)
+                .child(tr("Click what needs to change")),
+        )
+        .child(
+            div()
+                .id(SharedString::from(format!(
+                    "{}-board-annotate-cancel",
+                    ctx.scope
+                )))
+                .flex_none()
+                .h(px(26.))
+                .px(px(10.))
+                .rounded(px(7.))
+                .bg(ui.elevated)
+                .border_1()
+                .border_color(ui.divider)
+                .flex()
+                .items_center()
+                .text_size(px(12.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(ui.foreground)
+                .cursor_pointer()
+                .hover(move |s| s.bg(ui.hover))
+                .active(motion::press)
+                .tooltip(ui::tooltip(tr("Cancel"), Some("Esc".into())))
+                .on_click(move |_, window, cx| on_cancel(BoardCommand::CancelAnnotate, window, cx))
+                .child(tr("Cancel")),
+        )
+        .child(
+            div()
+                .id(SharedString::from(format!(
+                    "{}-board-annotate-done",
+                    ctx.scope
+                )))
+                .flex_none()
+                .h(px(26.))
+                .px(px(11.))
+                .rounded(px(7.))
+                .bg(ui.accent)
+                .flex()
+                .items_center()
+                .text_size(px(12.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(ui.accent_label())
+                .cursor_pointer()
+                .hover(|s| s.opacity(0.92))
+                .active(motion::press)
+                .on_click(move |_, window, cx| on_done(BoardCommand::ToggleAnnotate, window, cx))
+                .child(tr("Done")),
+        )
         .into_any_element()
 }
 
@@ -69,7 +153,7 @@ fn render_tabs(
             .text_size(px(13.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(ui.foreground)
-            .child(icon(IconName::Board, ui.text_muted).size(px(14.)))
+            .child(icon(IconName::Easel, ui.text_muted).size(px(14.)))
             .child(tr("Board"))
             .into_any_element();
     }
@@ -114,7 +198,7 @@ fn render_tabs(
                 })
                 .child(
                     icon(
-                        IconName::Board,
+                        IconName::Easel,
                         if active { ui.text_soft } else { ui.text_muted },
                     )
                     .size(px(14.))
@@ -171,6 +255,7 @@ fn render_freshness(deck: &Deck, ctx: &BoardRenderContext) -> Option<AnyElement>
 
 fn render_controls(
     deck: &Deck,
+    board_width: f32,
     state: &BoardViewState,
     ctx: &BoardRenderContext,
     on_cmd: &BoardCommandCallback,
@@ -178,7 +263,6 @@ fn render_controls(
 ) -> AnyElement {
     let ui = ctx.ui;
     let full = deck.placement() == Placement::Full;
-    let hide_away = deck.rest_placement() == Placement::Hidden || !deck.has_boards();
     let full_tip = if full {
         tr("Back to conversation")
     } else {
@@ -189,24 +273,38 @@ fn render_controls(
     } else {
         IconName::ExpandAll
     };
-    let hide_tip = if hide_away {
-        tr("Hide from screen")
-    } else {
-        tr("Collapse to corner")
-    };
-    let hide_icon = if hide_away {
-        IconName::Hidden
-    } else {
-        IconName::LayoutSplit
-    };
+    let annotate = deck.current().is_some().then(|| {
+        let on_mark = on_cmd.clone();
+        let show_word = board_width >= 440.;
+        div()
+            .id(SharedString::from(format!("{}-board-annotate", ctx.scope)))
+            .h(px(26.))
+            .px(px(if show_word { 8. } else { 6. }))
+            .rounded(px(6.))
+            .flex()
+            .items_center()
+            .gap(px(5.))
+            .text_size(px(12.5))
+            .text_color(ui.text_soft)
+            .cursor_pointer()
+            .hover(move |s| s.bg(ui.hover).text_color(ui.foreground))
+            .active(motion::press)
+            .tooltip(ui::tooltip(
+                tr("Mark a spot on the page and write what to change"),
+                ui::shortcut_for(&AnnotateBoard, cx),
+            ))
+            .on_click(move |_, window, cx| on_mark(BoardCommand::ToggleAnnotate, window, cx))
+            .child(icon(IconName::Pencil, ui.text_soft).size(px(14.)))
+            .when(show_word, |el| el.child(tr("Mark up")))
+    });
     let on_menu = on_cmd.clone();
     let on_full = on_cmd.clone();
-    let on_hide = on_cmd.clone();
     div()
         .flex_none()
         .flex()
         .items_center()
         .gap(px(2.))
+        .children(annotate)
         .children(deck.current().map(|board| {
             let shared = state.saved.get(board.id()).map(|(_, shared)| *shared);
             bookmark_button(board.id().to_owned(), shared, ctx, on_cmd)
@@ -221,25 +319,54 @@ fn render_controls(
             .on_click(move |_, window, cx| on_menu(BoardCommand::ToggleMenu, window, cx)),
         )
         .child(div().w(px(1.)).h(px(16.)).mx(px(4.)).bg(ui.divider))
-        .child(
-            ui::icon_button(
-                SharedString::from(format!("{}-board-full", ctx.scope)),
-                full_icon,
-                ui,
-            )
-            .tooltip(ui::tooltip(full_tip, None))
-            .on_click(move |_, window, cx| on_full(BoardCommand::ToggleFull, window, cx)),
+        .when(
+            !full || ctx.chat_width >= crate::WIDE_CHAT_THRESHOLD,
+            |el| {
+                el.child(
+                    ui::icon_button(
+                        SharedString::from(format!("{}-board-full", ctx.scope)),
+                        full_icon,
+                        ui,
+                    )
+                    .tooltip(ui::tooltip(full_tip, None))
+                    .on_click(move |_, window, cx| on_full(BoardCommand::ToggleFull, window, cx)),
+                )
+            },
         )
-        .child(
-            ui::icon_button(
-                SharedString::from(format!("{}-board-collapse", ctx.scope)),
-                hide_icon,
-                ui,
-            )
-            .tooltip(ui::tooltip(hide_tip, ui::shortcut_for(&ToggleBoard, cx)))
-            .on_click(move |_, window, cx| on_hide(BoardCommand::Collapse, window, cx)),
-        )
+        .child(corner_button(ctx, on_cmd, cx))
         .into_any_element()
+}
+
+fn with_corner(
+    bar: AnyElement,
+    ctx: &BoardRenderContext,
+    on_cmd: &BoardCommandCallback,
+    cx: &App,
+) -> AnyElement {
+    div()
+        .w_full()
+        .flex_none()
+        .flex()
+        .items_center()
+        .pr(px(6.))
+        .child(div().flex_1().min_w_0().overflow_hidden().child(bar))
+        .child(corner_button(ctx, on_cmd, cx))
+        .into_any_element()
+}
+
+fn corner_button(ctx: &BoardRenderContext, on_cmd: &BoardCommandCallback, cx: &App) -> AnyElement {
+    let on_tuck = on_cmd.clone();
+    ui::icon_button(
+        SharedString::from(format!("{}-board-collapse", ctx.scope)),
+        IconName::PlaceMini,
+        ctx.ui,
+    )
+    .tooltip(ui::tooltip(
+        tr("Collapse to corner"),
+        ui::shortcut_for(&ToggleBoard, cx),
+    ))
+    .on_click(move |_, window, cx| on_tuck(BoardCommand::Tuck, window, cx))
+    .into_any_element()
 }
 
 fn bookmark_button(

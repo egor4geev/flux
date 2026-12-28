@@ -303,7 +303,7 @@ fn render_list_row(
                 this.open_preview(&board_id, window, cx);
             }
         }))
-        .child(render_list_main_cell(board, matched, snapshot, ui))
+        .child(render_list_main_cell(gallery, filtered_idx, snapshot, ui))
         .when(!very_narrow, |row| {
             row.child(cell_text(board.category.label(), 86., ui.text_soft))
         })
@@ -323,11 +323,13 @@ fn render_list_row(
 }
 
 fn render_list_main_cell(
-    board: &crate::api::gallery::SavedBoardSummary,
-    matched: &crate::model::structs::gallery_match::GalleryMatch,
+    gallery: &BoardGallery,
+    index: usize,
     snapshot: Option<std::sync::Arc<gpui::RenderImage>>,
     ui: UiColors,
 ) -> Div {
+    let matched = &gallery.filtered[index];
+    let board = &gallery.boards[matched.board_index];
     let thumb_bg = if board.is_site {
         gpui::white()
     } else {
@@ -340,28 +342,33 @@ fn render_list_main_cell(
         .items_center()
         .gap(px(10.))
         .child(
-            div()
-                .flex_none()
-                .w(px(54.))
-                .h(px(36.))
-                .rounded(px(6.))
-                .overflow_hidden()
-                .bg(thumb_bg)
-                .border_1()
-                .border_color(ui.island_border)
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(match snapshot {
-                    Some(image) => img(image)
-                        .w_full()
-                        .h_full()
-                        .object_fit(ObjectFit::Cover)
-                        .into_any_element(),
-                    None => icon(board.category.icon(), ui.dim)
-                        .size(px(15.))
-                        .into_any_element(),
-                }),
+            gallery.moving_card(
+                div()
+                    .flex_none()
+                    .w(px(54.))
+                    .h(px(36.))
+                    .rounded(px(6.))
+                    .overflow_hidden()
+                    .bg(thumb_bg)
+                    .border_1()
+                    .border_color(ui.island_border)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(match snapshot {
+                        Some(image) => img(image)
+                            .w_full()
+                            .h_full()
+                            .object_fit(ObjectFit::Cover)
+                            .into_any_element(),
+                        None => icon(board.category.icon(), ui.dim)
+                            .size(px(15.))
+                            .into_any_element(),
+                    }),
+                index,
+                None,
+                false,
+            ),
         )
         .child(
             div()

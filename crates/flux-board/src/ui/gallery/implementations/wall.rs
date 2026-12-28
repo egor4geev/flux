@@ -222,7 +222,7 @@ fn render_wall_card(
     let filtered_idx = packed.filtered_index;
     let weak_click = weak.clone();
 
-    div()
+    let card = div()
         .id(("gallery-card", packed.filtered_index))
         .group("gallery-card")
         .flex_none()
@@ -233,14 +233,15 @@ fn render_wall_card(
         .flex_col()
         .cursor_pointer()
         .on_click(move |event: &ClickEvent, window, cx| {
-            let id = board_id.clone();
             weak_click
                 .update(cx, |this, cx| {
                     this.selected = Some(filtered_idx);
                     if event.click_count() >= 2 {
-                        cx.emit(GalleryEvent::OpenFullScreen { id });
+                        cx.emit(GalleryEvent::OpenFullScreen {
+                            id: board_id.clone(),
+                        });
                     } else {
-                        this.open_preview(&id, window, cx);
+                        this.open_preview(&board_id, window, cx);
                     }
                 })
                 .ok();
@@ -253,7 +254,9 @@ fn render_wall_card(
             gallery_focused,
             ui,
         ))
-        .child(render_card_meta(board, matched, now, ui))
+        .child(render_card_meta(board, matched, now, ui));
+    gallery
+        .moving_card(card, filtered_idx, Some(px(packed.thumb_height)), false)
         .into_any_element()
 }
 

@@ -47,6 +47,7 @@ pub fn init(cx: &mut App) {
 
     // A crash of an earlier run: once the first window is up.
     if let Some(crash) = take_unreported_crash() {
+        flux_base::telemetry::record(flux_base::telemetry::Metric::Crash);
         let pending = Rc::new(RefCell::new(Some(crash)));
         cx.observe_new(
             move |_: &mut Workspace, _: Option<&mut Window>, cx: &mut Context<Workspace>| {

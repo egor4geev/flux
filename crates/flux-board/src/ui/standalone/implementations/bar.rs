@@ -38,12 +38,21 @@ impl StandaloneBoard {
         let width = f32::from(window.viewport_size().width);
         let narrow = width <= 740.;
         let expandable = matches!(self.bar_mode, StandaloneBarMode::PageAsk { .. });
-        let content = match &self.bar_mode {
-            StandaloneBarMode::Normal => self.render_normal_bar(narrow, ui, cx),
-            StandaloneBarMode::RefreshConfirm => self.render_refresh_confirm_bar(narrow, ui, cx),
-            StandaloneBarMode::PageAsk { prompt, .. } => {
-                self.render_page_ask_bar(prompt.clone(), narrow, ui, cx)
+        let content = if cfg!(windows)
+            && let Some(options) = self.render_ask_menu(cx)
+        {
+            options
+        } else {
+            match &self.bar_mode {
+                StandaloneBarMode::Normal => self.render_normal_bar(narrow, ui, cx),
+                StandaloneBarMode::RefreshConfirm => {
+                    self.render_refresh_confirm_bar(narrow, ui, cx)
+                }
+                StandaloneBarMode::PageAsk { prompt, .. } => {
+                    self.render_page_ask_bar(prompt.clone(), narrow, ui, cx)
+                }
             }
+            .into_any_element()
         };
         div()
             .flex_none()

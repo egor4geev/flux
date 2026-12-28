@@ -38,7 +38,7 @@ use crate::model::service::{
 };
 use crate::services::runs;
 use flux_agents::ReadyAgents;
-use flux_agents::session::{AgentSession, FlowSessionPolicy, SessionEvent};
+use flux_agents::session::{AgentSession, SessionEvent};
 use flux_base::i18n::{tr, trf};
 use flux_base::notification_center::NotificationGroup;
 use flux_base::notifications::Notification;
@@ -720,37 +720,7 @@ impl FlowsModel {
                 if let Some(trace) = self.live_traces.get_mut(flow_id)
                     && &trace.run_id == run_id
                 {
-                    trace.running = false;
-                    trace.status = Some(status.clone());
-                    match status {
-                        RunStatus::Failed => {
-                            for state in trace.node_states.values_mut() {
-                                if *state == LiveNodeState::Running {
-                                    *state = LiveNodeState::Failed;
-                                }
-                            }
-                        }
-                        RunStatus::Rejected => {
-                            for state in trace.node_states.values_mut() {
-                                if *state == LiveNodeState::Running {
-                                    *state = LiveNodeState::Rejected;
-                                }
-                            }
-                        }
-                        RunStatus::Paused => {
-                            for state in trace.node_states.values_mut() {
-                                if *state == LiveNodeState::Running {
-                                    *state = LiveNodeState::Paused;
-                                }
-                            }
-                        }
-                        _ => {
-                            // Clear any stale Running badges after Cancelled / Skipped.
-                            trace
-                                .node_states
-                                .retain(|_, st| !matches!(st, LiveNodeState::Running));
-                        }
-                    }
+                    trace.finish(status, *dry_run);
                 }
                 if let Some(engine) = self.engine()
                     && let Some(io) = engine.run_io(run_id)
@@ -1044,25 +1014,7 @@ impl FlowsModel {
             return;
         };
 
-        let policy = FlowSessionPolicy {
-            read_only: is_read_only,
-            tainted: request.policy.tainted_by_foreign_text,
-            allow_workspace_tools: !request.policy.tainted_by_foreign_text
-                && request.project_path.is_some(),
-            origin_plugin_id: request.policy.origin_plugin_id.clone(),
-            origin_target: request.policy.origin_target.clone(),
-            worktree_root,
-            allow_git_push: request.policy.allow_git_push,
-            protected_branches: request.policy.protected_branches.clone(),
-            grants: self
-                .snapshot
-                .flows
-                .iter()
-                .find(|f| f.id == request.flow_id)
-                .map(|flow| flow_grants(flow, cx))
-                .unwrap_or_default(),
-            private: request.private,
-        };
+        let policy = self.session_policy(&request, is_read_only, worktree_root, cx);
 
         // Try reusing an existing live flow session ONLY when `cwd`, `mode_id`, and CLI-level
         // sandbox/taint restrictions match (and no active run is currently driving that session).
@@ -1430,6 +1382,7 @@ impl FlowsModel {
         notify_window(flux_notif, shown_in_view(notification.kind), cx);
 
         if notification.send_to_remote {
+            flux_base::telemetry::record(flux_base::telemetry::Metric::FlowRemote);
             let notice = FlowNotice {
                 kind: map_notice_kind(notification.kind),
                 flow_id: notification.flow_id.map(|id| id.0),

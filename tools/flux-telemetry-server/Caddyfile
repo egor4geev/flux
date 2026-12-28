@@ -1,0 +1,36 @@
+{
+	# Never persist client IPs in access logs (ADR-049).
+	admin off
+	log {
+		output discard
+	}
+}
+
+{$TELEMETRY_SITE::8080} {
+	# Explicitly disable per-site access logs so client IP addresses are never written.
+	log {
+		output discard
+	}
+
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	# Enforce 64 KiB compressed payload limit on event ingestion.
+	@events {
+		method POST
+		path /v1/events
+	}
+	request_body @events {
+		max_size 65536
+	}
+
+	reverse_proxy telemetry:8787 {
+		# Strip IP-carrying headers before forwarding to the telemetry server.
+		header_up -X-Forwarded-For
+		header_up -X-Real-IP
+		header_up -Forwarded
+	}
+}

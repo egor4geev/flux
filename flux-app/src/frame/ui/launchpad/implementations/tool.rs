@@ -41,7 +41,7 @@ impl Tool {
             Tool::Git => IconName::GitLog,
             Tool::Problems => IconName::Warning,
             Tool::Agents => IconName::Agents,
-            Tool::Boards => IconName::Board,
+            Tool::Boards => IconName::Gallery,
             Tool::Flows => IconName::Flows,
             Tool::Notifications => IconName::Bell,
             Tool::Settings => IconName::Settings,

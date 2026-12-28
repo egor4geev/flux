@@ -30,6 +30,7 @@ pub struct Settings {
     /// Ask before terminating a command that runs in a terminal being closed ("Don't ask again"
     /// turns it off).
     pub confirm_terminate: bool,
+    pub share_usage: bool,
     /// Plugins the user turned off, by id (`plugins.disabled`); the rest are on.
     pub disabled_plugins: BTreeSet<String>,
     /// Folders of plugins under development (`plugins.dev`).

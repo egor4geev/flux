@@ -73,6 +73,50 @@ jobs:
           cargo test --manifest-path tools/domain-check/Cargo.toml --locked --quiet
           cargo run --manifest-path tools/domain-check/Cargo.toml --locked --quiet
 
+  telemetry:
+    name: Local telemetry service
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: tools/flux-telemetry-server
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the standalone workspace
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy --no-self-update
+          cargo +stable fmt --check
+          cargo +stable clippy --locked --all-targets -- -D warnings
+          cargo +stable test --locked
+      - name: Test ingestion and authenticated reads via Caddy on loopback
+        run: |
+          export FLUX_TELEMETRY_STATS_TOKEN="$(openssl rand -hex 32)"
+          trap 'docker compose down --volumes' EXIT
+          docker compose up --build --detach
+          base=http://127.0.0.1:8080/v1
+          # Docker publishes the port before Caddy and SQLite finish starting.
+          if ! curl -fsS --retry 15 --retry-delay 2 --retry-all-errors --max-time 5 \
+              -o "$RUNNER_TEMP/health.json" http://127.0.0.1:8080/health; then
+            docker compose ps --all
+            docker compose logs --tail 20
+            exit 1
+          fi
+          jq -e '.status == "ok" and .db == "ok"' "$RUNNER_TEMP/health.json"
+          [[ $(curl -sS -o /dev/null -w '%{http_code}' "$base/stats/overview") == 401 ]]
+          gzip -c > "$RUNNER_TEMP/events.gz" <<EOF
+          {"batch_id":"$(cat /proc/sys/kernel/random/uuid)","install_id":"$(cat /proc/sys/kernel/random/uuid)","app_version":"0.11.0","os":"linux","arch":"x86_64","events":[{"kind":"board_show","at":$(date +%s)}]}
+          EOF
+          for expected in 202 200; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
+              -H 'Content-Encoding: gzip' --data-binary "@$RUNNER_TEMP/events.gz" "$base/events")
+            [[ "$code" == "$expected" ]]
+          done
+          for endpoint in overview retention; do
+            curl -fsS -H "Authorization: Bearer $FLUX_TELEMETRY_STATS_TOKEN" "$base/stats/$endpoint" | jq -e 'type == "object"'
+          done
+          curl -fsS -H "Authorization: Bearer $FLUX_TELEMETRY_STATS_TOKEN" "$base/stats/features" | jq -e '.totals.boards.board_show == 1'
+
   check:
     name: Clippy and tests (${{ matrix.name }})
     runs-on: ${{ matrix.os }}

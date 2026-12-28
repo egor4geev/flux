@@ -5,6 +5,7 @@ pub mod api;
 
 mod model {
     pub mod enums {
+        pub mod access_decision;
         pub mod freshness;
         pub mod gallery_date_group;
         pub mod gallery_project_filter;
@@ -13,7 +14,11 @@ mod model {
         pub mod placement_preference;
     }
     pub mod structs {
+        pub mod annotation_draft;
+        pub mod approved_get;
         pub mod board;
+        pub mod board_access;
+        pub mod board_annotation;
         pub mod deck;
         pub mod gallery_data_freshness;
         pub mod gallery_filters;
@@ -30,7 +35,9 @@ mod model {
         pub mod stretch_target;
     }
     pub(crate) mod implementations {
+        pub(crate) mod annotations;
         mod board;
+        mod board_access;
         pub(crate) mod board_text;
         pub(crate) mod deck;
         pub mod gallery_dates;
@@ -50,6 +57,7 @@ mod ui {
 }
 
 mod services {
+    pub(crate) mod fetch;
     #[cfg(any(test, feature = "scenario"))]
     pub mod gallery_fixtures;
     pub mod storage;
@@ -70,13 +78,21 @@ pub use flux_web::{Command, Document, Event};
 pub use model::enums::{
     freshness::Freshness, placement::Placement, placement_preference::PlacementPreference,
 };
+pub use model::implementations::annotations::{
+    MAX_ANNOTATION_BYTES, MAX_STAGED_ANNOTATIONS, content_rect, format_board_annotations_message,
+    format_spot_coords, normalized_to_stage_local, point_to_normalized, popover_position,
+    sanitize_annotation_text,
+};
 pub use model::implementations::geometry::{
     NARROW_THUMBNAIL_THRESHOLD, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH, WIDE_CHAT_THRESHOLD,
 };
+pub use model::structs::approved_get::ApprovedGet;
 pub use model::structs::{
-    board::Board, deck::Deck, live_arbiter::LiveBoardArbiter, saved_board::SavedBoard,
-    saved_deck::SavedDeck, stretch_target::StretchTarget,
+    annotation_draft::AnnotationDraft, board::Board, board_annotation::BoardAnnotation, deck::Deck,
+    live_arbiter::LiveBoardArbiter, saved_board::SavedBoard, saved_deck::SavedDeck,
+    stretch_target::StretchTarget,
 };
+pub use model::{enums::access_decision::AccessDecision, structs::board_access::BoardAccess};
 pub use services::storage::BoardStore;
 pub use ui::panel::{
     BoardCommand, BoardCommandCallback, BoardHostCallback, BoardRenderContext, BoardViewState,

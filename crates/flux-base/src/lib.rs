@@ -72,6 +72,7 @@ mod services {
     #[cfg(feature = "scenario")]
     pub mod scenario;
     pub mod system_open;
+    pub mod telemetry;
 }
 
 pub use model::{
@@ -81,7 +82,7 @@ pub use model::{
 
 #[cfg(feature = "scenario")]
 pub use services::scenario;
-pub use services::{power, system_open};
+pub use services::{power, system_open, telemetry};
 
 pub use ui::dragged_entry::DraggedEntry;
 
