@@ -24,7 +24,7 @@
 		path /v1/events
 	}
 	request_body @events {
-		max_size 64KB
+		max_size 65536
 	}
 
 	reverse_proxy telemetry:8787 {
