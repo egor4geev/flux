@@ -24,6 +24,7 @@ mod implementations {
 
 pub use enums::query::Query;
 pub use flux_editor::diagnostics::{Problem, document_problems};
+pub(crate) use implementations::board_specs::BOARD_NETWORK;
 pub use implementations::board_specs::is_board_tool;
 pub use implementations::diagnostics::{diagnostics_text, one_file, sort_problems};
 pub use implementations::dispatch::specs;
