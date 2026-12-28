@@ -23,23 +23,40 @@ impl AgentChat {
         payload: String,
         cx: &mut Context<Self>,
     ) {
-        let Some(board) = self.visible_board(cx).filter(|b| {
-            b.revision() == revision
-                && b.document().preview().is_some()
-                && self.board.annotating_board(b)
-        }) else {
+        let Some(board) = self
+            .visible_board(cx)
+            .filter(|b| b.revision() == revision && self.board.annotating_board(b))
+        else {
             return;
         };
+        let ordinary = board.document().preview().is_none();
+        let board_id = board.id().to_owned();
+        if self.board.annotation_draft().is_none() {
+            if self.board.highlight_element(&payload, x, y) {
+                cx.notify();
+            }
+            return;
+        }
         let Some(mut draft) = self
             .board
             .annotation_draft()
-            .filter(|d| d.board_id == board.id() && d.x == x && d.y == y)
+            .filter(|d| d.board_id == board_id && d.x == x && d.y == y)
             .cloned()
         else {
             return;
         };
         if payload.len() <= 4096 {
-            draft.element = Some(payload);
+            self.board.highlight_element(&payload, x, y);
+            draft.element = if ordinary {
+                serde_json::from_str::<serde_json::Value>(&payload)
+                    .ok()
+                    .and_then(|v| {
+                        let css = v["css"].as_str()?;
+                        Some(serde_json::json!({"css":css}).to_string())
+                    })
+            } else {
+                Some(payload)
+            };
         }
         self.board.set_annotation_draft(Some(draft));
         cx.notify();
@@ -109,47 +126,26 @@ impl AgentChat {
                 self.focus_composer(window, cx);
                 true
             }
+            BoardCommand::HoverAnnotationSpot { x, y } => {
+                if self.board.annotation_draft().is_none()
+                    && let Some(b) = self
+                        .visible_board(cx)
+                        .filter(|b| self.board.annotating_board(b))
+                {
+                    self.board.emit_host_event(
+                        flux_board::BoardHostEvent::Inspect {
+                            revision: b.revision(),
+                            x: *x,
+                            y: *y,
+                        },
+                        window,
+                        cx,
+                    );
+                }
+                true
+            }
             BoardCommand::PickAnnotationSpot { x, y } => {
-                if !self.board.is_annotating() {
-                    return true;
-                }
-                let current = self
-                    .visible_board(cx)
-                    .filter(|b| {
-                        self.board.annotating_board(b) && self.board.snapshot_size_for(b).is_some()
-                    })
-                    .map(|b| {
-                        (
-                            b.id().to_string(),
-                            b.title().to_string(),
-                            b.document().preview().map(|_| b.revision()),
-                            b.snapshot().filter(|s| s.len() <= 4 * 1024 * 1024).cloned(),
-                        )
-                    });
-                if let Some((board_id, board_title, preview, screenshot)) = current {
-                    self.board.set_annotation_draft(Some(AnnotationDraft {
-                        element: None,
-                        screenshot: preview.and(screenshot),
-                        board_id,
-                        board_title,
-                        x: *x,
-                        y: *y,
-                    }));
-                    if let Some(revision) = preview {
-                        self.board.emit_host_event(
-                            flux_board::BoardHostEvent::Inspect {
-                                revision,
-                                x: *x,
-                                y: *y,
-                            },
-                            window,
-                            cx,
-                        );
-                    }
-                    let input = self.ensure_annotation_input(cx);
-                    input.update(cx, |input, cx| input.set_text("", cx));
-                    window.focus(&input.focus_handle(cx));
-                }
+                self.pick_spot(*x, *y, window, cx);
                 true
             }
             BoardCommand::CancelAnnotationDraft => {
@@ -295,5 +291,46 @@ impl AgentChat {
         self.composer.update(cx, |composer, cx| {
             composer.set_board_annotations(annotations, on_remove, on_sent, cx);
         });
+    }
+}
+
+impl AgentChat {
+    fn pick_spot(&mut self, x: f32, y: f32, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.board.is_annotating() {
+            return;
+        }
+        let current = self
+            .visible_board(cx)
+            .filter(|b| self.board.annotating_board(b) && self.board.snapshot_size_for(b).is_some())
+            .map(|b| {
+                (
+                    b.id().to_string(),
+                    b.title().to_string(),
+                    b.revision(),
+                    b.snapshot()
+                        .filter(|s| b.document().preview().is_some() && s.len() <= 4 * 1024 * 1024)
+                        .cloned(),
+                )
+            });
+        if let Some((board_id, board_title, revision, screenshot)) = current {
+            self.board.set_annotation_draft(Some(AnnotationDraft {
+                element: None,
+                screenshot,
+                board_id,
+                board_title,
+                x,
+                y,
+            }));
+            {
+                self.board.emit_host_event(
+                    flux_board::BoardHostEvent::Inspect { revision, x, y },
+                    window,
+                    cx,
+                );
+            }
+            let input = self.ensure_annotation_input(cx);
+            input.update(cx, |input, cx| input.set_text("", cx));
+            window.focus(&input.focus_handle(cx));
+        }
     }
 }

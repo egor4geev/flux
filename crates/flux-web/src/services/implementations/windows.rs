@@ -35,7 +35,28 @@ pub(super) fn mount(
         .tempdir()
         .map_err(|_| "No private WebView2 directory")?;
     let user_data = HSTRING::from(directory.path().as_os_str());
+    // Own the clipping window. Never modify a Chromium-owned child HWND.
+    let host = unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::*;
+        CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            windows::core::w!("STATIC"),
+            PCWSTR::null(),
+            WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
+            0,
+            0,
+            1,
+            1,
+            Some(HWND(hwnd as *mut _)),
+            None,
+            None,
+            None,
+        )
+    }
+    .map_err(|_| "Cannot create board host")?;
     let inner = Rc::new(WindowsPage {
+        host,
+        overlay: Default::default(),
         preview: doc.preview().is_some(),
         resources: Default::default(),
         next_resource: Default::default(),
@@ -103,7 +124,7 @@ fn create_controller(
     unsafe {
         let options = modern.CreateCoreWebView2ControllerOptions()?;
         options.SetIsInPrivateModeEnabled(true)?;
-        modern.CreateCoreWebView2ControllerWithOptions(HWND(hwnd as *mut _), &options, &created)
+        modern.CreateCoreWebView2ControllerWithOptions(page.host, &options, &created)
     }
 }
 
@@ -135,7 +156,7 @@ fn configure(
         protect(&web, env, page)?;
         bind(&web, page)?;
         route_keys(&c, hwnd)?;
-        c.SetBounds(page.bounds.get())?;
+        c.SetBounds(local_bounds(page.bounds.get()))?;
         c.SetIsVisible(page.live.get())?;
         web.NavigateToString(&HSTRING::from(host(page.preview)))?;
         *page.controller.borrow_mut() = Some(c);
@@ -372,6 +393,62 @@ pub(super) fn send(page: &NativePage, text: &str) -> std::result::Result<(), &'s
     }
 }
 
+fn local_bounds(b: RECT) -> RECT {
+    RECT {
+        left: 0,
+        top: 0,
+        right: b.right - b.left,
+        bottom: b.bottom - b.top,
+    }
+}
+
+pub(super) fn overlay(page: &NativePage, rect: [f32; 4]) {
+    let [x, y, w, h] = rect;
+    let card = RECT {
+        left: x.floor() as i32,
+        top: y.floor() as i32,
+        right: (x + w).ceil() as i32,
+        bottom: (y + h).ceil() as i32,
+    };
+    if page.inner.overlay.replace(card) != card {
+        clip_host(&page.inner);
+    }
+}
+
+fn clip_host(page: &WindowsPage) {
+    use windows::Win32::Graphics::Gdi::*;
+    let b = page.bounds.get();
+    let c = page.overlay.get();
+    // The system owns the resulting region after a successful SetWindowRgn.
+    unsafe {
+        if c.left >= b.right
+            || c.right <= b.left
+            || c.top >= b.bottom
+            || c.bottom <= b.top
+            || c.left >= c.right
+        {
+            SetWindowRgn(page.host, None, true);
+            return;
+        }
+        let full = CreateRectRgn(0, 0, b.right - b.left, b.bottom - b.top);
+        let excluded = CreateRectRgn(
+            c.left - b.left,
+            c.top - b.top,
+            c.right - b.left,
+            c.bottom - b.top,
+        );
+        let kind = CombineRgn(Some(full), Some(full), Some(excluded), RGN_DIFF);
+        let _ = DeleteObject(excluded.into());
+        if kind.0 == 0 || SetWindowRgn(page.host, Some(full), true) == 0 {
+            let _ = DeleteObject(full.into());
+            let _ = windows::Win32::UI::WindowsAndMessaging::ShowWindow(
+                page.host,
+                windows::Win32::UI::WindowsAndMessaging::SW_HIDE,
+            );
+        }
+    }
+}
+
 pub(super) fn position(
     page: &NativePage,
     rect: [f32; 4],
@@ -386,12 +463,32 @@ pub(super) fn position(
         right: (x + w).round() as i32,
         bottom: (y + h).round() as i32,
     };
-    page.inner.bounds.set(bounds);
+    let moved = page.inner.bounds.replace(bounds) != bounds;
     let was_live = page.inner.live.replace(interactive);
     if let Some(ctrl) = page.inner.controller.borrow().as_ref() {
         unsafe {
-            let _ = ctrl.SetBounds(bounds);
-            let _ = ctrl.SetIsVisible(interactive);
+            use windows::Win32::UI::WindowsAndMessaging::*;
+            if moved || was_live != interactive {
+                let b = local_bounds(bounds);
+                let _ = SetWindowPos(
+                    page.inner.host,
+                    None,
+                    bounds.left,
+                    bounds.top,
+                    b.right,
+                    b.bottom,
+                    SWP_NOZORDER
+                        | SWP_NOACTIVATE
+                        | if interactive {
+                            SWP_SHOWWINDOW
+                        } else {
+                            SWP_HIDEWINDOW
+                        },
+                );
+                clip_host(&page.inner);
+                let _ = ctrl.SetBounds(b);
+                let _ = ctrl.SetIsVisible(interactive);
+            }
         }
     }
     if was_live && !interactive {
@@ -402,7 +499,9 @@ pub(super) fn hide(page: &NativePage) {
     let was_live = page.inner.live.replace(false);
     if let Some(ctrl) = page.inner.controller.borrow().as_ref() {
         unsafe {
+            use windows::Win32::UI::WindowsAndMessaging::*;
             let _ = ctrl.SetIsVisible(false);
+            let _ = ShowWindow(page.inner.host, SW_HIDE);
         }
     }
     if was_live {
@@ -500,6 +599,9 @@ pub(super) fn close(page: &mut NativePage) {
 // retry while the browser releases the private directory of this one controller.
 impl Drop for WindowsPage {
     fn drop(&mut self) {
+        unsafe {
+            let _ = windows::Win32::UI::WindowsAndMessaging::DestroyWindow(self.host);
+        }
         if let Some(directory) = self.directory.take() {
             let _ = std::thread::Builder::new()
                 .name("board-cleanup".into())

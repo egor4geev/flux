@@ -147,6 +147,29 @@ impl Composer {
         images
     }
 
+    fn append_board_evidence(&self, message: &mut String, cx: &Context<Self>) -> Option<String> {
+        let local = self
+            .board_annotations
+            .iter()
+            .any(|a| a.board_id == flux_board::PREVIEW_ID);
+        // Keep ordinary pins usable in every mode. Only share the optional
+        // selector through the guarded, untrusted evidence channel.
+        let evidence = if local || self.session.read(cx).allows_preview_data() {
+            flux_board::preview_evidence(&self.board_annotations)
+        } else {
+            None
+        };
+        if evidence.is_some() {
+            message.push_str("\n\n");
+            message.push_str(if local {
+                tr("Local preview attached")
+            } else {
+                tr("Board element attached")
+            });
+        }
+        evidence
+    }
+
     /// Sends staged board annotations (plus optional typed note) explicitly into this chat's
     /// session, tagged with "From the board". Returns `true` if handled.
     pub(in crate::ui::composer) fn send_board_annotations(
@@ -182,11 +205,7 @@ impl Composer {
             message.push(' ');
         }
         message.push_str(&formatted);
-        let evidence = flux_board::preview_evidence(&self.board_annotations);
-        if evidence.is_some() {
-            message.push_str("\n\n");
-            message.push_str(tr("Local preview attached"));
-        }
+        let evidence = self.append_board_evidence(&mut message, cx);
         let written = message.clone();
         if let Some(agent) = &self.agent {
             message = agent.message(&message);

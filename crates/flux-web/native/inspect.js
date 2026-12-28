@@ -1,19 +1,8 @@
-// Runs inside the opaque preview frame. Everything emitted here is untrusted data.
+// Runs inside the opaque board frame. Everything emitted here is untrusted data.
 (() => {
   'use strict';
-  delete window.fluxFetch;
   const post=parent.postMessage.bind(parent);
   const clip=(s,n)=>String(s).slice(0,n);
-  const send=(kind,message)=>post({flux:'diagnostic',kind,message:clip(message,384)},'*');
-  for(const name of ['error','warn']){
-    const log=console[name].bind(console);
-    console[name]=(...args)=>{
-      try {send(name,args.slice(0,6).map(x=>typeof x==='object'?'[object]':clip(x,192)).join(' '))}catch{}
-      log(...args);
-    };
-  }
-  addEventListener('error',e=>send('exception',e.message||'Resource failed'),true);
-  addEventListener('unhandledrejection',e=>send('exception',e.reason||'Unhandled rejection'));
   const box=el=>{
     const r=el.getBoundingClientRect();
     return {x:r.x,y:r.y,width:r.width,height:r.height};
@@ -33,7 +22,7 @@
       xpath:clip('/'+xpath.join('/'),512)};
   }
   function inspect(el){
-    if(!el)return {error:'No matching element'};
+    if(!el || el===document.body || el===document.documentElement)return {error:'No matching element'};
     const computed=getComputedStyle(el),styles={};
     for(const k of ['display','position','color','backgroundColor','fontFamily','fontSize',
         'fontWeight','lineHeight','padding','margin','border','borderRadius','gap','alignItems','justifyContent'])

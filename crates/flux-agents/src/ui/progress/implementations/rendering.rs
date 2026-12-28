@@ -341,7 +341,7 @@ fn render_step_dashes(steps: &[ProgressStep], layout: StripLayout, ui: UiColors)
             let color = match step.state {
                 StepState::Done | StepState::Run => ui.accent,
                 StepState::Bad => ui.error,
-                StepState::Stop => ui.dim,
+                StepState::Stop => ui.warning,
                 StepState::Next => UiColors::tint(ui.foreground, 0.16),
             };
             let tip = format!(

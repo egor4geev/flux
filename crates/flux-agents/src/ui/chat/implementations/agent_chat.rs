@@ -192,6 +192,9 @@ impl AgentChat {
     /// Pushes explicit progress data (steps, status, actions) into the strip above the composer.
     pub fn set_progress(&mut self, next: ProgressOverride, fresh: bool, cx: &mut Context<Self>) {
         self.progress.set_progress(next, fresh);
+        self.session.update(cx, |s, cx| {
+            s.save_progress(self.progress.model.override_data.as_ref(), cx)
+        });
         cx.notify();
     }
 
@@ -204,6 +207,9 @@ impl AgentChat {
         cx: &mut Context<Self>,
     ) {
         self.progress.update_step(name, state, note);
+        self.session.update(cx, |s, cx| {
+            s.save_progress(self.progress.model.override_data.as_ref(), cx)
+        });
         cx.notify();
     }
 
@@ -220,6 +226,9 @@ impl AgentChat {
     /// Clears explicit progress data from the strip.
     pub fn clear_progress(&mut self, cx: &mut Context<Self>) {
         self.progress.clear_progress();
+        self.session.update(cx, |s, cx| {
+            s.save_progress(self.progress.model.override_data.as_ref(), cx)
+        });
         cx.notify();
     }
 
@@ -272,6 +281,12 @@ impl AgentChat {
             self.composer
                 .update(cx, |composer, _| composer.set_docked_above(false));
             return (None, None);
+        }
+        if self.progress.model.override_data.is_none()
+            && !self.view_only
+            && let Some(data) = session.read(cx).progress_report()
+        {
+            self.progress.model.override_data = Some(data.clone());
         }
         let agent_name = session.read(cx).descriptor().name.clone();
         let snapshot = if self.view_only {

@@ -235,7 +235,8 @@ fn render_step_row(
             .border(px(2.5))
             .border_color(ui.accent),
         StepState::Bad => div().size(px(9.)).rounded_full().bg(ui.error),
-        StepState::Stop | StepState::Next => div()
+        StepState::Stop => div().size(px(9.)).rounded_full().bg(ui.warning),
+        StepState::Next => div()
             .size(px(9.))
             .rounded_full()
             .border(px(1.5))
@@ -247,6 +248,7 @@ fn render_step_row(
     };
     let note_color = match step.state {
         StepState::Bad => ui.error,
+        StepState::Stop => ui.warning,
         _ => ui.text_muted,
     };
     let note = step

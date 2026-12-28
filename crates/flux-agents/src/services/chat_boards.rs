@@ -99,6 +99,7 @@ fn enqueue(
 /// Finish pending writes before the app drops its executor. A running worker will see
 /// that its snapshot has already been committed and skip it.
 pub fn flush_chat_boards() {
+    super::chat_progress::flush();
     let keys: Vec<_> = pending().keys().cloned().collect();
     for key in keys {
         drain(key);
@@ -230,7 +231,7 @@ fn remove(file: &Path) {
     }
 }
 
-fn file_path(dir: &Path, project: &str, agent_id: &str, session_id: &str) -> PathBuf {
+pub(super) fn file_path(dir: &Path, project: &str, agent_id: &str, session_id: &str) -> PathBuf {
     let (hi, lo) = slot_hash(project, agent_id, session_id);
     dir.join(format!("{hi:016x}{lo:016x}.json"))
 }

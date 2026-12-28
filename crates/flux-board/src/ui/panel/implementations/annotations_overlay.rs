@@ -77,41 +77,24 @@ pub(in crate::ui::panel) fn render_annotation_layer(
             on_cmd,
         ))
     });
-    let mut layer = div()
-        .id(SharedString::from(format!(
-            "{}-board-annotate-layer",
-            ctx.scope
-        )))
-        .absolute()
-        .inset_0();
-    if annotating {
-        let stage_cell = state.stage_bounds_cell();
-        let on_pick = on_cmd.clone();
-        let has_draft = active_draft.is_some();
-        layer = layer.cursor_crosshair().on_mouse_down(
-            MouseButton::Left,
-            move |event: &MouseDownEvent, window, cx| {
-                cx.stop_propagation();
-                if has_draft {
-                    on_pick(BoardCommand::CancelAnnotationDraft, window, cx);
-                    return;
-                }
-                let Some(bounds) = stage_cell.get().map(LogicalRect::from_gpui) else {
-                    return;
-                };
-                if let Some((x, y)) = point_to_normalized(
-                    f32::from(event.position.x),
-                    f32::from(event.position.y),
-                    bounds,
-                    snap_size,
-                ) {
-                    on_pick(BoardCommand::PickAnnotationSpot { x, y }, window, cx);
-                }
-            },
-        );
-    }
+    let layer = spot_layer(state, active_draft.is_some(), snap_size, ctx, on_cmd);
     Some(
         layer
+            .when_some(state.highlight, |el, rect| {
+                let frame = crate::content_rect(stage_bounds, snap_size);
+                el.child(
+                    div()
+                        .absolute()
+                        .left(px(frame.x - stage_bounds.x + rect.x * frame.width))
+                        .top(px(frame.y - stage_bounds.y + rect.y * frame.height))
+                        .w(px(frame.width * rect.width))
+                        .h(px(frame.height * rect.height))
+                        .rounded(px(3.))
+                        .border_2()
+                        .border_color(ui.accent)
+                        .bg(UiColors::tint(ui.accent, 0.11)),
+                )
+            })
             .children(pins)
             .children(draft_pin)
             .children(popover)
@@ -324,4 +307,64 @@ fn render_popover_actions(ctx: &BoardRenderContext, on_cmd: &BoardCommandCallbac
                 .child(tr("Add")),
         )
         .into_any_element()
+}
+
+fn spot_layer(
+    state: &BoardViewState,
+    has_draft: bool,
+    snap_size: Option<(u32, u32)>,
+    ctx: &BoardRenderContext,
+    on_cmd: &BoardCommandCallback,
+) -> gpui::Stateful<gpui::Div> {
+    let mut layer = div()
+        .id(SharedString::from(format!(
+            "{}-board-annotate-layer",
+            ctx.scope
+        )))
+        .absolute()
+        .inset_0();
+    if state.is_annotating() {
+        let hover = on_cmd.clone();
+        let bounds = state.stage_bounds_cell();
+        if !has_draft {
+            layer = layer.on_mouse_move(move |event, win, cx| {
+                let Some(rect) = bounds.get().map(LogicalRect::from_gpui) else {
+                    return;
+                };
+                if let Some((x, y)) = point_to_normalized(
+                    event.position.x.into(),
+                    event.position.y.into(),
+                    rect,
+                    snap_size,
+                ) {
+                    hover(BoardCommand::HoverAnnotationSpot { x, y }, win, cx);
+                }
+            });
+        }
+        let stage_cell = state.stage_bounds_cell();
+        let on_pick = on_cmd.clone();
+
+        layer = layer.cursor_crosshair().on_mouse_down(
+            MouseButton::Left,
+            move |event: &MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                if has_draft {
+                    on_pick(BoardCommand::CancelAnnotationDraft, window, cx);
+                    return;
+                }
+                let Some(bounds) = stage_cell.get().map(LogicalRect::from_gpui) else {
+                    return;
+                };
+                if let Some((x, y)) = point_to_normalized(
+                    f32::from(event.position.x),
+                    f32::from(event.position.y),
+                    bounds,
+                    snap_size,
+                ) {
+                    on_pick(BoardCommand::PickAnnotationSpot { x, y }, window, cx);
+                }
+            },
+        );
+    }
+    layer
 }

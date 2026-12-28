@@ -45,6 +45,7 @@ impl Default for BoardViewState {
             suppress_next_cover_click: false,
             decoded_snapshot: None,
             annotating: None,
+            highlight: None,
             annotation_draft: None,
             annotations: Vec::new(),
             next_annotation_id: 1,
@@ -125,8 +126,18 @@ impl BoardViewState {
     }
 
     pub fn end_annotation(&mut self) {
+        self.highlight = None;
         self.annotating = None;
         self.annotation_draft = None;
+    }
+
+    pub fn highlight_element(&mut self, payload: &str, x: f32, y: f32) -> bool {
+        let rect = crate::model::implementations::annotations::element_rect(payload, x, y);
+        if self.highlight == rect {
+            return false;
+        }
+        self.highlight = rect;
+        true
     }
 
     pub fn annotation_draft(&self) -> Option<&AnnotationDraft> {
@@ -134,6 +145,9 @@ impl BoardViewState {
     }
 
     pub fn set_annotation_draft(&mut self, draft: Option<AnnotationDraft>) {
+        if draft.is_none() {
+            self.highlight = None;
+        }
         self.annotation_draft = draft;
     }
 
@@ -169,6 +183,7 @@ impl BoardViewState {
             y: y.clamp(0., 1.),
             text,
         };
+        self.highlight = None;
         self.annotations.push(note.clone());
         self.annotation_draft = None;
         Some(note)

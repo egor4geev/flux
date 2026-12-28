@@ -132,17 +132,18 @@ impl Workspace {
         }
     }
 
+    pub(super) fn set_page_overlay(&self, rect: [f32; 4]) {
+        if let Some(live) = &self.live_board {
+            live.page.set_overlay(rect);
+        }
+        self.standalone_overlay(rect);
+    }
+
     fn workspace_occluded(&self, cx: &App) -> bool {
         self.covered() || self.over_board(cx)
     }
 
     pub(super) fn over_board(&self, cx: &App) -> bool {
-        let cards = !self
-            .notification_center
-            .read(cx)
-            .cards()
-            .read(cx)
-            .is_empty();
         self.network_open()
             || self.modal.is_some()
             || self.leaving_modal.as_ref().is_some_and(|l| !l.done())
@@ -151,7 +152,6 @@ impl Workspace {
             || self.project_search.read(cx).is_open()
             || self.tab_menu.is_some()
             || self.journal_open
-            || cards
             || cx.has_active_drag()
     }
 

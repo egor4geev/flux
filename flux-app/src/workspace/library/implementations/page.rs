@@ -114,6 +114,12 @@ impl Workspace {
         self.notify(Notification::error(tr("Couldn’t open the board")), cx);
     }
 
+    pub(in crate::workspace) fn standalone_overlay(&self, rect: [f32; 4]) {
+        if let Some(live) = &self.library.page {
+            live.page.set_overlay(rect);
+        }
+    }
+
     pub(in crate::workspace) fn sync_standalone(
         &mut self,
         win: &mut Window,

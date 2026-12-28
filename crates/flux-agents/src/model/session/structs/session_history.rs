@@ -7,6 +7,7 @@ use crate::model::session::HistoryState;
 pub(in crate::model::session) struct History {
     pub(in crate::model::session) state: HistoryState,
     /// Times the transcript was read: the remote hub takes what came with a new read as known.
+    pub(in crate::model::session) report: Option<crate::model::progress::ProgressOverride>,
     pub(in crate::model::session) loads: u32,
     /// The backend starts once the conversation is read (its new turn goes after the old ones).
     pub(in crate::model::session) start: bool,

@@ -170,7 +170,10 @@ pub fn format_board_annotations_message(
 
 /// Data is separate from the human note and only attached at send time.
 pub fn preview_evidence(annotations: &[BoardAnnotation]) -> Option<String> {
-    if !annotations.iter().any(|a| a.board_id == crate::PREVIEW_ID) {
+    if !annotations
+        .iter()
+        .any(|a| a.board_id == crate::PREVIEW_ID || a.element.is_some())
+    {
         return None;
     }
     let mut out = String::new();
@@ -192,6 +195,33 @@ pub fn preview_evidence(annotations: &[BoardAnnotation]) -> Option<String> {
     Some(out)
 }
 
+/// Validate the page-provided rectangle against the actual hit. Keep it
+/// normalized so the UI can map it through the same letterboxing as the pin.
+pub(crate) fn element_rect(payload: &str, x: f32, y: f32) -> Option<LogicalRect> {
+    let data: serde_json::Value = serde_json::from_str(payload).ok()?;
+    let b = &data["boundingBox"];
+    let v = &data["viewport"];
+    let axis = |origin: &str, size: &str, p: f32| {
+        let span = v[size].as_f64()?;
+        let start = b[origin].as_f64()?;
+        let length = b[size].as_f64()?;
+        if !(1.0..=100_000.).contains(&span) || !(0.0..=1.0e8).contains(&length) {
+            return None;
+        }
+        let a = (start / span).clamp(0., 1.) as f32;
+        let z = ((start + length) / span).clamp(0., 1.) as f32;
+        (z > a && (a - 0.001..=z + 0.001).contains(&p)).then_some((a, z - a))
+    };
+    let (x, width) = axis("x", "width", x)?;
+    let (y, height) = axis("y", "height", y)?;
+    Some(LogicalRect {
+        x,
+        y,
+        width,
+        height,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -209,6 +239,11 @@ mod tests {
             text: "Change this".into(),
         };
         assert!(preview_evidence(&[note.clone()]).is_none());
+        note.element = Some(serde_json::json!({"css":"#restart"}).to_string());
+        let target = preview_evidence(&[note.clone()]).unwrap();
+        let data: serde_json::Value = serde_json::from_str(&target).unwrap();
+        assert_eq!(data["tainted"], true);
+        assert_eq!(data["element"]["css"], "#restart");
         note.board_id = crate::PREVIEW_ID.into();
         note.element = Some(
             serde_json::json!({"css":"#order","outerHTML":"<button>pay</button>"}).to_string(),
@@ -227,6 +262,14 @@ mod tests {
         assert_eq!(data["element"]["css"], "#order");
         note.element = Some("x".repeat(13000));
         assert!(preview_evidence(&[note]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn inspected_rect_must_cover_the_click_and_stay_inside_the_viewport() {
+        let data = r#"{"boundingBox":{"x":-20,"y":50,"width":60,"height":120},"viewport":{"width":100,"height":100}}"#;
+        assert_eq!(element_rect(data, 0.2, 0.7), Some(stage(0., 0.5, 0.4, 0.5)));
+        assert_eq!(element_rect(data, 0.9, 0.7), None);
+        assert_eq!(element_rect("{}", 0., 0.), None);
     }
 
     fn stage(x: f32, y: f32, w: f32, h: f32) -> LogicalRect {

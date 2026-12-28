@@ -49,11 +49,8 @@ impl AgentChat {
     }
 
     fn composer_has_overlay(&self, cx: &App) -> bool {
-        self.composer.read(cx).has_open_overlay()
-            || self
-                .agent_composer
-                .as_ref()
-                .is_some_and(|composer| composer.read(cx).has_open_overlay())
+        // A hidden composer's popup cannot cover this board.
+        !self.view_only && self.agents.is_empty() && self.composer.read(cx).has_open_overlay()
     }
 
     pub fn show_board(
@@ -155,8 +152,8 @@ impl AgentChat {
             })));
         let composer = self.composer.clone();
         self._subscriptions
-            .push(cx.observe(&composer, |chat, composer, cx| {
-                let overlay = composer.read(cx).has_open_overlay();
+            .push(cx.observe(&composer, |chat, _, cx| {
+                let overlay = chat.composer_has_overlay(cx);
                 if chat.board.set_composer_occluded(overlay) {
                     cx.notify();
                 }
