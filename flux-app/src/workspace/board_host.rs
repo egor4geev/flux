@@ -119,7 +119,7 @@ impl Workspace {
             return;
         }
         self.reconcile_network(cx);
-        let host_covered = self.workspace_occluded(cx);
+        let host_covered = self.workspace_occluded(win, cx);
         chat.update(cx, |c, cx| c.set_board_occluded(host_covered, cx));
         if host_covered || chat.read(cx).has_board_overlay(cx) {
             if let Some(live) = &self.live_board {
@@ -132,19 +132,30 @@ impl Workspace {
         }
     }
 
-    pub(super) fn set_page_overlay(&self, rect: [f32; 4]) {
-        if let Some(live) = &self.live_board {
-            live.page.set_overlay(rect);
+    pub(super) fn route_page_input(&self, win: &Window) {
+        if self.live_board.is_none() && !self.library.open() {
+            return;
         }
-        self.standalone_overlay(rect);
+        let scale = native_surface_scale(cfg!(windows), win.ui_scale(), win.scale_factor());
+        let rects: Vec<_> = win
+            .native_surface_overlays()
+            .map(|b| {
+                [b.origin.x, b.origin.y, b.size.width, b.size.height].map(|v| f32::from(v) * scale)
+            })
+            .collect();
+        if let Some(live) = &self.live_board {
+            live.page.set_overlays(&rects);
+        }
+        self.standalone_overlay(&rects);
     }
 
-    fn workspace_occluded(&self, cx: &App) -> bool {
-        self.covered() || self.over_board(cx)
+    fn workspace_occluded(&self, win: &Window, cx: &App) -> bool {
+        self.covered() || self.over_board(win, cx)
     }
 
-    pub(super) fn over_board(&self, cx: &App) -> bool {
-        self.network_open()
+    pub(super) fn over_board(&self, win: &Window, cx: &App) -> bool {
+        crate::base::dialog::is_open(win)
+            || self.network_open()
             || self.modal.is_some()
             || self.leaving_modal.as_ref().is_some_and(|l| !l.done())
             || self.over.is_some()
@@ -307,7 +318,7 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.workspace_occluded(cx) || chat.read(cx).has_board_overlay(cx) {
+        if self.workspace_occluded(win, cx) || chat.read(cx).has_board_overlay(cx) {
             if let Some(live) = &self.live_board {
                 live.page.hide();
             }

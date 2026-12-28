@@ -13,7 +13,7 @@ use crate::ui::cards::{
 };
 use flux_base::components as ui;
 use flux_base::i18n::tr;
-use flux_base::icons::{IconName, icon};
+use flux_base::icons::IconName;
 use flux_base::theme::UiColors;
 
 /// The part of a card the keys go to while it has them: the arrows, the numbers, ↵, ⌘↵ and Esc.
@@ -146,9 +146,4 @@ pub(in crate::ui::cards) fn render_buttons(
             }))
     });
     answer_row().children(buttons).children(more)
-}
-
-/// A star before the recommended option.
-pub(in crate::ui::cards) fn star(ui: UiColors) -> impl IntoElement {
-    icon(IconName::Star, ui.accent_label()).size(px(13.))
 }

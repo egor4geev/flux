@@ -9,11 +9,11 @@ use std::time::{Duration, Instant};
 use flux_base::api::Appearance;
 use flux_base::i18n::tr;
 use flux_base::icons::IconName;
-use flux_base::theme::Theme;
+use flux_base::theme::{Theme, UiColors};
 use gpui::prelude::*;
 use gpui::{
     App, Bounds, Context, EventEmitter, FocusHandle, Focusable, Pixels, Point, ReadGlobal, Render,
-    Window, div,
+    RenderImage, Window, div, px,
 };
 
 use crate::api::gallery::{BoardSnapshotLoader, SavedBoardSummary, SnapshotRequest};
@@ -30,6 +30,8 @@ use crate::ui::standalone::implementations::keys::{
     RequestRefresh, ToggleBar,
 };
 use crate::ui::standalone::structs::standalone_board::StandaloneBoard;
+use crate::ui::standalone::structs::standalone_handoff::StandaloneHandoff;
+use crate::ui::standalone::structs::standalone_motion::StandaloneMotion;
 
 const STANDALONE_MAX_SIDE: u32 = 1800;
 /// Minimum delay before `Enter` can confirm a page-initiated ask prompt (prevents accidental send).
@@ -55,9 +57,7 @@ impl StandaloneBoard {
         let session = StandaloneSession::new(neighbors, index);
         let focus_handle = cx.focus_handle();
         let release = cx.on_release(|this: &mut Self, cx| {
-            if let Some(image) = this.snapshot.take() {
-                cx.drop_image(image, None);
-            }
+            this.drop_owned_snapshot(cx);
         });
         let opened_id = session.current_id().map(str::to_string);
         window.focus(&focus_handle);
@@ -66,12 +66,14 @@ impl StandaloneBoard {
             session,
             loader,
             snapshot: None,
+            snapshot_owned: false,
             snapshot_tag: None,
             bar_mode: StandaloneBarMode::Normal,
             ask_menu: None,
             quiet_bar: false,
             viewport_bounds: Rc::new(Cell::new(Bounds::default())),
             page_bounds: Rc::new(Cell::new(Bounds::default())),
+            motion: StandaloneMotion::default(),
             now_override: None,
             focus_handle,
             _load_task: None,
@@ -87,6 +89,88 @@ impl StandaloneBoard {
             });
         }
         view
+    }
+
+    /// Seeds the initial snapshot and starts the opening transition from the gallery card/preview.
+    pub fn with_opening(mut self, handoff: StandaloneHandoff, dark_theme: bool) -> Self {
+        if let Some(image) = handoff.snapshot {
+            self.snapshot = Some(image);
+            self.snapshot_owned = false;
+            if handoff.snapshot_high_res
+                && let Some(key) = self.session.current().and_then(|b| b.snapshot_key.clone())
+            {
+                self.snapshot_tag = Some((key, dark_theme));
+            }
+        }
+        let origin = handoff
+            .origin_bounds
+            .map(|bounds| (bounds, handoff.origin_radius));
+        self.motion.start_opening(origin);
+        self
+    }
+
+    /// Primes the active board's snapshot from an already-decoded gallery cache entry (e.g. after
+    /// neighbor navigation) so the view avoids flashing the icon placeholder while upgrading.
+    pub fn prime_snapshot(
+        &mut self,
+        image: Option<Arc<RenderImage>>,
+        high_res: bool,
+        dark_theme: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(image) = image else {
+            return;
+        };
+        self.drop_owned_snapshot(cx);
+        self.snapshot = Some(image);
+        self.snapshot_owned = false;
+        if high_res && let Some(key) = self.session.current().and_then(|b| b.snapshot_key.clone()) {
+            self.snapshot_tag = Some((key, dark_theme));
+            self._load_task = None;
+        }
+        cx.notify();
+    }
+
+    /// True while the opening transition is still running (native page stays behind GPUI).
+    pub fn is_opening(&self) -> bool {
+        self.motion.is_opening()
+    }
+
+    /// Begins the inert closing transition back to `target` (live gallery card lookup).
+    /// Returns `false` when Reduce Motion / Animations Off is active so the host drops immediately.
+    pub fn begin_closing(
+        &mut self,
+        target: Option<crate::ui::standalone::TargetRectLookup>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.ask_menu = None;
+        self.bar_mode = StandaloneBarMode::Normal;
+        self.session.set_page_ready(false);
+        let stage = self.page_bounds.get();
+        let fallback = (f32::from(stage.size.width) > 1. && f32::from(stage.size.height) > 1.)
+            .then_some((
+                stage,
+                if self.session.is_phone_layout() {
+                    26.
+                } else {
+                    0.
+                },
+            ));
+        let started = self.motion.start_closing(fallback, target);
+        if started {
+            cx.notify();
+        }
+        started
+    }
+
+    fn drop_owned_snapshot(&mut self, cx: &mut App) {
+        if let Some(image) = self.snapshot.take()
+            && self.snapshot_owned
+            && Arc::strong_count(&image) == 1
+        {
+            cx.drop_image(image, None);
+        }
+        self.snapshot_owned = false;
     }
 
     pub fn current_id(&self) -> Option<&str> {
@@ -106,6 +190,9 @@ impl StandaloneBoard {
     pub fn set_page_ready(&mut self, ready: bool, cx: &mut Context<Self>) {
         if self.session.page_ready() != ready {
             self.session.set_page_ready(ready);
+            if ready {
+                self.motion.start_reveal();
+            }
             cx.notify();
         }
     }
@@ -194,12 +281,11 @@ impl StandaloneBoard {
     ) {
         self.ask_menu = None;
         self.bar_mode = StandaloneBarMode::Normal;
-        if let Some(old) = self.snapshot.take() {
-            cx.drop_image(old, None);
-        }
+        self.drop_owned_snapshot(cx);
         self.snapshot_tag = None;
         self._load_task = None;
         self.page_bounds.set(Bounds::default());
+        self.motion.reset_for_navigation();
         window.focus(&self.focus_handle);
         cx.emit(StandaloneEvent::Navigated {
             id: id.clone(),
@@ -362,15 +448,20 @@ impl StandaloneBoard {
                     }
                     return;
                 }
-                if let Some(old) = std::mem::replace(&mut this.snapshot, decoded) {
-                    cx.drop_image(old, None);
+                if let Some(decoded) = decoded {
+                    this.drop_owned_snapshot(cx);
+                    this.snapshot = Some(decoded);
+                    this.snapshot_owned = true;
+                    cx.notify();
                 }
-                cx.notify();
             });
         }));
     }
 
     pub(in crate::ui::standalone) fn report_stage_bounds(&mut self, cx: &mut Context<Self>) {
+        if self.motion.is_closing() {
+            return;
+        }
         let bounds = self.page_bounds.get();
         let width = f32::from(bounds.size.width);
         let height = f32::from(bounds.size.height);
@@ -383,7 +474,7 @@ impl StandaloneBoard {
             width,
             height,
             phone_frame: self.session.is_phone_layout(),
-            visible: cfg!(windows) || self.ask_menu.is_none(),
+            visible: (cfg!(windows) || self.ask_menu.is_none()) && !self.motion.is_animating(),
         };
         if let Some(changed) = self.session.record_bounds(next) {
             cx.emit(StandaloneEvent::PageBoundsChanged(changed));
@@ -445,20 +536,52 @@ impl StandaloneBoard {
 impl Render for StandaloneBoard {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let dark_theme = Theme::global(cx).appearance == Appearance::Dark;
-        self.ensure_snapshot(dark_theme, cx);
-        self.report_stage_bounds(cx);
+        let (opening_finished, closing_finished) = self.motion.begin_frame(window);
+        if closing_finished {
+            let weak = cx.weak_entity();
+            cx.defer(move |cx| {
+                weak.update(cx, |_, cx| cx.emit(StandaloneEvent::CloseFinished))
+                    .ok();
+            });
+        }
+        if !self.motion.is_closing() {
+            self.ensure_snapshot(dark_theme, cx);
+            if opening_finished {
+                let weak = cx.weak_entity();
+                cx.defer(move |cx| {
+                    weak.update(cx, |this, cx| this.report_stage_bounds(cx))
+                        .ok();
+                });
+            }
+            self.report_stage_bounds(cx);
+        }
 
         let ui = Theme::ui(cx);
+        let chrome = self.motion.chrome_opacity();
+        let bar_y = self.motion.bar_offset_y();
+        let animating = self.motion.is_animating();
+        let card_flight = self.motion.is_card_flight();
+        let fallback_scale = self.motion.fallback_scale();
+        let backdrop = 1. - (1. - chrome).powi(2);
+        let root_bg = if animating {
+            UiColors::tint(ui.editor, backdrop)
+        } else {
+            ui.editor
+        };
+
         div()
             .id("board-standalone")
             .key_context("BoardStandalone")
             .track_focus(&self.focus_handle)
             .relative()
             .size_full()
-            .bg(ui.editor)
+            .bg(root_bg)
             .text_color(ui.foreground)
             .font_family(flux_base::theme::ui_font())
             .overflow_hidden()
+            .when_some(fallback_scale, |root, scale| {
+                root.opacity(chrome).transform_scale(scale)
+            })
             .on_action(cx.listener(Self::on_back))
             .on_action(cx.listener(|this, _: &PrevBoard, window, cx| {
                 this.step_neighbor(-1, window, cx);
@@ -489,10 +612,19 @@ impl Render for StandaloneBoard {
                     .inset_0()
                     .flex()
                     .flex_col()
-                    .child(self.render_bar(window, cx))
-                    .child(self.render_stage(cx)),
+                    .child(
+                        div()
+                            .flex_none()
+                            .w_full()
+                            .when(card_flight, |bar| {
+                                bar.opacity(chrome).transform_translate(px(0.), px(bar_y))
+                            })
+                            .child(self.render_bar(window, cx)),
+                    )
+                    .child(self.render_stage(window, cx)),
             )
-            .when(!cfg!(windows), |board| {
+            .children(self.render_transition_overlay(ui))
+            .when(!cfg!(windows) && !animating, |board| {
                 board.children(self.render_ask_menu(cx))
             })
     }

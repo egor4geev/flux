@@ -7,6 +7,6 @@ pub(crate) enum StepRow {
     Looks(Vec<usize>),
     /// Changes of the task list in a row.
     Tasks(Vec<usize>),
-    /// The steps of one plugin in a row, with the thoughts between them.
+    /// The steps of one plugin in a row.
     Plugin(Vec<usize>),
 }

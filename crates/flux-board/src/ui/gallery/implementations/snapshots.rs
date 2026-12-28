@@ -37,6 +37,26 @@ impl SnapshotCache {
         self.active_keys.contains(key) || self.prev_active_keys.contains(key)
     }
 
+    /// Returns the best already-decoded image for `(snapshot_key, dark_theme)` without queuing I/O.
+    /// The boolean is `true` when the returned image is already high-resolution.
+    pub(in crate::ui::gallery) fn peek_decoded(
+        &self,
+        snapshot_key: &str,
+        dark_theme: bool,
+    ) -> (Option<Arc<RenderImage>>, bool) {
+        for high_res in [true, false] {
+            let key = SnapshotCacheKey {
+                snapshot_key: snapshot_key.to_string(),
+                dark_theme,
+                high_res,
+            };
+            if let Some(SnapshotEntry::Ready(img)) = self.entries.get(&key) {
+                return (Some(img.clone()), high_res);
+            }
+        }
+        (None, false)
+    }
+
     /// Returns the cached image if ready, or queues a lazy background load if not yet fetched.
     pub(in crate::ui::gallery) fn get_or_queue(
         &mut self,

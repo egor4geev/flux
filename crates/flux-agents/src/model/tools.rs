@@ -17,6 +17,7 @@ mod implementations {
     pub(super) mod navigation;
     pub(super) mod open_files;
     pub(super) mod problem_line;
+    pub(super) mod remote_photo;
     mod step_output;
     pub(super) mod subagent_tools;
     pub(super) mod symbols;
@@ -38,6 +39,7 @@ pub use implementations::navigation::{
 };
 pub use implementations::open_files::{open_request, write_open_file};
 use implementations::problem_line::problem_line;
+pub(crate) use implementations::remote_photo::NAME as REMOTE_PHOTO;
 pub(crate) use implementations::subagent_tools::{NAMES as SUBAGENT_NAMES, specs_for};
 pub use implementations::subagent_tools::{
     agent_status, delegation, is_subagent_tool, messages, owns_child,

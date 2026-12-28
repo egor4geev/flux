@@ -40,7 +40,7 @@ impl TranscriptState {
             entry_count: 0,
             item_of: HashMap::new(),
             toggled: HashSet::new(),
-            opened: HashMap::new(),
+            opened: HashSet::new(),
             decisions: HashMap::new(),
             unclipped: HashSet::new(),
             texts: HashMap::new(),
@@ -70,7 +70,6 @@ impl TranscriptState {
             arrived: HashMap::new(),
             folds: HashMap::new(),
             fold_heights: Rc::default(),
-            live_group: None,
             tick_pending: Rc::default(),
             glide,
             jump_shown: Cell::new(false),
@@ -361,9 +360,9 @@ impl TranscriptState {
             .filter(|since| motion::running(*since, curve))
     }
 
-    /// A run of steps or a line of several is open: as the user left it, else by `default`.
-    pub(in crate::ui::transcript) fn group_open(&self, id: FoldKey, default: bool) -> bool {
-        expand_all() || self.opened.get(&id).copied().unwrap_or(default)
+    /// Action groups and their shared rows start closed, including while streaming.
+    pub(in crate::ui::transcript) fn group_open(&self, id: FoldKey) -> bool {
+        expand_all() || self.opened.contains(&id)
     }
 
     pub(in crate::ui::transcript) fn just_copied(&self, id: EntryId) -> bool {

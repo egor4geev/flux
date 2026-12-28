@@ -215,13 +215,36 @@ fn resolve_summary(
         );
     }
     if glance.state == GlanceState::Waiting || !model.pending.is_empty() {
-        return (
-            true,
-            StripKind::Wait,
-            None,
-            phrase_for(model, agent_name, None).text,
-            step_counter(steps),
-        );
+        let rich_question_card = model
+            .pending
+            .last()
+            .is_some_and(|pending| matches!(pending.kind, PendingKind::Questions(_)));
+        if !rich_question_card {
+            return (
+                true,
+                StripKind::Wait,
+                None,
+                phrase_for(model, agent_name, None).text,
+                step_counter(steps),
+            );
+        }
+        // Rich question card (multi-question, multi-select, >4 options, or previews) renders
+        // directly above the strip: never duplicate "Asks: <question>" below it. Keep the strip
+        // only if there are steps, an explicit override, or a board control to show.
+        if let Some(data) = override_data {
+            let kind = data.kind.unwrap_or(StripKind::Calm);
+            let text = data
+                .text
+                .clone()
+                .filter(|t| !t.is_empty())
+                .or_else(|| running_step_text(steps))
+                .unwrap_or_default();
+            let side = stale_side(kind, data.updated_at, now)
+                .or_else(|| data.side.clone())
+                .or_else(|| step_counter(steps));
+            return (true, kind, data.title.clone(), text, side);
+        }
+        return resolve_idle_summary(steps, board);
     }
     if let Some(data) = override_data {
         let kind = data.kind.unwrap_or(match glance.state {
@@ -351,11 +374,7 @@ fn build_actions(
 ) -> Vec<ProgressAction> {
     let mut actions = Vec::new();
     if let Some(question) = question {
-        let primary_index = question
-            .options
-            .iter()
-            .position(|opt| opt.recommended)
-            .unwrap_or(0);
+        let primary_index = question.options.iter().position(|opt| opt.recommended);
         for (index, opt) in question.options.iter().enumerate() {
             let kind = if question.from_session {
                 ProgressActionKind::PendingOption {
@@ -370,7 +389,7 @@ fn build_actions(
             };
             actions.push(ProgressAction {
                 label: opt.label.clone(),
-                primary: loud_primary && index == primary_index,
+                primary: loud_primary && primary_index == Some(index),
                 kind,
                 wide_only: true,
                 board_look: false,
@@ -629,7 +648,7 @@ mod tests {
     }
 
     #[test]
-    fn multi_select_question_keeps_card_above_and_mutes_strip_primary() {
+    fn multi_select_question_keeps_card_above_without_duplicating_strip() {
         let mut model = session();
         model.pending.push(pending_question("q2", true));
         let state = ProgressState::default();
@@ -641,10 +660,71 @@ mod tests {
             &|_| 0,
             Instant::now(),
         );
-        assert!(snap.visible);
-        assert_eq!(snap.kind, StripKind::Wait);
+        // Without tasks or board controls, the strip hides so it doesn't repeat "Asks: …".
+        assert!(!snap.visible);
         assert_eq!(snap.strip_owns_pending_id, None);
-        assert!(!snap.loud_primary);
+
+        // With tasks present, the strip shows the tasks (not the question text) and mutes primary.
+        model.tasks = vec![
+            task("1", "Probe Mac", TaskStatus::Completed, None),
+            task(
+                "2",
+                "Build strip",
+                TaskStatus::InProgress,
+                Some("Building strip"),
+            ),
+        ];
+        let with_tasks = derive_snapshot(
+            &model,
+            "Claude",
+            &state,
+            BoardHint::none(),
+            &|_| 0,
+            Instant::now(),
+        );
+        assert!(with_tasks.visible);
+        assert_eq!(with_tasks.text, "Building strip");
+        assert_eq!(with_tasks.strip_owns_pending_id, None);
+        assert!(!with_tasks.loud_primary);
+    }
+
+    #[test]
+    fn question_without_recommended_marker_never_invents_primary_option() {
+        let mut model = session();
+        let mut plain = pending_question("q-plain", false);
+        if let PendingKind::Questions(qs) = &mut plain.kind {
+            qs[0].options[0].label = "System WebView".into();
+        }
+        model.pending.push(plain);
+        let snap = derive_snapshot(
+            &model,
+            "Claude",
+            &ProgressState::default(),
+            BoardHint::none(),
+            &|_| 0,
+            Instant::now(),
+        );
+        assert!(snap.visible);
+        assert!(snap.actions.iter().all(|a| !a.primary));
+
+        // Prefix "(Recommended)" is detected and promoted without mutating the underlying option.
+        let mut prefix = pending_question("q-prefix", false);
+        if let PendingKind::Questions(qs) = &mut prefix.kind {
+            qs[0].options[0].label = "Option A".into();
+            qs[0].options[1].label = "(Recommended) Option B".into();
+        }
+        model.pending = vec![prefix];
+        let snap = derive_snapshot(
+            &model,
+            "Claude",
+            &ProgressState::default(),
+            BoardHint::none(),
+            &|_| 0,
+            Instant::now(),
+        );
+        assert!(!snap.actions[0].primary);
+        assert!(snap.actions[1].primary);
+        assert_eq!(snap.actions[1].label, "Option B");
     }
 
     #[test]

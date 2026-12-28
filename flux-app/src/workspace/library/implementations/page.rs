@@ -8,12 +8,15 @@ use crate::workspace::{
     board_host::{native_surface_scale, page_colors, page_palette},
     library::{Library, StandalonePage},
 };
+use flux_board::StoredBoard;
 use flux_web::{Command, NativePage, PageNotice};
 use gpui::{Context, Window};
 use std::time::Duration;
 
 impl Workspace {
     /// Each navigation invalidates the previous load, native events and ready timeout.
+    /// Delays `NativePage::open` until final stage bounds are measured so the web view never lays
+    /// out at 1×1 before resizing to full screen.
     pub(in crate::workspace::library) fn mount_standalone(
         &mut self,
         id: &str,
@@ -21,43 +24,89 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.library.page = None;
+        self.library.pending_board = None;
         self.library.bounds = None;
         self.library.epoch += 1;
         let epoch = self.library.epoch;
         let read = Library::read(id.into(), cx);
         cx.spawn_in(win, async move |weak, cx| {
             let board = read.await;
-            let Ok(Some(rx)) = weak.update_in(cx, |ws, win, cx| {
+            let _ = weak.update_in(cx, |ws, win, cx| {
                 if ws.library.epoch != epoch {
-                    return None;
+                    return;
                 }
-                let opened = board
-                    .ok()?
-                    .ok()
-                    .and_then(|b| NativePage::open(win, &b.document).ok());
-                let Some((page, rx)) = opened else {
+                let Ok(Ok(stored)) = board else {
                     ws.standalone_failed(cx);
-                    return None;
+                    return;
                 };
-                let palette = page_palette(cx);
-                let dark = Theme::get(cx).appearance == Appearance::Dark;
-                let _ = page.send(Command::Theme {
-                    dark,
-                    colors: &page_colors(palette),
-                });
-                ws.library.page = Some(StandalonePage {
-                    access: Default::default(),
-                    page,
-                    ready: false,
-                    palette,
-                    dark,
-                });
-                ws.sync_standalone(win, cx);
-                cx.notify();
-                Some(rx)
-            }) else {
-                return;
-            };
+                if ws.library.bounds.is_some() {
+                    ws.open_standalone_page(epoch, stored, win, cx);
+                } else {
+                    ws.library.pending_board = Some((epoch, stored));
+                }
+            });
+        })
+        .detach();
+        cx.spawn(async move |weak, cx| {
+            cx.background_executor()
+                .timer(Duration::from_secs(12))
+                .await;
+            weak.update(cx, |ws, cx| {
+                if ws.library.epoch == epoch
+                    && (ws.library.pending_board.is_some()
+                        || ws.library.page.as_ref().is_some_and(|p| !p.ready))
+                {
+                    ws.standalone_failed(cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub(in crate::workspace::library) fn try_open_pending_standalone(
+        &mut self,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.library.bounds.is_none() || self.library.page.is_some() {
+            return;
+        }
+        let Some((epoch, stored)) = self.library.pending_board.take() else {
+            return;
+        };
+        if epoch == self.library.epoch {
+            self.open_standalone_page(epoch, stored, win, cx);
+        }
+    }
+
+    fn open_standalone_page(
+        &mut self,
+        epoch: u64,
+        stored: StoredBoard,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Ok((page, rx)) = NativePage::open(win, &stored.document) else {
+            self.standalone_failed(cx);
+            return;
+        };
+        let palette = page_palette(cx);
+        let dark = Theme::get(cx).appearance == Appearance::Dark;
+        let _ = page.send(Command::Theme {
+            dark,
+            colors: &page_colors(palette),
+        });
+        self.library.page = Some(StandalonePage {
+            access: Default::default(),
+            page,
+            ready: false,
+            palette,
+            dark,
+        });
+        self.sync_standalone(win, cx);
+        cx.notify();
+        cx.spawn_in(win, async move |weak, cx| {
             while let Ok(event) = rx.recv().await {
                 let active = weak.update_in(cx, |ws, win, cx| {
                     if ws.library.epoch != epoch {
@@ -91,22 +140,11 @@ impl Workspace {
             }
         })
         .detach();
-        cx.spawn(async move |weak, cx| {
-            cx.background_executor()
-                .timer(Duration::from_secs(12))
-                .await;
-            weak.update(cx, |ws, cx| {
-                if ws.library.epoch == epoch && ws.library.page.as_ref().is_some_and(|p| !p.ready) {
-                    ws.standalone_failed(cx);
-                }
-            })
-            .ok();
-        })
-        .detach();
     }
 
     fn standalone_failed(&mut self, cx: &mut Context<Self>) {
         self.library.page = None;
+        self.library.pending_board = None;
         self.library.epoch += 1;
         if let Some(view) = &self.library.standalone {
             view.update(cx, |v, cx| v.set_page_ready(false, cx));
@@ -114,9 +152,9 @@ impl Workspace {
         self.notify(Notification::error(tr("Couldn’t open the board")), cx);
     }
 
-    pub(in crate::workspace) fn standalone_overlay(&self, rect: [f32; 4]) {
+    pub(in crate::workspace) fn standalone_overlay(&self, rects: &[[f32; 4]]) {
         if let Some(live) = &self.library.page {
-            live.page.set_overlay(rect);
+            live.page.set_overlays(rects);
         }
     }
 
@@ -128,7 +166,8 @@ impl Workspace {
         let Some(view) = &self.library.standalone else {
             return;
         };
-        let covered = self.over_board(cx);
+        let covered = self.over_board(win, cx);
+        let opening = view.read(cx).is_opening();
         let Some(live) = &mut self.library.page else {
             return;
         };
@@ -152,12 +191,12 @@ impl Workspace {
                 [rect.x, rect.y, rect.width, rect.height],
                 scale,
                 if rect.phone_frame { 26. } else { 0. },
-                live.ready && rect.visible,
+                live.ready && rect.visible && !opening,
             );
         } else {
             live.page.hide();
         }
-        let visible = bounds.is_some() && live.ready && !cfg!(feature = "scenario");
+        let visible = bounds.is_some() && live.ready && !opening && !cfg!(feature = "scenario");
         if view.read(cx).page_ready() != visible {
             view.update(cx, |v, cx| v.set_page_ready(visible, cx));
         }

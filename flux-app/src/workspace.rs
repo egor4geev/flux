@@ -733,31 +733,17 @@ impl Render for Workspace {
         // The cards in the corner, unless the journal is in sight (then they go there).
         let workspace = cx.weak_entity();
         let cards = (!self.journal_open)
-            .then(|| {
-                notifications::overlay(
-                    self.notification_center.read(cx).cards(),
-                    move |bounds, win, cx| {
-                        let scale = board_host::native_surface_scale(
-                            cfg!(windows),
-                            win.ui_scale(),
-                            win.scale_factor(),
-                        );
-                        let rect = [
-                            bounds.origin.x,
-                            bounds.origin.y,
-                            bounds.size.width,
-                            bounds.size.height,
-                        ]
-                        .map(|v| f32::from(v) * scale);
-                        let _ = workspace.read_with(cx, |ws, _| ws.set_page_overlay(rect));
-                    },
-                    cx,
-                )
-            })
+            .then(|| notifications::overlay(self.notification_center.read(cx).cards(), cx))
             .flatten();
-        if cards.is_none() {
-            self.set_page_overlay([0.; 4]);
-        }
+        // Prepaint has collected the actual hitboxes, including deferred menus.
+        let route = gpui::canvas(
+            |_, _, _| (),
+            move |_, _, win, cx| {
+                let _ = workspace.read_with(cx, |ws, _| ws.route_page_input(win));
+            },
+        )
+        .absolute()
+        .inset_0();
         // The settings window covers their corner, and what is done in it is told by them.
         let (cards, over_settings) = match crate::frame::settings_view::is_open(self) {
             true => (None, cards),
@@ -765,6 +751,7 @@ impl Render for Workspace {
         };
         let journal = self.render_journal(ui, cx);
         root.child(page)
+            .child(route)
             .children(self.network_controls(cx))
             .children(cards)
             .children(journal)

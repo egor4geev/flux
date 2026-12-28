@@ -23,4 +23,6 @@ pub enum StandaloneEvent {
     },
     /// Record that the board was viewed in full screen so storage can update `opened_at_unix`.
     MarkOpened { id: String },
+    /// Closing transition finished; host may drop the inert standalone view.
+    CloseFinished,
 }

@@ -3,7 +3,6 @@
 pub(crate) enum Item {
     /// The entry at this index.
     Entry(usize),
-    /// Claude's minor steps in a row (reads, searches, thinking, task updates…): the entries at
-    /// `start..end`; hidden ones among them aren't drawn.
+    /// A run of actions in chat, or minor steps for remote work. Hidden entries are skipped.
     Group { start: usize, end: usize },
 }

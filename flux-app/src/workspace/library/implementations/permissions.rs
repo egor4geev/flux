@@ -207,7 +207,7 @@ impl Workspace {
                         .child(
                             div()
                                 .text_color(colors.text_muted)
-                                .child(tr("HTTPS GET only. Access expires when this page closes.")),
+                                .child(tr("Only the exact URL below can be read. HTTPS GET, no cookies. Access expires when the page closes.")),
                         )
                         .child(content),
                 )
@@ -239,7 +239,7 @@ impl Workspace {
         use crate::base::icons::IconName;
         let colors = Theme::ui(cx);
         let label = if pending.is_some() {
-            tr("Board requests network access")
+            tr("Review network request")
         } else {
             tr("Board permissions")
         };

@@ -44,7 +44,9 @@ pub(crate) use enums::row_id::RowId;
 pub(crate) use enums::section::Section;
 pub(crate) use implementations::limit_window::shown_window;
 pub(crate) use implementations::navigation::{step_left, step_right, step_vertical};
-pub(crate) use implementations::quick_question::{option_label, quick_question};
+pub(crate) use implementations::quick_question::{
+    option_label, quick_question, strip_recommended_markers,
+};
 pub(crate) use implementations::row_state::permission_subject;
 pub(crate) use implementations::rows::{agent_counts, build_console_tree, row_names};
 pub(crate) use implementations::selection::{next_selected_for_live_session, session_id};

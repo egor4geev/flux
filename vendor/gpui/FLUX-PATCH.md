@@ -7,6 +7,16 @@ workspace's `Cargo.toml`. Every change is marked in the code with a `Flux patch`
 
 ## Flux's changes
 
+- **Single-line truncation at measured width** (2026-12-28). `TextSource::shape` (`src/elements/text.rs`)
+  checks the actual kerned shaped width before accepting `line_wrapper.truncate_line`'s cut: unkerned
+  per-character sums could exceed the shaped width by 1–2 px and truncate shrink-to-fit labels like
+  «Работает…» to «Работае…» even with ample space. Test: `a_truncated_text_keeps_itself_at_its_own_measured_width`.
+
+- **Pointer routing for native surfaces** (2026-12-28). A NativeSurface hitbox
+  marks the live stage in prepaint order. Window::native_surface_overlays returns
+  the clipped bounds of blocking views above it during paint, including deferred
+  popovers. The host excludes each rectangle independently on both platforms.
+
 - **Native surfaces** (2026-12-26). `Window::paint_native_surface` punches a rounded opening
   for a ready native view under the GPUI layer. The CPU uses the last padding word of
   `Background` to select destination-out for the cutout. Metal and DirectX split runs at

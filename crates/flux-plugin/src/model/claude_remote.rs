@@ -20,6 +20,7 @@
 
 /// The structs, one per file.
 mod structs {
+    pub(super) mod image_target;
     pub(super) mod watch;
     pub(super) mod watcher;
 }
@@ -27,6 +28,7 @@ mod structs {
 mod implementations {
     pub(super) mod default_agent;
     pub(super) mod event_watchers;
+    mod image_target;
     pub(super) mod watch;
 }
 
@@ -36,6 +38,7 @@ pub use implementations::event_watchers::broadcast;
 pub use implementations::event_watchers::send_to;
 pub(crate) use implementations::event_watchers::watch;
 pub use implementations::event_watchers::watching;
+pub use structs::image_target::ImageTarget;
 pub(crate) use structs::watch::Watch;
 
 use implementations::event_watchers::watchers;

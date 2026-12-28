@@ -6,6 +6,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 
 use crate::model::cards::feedback_of;
+use crate::model::console::strip_recommended_markers;
 use crate::model::transcript::{FoldKey, clip_chars, tool_summary};
 use crate::ui::blocks::{self, ask_head, plan_steps, question_answer, step_chevron};
 use crate::ui::transcript::{Renderer, state_mark};
@@ -168,7 +169,7 @@ impl Renderer<'_> {
                 .text_color(ui.text_muted)
                 .child(question_answer(
                     &question.question,
-                    &answer.replace(" (Recommended)", ""),
+                    &strip_recommended_markers(answer),
                     marks.unwrap_or_default(),
                     ui,
                 ))

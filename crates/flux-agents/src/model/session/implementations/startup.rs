@@ -58,7 +58,13 @@ impl AgentSession {
                 options.report_edit_problems = claude_settings.report_problems;
                 if claude_settings.flux_tools && self.factory.capabilities().mcp_tools {
                     let mut specs = crate::model::tools::specs_for(&self.origin);
+                    if self.is_private() {
+                        specs.retain(|s| s.name != crate::model::tools::REMOTE_PHOTO);
+                    }
                     let mut taken: Vec<_> = specs.iter().map(|spec| spec.name.clone()).collect();
+                    if self.is_private() || self.is_subagent() {
+                        taken.push(crate::model::tools::REMOTE_PHOTO.into());
+                    }
                     if self.is_subagent() {
                         taken.extend(crate::model::tools::SUBAGENT_NAMES.map(String::from));
                     }

@@ -31,6 +31,9 @@ pub(crate) fn request_title_for(pending: &Pending, agent_name: &str) -> String {
 pub(crate) fn tool_title(pending: &Pending) -> (IconName, String) {
     let tool = pending.tool.as_str();
     match tool {
+        crate::model::tools::REMOTE_PHOTO => {
+            (IconName::Plug, tr("Send this photo to Flux Remote?").into())
+        }
         "Bash" | "run_command" => (IconName::Terminal, tr("Run a command?").into()),
         "WebFetch" => (IconName::Globe, tr("Fetch a web page?").into()),
         "WebSearch" => (IconName::Globe, tr("Search the web?").into()),
@@ -50,6 +53,7 @@ pub(crate) fn tool_details(pending: &Pending, cwd: &Path) -> (Option<String>, Op
     let input = &pending.input;
     let text = |key: &str| input[key].as_str().map(str::to_string);
     match pending.tool.as_str() {
+        crate::model::tools::REMOTE_PHOTO => (pending.description.clone(), None),
         "Bash" => (text("command"), text("description")),
         "run_command" => {
             let command = text("CommandLine")

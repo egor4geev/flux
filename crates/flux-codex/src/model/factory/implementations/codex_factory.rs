@@ -533,15 +533,6 @@ impl AgentFactory for CodexFactory {
                     while let Some(event) = block_on(proc_events.next()) {
                         match event {
                             ProcessEvent::Notification { method, params } => {
-                                // An approved command ended: compare the project with the state
-                                // recorded before it ran (off the lock).
-                                let snapshot = (method == "item/completed")
-                                    .then(|| lock(&state).translator.take_command_snapshot(&params))
-                                    .flatten();
-                                if let Some((item, snapshot)) = snapshot {
-                                    let changes = snapshot.changes();
-                                    lock(&state).translator.put_command_changes(item, changes);
-                                }
                                 let mapped = {
                                     let mut guard = lock(&state);
                                     let mapped =
@@ -701,10 +692,7 @@ impl AgentFactory for CodexFactory {
                 }
             }
 
-            let mut session = Session::new(
-                self.descriptor.id.clone(),
-                meta.cwd.clone().unwrap_or_else(|| cwd.to_path_buf()),
-            );
+            let mut session = Session::new(self.descriptor.id.clone(), cwd.to_path_buf());
             session.info.session_id = Some(session_id.to_string());
             session.info.title = meta.title;
             session.info.model = meta.model;
@@ -725,11 +713,7 @@ impl AgentFactory for CodexFactory {
                         )?
                         .map_err(rpc_to_agent_error)?;
                     if let Value::Array(rows) = items_val["data"].take() {
-                        items.extend(rows.into_iter().map(|mut row| {
-                            row.as_object_mut()
-                                .and_then(|object| object.remove("item"))
-                                .unwrap_or(row)
-                        }));
+                        items.extend(rows.into_iter().map(crate::diff::history_item));
                     }
                     item_cursor = items_val["nextCursor"]
                         .as_str()
@@ -742,6 +726,7 @@ impl AgentFactory for CodexFactory {
             }
 
             let mut translator = CodexTranslator::for_replay(history_file_diffs(
+                cwd,
                 turns.iter().rev().flat_map(|(_, items)| items.iter().rev()),
             ));
             translator.set_cwd(session.info.cwd.clone());

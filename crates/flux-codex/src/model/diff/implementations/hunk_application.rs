@@ -94,6 +94,17 @@ pub(in crate::model::diff) fn parse_hunks(diff: &str) -> Result<Vec<Hunk>, Strin
     if let Some(hunk) = current.take() {
         hunks.push(hunk);
     }
+    for hunk in &hunks {
+        let old = hunk.lines.iter().filter(|l| l.tag != '+').count();
+        let new = hunk.lines.iter().filter(|l| l.tag != '-').count();
+        if old != hunk.old_count
+            || new != hunk.new_count
+            || hunk.old_start.checked_add(old).is_none()
+            || hunk.new_start.checked_add(new).is_none()
+        {
+            return Err("Invalid unified diff range".into());
+        }
+    }
     Ok(hunks)
 }
 

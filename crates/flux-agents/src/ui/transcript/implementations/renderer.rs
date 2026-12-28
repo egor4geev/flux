@@ -11,9 +11,10 @@ use serde_json::Value;
 
 use crate::chat::AgentChatEvent;
 use crate::model::transcript::{
-    AttachmentBlock, FoldKey, Mention, Segment, clip_chars, clip_lines, command_output,
-    edge_mentions, first_line, format_duration, format_elapsed, format_tokens, is_step,
-    leading_attachments, preview_dimensions, split_mentions, stopped, turn_cost, turn_label,
+    AttachmentBlock, FoldKey, Mention, MessageTone, Segment, classify_user_message, clip_chars,
+    clip_lines, command_output, edge_mentions, first_line, format_duration, format_elapsed,
+    format_tokens, is_step, leading_attachments, preview_dimensions, split_mentions, stopped,
+    turn_cost, turn_label,
 };
 use crate::services::transcript::existing_image_file;
 use crate::ui::selection::{self, Collect};
@@ -326,11 +327,12 @@ impl Renderer<'_> {
     /// above a bubble on the right, the time (or Queued, Cancelled) under it, Copy / Edit and
     /// resend / Rewind the code on hover.
     fn user(&self, id: EntryId, user: &UserEntry) -> AnyElement {
-        if let Some(sender) = &user.sender {
-            return self.mail(id, user, sender);
+        let (tone, body) = classify_user_message(user);
+        if tone != MessageTone::User {
+            return self.mail(id, user, tone, &body);
         }
         let ui = self.ui;
-        let (attachments, text) = leading_attachments(&user.text);
+        let (attachments, text) = leading_attachments(&body);
         let (chips, text) = edge_mentions(text);
         let thumbnails: Vec<AnyElement> = user
             .images
@@ -401,21 +403,8 @@ impl Renderer<'_> {
                 .children(thumbnails)
         });
         let status = message_status(user);
-        let bubble = (!text.trim().is_empty()).then(|| {
-            div()
-                .max_w(gpui::relative(BUBBLE_SHARE))
-                .px(px(14.))
-                .pt(px(8.))
-                .pb(px(9.))
-                .rounded(px(12.))
-                .bg(UiColors::tint(ui.foreground, 0.06))
-                .cursor_text()
-                .on_mouse_down(
-                    gpui::MouseButton::Left,
-                    selection::mouse_down(self.chat.clone(), id),
-                )
-                .child(self.user_text(id, text, user.cancelled))
-        });
+        let bubble = (!text.trim().is_empty())
+            .then(|| self.user_bubble(id, text, user.cancelled, BUBBLE_SHARE));
         let cancel = user
             .uuid
             .clone()

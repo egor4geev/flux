@@ -1,6 +1,24 @@
 # What's New in Flux 0.11
 version = "0.11.0"
-date = "2026-12-28"
+date = "2026-12-29"
+
+[[items]]
+icon = "chat"
+color = "violet"
+action = "claude::ToggleClaude"
+title = "Send photos and board snapshots to Flux Remote"
+text = "Ask an agent in a chat linked to Flux Remote to send a project image or a snapshot of its board. Confirm once per photo to deliver it to that chat’s topic, even from your phone."
+ru.title = "Фото и снимки досок во Flux Remote"
+ru.text = "Попросите агента в чате, связанном с Flux Remote, прислать файл картинки из проекта или снимок текущей доски. После разового подтверждения фото уйдёт в тему этого чата — в том числе с телефона."
+
+[[items]]
+icon = "agents"
+color = "blue"
+action = "claude::ToggleClaude"
+title = "Clearer chat, questions and Codex edit cards"
+text = "Your messages and subagent replies stand apart by color, question cards wrap and scroll with clear multi-select and recommendations, and Codex edits show inline diffs with safe rollback."
+ru.title = "Удобнее чат, вопросы и правки Codex"
+ru.text = "Ваши сообщения и ответы субагентов различаются цветом, карточки вопросов переносят текст и прокручиваются с удобным мультивыбором, а правки Codex показывают дифф и безопасный откат."
 
 [[items]]
 icon = "agents"

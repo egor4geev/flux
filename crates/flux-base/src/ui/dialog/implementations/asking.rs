@@ -38,6 +38,12 @@ thread_local! {
     pub(in crate::ui::dialog) static LAYERS: RefCell<HashMap<WindowId, Entity<DialogLayer>>> = RefCell::new(HashMap::new());
 }
 
+/// Includes the exit animation. Native views underneath must not take
+/// clicks or key events while the prompt owns this window.
+pub fn is_open(window: &Window) -> bool {
+    LAYERS.with_borrow(|layers| layers.contains_key(&window.window_handle().window_id()))
+}
+
 /// Installs the Flux dialog as the window prompt builder: every `window.prompt` is drawn by it.
 pub fn init(cx: &mut App) {
     let context = Some("Dialog");
@@ -143,6 +149,7 @@ pub fn build_with(
         None => {
             let layer = cx.new(DialogLayer::new);
             LAYERS.with_borrow_mut(|layers| layers.insert(window_id, layer.clone()));
+            window.refresh();
             layer
         }
     };

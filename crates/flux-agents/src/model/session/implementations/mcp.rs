@@ -1,5 +1,6 @@
+use crate::api::CallEnd;
 use crate::model::session::{AgentSession, SessionEvent, SessionOrigin};
-use flux_agent::{EntryKind, ToolOutput, ToolState};
+use flux_agent::{Answer, EntryKind, ToolOutput, ToolState};
 use gpui::Context;
 
 impl AgentSession {
@@ -11,6 +12,12 @@ impl AgentSession {
         tool_use_id: Option<&str>,
         cx: &mut Context<Self>,
     ) {
+        if tool == crate::model::tools::REMOTE_PHOTO {
+            if let Err(error) = self.start_remote_photo(request_id, arguments, tool_use_id, cx) {
+                self.answer_tool(request_id, ToolOutput::error(error), cx);
+            }
+            return;
+        }
         if crate::tools::is_subagent_tool(tool) && !matches!(self.origin, SessionOrigin::User) {
             self.answer_tool(
                 request_id,
@@ -77,5 +84,59 @@ impl AgentSession {
                 input: arguments.clone(),
             });
         }
+    }
+
+    pub(in crate::model::session) fn cancel_mcp_call(
+        &mut self,
+        request_id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        if self.has_remote_photo(request_id) {
+            self.cancel_remote_photo(CallEnd::Withdrawn, cx);
+            return;
+        }
+        self.plugin_tools.withdraw(request_id, cx);
+    }
+
+    pub(in crate::model::session) fn end_plugin_calls(
+        &mut self,
+        plugin: Option<&str>,
+        end: CallEnd,
+        cx: &mut Context<Self>,
+    ) {
+        if plugin.is_none_or(|name| name == "flux.remote") {
+            self.cancel_remote_photo(end, cx);
+        }
+        let ended = self.plugin_tools.end_calls(plugin, end, cx);
+        let mut changes = Vec::new();
+        for (request, card) in ended {
+            if card {
+                changes.extend(self.model.resolve(
+                    &request,
+                    &Answer::Deny {
+                        message: String::new(),
+                        interrupt: false,
+                    },
+                ));
+            }
+            let error = match end {
+                CallEnd::Interrupted => Some("The user interrupted the call.".to_string()),
+                CallEnd::PluginStopped => Some(format!(
+                    "The plugin {} stopped before it answered.",
+                    plugin.unwrap_or("of this tool")
+                )),
+                CallEnd::Withdrawn => None,
+            };
+            if let Some(error) = error {
+                self.answer_tool(&request, ToolOutput::error(error), cx);
+            }
+        }
+        if !changes.is_empty() {
+            self.emit(changes, cx);
+        }
+    }
+
+    pub(crate) fn end_plugin_calls_on_close(&mut self, cx: &mut Context<Self>) {
+        self.end_plugin_calls(None, CallEnd::Withdrawn, cx);
     }
 }
