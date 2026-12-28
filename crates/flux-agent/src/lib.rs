@@ -32,6 +32,7 @@ mod model {
 mod services {
     pub mod mcp_bridge;
     pub mod picture_store;
+    pub mod project_files;
     pub mod region;
     pub mod shell;
 }
@@ -64,6 +65,7 @@ pub use model::session::{
 pub use model::types::{AgentId, find_mode_by_role};
 pub use model::{edits, factory, mcp, session, types};
 pub use services::picture_store::ImageBytes;
+pub use services::project_files::project_file;
 pub use services::region::{Location, RouteKey};
 pub use services::shell::ShellCommand;
 pub use services::{mcp_bridge, picture_store, region, shell};

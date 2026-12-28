@@ -27,6 +27,8 @@ mod implementations {
     pub(super) mod approval_options;
     mod codex_translator;
     pub(super) mod command_labels;
+    pub(super) mod command_writes;
+    pub(super) mod file_cards;
     pub(super) mod file_change_descriptions;
     pub(super) mod generated_images;
     pub(super) mod item_content;

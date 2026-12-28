@@ -6,6 +6,5 @@ pub(in crate::model::transcript) enum Kin {
     Look,
     Tasks,
     Plugin(Arc<str>),
-    Thought,
     Alone,
 }

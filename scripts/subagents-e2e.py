@@ -95,7 +95,8 @@ def exercise(base, parent, child, case):
     names = {"spawn_agent", "send_agent_message", "list_subagents",
              "get_agent_status", "read_agent_messages", "interrupt_agent",
              "show_board", "update_board", "point_on_board", "ask_on_board",
-             "show_progress", "board_snapshot", "board_dom", "board_errors", "reload_board"}
+             "show_progress", "board_snapshot", "board_dom", "board_errors", "reload_board",
+             "send_remote_photo"}
     log = (base / "stdout.log").read_text()
     assert "PROMPT " not in log
     if case in RACES:

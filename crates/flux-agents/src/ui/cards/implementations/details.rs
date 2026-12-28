@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use flux_agent::session::{Pending, PendingKind};
+use flux_agent::session::{Pending, PendingKind, Question};
 use gpui::prelude::*;
-use gpui::{AnyElement, ClickEvent, Context, SharedString, div, px};
+use gpui::{AnyElement, ClickEvent, Context, FontWeight, SharedString, div, px};
 
 use crate::chat::{AgentChat, AgentChatEvent};
 use crate::model::cards::{line_counts, request_title_for, short_path, tool_details};
@@ -32,22 +32,12 @@ pub(in crate::ui::cards) fn render_header(
         PendingKind::Tool | PendingKind::Edit(_) => (IconName::Shield, ui.warning),
     };
     let title = request_title_for(pending, agent_name);
+    if let PendingKind::Questions(questions) = &pending.kind {
+        return render_question_header(questions, step, title, pending.from_agent, ui);
+    }
     let meta = match &pending.kind {
         PendingKind::Plan { .. } => Some(tr("waiting for approval").to_string()),
-        PendingKind::Questions(questions) => {
-            let header = questions
-                .get(step)
-                .map(|question| question.header.clone())
-                .filter(|header| !header.is_empty());
-            let count = (questions.len() > 1)
-                .then(|| trf("question {0} of {1}", &[&(step + 1), &questions.len()]));
-            let several = questions
-                .get(step)
-                .filter(|question| question.multi_select)
-                .map(|_| tr("several can be picked").to_string());
-            let parts: Vec<String> = count.into_iter().chain(header).chain(several).collect();
-            (!parts.is_empty()).then(|| parts.join(" · "))
-        }
+        PendingKind::Questions(_) => None,
         PendingKind::Edit(proposal) => proposal
             .path
             .parent()
@@ -98,6 +88,70 @@ pub(in crate::ui::cards) fn render_header(
             row.child(ui::badge(tr("Subagent"), ui.violet))
         })
         .children(open_diff)
+        .into_any_element()
+}
+
+/// Wrapping header for `AskUserQuestion` cards so step counter, topic header, and the
+/// "several can be picked" label never truncate in compact or narrow windows.
+fn render_question_header(
+    questions: &[Question],
+    step: usize,
+    title: String,
+    from_agent: bool,
+    ui: UiColors,
+) -> AnyElement {
+    let header = questions
+        .get(step)
+        .map(|question| question.header.clone())
+        .filter(|header| !header.is_empty());
+    let count =
+        (questions.len() > 1).then(|| trf("question {0} of {1}", &[&(step + 1), &questions.len()]));
+    let several = questions
+        .get(step)
+        .filter(|question| question.multi_select)
+        .map(|_| tr("several can be picked").to_string());
+    let step_meta: Vec<String> = count.into_iter().chain(header).collect();
+    div()
+        .w_full()
+        .min_w_0()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_x(px(8.))
+        .gap_y(px(3.))
+        .child(
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(7.))
+                .text_size(px(theme::TEXT_MD))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(ui.foreground)
+                .child(icon(IconName::Question, ui.accent).size(px(15.)))
+                .child(title),
+        )
+        .when(!step_meta.is_empty(), |row| {
+            row.child(
+                div()
+                    .text_size(px(theme::TEXT_SM))
+                    .text_color(ui.text_muted)
+                    .child(step_meta.join(" · ")),
+            )
+        })
+        .children(several.map(|label| {
+            div()
+                .px(px(6.))
+                .py(px(1.))
+                .rounded(px(6.))
+                .bg(UiColors::tint(ui.foreground, 0.06))
+                .text_size(px(theme::TEXT_XS))
+                .text_color(ui.text_muted)
+                .child(label)
+        }))
+        .when(from_agent, |row| {
+            row.child(ui::badge(tr("Subagent"), ui.violet))
+        })
         .into_any_element()
 }
 

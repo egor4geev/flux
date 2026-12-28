@@ -587,6 +587,8 @@ impl Hitbox {
 /// How the hitbox affects mouse behavior.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub enum HitboxBehavior {
+    /// Flux patch: a native page in the prepaint order. Like Normal for GPUI input.
+    NativeSurface,
     /// Normal hitbox mouse behavior, doesn't affect mouse handling for other hitboxes.
     #[default]
     Normal,
@@ -3418,6 +3420,22 @@ impl Window {
             border_widths: border_widths.scale(scale_factor),
             border_style: quad.border_style,
         });
+    }
+
+    /// Flux patch: consult the completed prepaint list during paint. Only
+    /// blockers above the native page in this frame, including deferred menus,
+    /// should receive its pointer events. Never bridge gaps between popovers.
+    pub fn native_surface_overlays(&self) -> impl Iterator<Item = Bounds<Pixels>> + '_ {
+        let hits = &self.next_frame.hitboxes;
+        let marker = hits.iter().rposition(|hit| hit.behavior == HitboxBehavior::NativeSurface);
+        let stage = marker.map(|i| hits[i].bounds.intersect(&hits[i].content_mask.bounds));
+        hits[marker.map_or(hits.len(), |i| i + 1)..].iter().filter_map(move |hit| {
+            if hit.behavior == HitboxBehavior::Normal {
+                return None;
+            }
+            let bounds = hit.bounds.intersect(&hit.content_mask.bounds).intersect(&stage?);
+            (!bounds.is_empty()).then_some(bounds)
+        })
     }
 
     /// Flux patch: cut a rounded opening for a ready native surface below this window. Later quads,

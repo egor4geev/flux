@@ -1,19 +1,20 @@
-//! The agent's questions, one at a time: the answered ones above in a line each, the options as
-//! buttons (a strip when several can be picked), what the options mean below.
+//! The agent's questions, one at a time: answered ones above in a line each, wrapping full-width
+//! option cards with clear recommendation and multi-select states, and a dedicated footer row for
+//! Submit / "Your answer…".
 
-use flux_agent::session::{PendingKind, Question};
+use flux_agent::session::{PendingKind, Question, QuestionOption};
 use gpui::prelude::*;
-use gpui::{AnyElement, ClickEvent, Context, Div, FontWeight, SharedString, Window, div, px};
+use gpui::{
+    AnyElement, ClickEvent, Context, Div, FontWeight, SharedString, Stateful, Window, div, px,
+};
 
 use crate::chat::AgentChat;
 use crate::model::cards::{CardState, activating, new_card, question_answers, recommended_options};
-use crate::model::console::option_label;
-use crate::ui::blocks::{
-    AnswerLook, answer_button, answer_row, answer_strip, answer_with, question_answer,
-};
+use crate::model::console::{option_label, strip_recommended_markers};
+use crate::ui::blocks::{AnswerLook, answer_button, answer_row, question_answer};
 use crate::ui::cards::{
     PREVIEW_MAX_HEIGHT, answer_key, answer_keys, change_answer, has_focus, next_question,
-    pending_of, ringed, star, take_row, takes_picks, write_answer,
+    pending_of, ringed, take_row, takes_picks, write_answer,
 };
 use flux_base::components as ui;
 use flux_base::i18n::{tr, trf};
@@ -36,7 +37,12 @@ pub(in crate::ui::cards) fn render_answered(
         .enumerate()
         .map(|(step, (question, answer))| {
             let id = id.to_string();
-            let shown = question_answer(&question, &shown_answer(&answer), Vec::new(), ui);
+            let shown = question_answer(
+                &question,
+                &strip_recommended_markers(&answer),
+                Vec::new(),
+                ui,
+            );
             div()
                 .flex()
                 .items_baseline()
@@ -66,20 +72,19 @@ pub(in crate::ui::cards) fn render_answered(
         .collect()
 }
 
-/// The labels without the agent's "(Recommended)".
-fn shown_answer(answer: &str) -> String {
-    answer.replace(" (Recommended)", "")
-}
-
-/// The question on screen.
+/// The question on screen, wrapping cleanly across lines.
 pub(in crate::ui::cards) fn render_question_text(question: &Question, ui: UiColors) -> Div {
     div()
+        .w_full()
+        .min_w_0()
+        .text_size(px(theme::TEXT_MD))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(ui.foreground)
         .child(question.question.clone())
 }
 
-/// The options of a question with one answer: buttons, the recommended one in accent.
+/// The options of a single-select question: wrapping cards in a vertical stack, genuine
+/// recommendations highlighted with a localized badge.
 pub(in crate::ui::cards) fn render_options(
     id: &str,
     question: &Question,
@@ -88,51 +93,54 @@ pub(in crate::ui::cards) fn render_options(
     ui: UiColors,
     cx: &mut Context<AgentChat>,
 ) -> Div {
-    let recommended = recommended_options(question).first().copied();
+    let recommended = recommended_options(question);
     let chosen = card.chosen.get(card.step).and_then(|chosen| chosen.first());
-    let buttons: Vec<_> = question
+    let rows: Vec<_> = question
         .options
         .iter()
         .enumerate()
         .map(|(index, option)| {
-            let (label, _) = option_label(&option.label);
-            let first = recommended == Some(index);
-            let look = match first {
-                true => AnswerLook::Recommended,
-                false => AnswerLook::Plain,
-            };
-            let given = !first && chosen == Some(&index);
-            let mark = first.then(|| star(ui).into_any_element()).or_else(|| {
-                let check = icon(IconName::Check, ui.accent).size(px(13.));
-                given.then(|| check.into_any_element())
-            });
+            let is_rec = recommended.contains(&index);
+            let is_chosen = chosen == Some(&index);
+            let ring = focused && card.highlighted == index;
             let button_id = SharedString::from(format!("claude-q-{id}-{}-{index}", card.step));
-            let ring = focused && card.highlighted == index && !first;
-            let key = answer_key(index, first, false, cx);
+            let key = answer_key(
+                index,
+                is_rec && recommended.first() == Some(&index),
+                false,
+                cx,
+            );
             let id = id.to_string();
-            ringed(
-                answer_with(button_id, mark, label.to_string(), look, ui),
-                ring,
-                ui,
-            )
-            .tooltip(ui::tooltip(label.to_string(), key))
-            .on_click(cx.listener(move |chat, event: &ClickEvent, window, cx| {
-                if activating(event) {
-                    return;
-                }
-                chat.cards.keyboard = Some(id.clone());
-                take_row(chat, &id, index, window, cx);
-            }))
+            let row = single_option_card(button_id, index, option, is_rec, is_chosen, ui);
+            ringed(row, ring, ui)
+                .when_some(key, |el, key| {
+                    el.tooltip(ui::tooltip(
+                        option_label(&option.label).0.to_string(),
+                        Some(key),
+                    ))
+                })
+                .on_click(cx.listener(move |chat, event: &ClickEvent, window, cx| {
+                    if activating(event) {
+                        return;
+                    }
+                    chat.cards.keyboard = Some(id.clone());
+                    take_row(chat, &id, index, window, cx);
+                }))
         })
         .collect();
-    let own = own_answer(id, question, card, focused, ui, cx);
-    answer_row().children(buttons).child(own)
+    div()
+        .w_full()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(6.))
+        .children(rows)
 }
 
-/// The options of a question with several answers: a strip of them, Submit (Next) below.
+/// The options of a multi-select question: wrapping option rows with clear checkboxes, visually
+/// distinguishing checked items from recommended ones without pre-selecting for the user.
 pub(in crate::ui::cards) fn render_strip(
     id: &str,
-    questions: &[Question],
     question: &Question,
     card: &CardState,
     focused: bool,
@@ -141,33 +149,59 @@ pub(in crate::ui::cards) fn render_strip(
 ) -> Div {
     let recommended = recommended_options(question);
     let chosen = card.chosen.get(card.step).cloned().unwrap_or_default();
-    let options: Vec<_> = question
+    let rows: Vec<_> = question
         .options
         .iter()
         .enumerate()
         .map(|(index, option)| {
-            let cell = SharedString::from(format!("claude-q-{id}-{}-{index}", card.step));
-            (
-                cell.into(),
-                SharedString::from(option_label(&option.label).0.to_string()),
-                chosen.contains(&index),
-                recommended.contains(&index),
-            )
+            let is_rec = recommended.contains(&index);
+            let picked = chosen.contains(&index);
+            let ring = focused && card.highlighted == index;
+            let row_id = SharedString::from(format!("claude-q-{id}-{}-{index}", card.step));
+            let key = answer_key(index, false, false, cx);
+            let id = id.to_string();
+            let row = multi_option_card(row_id, option, picked, is_rec, ui);
+            ringed(row, ring, ui)
+                .when_some(key, |el, key| {
+                    el.tooltip(ui::tooltip(
+                        option_label(&option.label).0.to_string(),
+                        Some(key),
+                    ))
+                })
+                .on_click(cx.listener(move |chat, event: &ClickEvent, window, cx| {
+                    if activating(event) {
+                        return;
+                    }
+                    chat.cards.keyboard = Some(id.clone());
+                    take_row(chat, &id, index, window, cx);
+                }))
         })
         .collect();
-    let strip = answer_strip(options, ui, |index, cell| {
-        let id = id.to_string();
-        let on = focused && card.highlighted == index;
-        cell.when(on, |cell| cell.underline()).on_click(cx.listener(
-            move |chat, event: &ClickEvent, window, cx| {
-                if activating(event) {
-                    return;
-                }
-                chat.cards.keyboard = Some(id.clone());
-                take_row(chat, &id, index, window, cx);
-            },
-        ))
-    });
+    div()
+        .w_full()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(6.))
+        .children(rows)
+}
+
+/// Dedicated footer pinned below the scrollable options list so Submit / Next, "Your answer…",
+/// and the selection counter remain visible and reachable even in short windows.
+pub(in crate::ui::cards) fn render_question_footer(
+    id: &str,
+    questions: &[Question],
+    question: &Question,
+    card: &CardState,
+    focused: bool,
+    ui: UiColors,
+    cx: &mut Context<AgentChat>,
+) -> Div {
+    let own = own_answer(id, question, card, focused, ui, cx);
+    if !question.multi_select {
+        return div().w_full().min_w_0().flex().items_center().child(own);
+    }
+    let chosen_len = card.chosen.get(card.step).map_or(0, Vec::len);
     let last = card.step == card.reached && card.step + 1 >= questions.len();
     let label = match last {
         true => tr("Submit"),
@@ -178,7 +212,7 @@ pub(in crate::ui::cards) fn render_strip(
         let ready = card.answered(card.step);
         let id = id.to_string();
         answer_button(button_id, label, AnswerLook::Recommended, ui)
-            .when(!ready, |button| button.opacity(0.5))
+            .when(!ready, |button| button.opacity(0.45))
             .tooltip(ui::tooltip(label, answer_key(0, true, false, cx)))
             .on_click(cx.listener(move |chat, event: &ClickEvent, window, cx| {
                 if activating(event) || !takes_picks(chat, &id) {
@@ -192,26 +226,242 @@ pub(in crate::ui::cards) fn render_strip(
                 }
             }))
     };
-    let picked = trf(
-        "{0} of {1} picked",
-        &[&chosen.len(), &question.options.len()],
-    );
-    let own = own_answer(id, question, card, focused, ui, cx);
+    let picked_label = trf("{0} of {1} picked", &[&chosen_len, &question.options.len()]);
+    answer_row().child(send).child(own).child(
+        div()
+            .text_size(px(theme::TEXT_SM))
+            .text_color(ui.text_muted)
+            .child(picked_label),
+    )
+}
+
+fn single_option_card(
+    id: SharedString,
+    index: usize,
+    option: &QuestionOption,
+    recommended: bool,
+    chosen: bool,
+    ui: UiColors,
+) -> Stateful<Div> {
+    let (label, _) = option_label(&option.label);
+    let dark = ui.editor.l < 0.5;
+    let (bg, border, hovered) = if recommended {
+        let bg = ui
+            .editor
+            .blend(UiColors::tint(ui.accent, if dark { 0.16 } else { 0.10 }));
+        let border = UiColors::tint(ui.accent, if dark { 0.52 } else { 0.48 });
+        let hovered = ui
+            .editor
+            .blend(UiColors::tint(ui.accent, if dark { 0.24 } else { 0.16 }));
+        (bg, border, hovered)
+    } else if chosen {
+        let bg = ui.editor.blend(UiColors::tint(ui.accent, 0.08));
+        (bg, UiColors::tint(ui.accent, 0.36), bg.blend(ui.hover))
+    } else {
+        (ui.editor, ui.divider, ui.editor.blend(ui.hover))
+    };
+    let leading = if chosen {
+        div()
+            .flex_none()
+            .w(px(18.))
+            .h(px(18.))
+            .mt(px(1.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(icon(IconName::Check, ui.accent_text).size(px(14.)))
+    } else if recommended {
+        div()
+            .flex_none()
+            .w(px(18.))
+            .h(px(18.))
+            .mt(px(1.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(icon(IconName::Star, ui.accent_text).size(px(14.)))
+    } else {
+        div()
+            .flex_none()
+            .w(px(18.))
+            .h(px(18.))
+            .mt(px(1.))
+            .rounded(px(5.))
+            .bg(UiColors::tint(ui.foreground, 0.07))
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_size(px(theme::TEXT_XS))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(ui.text_muted)
+            .child((index + 1).to_string())
+    };
+    option_card_frame(id, bg, border, hovered)
+        .child(leading)
+        .child(option_card_body(
+            label,
+            &option.description,
+            recommended,
+            false,
+            ui,
+        ))
+}
+
+fn multi_option_card(
+    id: SharedString,
+    option: &QuestionOption,
+    picked: bool,
+    recommended: bool,
+    ui: UiColors,
+) -> Stateful<Div> {
+    let (label, _) = option_label(&option.label);
+    let dark = ui.editor.l < 0.5;
+    let (bg, border, hovered) = if picked {
+        let bg = ui
+            .editor
+            .blend(UiColors::tint(ui.accent, if dark { 0.22 } else { 0.14 }));
+        let hovered = ui
+            .editor
+            .blend(UiColors::tint(ui.accent, if dark { 0.28 } else { 0.19 }));
+        (bg, ui.accent, hovered)
+    } else if recommended {
+        let bg = ui
+            .editor
+            .blend(UiColors::tint(ui.amber, if dark { 0.12 } else { 0.09 }));
+        let border = UiColors::tint(ui.amber, if dark { 0.42 } else { 0.44 });
+        let hovered = ui
+            .editor
+            .blend(UiColors::tint(ui.amber, if dark { 0.18 } else { 0.14 }));
+        (bg, border, hovered)
+    } else {
+        (ui.editor, ui.divider, ui.editor.blend(ui.hover))
+    };
+    let checkbox = div()
+        .flex_none()
+        .size(px(16.))
+        .mt(px(2.))
+        .rounded(px(4.))
+        .border_1()
+        .flex()
+        .items_center()
+        .justify_center()
+        .when(picked, |box_| {
+            box_.bg(ui.accent)
+                .border_color(ui.accent)
+                .child(icon(IconName::Check, ui.accent_label()).size(px(12.)))
+        })
+        .when(!picked, |box_| {
+            box_.bg(ui.editor).border_color(if recommended {
+                UiColors::tint(ui.amber, 0.55)
+            } else {
+                ui.input_border
+            })
+        });
+    option_card_frame(id, bg, border, hovered)
+        .child(checkbox)
+        .child(option_card_body(
+            label,
+            &option.description,
+            recommended,
+            picked,
+            ui,
+        ))
+}
+
+fn option_card_frame(
+    id: SharedString,
+    bg: gpui::Hsla,
+    border: gpui::Hsla,
+    hovered: gpui::Hsla,
+) -> Stateful<Div> {
     div()
+        .id(id)
         .w_full()
+        .min_w_0()
+        .px(px(12.))
+        .py(px(9.))
+        .flex()
+        .items_start()
+        .gap(px(10.))
+        .rounded(px(ui::RADIUS_MD))
+        .border_1()
+        .border_color(border)
+        .bg(bg)
+        .cursor_pointer()
+        .hover(move |style| style.bg(hovered))
+}
+
+fn option_card_body(
+    label: &str,
+    description: &str,
+    recommended: bool,
+    emphasized: bool,
+    ui: UiColors,
+) -> Div {
+    let desc = description.trim();
+    let badge = recommended.then(|| {
+        div()
+            .w_full()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .child(recommended_badge(emphasized, ui))
+    });
+    div()
+        .flex_1()
         .min_w_0()
         .flex()
         .flex_col()
-        .gap(px(8.))
-        .child(strip)
+        .gap(px(3.))
+        .children(badge)
         .child(
-            answer_row().child(send).child(own).child(
+            div()
+                .w_full()
+                .min_w_0()
+                .text_size(px(theme::TEXT_MD))
+                .font_weight(if emphasized || recommended {
+                    FontWeight::SEMIBOLD
+                } else {
+                    FontWeight::MEDIUM
+                })
+                .text_color(ui.foreground)
+                .child(label.to_string()),
+        )
+        .when(!desc.is_empty(), |col| {
+            col.child(
                 div()
+                    .w_full()
+                    .min_w_0()
                     .text_size(px(theme::TEXT_SM))
                     .text_color(ui.text_muted)
-                    .child(picked),
-            ),
-        )
+                    .child(desc.to_string()),
+            )
+        })
+}
+
+/// Readable localized badge marking an explicitly recommended option without showing raw English
+/// `(Recommended)` text.
+pub(crate) fn recommended_badge(on_accent_card: bool, ui: UiColors) -> Div {
+    let (bg, color) = if on_accent_card {
+        (UiColors::tint(ui.accent, 0.22), ui.accent_text)
+    } else {
+        (ui.accent_soft, ui.accent_text)
+    };
+    div()
+        .flex_none()
+        .mt(px(1.))
+        .h(px(20.))
+        .px(px(7.))
+        .rounded(px(10.))
+        .bg(bg)
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .text_size(px(theme::TEXT_XS))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(color)
+        .child(icon(IconName::Star, color).size(px(11.)))
+        .child(tr("Recommended"))
 }
 
 /// "Your answer…": the message field takes it.
@@ -222,11 +472,30 @@ fn own_answer(
     focused: bool,
     ui: UiColors,
     cx: &mut Context<AgentChat>,
-) -> gpui::Stateful<Div> {
+) -> Stateful<Div> {
     let index = question.options.len();
     let button_id = SharedString::from(format!("claude-q-{id}-{}-own", card.step));
     let id = id.to_string();
-    let button = answer_button(button_id, tr("Your answer…"), AnswerLook::Quiet, ui);
+    let button = div()
+        .id(button_id)
+        .min_h(px(30.))
+        .px(px(10.))
+        .py(px(5.))
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .rounded(px(ui::RADIUS_MD))
+        .border_1()
+        .border_color(ui.divider)
+        .bg(ui.editor)
+        .text_size(px(theme::TEXT_SM))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(ui.text_soft)
+        .cursor_pointer()
+        .hover(move |style| style.bg(ui.hover).text_color(ui.foreground))
+        .active(motion::press)
+        .child(icon(IconName::Pencil, ui.text_muted).size(px(13.)))
+        .child(tr("Your answer…"));
     ringed(button, focused && card.highlighted == index, ui)
         .tooltip(ui::tooltip(
             tr("Write the answer in the message field"),
@@ -239,59 +508,40 @@ fn own_answer(
         }))
 }
 
-/// What the options mean, a line each; the recommended one says so. Then the preview of the
-/// option the keys are on.
+/// Preview code block for the option the keys are on, when the agent supplies one. Option
+/// descriptions and recommendation markers live directly inside each option card above.
 pub(in crate::ui::cards) fn render_hints(
     id: &str,
     question: &Question,
     card: &CardState,
     ui: UiColors,
-) -> Div {
-    let recommended = recommended_options(question);
-    let lines = question.options.iter().enumerate();
-    let lines = lines.filter_map(|(index, option)| {
-        let (label, _) = option_label(&option.label);
-        let text = match (recommended.contains(&index), option.description.trim()) {
-            (true, "") => trf("Recommended: “{0}”", &[&label]),
-            (true, text) => trf("Recommended: “{0}” — {1}", &[&label, &text]),
-            (false, "") => return None,
-            (false, text) => trf("“{0}” — {1}", &[&label, &text]),
-        };
-        Some(div().w_full().min_w_0().child(text))
-    });
+) -> Option<Stateful<Div>> {
     let preview = question
         .options
         .get(card.highlighted)
-        .and_then(|option| option.preview.clone());
-    div()
-        .w_full()
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .gap(px(3.))
-        .text_size(px(theme::TEXT_SM))
-        .text_color(ui.text_muted)
-        .children(lines)
-        .children(preview.map(|preview| {
-            div()
-                .id(SharedString::from(format!("claude-q-preview-{id}")))
-                .mt(px(4.))
-                .max_h(px(PREVIEW_MAX_HEIGHT))
-                .overflow_y_scroll()
-                .px(px(10.))
-                .py(px(6.))
-                .rounded(px(ui::RADIUS_SM))
-                .bg(ui.hover)
-                .text_color(ui.foreground)
-                .font_family(theme::code_font())
-                .whitespace_nowrap()
-                .children(
-                    preview
-                        .lines()
-                        .map(|line| div().child(line.to_string()))
-                        .collect::<Vec<_>>(),
-                )
-        }))
+        .and_then(|option| option.preview.clone())?;
+    Some(
+        div()
+            .id(SharedString::from(format!("claude-q-preview-{id}")))
+            .w_full()
+            .min_w_0()
+            .max_h(px(PREVIEW_MAX_HEIGHT))
+            .overflow_y_scroll()
+            .px(px(10.))
+            .py(px(6.))
+            .rounded(px(ui::RADIUS_SM))
+            .bg(ui.hover)
+            .text_size(px(theme::TEXT_SM))
+            .text_color(ui.foreground)
+            .font_family(theme::code_font())
+            .whitespace_nowrap()
+            .children(
+                preview
+                    .lines()
+                    .map(|line| div().child(line.to_string()))
+                    .collect::<Vec<_>>(),
+            ),
+    )
 }
 
 /// Current question step index for `pending_id` in `cards` (shared with the progress strip).
@@ -300,11 +550,7 @@ pub(crate) fn question_step(cards: &crate::ui::cards::CardsState, id: &str) -> u
 }
 
 /// The strip's part that takes the keys of its question `id`, as the rows of a card do.
-pub(crate) fn strip_keys(
-    chat: &AgentChat,
-    id: &str,
-    cx: &mut Context<AgentChat>,
-) -> gpui::Stateful<Div> {
+pub(crate) fn strip_keys(chat: &AgentChat, id: &str, cx: &mut Context<AgentChat>) -> Stateful<Div> {
     let keyboard = chat.cards.keyboard.as_deref() == Some(id);
     match chat.cards.focus.clone() {
         Some(focus) => answer_keys(id, keyboard, &focus, cx),

@@ -52,7 +52,11 @@ pub(crate) fn entry_texts(entry: &Entry, root: &Path, tasks: &[TaskItem]) -> Vec
     }
     match &entry.kind {
         EntryKind::User(user) => {
-            let text = transcript::bubble_text(&user.text);
+            let (tone, body) = crate::model::transcript::classify_user_message(user);
+            let text = match tone {
+                crate::model::transcript::MessageTone::User => transcript::bubble_text(&body),
+                _ => body.as_ref(),
+            };
             if text.trim().is_empty() {
                 Vec::new()
             } else {

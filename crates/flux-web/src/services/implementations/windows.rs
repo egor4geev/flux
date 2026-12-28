@@ -402,15 +402,18 @@ fn local_bounds(b: RECT) -> RECT {
     }
 }
 
-pub(super) fn overlay(page: &NativePage, rect: [f32; 4]) {
-    let [x, y, w, h] = rect;
-    let card = RECT {
-        left: x.floor() as i32,
-        top: y.floor() as i32,
-        right: (x + w).ceil() as i32,
-        bottom: (y + h).ceil() as i32,
-    };
-    if page.inner.overlay.replace(card) != card {
+pub(super) fn overlay(page: &NativePage, rects: &[[f32; 4]]) {
+    let areas: Vec<_> = rects
+        .iter()
+        .map(|&[x, y, w, h]| RECT {
+            left: x.floor() as i32,
+            top: y.floor() as i32,
+            right: (x + w).ceil() as i32,
+            bottom: (y + h).ceil() as i32,
+        })
+        .collect();
+    if *page.inner.overlay.borrow() != areas {
+        page.inner.overlay.replace(areas);
         clip_host(&page.inner);
     }
 }
@@ -418,28 +421,26 @@ pub(super) fn overlay(page: &NativePage, rect: [f32; 4]) {
 fn clip_host(page: &WindowsPage) {
     use windows::Win32::Graphics::Gdi::*;
     let b = page.bounds.get();
-    let c = page.overlay.get();
+    let areas = page.overlay.borrow().clone();
     // The system owns the resulting region after a successful SetWindowRgn.
     unsafe {
-        if c.left >= b.right
-            || c.right <= b.left
-            || c.top >= b.bottom
-            || c.bottom <= b.top
-            || c.left >= c.right
-        {
+        if areas.is_empty() {
             SetWindowRgn(page.host, None, true);
             return;
         }
         let full = CreateRectRgn(0, 0, b.right - b.left, b.bottom - b.top);
-        let excluded = CreateRectRgn(
-            c.left - b.left,
-            c.top - b.top,
-            c.right - b.left,
-            c.bottom - b.top,
-        );
-        let kind = CombineRgn(Some(full), Some(full), Some(excluded), RGN_DIFF);
-        let _ = DeleteObject(excluded.into());
-        if kind.0 == 0 || SetWindowRgn(page.host, Some(full), true) == 0 {
+        let clipped = areas.into_iter().all(|c| {
+            let excluded = CreateRectRgn(
+                c.left - b.left,
+                c.top - b.top,
+                c.right - b.left,
+                c.bottom - b.top,
+            );
+            let kind = CombineRgn(Some(full), Some(full), Some(excluded), RGN_DIFF);
+            let _ = DeleteObject(excluded.into());
+            kind.0 != 0
+        });
+        if !clipped || SetWindowRgn(page.host, Some(full), true) == 0 {
             let _ = DeleteObject(full.into());
             let _ = windows::Win32::UI::WindowsAndMessaging::ShowWindow(
                 page.host,

@@ -1,7 +1,6 @@
 //! A live session's commands to Codex: prompts, renames, the server's own requests and the
 //! refresh of the usage limits.
 
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -188,23 +187,7 @@ pub(in crate::model::factory) fn handle_server_request(
         let _ = process.respond_error(&id, -32601, &format!("Unsupported method: {method}"));
         return;
     }
-    // An approved command runs outside the sandbox, where Codex reports no file changes: the
-    // project's state is recorded before it can run, so the turn knows what it changed. Taken off
-    // the lock — git may take a moment.
-    let snapshot = (method == "item/commandExecution/requestApproval"
-        && !lock(state).translator.auto_approves_commands())
-    .then(|| params["cwd"].as_str().filter(|cwd| !cwd.is_empty()))
-    .flatten()
-    .and_then(|cwd| crate::worktree::Snapshot::take(Path::new(cwd)));
-    let action = {
-        let mut guard = lock(state);
-        if let (Some(snapshot), Some(item)) = (snapshot, params["itemId"].as_str()) {
-            guard
-                .translator
-                .keep_command_snapshot(item.to_string(), snapshot);
-        }
-        guard.translator.translate_request(id, method, params)
-    };
+    let action = lock(state).translator.translate_request(id, method, params);
     match action {
         RequestAction::AutoRespond { rpc_id, result } => {
             let _ = process.respond(&rpc_id, result);

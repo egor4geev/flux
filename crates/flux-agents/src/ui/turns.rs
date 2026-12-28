@@ -16,4 +16,6 @@ mod review;
 #[cfg(feature = "scenario")]
 mod scenario;
 
-pub(crate) use edits::{changed_since, restore_jobs, scenario_actions, to_restore};
+pub(crate) use edits::{
+    changed_since, current, guard_root, restore_files, scenario_actions, to_restore,
+};

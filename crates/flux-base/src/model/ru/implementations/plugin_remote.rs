@@ -1,6 +1,12 @@
 //! Bot part 1: API 0.6 for plugins — `claude-remote`, tasks, the install question's warnings (agent B).
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
+    (
+        "Send this photo to Flux Remote?",
+        "Отправить фото в Flux Remote?",
+    ),
+    ("Board snapshot · {0}", "Снимок доски · {0}"),
+    ("Photo · {0}", "Фото · {0}"),
     // The install question (plugins/manager.rs).
     (
         "Read and write in every Claude session and answer Claude's requests for you",

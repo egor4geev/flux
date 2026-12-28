@@ -58,6 +58,7 @@ pub use implementations::asking::ask_async;
 #[cfg(feature = "scenario")]
 pub use implementations::asking::build_with;
 pub use implementations::asking::init;
+pub use implementations::asking::is_open;
 pub use structs::dialog::Dialog;
 pub use structs::dialog_answer::DialogAnswer;
 pub use structs::dialog_button::DialogButton;

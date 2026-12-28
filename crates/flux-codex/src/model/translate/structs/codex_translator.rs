@@ -47,10 +47,7 @@ pub struct CodexTranslator {
     pub(in crate::model::translate) last_user_prompt: String,
     /// Codex's home (`initialize`): where it keeps the images it generates, by thread.
     pub(in crate::model::translate) codex_home: Option<PathBuf>,
-    /// The project as it was before an approved command ran, by command item ID
-    /// ([`crate::worktree`]).
-    pub(in crate::model::translate) command_snapshots: HashMap<String, crate::worktree::Snapshot>,
-    /// What an approved command changed, by item ID: its result carries them as diffs.
+    /// Before and expected after images of literal command writes, verified at completion.
     pub(in crate::model::translate) command_changes: HashMap<String, Vec<FileDiff>>,
     /// Retry attempt counter for `Notice::Retrying`.
     pub(in crate::model::translate) retry_attempt: u32,

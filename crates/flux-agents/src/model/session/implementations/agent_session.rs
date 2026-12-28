@@ -1,6 +1,6 @@
 use std::cell::Cell;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -259,6 +259,7 @@ impl AgentSession {
             origin: SessionOrigin::User,
             launch: Default::default(),
             turn_read_foreign_text: false,
+            remote_photo: None,
             turn_initiator: TurnInitiator::User,
             interrupted_by: None,
             pending_parent_reply: false,
@@ -734,45 +735,6 @@ impl AgentSession {
         self.emit(changes, cx);
     }
 
-    pub(in crate::model::session) fn end_plugin_calls(
-        &mut self,
-        plugin: Option<&str>,
-        end: CallEnd,
-        cx: &mut Context<Self>,
-    ) {
-        let ended = self.plugin_tools.end_calls(plugin, end, cx);
-        let mut changes = Vec::new();
-        for (request, card) in ended {
-            if card {
-                changes.extend(self.model.resolve(
-                    &request,
-                    &Answer::Deny {
-                        message: String::new(),
-                        interrupt: false,
-                    },
-                ));
-            }
-            let error = match end {
-                CallEnd::Interrupted => Some("The user interrupted the call.".to_string()),
-                CallEnd::PluginStopped => Some(format!(
-                    "The plugin {} stopped before it answered.",
-                    plugin.unwrap_or("of this tool")
-                )),
-                CallEnd::Withdrawn => None,
-            };
-            if let Some(error) = error {
-                self.answer_tool(&request, ToolOutput::error(error), cx);
-            }
-        }
-        if !changes.is_empty() {
-            self.emit(changes, cx);
-        }
-    }
-
-    pub(crate) fn end_plugin_calls_on_close(&mut self, cx: &mut Context<Self>) {
-        self.end_plugin_calls(None, CallEnd::Withdrawn, cx);
-    }
-
     fn watch_plugins(&mut self, cx: &mut Context<Self>) {
         self._plugin_events = self.plugin_tools.watch_plugin_stopped(cx);
     }
@@ -1007,6 +969,10 @@ impl AgentSession {
 
     /// Answers a pending request (permission, edit, questions, plan approval).
     pub fn answer(&mut self, request: &str, answer: Answer, cx: &mut Context<Self>) {
+        if self.has_remote_photo(request) {
+            self.answer_remote_photo(request, answer, cx);
+            return;
+        }
         if self.plugin_tools.card(request).is_some() {
             let choice = match answer {
                 Answer::Allow { .. } => ConfirmChoice::Confirmed,
@@ -1469,22 +1435,11 @@ impl AgentSession {
                 return;
             }
             AgentEvent::McpCallCancelled { request_id } => {
-                self.plugin_tools.withdraw(request_id, cx);
+                self.cancel_mcp_call(request_id, cx);
                 return;
             }
             AgentEvent::EditHook { request_id, path } => {
-                cx.emit(SessionEvent::FilesChanged(vec![path.clone()]));
-                cx.emit(SessionEvent::EditHook {
-                    request: request_id.clone(),
-                    path: path.clone(),
-                });
-                let request = request_id.clone();
-                cx.spawn(async move |this, cx| {
-                    cx.background_executor().timer(EDIT_HOOK_WAIT).await;
-                    this.update(cx, |this, cx| this.answer_edit_hook(&request, None, cx))
-                        .ok();
-                })
-                .detach();
+                self.handle_edit_hook(request_id, path, cx);
                 return;
             }
             AgentEvent::Exited { .. } => {
@@ -1522,6 +1477,9 @@ impl AgentSession {
                 AgentEvent::CommandsUpdated(commands) => !commands.is_empty(),
                 _ => false,
             };
+        if matches!(event, AgentEvent::TurnFinished(_)) {
+            self.cancel_remote_photo(CallEnd::Withdrawn, cx);
+        }
         let mut changes = self.model.apply_event(event);
         self.after_agent_event(is_ready, cx);
         if catalog {
@@ -1532,12 +1490,27 @@ impl AgentSession {
                 .model
                 .pending
                 .iter()
-                .any(|pending| self.plugin_tools.card(&pending.id).is_some())
+                .any(|p| self.has_remote_photo(&p.id) || self.plugin_tools.card(&p.id).is_some())
         {
             self.model.status = Status::WaitingForUser;
             changes.push(Change::Status);
         }
         self.emit(changes, cx);
+    }
+
+    fn handle_edit_hook(&mut self, request_id: &str, path: &Path, cx: &mut Context<Self>) {
+        cx.emit(SessionEvent::FilesChanged(vec![path.to_path_buf()]));
+        cx.emit(SessionEvent::EditHook {
+            request: request_id.to_owned(),
+            path: path.to_path_buf(),
+        });
+        let request = request_id.to_owned();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(EDIT_HOOK_WAIT).await;
+            this.update(cx, |this, cx| this.answer_edit_hook(&request, None, cx))
+                .ok();
+        })
+        .detach();
     }
 
     // --- The country check ---

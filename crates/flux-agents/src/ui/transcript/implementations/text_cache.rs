@@ -4,6 +4,7 @@ use std::hash::Hash;
 
 use flux_agent::{Entry, EntryId, EntryKind, ToolCall, ToolState};
 
+use crate::model::transcript::FoldKey;
 use crate::ui::transcript::{Parsed, TextJob, TranscriptState, hash_thumb_states};
 
 /// Claude's texts and thinking (subagents' too) that changed since they were parsed, and complete
@@ -58,6 +59,11 @@ pub(in crate::ui::transcript) fn hash_entry(
     state.shown.contains(&entry.id).hash(hasher);
     state.unclipped.contains(&entry.id).hash(hasher);
     if let EntryKind::Tool(tool) = &entry.kind {
+        state
+            .opened
+            .contains(&FoldKey::Group(entry.id))
+            .hash(hasher);
+        state.opened.contains(&FoldKey::Row(entry.id)).hash(hasher);
         state.decisions.contains_key(&tool.tool_use_id).hash(hasher);
     }
     match &entry.kind {

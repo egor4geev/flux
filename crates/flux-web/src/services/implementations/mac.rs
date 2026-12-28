@@ -17,7 +17,7 @@ unsafe extern "C" {
         data: *const u8,
         m: usize,
     ) -> *mut c_void;
-    fn flux_web_overlay(page: *mut c_void, rect: *const f32);
+    fn flux_web_overlay(page: *mut c_void, rects: *const f32, count: usize);
     fn flux_web_position(page: *mut c_void, rect: *const f32, radius: f32, interactive: bool);
     fn flux_web_send(page: *mut c_void, data: *const u8, len: usize);
     fn flux_web_snapshot(page: *mut c_void);
@@ -113,8 +113,9 @@ pub(super) fn mount(
     })
 }
 
-pub(super) fn overlay(page: &NativePage, rect: [f32; 4]) {
-    unsafe { flux_web_overlay(page.handle.as_ptr(), rect.as_ptr()) }
+pub(super) fn overlay(page: &NativePage, rects: &[[f32; 4]]) {
+    // SAFETY: the main-thread call copies the input slice before returning.
+    unsafe { flux_web_overlay(page.handle.as_ptr(), rects.as_ptr().cast(), rects.len()) }
 }
 pub(super) fn position(
     page: &NativePage,

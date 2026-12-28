@@ -51,7 +51,7 @@ pub fn build_edit_proposal(change: &FileChangeEntry) -> EditProposal {
 /// draws as a diff. A new file has none: the card shows its text from the call.
 pub fn structured_patch(change: &FileChangeEntry) -> Option<Value> {
     let hunks = match &change.kind {
-        FileChangeKind::Add => return None,
+        FileChangeKind::Add => return Some(json!({"type": "create"})),
         // The diff of a deleted file is its whole old text.
         FileChangeKind::Delete => {
             let lines: Vec<HunkLine> = change
@@ -135,7 +135,7 @@ mod tests {
             kind: FileChangeKind::Add,
             diff: "new\n".into(),
         };
-        assert_eq!(structured_patch(&added), None);
+        assert_eq!(structured_patch(&added).unwrap()["type"], "create");
     }
 
     #[test]

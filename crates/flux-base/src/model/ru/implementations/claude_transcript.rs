@@ -135,6 +135,10 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
 ];
 
 pub(super) const PLURALS: &[(&str, [&str; 3])] = &[
+    (
+        "{n} action",
+        ["{n} действие", "{n} действия", "{n} действий"],
+    ),
     // Part 10.2: a group of Claude's steps, in short
     (
         "read {n} file",

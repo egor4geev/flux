@@ -8,9 +8,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, App, Context, Div, Entity, WeakEntity, Window, div, list, px};
 
 use crate::chat::AgentChat;
-use crate::model::transcript::{
-    Item, agent_running, find_tool, leads_turn, scope_entries, top_gap,
-};
+use crate::model::transcript::{Item, find_tool, leads_turn, scope_entries, top_gap};
 use crate::ui::selection;
 use crate::ui::transcript::{
     LiveBlock, Redraw, Renderer, activity_line, agent_activity_line, agent_task, empty_state,
@@ -304,15 +302,10 @@ fn item_element(
     };
     let lead = leads_turn(entries, &state.items, index);
     let last = index + 1 == state.items.len();
-    let working = match agent {
-        None => model.status.is_working(),
-        Some(tool) => agent_running(tool),
-    };
     let body = match item {
         Item::Entry(entry) => renderer.top_entry(&entries[entry], lead),
         Item::Group { start, end } => {
-            let live = last && working;
-            renderer.claude(lead, renderer.group(&entries[start..end], live))
+            renderer.claude(lead, renderer.group(&entries[start..end], 0))
         }
     };
     // A subagent's conversation starts with its task (part 10.2).

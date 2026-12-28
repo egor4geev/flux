@@ -56,7 +56,8 @@ pub(in crate::ui::panel) fn render_stage(
         .child(body)
         .child(
             canvas(
-                move |bounds, _, cx| {
+                move |bounds, win, cx| {
+                    win.insert_hitbox(bounds, gpui::HitboxBehavior::NativeSurface);
                     let prev = stage_cell.replace(Some(bounds));
                     let changed = prev.is_none_or(|p| {
                         !LogicalRect::from_gpui(p).approx_eq(LogicalRect::from_gpui(bounds))

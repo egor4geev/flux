@@ -4,32 +4,13 @@ use std::time::Duration;
 
 use flux_agent::{Entry, EntryKind, Session, ToolCall, ToolEntry};
 
-use crate::model::transcript::{BackgroundRun, thinking_label};
+use crate::model::transcript::{BackgroundRun, command_output, thinking_label};
 use flux_base::i18n::{tr, trf, trn};
 
 /// The texts a command's card shows opened, as the search marks them: a long command whole, then
 /// its output and its errors (part 10.2).
 pub(crate) fn bash_body_texts(tool: &ToolEntry, command: &str) -> Vec<String> {
-    let structured = tool
-        .result
-        .as_ref()
-        .and_then(|result| result.structured.as_ref());
-    let (stdout, stderr) = match structured {
-        Some(result) if result.is_object() => (
-            result["stdout"].as_str().unwrap_or("").to_string(),
-            result["stderr"].as_str().unwrap_or("").to_string(),
-        ),
-        _ => (
-            tool.result
-                .as_ref()
-                .map(|result| result.text.clone())
-                .unwrap_or_default(),
-            String::new(),
-        ),
-    };
-    let interrupted = structured
-        .and_then(|result| result["interrupted"].as_bool())
-        .unwrap_or(false);
+    let (stdout, stderr, interrupted) = command_output(tool);
     let long_command = command.contains('\n') || command.len() > 60;
     if stdout.trim().is_empty() && stderr.trim().is_empty() && !interrupted && !long_command {
         return Vec::new();
@@ -80,6 +61,14 @@ fn summary_exit_code(summary: &str) -> Option<i32> {
 
 pub(crate) fn exit_code(tool: &ToolEntry) -> Option<i32> {
     let result = tool.result.as_ref()?;
+    if let Some(code) = result
+        .structured
+        .as_ref()
+        .and_then(|value| value["exitCode"].as_i64())
+        .and_then(|value| i32::try_from(value).ok())
+    {
+        return Some(code);
+    }
     let text = result.text.trim_start().trim_start_matches("Error: ");
     let rest = text.strip_prefix("Exit code ")?;
     rest.split(|c: char| !c.is_ascii_digit() && c != '-')

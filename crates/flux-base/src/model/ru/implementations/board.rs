@@ -23,9 +23,10 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Allow once", "Разрешить один раз"),
     ("Revoke", "Отозвать"),
     (
-        "HTTPS GET only. Access expires when this page closes.",
-        "Только чтение по HTTPS. Доступ действует до закрытия страницы.",
+        "Only the exact URL below can be read. HTTPS GET, no cookies. Access expires when the page closes.",
+        "Только чтение по указанному адресу. HTTPS GET без cookie. Доступ действует до закрытия страницы.",
     ),
+    ("Review network request", "Проверить запрос в сеть"),
     ("Board permissions", "Разрешения доски"),
     (
         "Board requests network access",

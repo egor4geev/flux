@@ -346,7 +346,13 @@ async fn confirm_leftovers(windows: &[WindowHandle<Workspace>], cx: &mut AsyncAp
     };
     match answer.await {
         Some(0) => {
-            crate::app::leftovers::terminate(&leftovers);
+            // The grace period for a real background daemon must not block
+            // painting or event delivery while Flux waits for it to exit.
+            cx.background_executor()
+                .spawn(async move {
+                    crate::app::leftovers::terminate(&leftovers);
+                })
+                .await;
             true
         }
         Some(1) => true,

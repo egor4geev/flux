@@ -7,8 +7,13 @@ use flux_agent::{Entry, EntryId, EntryKind, Notice, ToolCall, ToolState};
 use crate::model::transcript::enums::kin::Kin;
 use crate::model::transcript::{Item, StepRow, is_hidden, stopped};
 
-/// A finished run of more lines than this folds into one.
-const LONG_RUN: usize = 8;
+/// A tool action shares the outer disclosure with adjacent actions. Questions, plans and
+/// outstanding permission requests stay on their own cards, including in a subagent's view.
+pub(in crate::model::transcript) fn is_action(kind: &EntryKind) -> bool {
+    matches!(kind, EntryKind::Tool(tool)
+        if tool.state != ToolState::Waiting
+            && !matches!(tool.call, ToolCall::AskUserQuestion { .. } | ToolCall::ExitPlanMode { .. }))
+}
 
 /// A step stands on the timeline: thinking, commands, reads and searches, the web, the tasks, the
 /// skills and other tools' calls. Edits, subagents, pictures, the plan and the agent's questions
@@ -58,39 +63,29 @@ fn is_said_by_the_end(entries: &[Entry], index: usize) -> bool {
             )
 }
 
-/// The items of the chat: a run of steps is one item, everything else stands by itself. Hidden
-/// entries belong to no item and don't break a run; so do the calls the user is asked about, when
-/// `cards` show them (not in a subagent's view).
+/// Even a single action gets a group keyed by its first entry. Appending a streamed action
+/// keeps that key. Blank entries do not interrupt a run, but visible thoughts and messages do.
 pub(crate) fn chat_items(entries: &[Entry], cards: bool) -> Vec<Item> {
-    let mut items: Vec<Item> = Vec::new();
-    // The run being gathered: its first and last entries.
+    let mut items = Vec::new();
     let mut run: Option<(usize, usize)> = None;
-    let close = |run: Option<(usize, usize)>, items: &mut Vec<Item>| {
-        if let Some((first, last)) = run {
-            items.push(match first == last {
-                true => Item::Entry(first),
-                false => Item::Group {
-                    start: first,
-                    end: last + 1,
-                },
-            });
-        }
-    };
     for (index, entry) in entries.iter().enumerate() {
-        if is_hidden(&entry.kind)
-            || (cards && is_asked(&entry.kind))
-            || is_said_by_the_end(entries, index)
-        {
+        if is_hidden(&entry.kind) || is_said_by_the_end(entries, index) {
             continue;
         }
-        if is_step(&entry.kind) {
-            run = Some((run.map_or(index, |(first, _)| first), index));
-        } else {
-            close(run.take(), &mut items);
+        if is_action(&entry.kind) {
+            run = Some((run.map_or(index, |(start, _)| start), index + 1));
+            continue;
+        }
+        if let Some((start, end)) = run.take() {
+            items.push(Item::Group { start, end });
+        }
+        if !(cards && is_asked(&entry.kind)) {
             items.push(Item::Entry(index));
         }
     }
-    close(run, &mut items);
+    if let Some((start, end)) = run {
+        items.push(Item::Group { start, end });
+    }
     items
 }
 
@@ -98,14 +93,10 @@ pub(crate) fn chat_items(entries: &[Entry], cards: bool) -> Vec<Item> {
 /// `owner` names the plugin of a step.
 pub(crate) fn step_rows(
     entries: &[Entry],
-    cards: bool,
     owner: &dyn Fn(&Entry) -> Option<Arc<str>>,
 ) -> Vec<StepRow> {
     let shown: Vec<usize> = (0..entries.len())
-        .filter(|index| {
-            let kind = &entries[*index].kind;
-            is_step(kind) && !is_hidden(kind) && !(cards && is_asked(kind))
-        })
+        .filter(|index| is_action(&entries[*index].kind))
         .collect();
     let kin = |index: usize| kin(&entries[index], owner);
     let mut rows = Vec::new();
@@ -113,27 +104,18 @@ pub(crate) fn step_rows(
     while at < shown.len() {
         let first = kin(shown[at]);
         let mut end = at + 1;
-        if !matches!(first, Kin::Thought | Kin::Alone) {
-            let mut next = end;
-            while next < shown.len() {
-                match kin(shown[next]) {
-                    // The agent thinks between a plugin's calls: the next call decides.
-                    Kin::Thought if matches!(first, Kin::Plugin(_)) => next += 1,
-                    other if other == first => {
-                        next += 1;
-                        end = next;
-                    }
-                    _ => break,
-                }
+        if first != Kin::Alone {
+            while end < shown.len() && kin(shown[end]) == first {
+                end += 1;
             }
         }
-        let run = shown[at..end].to_vec();
+        let run = &shown[at..end];
         rows.push(match first {
             _ if run.len() == 1 => StepRow::One(run[0]),
-            Kin::Look => StepRow::Looks(run),
-            Kin::Tasks => StepRow::Tasks(run),
-            Kin::Plugin(_) => StepRow::Plugin(run),
-            Kin::Thought | Kin::Alone => StepRow::One(run[0]),
+            Kin::Look => StepRow::Looks(run.to_vec()),
+            Kin::Tasks => StepRow::Tasks(run.to_vec()),
+            Kin::Plugin(_) => StepRow::Plugin(run.to_vec()),
+            Kin::Alone => StepRow::One(run[0]),
         });
         at = end;
     }
@@ -142,7 +124,7 @@ pub(crate) fn step_rows(
 
 fn kin(entry: &Entry, owner: &dyn Fn(&Entry) -> Option<Arc<str>>) -> Kin {
     let EntryKind::Tool(tool) = &entry.kind else {
-        return Kin::Thought;
+        return Kin::Alone;
     };
     let quiet = matches!(
         tool.state,
@@ -151,7 +133,7 @@ fn kin(entry: &Entry, owner: &dyn Fn(&Entry) -> Option<Arc<str>>) -> Kin {
         .result
         .as_ref()
         .is_none_or(|result| !result.is_error && result.images.is_empty());
-    if !quiet {
+    if !quiet || !is_step(&entry.kind) {
         return Kin::Alone;
     }
     if let Some(plugin) = owner(entry) {
@@ -177,32 +159,6 @@ impl StepRow {
     pub(crate) fn lead(&self, entries: &[Entry]) -> EntryId {
         entries[self.entries()[0]].id
     }
-}
-
-/// A run that folds into one line once it is over.
-pub(crate) fn is_long_run(rows: &[StepRow]) -> bool {
-    rows.len() > LONG_RUN
-}
-
-/// The line stays in sight when its run folds: something went wrong in it, runs or waits.
-pub(crate) fn stands_out(row: &StepRow, entries: &[Entry]) -> bool {
-    row.entries().iter().any(|index| {
-        let EntryKind::Tool(tool) = &entries[*index].kind else {
-            return false;
-        };
-        tool.state != ToolState::Done
-            || tool
-                .result
-                .as_ref()
-                .is_some_and(|result| result.is_error || !result.images.is_empty())
-            || matches!(
-                tool.call,
-                ToolCall::Command {
-                    background: true,
-                    ..
-                }
-            )
-    })
 }
 
 #[cfg(test)]
@@ -292,17 +248,18 @@ mod tests {
         assert_eq!(
             items,
             [
-                Item::Group { start: 0, end: 5 },
+                Item::Entry(0),
+                Item::Group { start: 1, end: 5 },
                 Item::Entry(5),
-                Item::Entry(6)
+                Item::Group { start: 6, end: 7 }
             ]
         );
         let index = item_index(&entries, &items);
-        assert_eq!((index[&2], index[&5], index[&7]), (0, 0, 2));
+        assert_eq!((index[&2], index[&5], index[&7]), (1, 1, 3));
     }
 
     #[test]
-    fn edits_and_questions_stand_by_themselves() {
+    fn edits_share_the_group_with_other_actions() {
         let edit = step(
             2,
             "Edit",
@@ -316,7 +273,7 @@ mod tests {
         let entries = [read(1), edit, read(3)];
         assert_eq!(
             chat_items(&entries, true),
-            [Item::Entry(0), Item::Entry(1), Item::Entry(2)]
+            [Item::Group { start: 0, end: 3 }]
         );
     }
 
@@ -328,12 +285,19 @@ mod tests {
         };
         let plan = with_state(step(3, "ExitPlanMode", plan), ToolState::Running);
         let entries = [read(1), waiting, plan];
-        assert_eq!(chat_items(&entries, true), [Item::Entry(0)]);
-        assert_eq!(step_rows(&entries, true, &|_| None), [StepRow::One(0)]);
+        assert_eq!(
+            chat_items(&entries, true),
+            [Item::Group { start: 0, end: 1 }]
+        );
+        assert_eq!(step_rows(&entries, &|_| None), [StepRow::One(0)]);
         // A subagent's view has no cards: its calls say themselves that they wait.
         assert_eq!(
             chat_items(&entries, false),
-            [Item::Group { start: 0, end: 2 }, Item::Entry(2)]
+            [
+                Item::Group { start: 0, end: 1 },
+                Item::Entry(1),
+                Item::Entry(2)
+            ]
         );
     }
 
@@ -355,7 +319,10 @@ mod tests {
             }),
         };
         let says = [read(1), note(2), end(3, Some("aborted_streaming"))];
-        assert_eq!(chat_items(&says, true), [Item::Entry(0), Item::Entry(2)]);
+        assert_eq!(
+            chat_items(&says, true),
+            [Item::Group { start: 0, end: 1 }, Item::Entry(2)]
+        );
         // The end doesn't tell why, or there is none (yet): the note does.
         let silent = [note(1), end(2, None)];
         assert_eq!(chat_items(&silent, true), [Item::Entry(0), Item::Entry(1)]);
@@ -372,7 +339,7 @@ mod tests {
             with_state(read(5), ToolState::Failed),
             read(6),
         ];
-        let rows = step_rows(&entries, true, &|_| None);
+        let rows = step_rows(&entries, &|_| None);
         assert_eq!(
             rows,
             [
@@ -384,12 +351,10 @@ mod tests {
             ]
         );
         assert_eq!(rows[0].lead(&entries), 1);
-        assert!(stands_out(&rows[3], &entries) && !stands_out(&rows[0], &entries));
-        assert!(!is_long_run(&rows));
     }
 
     #[test]
-    fn a_plugin_s_steps_share_a_line_with_the_thoughts_between_them() {
+    fn visible_thoughts_split_plugin_actions() {
         let call = |id: EntryId| {
             let call = ToolCall::Mcp {
                 server: "flux".into(),
@@ -403,22 +368,151 @@ mod tests {
             }
             _ => None,
         };
+        let entries = [thought(1), call(2), thought(3), call(4), call(5), read(6)];
+        assert_eq!(
+            chat_items(&entries, true),
+            [
+                Item::Entry(0),
+                Item::Group { start: 1, end: 2 },
+                Item::Entry(2),
+                Item::Group { start: 3, end: 6 }
+            ]
+        );
+        assert_eq!(
+            step_rows(&entries[3..], &owner),
+            [StepRow::Plugin(vec![0, 1]), StepRow::One(2)]
+        );
+    }
+
+    #[test]
+    fn streaming_and_reloaded_actions_keep_their_lead_and_nested_index() {
+        let mut agent = step(
+            3,
+            "Agent",
+            ToolCall::Subagent {
+                description: "Review".into(),
+                subagent_type: None,
+                prompt: String::new(),
+                background: false,
+            },
+        );
+        if let EntryKind::Tool(tool) = &mut agent.kind {
+            tool.children.push(read(4));
+        }
+        for state in [
+            ToolState::Streaming,
+            ToolState::Running,
+            ToolState::Done,
+            ToolState::Failed,
+        ] {
+            let entries = [
+                with_state(command(1, false), state),
+                text(2, ""),
+                agent.clone(),
+            ];
+            for cards in [true, false] {
+                assert_eq!(
+                    chat_items(&entries[..1], cards),
+                    [Item::Group { start: 0, end: 1 }]
+                );
+                let items = chat_items(&entries, cards);
+                assert_eq!(items, [Item::Group { start: 0, end: 3 }]);
+                assert_eq!(item_index(&entries, &items)[&4], 0);
+            }
+        }
+    }
+
+    #[test]
+    fn questions_turn_failures_and_messages_break_action_runs() {
+        let question = step(2, "Ask", ToolCall::AskUserQuestion { questions: vec![] });
+        let error = Entry {
+            id: 4,
+            kind: EntryKind::Notice(Notice::Error {
+                kind: "api".into(),
+                text: "Offline".into(),
+            }),
+        };
         let entries = [
-            thought(1),
-            call(2),
-            thought(3),
-            call(4),
-            thought(5),
-            read(6),
+            read(1),
+            question,
+            command(3, false),
+            error,
+            read(5),
+            text(6, "Done"),
         ];
         assert_eq!(
-            step_rows(&entries, true, &owner),
+            chat_items(&entries, true),
             [
-                StepRow::One(0),
-                StepRow::Plugin(vec![1, 2, 3]),
-                StepRow::One(4),
-                StepRow::One(5),
+                Item::Group { start: 0, end: 1 },
+                Item::Entry(1),
+                Item::Group { start: 2, end: 3 },
+                Item::Entry(3),
+                Item::Group { start: 4, end: 5 },
+                Item::Entry(5)
             ]
+        );
+    }
+
+    #[test]
+    fn counts_calls_distinct_files_and_failures_across_providers() {
+        use crate::model::transcript::ActionSummary;
+        use flux_agent::{AgentId, FileDiff, Session, ToolResult};
+        let model = Session::new(AgentId::from("codex"), "/p".into());
+        let mut patch = step(
+            3,
+            "Edit",
+            ToolCall::Other {
+                title: "Edit".into(),
+            },
+        );
+        if let EntryKind::Tool(tool) = &mut patch.kind {
+            tool.input = json!({"paths":["1.rs","/p/2.rs"]});
+        }
+        let mut failed = command(4, false);
+        if let EntryKind::Tool(tool) = &mut failed.kind {
+            tool.result = Some(ToolResult {
+                text: String::new(),
+                is_error: false,
+                images: vec![],
+                diffs: vec![
+                    FileDiff {
+                        path: "/p/2.rs".into(),
+                        old_text: None,
+                        new_text: String::new(),
+                    },
+                    FileDiff {
+                        path: "/p/3.rs".into(),
+                        old_text: None,
+                        new_text: String::new(),
+                    },
+                ],
+                structured: Some(json!({"exitCode":1})),
+            });
+        }
+        let mcp = step(
+            5,
+            "lookup",
+            ToolCall::Mcp {
+                server: "files".into(),
+                tool: "lookup".into(),
+            },
+        );
+        let entries = [
+            read(1),
+            text(2, ""),
+            patch,
+            failed,
+            with_state(mcp, ToolState::Failed),
+            with_state(command(6, false), ToolState::Streaming),
+        ];
+        assert_eq!(
+            ActionSummary::for_run(&model, &entries),
+            ActionSummary {
+                actions: 5,
+                files: 3,
+                errors: 2,
+                running: true
+            }
         );
     }
 }
