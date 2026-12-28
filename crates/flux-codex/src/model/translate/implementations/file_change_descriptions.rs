@@ -88,9 +88,8 @@ pub(in crate::model::translate) fn summarize_file_changes(
     let shown = |path: &Path| {
         cwd.and_then(|cwd| path.strip_prefix(cwd).ok())
             .filter(|relative| !relative.as_os_str().is_empty())
-            .unwrap_or(path)
-            .display()
-            .to_string()
+            .map(|relative| relative.display().to_string().replace('\\', "/"))
+            .unwrap_or_else(|| path.display().to_string())
     };
     changes
         .iter()
