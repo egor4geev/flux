@@ -299,10 +299,15 @@ impl Notifications {
 
 impl Render for Notifications {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let had_cards = !self.slots.is_empty();
         self.slots.retain(|slot| match slot {
             Slot::Shown(_) => true,
             Slot::Leaving(leaving) => !leaving.done(),
         });
+        if had_cards && self.slots.is_empty() {
+            // The parent checked the stack before the final exit animation finished.
+            cx.notify();
+        }
         for slot in &mut self.slots {
             if let Slot::Shown(shown) = slot {
                 shown.drawn = true;

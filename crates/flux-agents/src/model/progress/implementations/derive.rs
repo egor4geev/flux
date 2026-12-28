@@ -31,7 +31,9 @@ pub fn derive_snapshot(
     card_step: &impl Fn(&str) -> usize,
     now: Instant,
 ) -> ProgressSnapshot {
-    let override_data = state.override_data.as_ref();
+    let override_data = state.override_data.as_ref().filter(|d| {
+        d.question.is_some() || d.kind.is_none() || d.updated_at.is_some() || !model.is_working()
+    });
     let steps = resolve_steps(model, override_data);
     let dismissed = state.dismissed.as_ref() == Some(&steps);
     let steps = if dismissed { Vec::new() } else { steps };
@@ -65,8 +67,10 @@ pub fn derive_snapshot(
         full_board,
     );
     let can_expand = !full_board && (steps.len() > 1 || question.is_some());
-    let can_dismiss =
-        !full_board && kind == StripKind::Done && question.is_none() && !show_board_button;
+    let can_dismiss = !full_board
+        && (kind == StripKind::Done || (kind == StripKind::Calm && override_data.is_some()))
+        && question.is_none()
+        && !show_board_button;
 
     ProgressSnapshot {
         visible: true,

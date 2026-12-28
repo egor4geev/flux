@@ -117,6 +117,9 @@ impl AgentSession {
         self.pin_read_only_mode();
         if is_ready {
             self.handle_ready_title(cx);
+            if self.progress_report().is_some() {
+                self.persist_progress(cx);
+            }
             if self.board.has_boards() {
                 self.persist_board(cx);
             }

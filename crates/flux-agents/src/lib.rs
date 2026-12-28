@@ -55,6 +55,7 @@ mod ui {
 /// scenario settings and generated image files.
 mod services {
     pub mod chat_boards;
+    pub(crate) mod chat_progress;
     pub mod composer;
     pub mod drafts;
     pub mod history;

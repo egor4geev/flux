@@ -9,6 +9,8 @@ pub(crate) struct WindowsPage {
     pub(in crate::services) next_resource: Cell<u32>,
     pub(in crate::services) resources:
         RefCell<std::collections::HashMap<u32, super::windows_resource::WindowsResource>>,
+    pub(in crate::services) host: windows::Win32::Foundation::HWND,
+    pub(in crate::services) overlay: Cell<RECT>,
     pub(in crate::services) hwnd: isize,
     pub(in crate::services) controller: RefCell<Option<ICoreWebView2Controller>>,
     pub(in crate::services) pending: RefCell<Vec<String>>,

@@ -33,6 +33,7 @@ pub(crate) fn delete_session(
     let result = factory.delete_session(&agent_settings, &cwd, &id);
     if result.is_ok() {
         forget_session_title(agent_id.as_str(), &id);
+        super::chat_progress::forget(&cwd, agent_id.as_str(), &id);
         chat_boards::forget(&cwd, agent_id.as_str(), &id);
         drafts::change(|book| book.forget(&DraftKey::Chat(id)));
     }

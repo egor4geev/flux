@@ -29,7 +29,7 @@ impl LiveBoard {
         y: f32,
         cx: &mut Context<Workspace>,
     ) -> Result<Task<Option<String>>, String> {
-        if self.document.preview().is_none() || !self.ready {
+        if (selector.is_some() && self.document.preview().is_none()) || !self.ready {
             return Err("Local preview is not ready.".into());
         }
         let (tx, rx) = oneshot::channel();

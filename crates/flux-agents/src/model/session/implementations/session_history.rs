@@ -7,6 +7,7 @@ impl History {
     pub(in crate::model::session) fn new(state: HistoryState) -> Self {
         Self {
             state,
+            report: None,
             loads: 0,
             start: false,
             inputs: Vec::new(),
@@ -41,6 +42,45 @@ impl History {
 }
 
 impl AgentSession {
+    pub(crate) fn progress_report(&self) -> Option<&crate::model::progress::ProgressOverride> {
+        self.history.report.as_ref()
+    }
+
+    pub(crate) fn save_progress(
+        &mut self,
+        data: Option<&crate::model::progress::ProgressOverride>,
+        cx: &gpui::App,
+    ) {
+        if !self.keeps_chat_boards() {
+            return;
+        }
+        self.history.report = data
+            .filter(|d| d.steps.as_ref().is_some_and(|s| !s.is_empty()))
+            .map(|d| crate::model::progress::ProgressOverride {
+                title: d.title.clone(),
+                steps: d.steps.clone(),
+                kind: d.kind,
+                text: d.text.clone(),
+                ..Default::default()
+            });
+        self.persist_progress(cx);
+    }
+
+    pub(in crate::model::session) fn persist_progress(&self, cx: &gpui::App) {
+        if let Some(id) = self.cli_id()
+            && crate::services::chat_progress::queue(
+                &self.options.cwd,
+                self.agent_id().as_str(),
+                id,
+                self.history.report.as_ref(),
+            )
+        {
+            cx.background_executor()
+                .spawn(async { crate::services::chat_progress::flush() })
+                .detach();
+        }
+    }
+
     /// Reads the saved conversation when it is only on disk (a restored chat coming into sight,
     /// a message to it, a remote call that needs it); nothing when it is in memory or being read.
     pub fn ensure_loaded(&mut self, cx: &mut Context<Self>) {
@@ -62,6 +102,11 @@ impl AgentSession {
                 None
             };
             (
+                restore
+                    .then(|| {
+                        crate::services::chat_progress::load(&cwd, agent.as_str(), &session_id)
+                    })
+                    .flatten(),
                 load_session(factory, settings, cwd, session_id, parent),
                 board,
             )
@@ -69,8 +114,12 @@ impl AgentSession {
         #[cfg(feature = "scenario")]
         let since = std::time::Instant::now();
         self._load = Some(cx.spawn(async move |this, cx| {
-            let (loaded, board) = read.await;
+            let (report, loaded, board) = read.await;
             this.update(cx, |this, cx| {
+                if report.is_some() && this.history.report.is_none() && this.keeps_chat_boards() {
+                    this.history.report = report;
+                    cx.notify();
+                }
                 if let Some(board) = board
                     && !this.board.has_boards()
                     && this.keeps_chat_boards()

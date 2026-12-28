@@ -7,4 +7,5 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("All steps done", "Все шаги готовы"),
     ("upcoming", "впереди"),
     ("updated {0} min ago", "обновлено {0} мин назад"),
+    ("Last progress report", "Последний отчёт"),
 ];

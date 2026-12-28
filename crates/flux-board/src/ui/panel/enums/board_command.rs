@@ -29,6 +29,7 @@ pub enum BoardCommand {
     CommitStretch(StretchTarget),
     ToggleAnnotate,
     CancelAnnotate,
+    HoverAnnotationSpot { x: f32, y: f32 },
     PickAnnotationSpot { x: f32, y: f32 },
     CancelAnnotationDraft,
     CommitAnnotationDraft,

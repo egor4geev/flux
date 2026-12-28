@@ -90,6 +90,9 @@ pub(in crate::ui::progress) fn dismiss_strip(
     steps: Vec<ProgressStep>,
     cx: &mut Context<AgentChat>,
 ) {
+    if chat.progress.model.override_data.is_some() {
+        chat.session().update(cx, |s, cx| s.save_progress(None, cx));
+    }
     chat.progress.model.dismiss(steps);
     cx.notify();
 }

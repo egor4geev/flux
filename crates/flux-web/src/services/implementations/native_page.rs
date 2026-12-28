@@ -80,6 +80,11 @@ impl NativePage {
         }
         platform::position(self, [x, y, w, h], scale, radius, interactive)
     }
+    /// Keep a native page alive behind the notification stack. Positions use
+    /// the same window origin and scale as the page itself.
+    pub fn set_overlay(&self, rect: [f32; 4]) {
+        platform::overlay(self, rect)
+    }
     pub fn hide(&self) {
         platform::hide(self)
     }

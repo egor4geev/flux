@@ -96,6 +96,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Switch to ask before edits or plan mode to share local page data.",
         "Чтобы отправить данные страницы, выберите «Спрашивать перед правками» или режим плана.",
     ),
+    ("Board element attached", "Приложен элемент доски"),
     (
         "Local preview attached",
         "Приложены данные локальной страницы",

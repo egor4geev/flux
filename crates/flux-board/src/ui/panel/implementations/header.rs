@@ -51,8 +51,15 @@ pub(in crate::ui::panel) fn render_header(
         .gap(px(2.))
         .border_b_1()
         .border_color(ui.divider)
-        .child(tabs)
-        .child(div().flex_1().min_w(px(4.)))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .flex()
+                .items_center()
+                .child(tabs),
+        )
         .children(freshness)
         .child(controls)
         .into_any_element()
@@ -278,7 +285,7 @@ fn render_controls(
     };
     let annotate = deck.current().is_some().then(|| {
         let on_mark = on_cmd.clone();
-        let show_word = board_width >= 440.;
+        let show_word = board_width >= 480.;
         div()
             .id(SharedString::from(format!("{}-board-annotate", ctx.scope)))
             .h(px(26.))

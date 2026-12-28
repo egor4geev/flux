@@ -50,6 +50,7 @@ pub struct BoardViewState {
     /// Document identity while the user is marking its snapshot.
     pub(in crate::ui::panel) annotating: Option<(String, u64)>,
     /// Active pin waiting for note text input before being added to staged annotations.
+    pub(in crate::ui::panel) highlight: Option<crate::LogicalRect>,
     pub(in crate::ui::panel) annotation_draft: Option<AnnotationDraft>,
     /// Staged user annotations anchored to board spots, sent explicitly via the chat composer.
     pub(in crate::ui::panel) annotations: Vec<BoardAnnotation>,

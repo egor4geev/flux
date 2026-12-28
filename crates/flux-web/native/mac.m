@@ -13,8 +13,17 @@ static NSString *utf8(const void *p, size_t n) {
 }
 
 @interface FluxBoardWebView : WKWebView
+@property(nonatomic,weak) NSView *overlayTarget;
+@property(nonatomic,assign) NSRect overlayBounds;
 @end
 @implementation FluxBoardWebView
+// GPUIView passes hits in its transparent rectangle to this sibling. Return just
+// the notification stack to GPUI without hiding WebKit or changing its focus.
+- (NSView *)hitTest:(NSPoint)point {
+    if (self.overlayTarget && NSPointInRect(point, self.overlayBounds)
+        && NSPointInRect(point, self.frame) && !self.hidden) return self.overlayTarget;
+    return [super hitTest:point];
+}
 - (void)draggingEnded:(id<NSDraggingInfo>)sender {}
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender { return NSDragOperationNone; }
 - (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender { return NSDragOperationNone; }
@@ -201,6 +210,7 @@ void *flux_web_new(NSView *metal,void *context,const void *host,size_t h,const v
     [config.userContentController addScriptMessageHandler:page name:@"board"];
     FluxBoardWebView *web=[[FluxBoardWebView alloc] initWithFrame:NSMakeRect(0,0,1,1) configuration:config];
     page.web=web;
+    web.overlayTarget=metal;
     web.navigationDelegate=page;
     web.UIDelegate=page;
     web.hidden=YES;
@@ -226,6 +236,13 @@ void *flux_web_new(NSView *metal,void *context,const void *host,size_t h,const v
     return (__bridge_retained void *)page;
 }
 
+void flux_web_overlay(void *ptr,const float *r) {
+    FluxBoardPage *owner=(__bridge FluxBoardPage *)ptr;
+    NSView *metal=owner.metal;
+    if (!metal.superview) return;
+    NSRect rect=NSMakeRect(r[0],metal.flipped?r[1]:NSHeight(metal.bounds)-r[1]-r[3],r[2],r[3]);
+    owner.web.overlayBounds=[metal convertRect:rect toView:metal.superview];
+}
 void flux_web_position(void *ptr,const float *r, float radius,bool interactive) {
     FluxBoardPage *owner=(__bridge FluxBoardPage *)ptr;
     NSView *metal=owner.metal;
