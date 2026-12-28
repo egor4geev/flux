@@ -71,22 +71,23 @@ static id monitorKeys(FluxBoardPage *page) {
         NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown;
     return [NSEvent addLocalMonitorForEventsMatchingMask:mask handler:^NSEvent *(NSEvent *e) {
         FluxBoardPage *owner=weak;
-        if(!owner || !e.window || owner.web.window!=e.window || !webHasFocus(owner, e.window)) return e;
-        // GPUI handles clicks in a single view. Returning its logical focus to the composer
-        // alone does not move AppKit's responder out of WebKit when clicking outside the page
-        // or while an overlay disables page interactivity.
+        if(!owner || !e.window || owner.web.window!=e.window) return e;
+        BOOL inPage=webHasFocus(owner,e.window);
+        // A click in the page can leave the composer's native responder in place.
+        // Transfer focus on the actual hit, preserving WebKit's focused child and
+        // letting AppKit deliver the original event exactly once.
         if (e.type!=NSEventTypeKeyDown) {
-            if (!owner.interactive) {
-                [e.window makeFirstResponder:owner.metal];
-                return e;
-            }
+            if (!inPage && (!owner.interactive || owner.web.hidden)) return e;
             NSView *root=e.window.contentView;
             NSPoint pt=root.superview ? [root.superview convertPoint:e.locationInWindow fromView:nil]
                                       : e.locationInWindow;
             NSView *hit=[root hitTest:pt];
-            if (!hit || ![hit isDescendantOf:owner.web]) [e.window makeFirstResponder:owner.metal];
+            BOOL onPage=owner.interactive && [hit isDescendantOf:owner.web];
+            if (inPage && !onPage) [e.window makeFirstResponder:owner.metal];
+            if (!inPage && onPage) [e.window makeFirstResponder:owner.web];
             return e;
         }
+        if (!inPage) return e;
         NSView *metal=owner.metal;
         if (!owner.interactive) {
             [e.window makeFirstResponder:metal];
