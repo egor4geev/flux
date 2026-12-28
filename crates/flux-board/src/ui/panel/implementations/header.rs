@@ -24,6 +24,9 @@ pub(in crate::ui::panel) fn render_header(
     on_cmd: &BoardCommandCallback,
     cx: &App,
 ) -> AnyElement {
+    if let Some(form) = &state.preview_form {
+        return with_corner(form.render(ctx, on_cmd), ctx, on_cmd, cx);
+    }
     if let Some(form) = &state.save_form {
         return with_corner(form.render(board_width - 36., ctx, on_cmd), ctx, on_cmd, cx);
     }
@@ -306,6 +309,17 @@ fn render_controls(
         .gap(px(2.))
         .children(annotate)
         .children(deck.current().map(|board| {
+            if board.document().preview().is_some() {
+                let reload = on_cmd.clone();
+                return ui::icon_button(
+                    SharedString::from(format!("{}-reload-preview", ctx.scope)),
+                    IconName::Refresh,
+                    ui,
+                )
+                .tooltip(ui::tooltip(tr("Reload local preview"), None))
+                .on_click(move |_, window, cx| reload(BoardCommand::ReloadPreview, window, cx))
+                .into_any_element();
+            }
             let shared = state.saved.get(board.id()).map(|(_, shared)| *shared);
             bookmark_button(board.id().to_owned(), shared, ctx, on_cmd)
         }))

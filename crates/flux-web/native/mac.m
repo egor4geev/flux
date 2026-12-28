@@ -27,7 +27,9 @@ static NSString *utf8(const void *p, size_t n) {
 }
 @end
 
-@interface FluxBoardPage : NSObject<WKNavigationDelegate,WKScriptMessageHandler, WKUIDelegate>
+@interface FluxBoardPage : NSObject<WKNavigationDelegate,WKScriptMessageHandler, WKUIDelegate, WKURLSchemeHandler>
+@property(nonatomic,strong) NSMutableDictionary<NSNumber *,id<WKURLSchemeTask>> *resources;
+@property(nonatomic,assign) uint32_t nextResource;
 @property(nonatomic,weak) NSView *metal;
 @property(nonatomic,strong) id keys;
 @property(nonatomic,strong) FluxBoardWebView *web;
@@ -97,6 +99,32 @@ static id monitorKeys(FluxBoardPage *page) {
 }
 
 @implementation FluxBoardPage
+- (void)webView:(WKWebView *)web startURLSchemeTask:(id<WKURLSchemeTask>)task {
+    NSString *url=task.request.URL.absoluteString;
+    if(!self.context || self.resources.count>=16 || self.nextResource>=1024 ||
+       ![task.request.HTTPMethod isEqualToString:@"GET"] ||
+       ![url hasPrefix:@"flux-preview://localhost/"] || url.length>4120){
+        [task didFailWithError:[NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorResourceUnavailable userInfo:nil]];
+        return;
+    }
+    NSNumber *key=@(++self.nextResource);
+    self.resources[key]=task;
+    NSData *request=[[NSString stringWithFormat:@"%@ %@",key,url] dataUsingEncoding:NSUTF8StringEncoding];
+    flux_web_receive(self.context,5,request.bytes,request.length);
+    __weak FluxBoardPage *weak=self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,12*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+        FluxBoardPage *owner=weak;
+        id<WKURLSchemeTask> pending=owner.resources[key];
+        if(!pending) return;
+        [owner.resources removeObjectForKey:key];
+        [pending didFailWithError:[NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorTimedOut userInfo:nil]];
+    });
+}
+- (void)webView:(WKWebView *)web stopURLSchemeTask:(id<WKURLSchemeTask>)task {
+    for(NSNumber *key in self.resources.allKeys){
+        if(self.resources[key]==task) [self.resources removeObjectForKey:key];
+    }
+}
 - (void)send:(NSString *)message {
     if (!self.context || !message) return;
     if (!self.initialized) {
@@ -161,6 +189,12 @@ void *flux_web_new(NSView *metal,void *context,const void *host,size_t h,const v
     page.context=context;
     page.pending=[NSMutableArray arrayWithObjects:utf8(load,l),utf8(data,d),nil];
     WKWebViewConfiguration *config=[WKWebViewConfiguration new];
+    NSString *shell=utf8(host,h);
+    BOOL preview=[shell containsString:@"base-uri flux-preview://localhost"];
+    if(preview){
+        page.resources=[NSMutableDictionary dictionary];
+        [config setURLSchemeHandler:page forURLScheme:@"flux-preview"];
+    }
     config.websiteDataStore=WKWebsiteDataStore.nonPersistentDataStore;
     config.preferences.javaScriptCanOpenWindowsAutomatically=NO;
     config.mediaTypesRequiringUserActionForPlayback=WKAudiovisualMediaTypeAll;
@@ -176,11 +210,12 @@ void *flux_web_new(NSView *metal,void *context,const void *host,size_t h,const v
     web.allowsBackForwardNavigationGestures=NO;
     [metal.superview addSubview:web positioned:NSWindowBelow relativeTo:metal];
     page.keys=monitorKeys(page);
-    NSString *shell=utf8(host,h);
+
     // Only the static rule set is cached. No page data or per-board identifier goes to disk.
     NSString *rules=@"[{\"trigger\":{\"url-filter\":\".*\"},\"action\":{\"type\":\"block\"}},{\"trigger\":{\"url-filter\":\"^about:\"},\"action\":{\"type\":\"ignore-previous-rules\"}},{\"trigger\":{\"url-filter\":\"^data:\"},\"action\":{\"type\":\"ignore-previous-rules\"}},{\"trigger\":{\"url-filter\":\"^blob:\"},\"action\":{\"type\":\"ignore-previous-rules\"}}]";
+    if(preview) rules=[[rules substringToIndex:rules.length-1] stringByAppendingString:@",{\"trigger\":{\"url-filter\":\"^flux-preview://localhost/\"},\"action\":{\"type\":\"ignore-previous-rules\"}}]"];
     __weak FluxBoardPage *weak=page;
-    [WKContentRuleListStore.defaultStore compileContentRuleListForIdentifier:@"flux.board.offline.v2"
+    [WKContentRuleListStore.defaultStore compileContentRuleListForIdentifier:(preview ? @"flux.board.local.v1" : @"flux.board.offline.v2")
         encodedContentRuleList:rules completionHandler:^(WKContentRuleList *list, NSError *error){
             FluxBoardPage *owner=weak;
             if (!owner.context) return;
@@ -243,10 +278,27 @@ void flux_web_close(void *ptr) {
     owner.keys=nil;
     void *context=owner.context;
     owner.context=NULL;
+    [owner.resources removeAllObjects];
     owner.web.UIDelegate=nil;
     owner.web.navigationDelegate=nil;
     [owner.web.configuration.userContentController removeScriptMessageHandlerForName:@"board"];
     [owner.web stopLoading];
     [owner.web removeFromSuperview];
+    owner.web=nil;
     flux_web_receive(context,3,NULL,0);
+}
+
+void flux_web_respond(void *ptr,uint32_t key,uint16_t status,const void *mime,size_t m,const void *bytes,size_t n){
+    FluxBoardPage *owner=(__bridge FluxBoardPage *)ptr;
+    id<WKURLSchemeTask> task=owner.resources[@(key)];
+    if(!task) return;
+    NSDictionary *headers=@{@"Content-Type":utf8(mime,m),@"Access-Control-Allow-Origin":@"*",
+        @"Cache-Control":@"no-store",@"X-Content-Type-Options":@"nosniff"};
+    NSHTTPURLResponse *response=[[NSHTTPURLResponse alloc] initWithURL:task.request.URL statusCode:status HTTPVersion:@"HTTP/1.1" headerFields:headers];
+    [task didReceiveResponse:response];
+    if(n && owner.resources[@(key)]) [task didReceiveData:[NSData dataWithBytes:bytes length:n]];
+    if(owner.resources[@(key)]){
+        [owner.resources removeObjectForKey:@(key)];
+        [task didFinish];
+    }
 }

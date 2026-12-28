@@ -114,6 +114,39 @@ impl Composer {
             .collect()
     }
 
+    fn annotation_images(&self) -> Vec<ImageAttachment> {
+        let mut images: Vec<_> = self
+            .images
+            .iter()
+            .map(|image| ImageAttachment {
+                media_type: image.format.mime_type().to_string(),
+                data: image.bytes.clone().into(),
+            })
+            .collect();
+        let mut seen: Vec<&std::sync::Arc<[u8]>> = Vec::new();
+        let mut left = 8 * 1024 * 1024;
+        for bytes in self
+            .board_annotations
+            .iter()
+            .filter_map(|note| note.screenshot.as_ref())
+        {
+            if bytes.len() > left
+                || seen
+                    .iter()
+                    .any(|other| std::sync::Arc::ptr_eq(bytes, other))
+            {
+                continue;
+            }
+            left -= bytes.len();
+            seen.push(bytes);
+            images.push(ImageAttachment {
+                media_type: "image/png".into(),
+                data: bytes.to_vec().into(),
+            });
+        }
+        images
+    }
+
     /// Sends staged board annotations (plus optional typed note) explicitly into this chat's
     /// session, tagged with "From the board". Returns `true` if handled.
     pub(in crate::ui::composer) fn send_board_annotations(
@@ -149,6 +182,11 @@ impl Composer {
             message.push(' ');
         }
         message.push_str(&formatted);
+        let evidence = flux_board::preview_evidence(&self.board_annotations);
+        if evidence.is_some() {
+            message.push_str("\n\n");
+            message.push_str(tr("Local preview attached"));
+        }
         let written = message.clone();
         if let Some(agent) = &self.agent {
             message = agent.message(&message);
@@ -157,14 +195,7 @@ impl Composer {
         if attach {
             message = with_attachments(&self.attachments, &message);
         }
-        let images = self
-            .images
-            .iter()
-            .map(|image| ImageAttachment {
-                media_type: image.format.mime_type().to_string(),
-                data: image.bytes.clone().into(),
-            })
-            .collect();
+        let images = self.annotation_images();
         let working = self.session.read(cx).model().is_working();
         let priority = priority.filter(|_| working && self.agent.is_none());
         let input = UserInput {
@@ -174,10 +205,13 @@ impl Composer {
         };
         let sent = input.text.clone();
         let before = self.session.read(cx).model().entries.len();
-        self.session
-            .update(cx, |session, cx| session.send(input, cx));
+        let blocked = evidence.is_some() && !self.session.read(cx).allows_preview_data();
+        self.session.update(cx, |session, cx| match evidence {
+            Some(data) => session.send_preview_note(input, data, cx),
+            None => session.send(input, cx),
+        });
         let session = self.session.read(cx);
-        if session.model().entries.len() == before && !session.waits_for_region() {
+        if blocked || (session.model().entries.len() == before && !session.waits_for_region()) {
             return true;
         }
         let sent_attachments = self.sent_attachments(attach);

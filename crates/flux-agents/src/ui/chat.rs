@@ -20,6 +20,7 @@ mod implementations {
     mod board_annotations;
     mod board_header;
     mod board_layout;
+    mod board_preview;
     #[cfg(feature = "scenario")]
     pub(super) mod board_scenario;
     mod dragged_agent_chat;

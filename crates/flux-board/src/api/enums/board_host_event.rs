@@ -4,6 +4,8 @@ use crate::api::{BoardPoint, SurfaceGeometry};
 /// Events emitted by a chat's board view to the workspace native-page host.
 #[derive(Clone, Debug, PartialEq)]
 pub enum BoardHostEvent {
+    /// A physical click on the protected screenshot, never an event from the page.
+    Inspect { revision: u64, x: f32, y: f32 },
     /// Fired whenever `board_id`, `revision`, `placement`, `rect`, `live_wanted`, or `page_ready`
     /// changes.
     SurfaceChanged(SurfaceGeometry),

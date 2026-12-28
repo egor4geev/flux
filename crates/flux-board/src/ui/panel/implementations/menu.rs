@@ -40,6 +40,18 @@ pub(in crate::ui::panel) fn render_menu(
         .child(menu_heading(tr("Where to keep"), ui))
         .children(placement_items(deck, ctx, on_cmd, cx))
         .child(ui::divider(ui).mx(px(6.)).my(px(4.)))
+        .when(deck.is_open(), |menu| {
+            menu.child(placement_row(
+                "local-preview",
+                tr("Open local site…"),
+                IconName::Globe,
+                false,
+                None,
+                BoardCommand::BeginPreview,
+                ctx,
+                on_cmd,
+            ))
+        })
         .child(auto_open_row(deck.auto_open(), ctx, on_cmd))
         .children(deck.current().map(|board| {
             let id = board.id().to_string();

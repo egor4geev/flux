@@ -69,7 +69,11 @@ impl Workspace {
     ) {
         let session = chat.read(cx).session().clone();
         let agent = session.read(cx);
-        let Some(board) = agent.board_deck().current().filter(|b| b.id() == id) else {
+        let Some(board) = agent
+            .board_deck()
+            .current()
+            .filter(|b| b.id() == id && b.document().preview().is_none())
+        else {
             return;
         };
         let Some(root) = self.root() else {

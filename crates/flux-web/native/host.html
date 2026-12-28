@@ -20,6 +20,10 @@
   const replies=[];
   const post=cmd=>view.contentWindow.postMessage(cmd,'*');
   window.fluxDeliver=cmd=>{
+    if(cmd.flux==='inspect'){
+      if(loaded){lastInspection=cmd.id;post(cmd)}
+      return;
+    }
     if(cmd.flux==='load'){
       if(view.hasAttribute('srcdoc')) return;
       view.srcdoc=cmd.html;
@@ -34,10 +38,18 @@
     if(loaded) post(cmd);
   };
   let requests=0;
-  let errors=0;
+  let errors=0, diagnostics=0, lastInspection=0;
   addEventListener('message',e=>{
     if(e.source!==view.contentWindow || e.origin!=='null') return;
     const m=e.data;
+    if(m?.flux==='inspection' && lastInspection>0 && m.id===lastInspection &&
+        typeof m.payload==='string' && m.payload.length<=3850){
+      lastInspection=0;
+      notify({flux:'inspection',id:m.id,payload:m.payload});
+    }
+    if(m?.flux==='diagnostic' && ['warn','error','exception'].includes(m.kind) &&
+        typeof m.message==='string' && diagnostics++<128)
+      notify({flux:'diagnostic',kind:m.kind,message:m.message.slice(0,384)});
     if(m?.flux==='error' && typeof m.message==='string' && errors++<8)
       notify({flux:'error',message:m.message.slice(0,512)});
     if(m?.flux==='fetch' && Number.isSafeInteger(m.id) && m.id>0 && m.id<=4294967295 &&

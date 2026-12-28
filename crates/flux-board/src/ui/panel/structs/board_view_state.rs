@@ -38,6 +38,7 @@ pub struct BoardViewState {
     pub(in crate::ui::panel) native_cutout: bool,
     /// Host-confirmed gallery titles and scopes, indexed by this chat's board IDs.
     pub(in crate::ui::panel) saved: HashMap<String, (String, bool)>,
+    pub(in crate::ui::panel) preview_form: Option<super::preview_form::PreviewForm>,
     pub(in crate::ui::panel) save_form: Option<SaveForm>,
     pub(in crate::ui::panel) menu_open: bool,
     pub(in crate::ui::panel) menu_anchor: Option<Point<Pixels>>,

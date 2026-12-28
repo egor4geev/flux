@@ -14,6 +14,37 @@ use flux_base::i18n::tr;
 use flux_base::input::TextInput;
 
 impl AgentChat {
+    /// A reply can enrich a still-open note but cannot stage or submit one.
+    pub fn preview_element(
+        &mut self,
+        revision: u64,
+        x: f32,
+        y: f32,
+        payload: String,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(board) = self.visible_board(cx).filter(|b| {
+            b.revision() == revision
+                && b.document().preview().is_some()
+                && self.board.annotating_board(b)
+        }) else {
+            return;
+        };
+        let Some(mut draft) = self
+            .board
+            .annotation_draft()
+            .filter(|d| d.board_id == board.id() && d.x == x && d.y == y)
+            .cloned()
+        else {
+            return;
+        };
+        if payload.len() <= 4096 {
+            draft.element = Some(payload);
+        }
+        self.board.set_annotation_draft(Some(draft));
+        cx.notify();
+    }
+
     /// Whether this chat is currently in board annotation mode.
     pub fn is_board_annotating(&self) -> bool {
         self.board.is_annotating()
@@ -87,14 +118,34 @@ impl AgentChat {
                     .filter(|b| {
                         self.board.annotating_board(b) && self.board.snapshot_size_for(b).is_some()
                     })
-                    .map(|b| (b.id().to_string(), b.title().to_string()));
-                if let Some((board_id, board_title)) = current {
+                    .map(|b| {
+                        (
+                            b.id().to_string(),
+                            b.title().to_string(),
+                            b.document().preview().map(|_| b.revision()),
+                            b.snapshot().filter(|s| s.len() <= 4 * 1024 * 1024).cloned(),
+                        )
+                    });
+                if let Some((board_id, board_title, preview, screenshot)) = current {
                     self.board.set_annotation_draft(Some(AnnotationDraft {
+                        element: None,
+                        screenshot: preview.and(screenshot),
                         board_id,
                         board_title,
                         x: *x,
                         y: *y,
                     }));
+                    if let Some(revision) = preview {
+                        self.board.emit_host_event(
+                            flux_board::BoardHostEvent::Inspect {
+                                revision,
+                                x: *x,
+                                y: *y,
+                            },
+                            window,
+                            cx,
+                        );
+                    }
                     let input = self.ensure_annotation_input(cx);
                     input.update(cx, |input, cx| input.set_text("", cx));
                     window.focus(&input.focus_handle(cx));

@@ -10,6 +10,7 @@ mod structs {
     pub(super) mod board_view_state;
     pub(super) mod cached_snapshot;
     pub(super) mod fling_drag;
+    pub(super) mod preview_form;
     pub(super) mod save_form;
     pub(super) mod split_drag;
     pub(super) mod stretch_drag;
@@ -19,6 +20,7 @@ mod implementations {
     mod board_view_state;
     pub(super) mod header;
     pub(super) mod menu;
+    pub(super) mod preview_form;
     pub(super) mod rendering;
     pub(super) mod save_form;
     pub(super) mod split_handle;

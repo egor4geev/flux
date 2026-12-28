@@ -161,11 +161,23 @@ fn render_popover(
         stage.width,
         stage.height,
         width,
-        POPOVER_EST_HEIGHT,
+        POPOVER_EST_HEIGHT + if draft.screenshot.is_some() { 25. } else { 0. },
     );
+    let selector = draft
+        .element
+        .as_deref()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+        .and_then(|v| {
+            v.get("css")?.as_str().map(|s| {
+                s.chars()
+                    .filter(|c| !c.is_control())
+                    .take(60)
+                    .collect::<String>()
+            })
+        });
     let title = format!(
         "{} · {}",
-        draft.board_title,
+        selector.as_ref().unwrap_or(&draft.board_title),
         format_spot_coords(draft.x, draft.y)
     );
     let card = popup::panel(ui)
@@ -178,6 +190,15 @@ fn render_popover(
         .cursor_default()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(render_popover_header(number, title, ctx, on_cmd))
+        .when(draft.screenshot.is_some(), |panel| {
+            panel.child(div().text_size(px(11.)).text_color(ui.text_muted).child(
+                if selector.is_some() {
+                    tr("Element and screenshot attached")
+                } else {
+                    tr("Screenshot attached")
+                },
+            ))
+        })
         .child(div().w_full().child(note_input))
         .child(render_popover_actions(ctx, on_cmd));
     let pop = Appear::pop((0.2, 0.)).apply(

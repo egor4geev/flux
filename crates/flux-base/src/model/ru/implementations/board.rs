@@ -1,4 +1,24 @@
 pub(super) const STRINGS: &[(&str, &str)] = &[
+    (
+        "Element and screenshot attached",
+        "Элемент и снимок приложены",
+    ),
+    ("Screenshot attached", "Снимок приложен"),
+    ("Open local site…", "Открыть локальный сайт…"),
+    ("Reload local preview", "Обновить локальный сайт"),
+    ("Local preview", "Локальный сайт"),
+    (
+        "Enter a loopback address and port",
+        "Укажите локальный адрес и порт",
+    ),
+    (
+        "Could not load local HTML",
+        "Не удалось открыть локальную страницу",
+    ),
+    (
+        "Only this local port, read-only",
+        "Только этот локальный порт, без записи",
+    ),
     ("For this board", "Для этой доски"),
     ("Allow once", "Разрешить один раз"),
     ("Revoke", "Отозвать"),
@@ -72,4 +92,12 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "С доски · «{0}» (замечаний: {1})",
     ),
     ("Board note · {0} ({1})", "С доски · {0} ({1})"),
+    (
+        "Switch to ask before edits or plan mode to share local page data.",
+        "Чтобы отправить данные страницы, выберите «Спрашивать перед правками» или режим плана.",
+    ),
+    (
+        "Local preview attached",
+        "Приложены данные локальной страницы",
+    ),
 ];

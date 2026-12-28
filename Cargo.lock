@@ -2595,6 +2595,8 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "ureq",
+ "url",
  "webview2-com",
  "windows 0.61.3",
 ]

@@ -76,7 +76,10 @@ impl Workspace {
                             return false;
                         }
                         // Only the native wrapper can change the page lifecycle.
-                        PageNotice::Error(_)
+                        PageNotice::Diagnostic(_)
+                        | PageNotice::Inspection { .. }
+                        | PageNotice::Resource { .. }
+                        | PageNotice::Error(_)
                         | PageNotice::Snapshot(_)
                         | PageNotice::SnapshotFailed => {}
                     }

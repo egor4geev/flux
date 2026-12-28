@@ -3,6 +3,9 @@ use gpui::{EntityId, WeakEntity};
 
 /// One active native page. Epochs invalidate late events after replacing the view.
 pub(in crate::workspace) struct LiveBoard {
+    pub(in crate::workspace) diagnostics: std::collections::VecDeque<String>,
+    pub(in crate::workspace) inspection_id: u32,
+    pub(in crate::workspace) inspection: Option<futures::channel::oneshot::Sender<String>>,
     pub(in crate::workspace) access: crate::workspace::library::PageAccess,
     pub(in crate::workspace) owner: EntityId,
     pub(in crate::workspace) session: WeakEntity<AgentSession>,

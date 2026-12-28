@@ -8,6 +8,9 @@ use crate::api::{BoardPoint, BoardQuestion};
 use crate::model::implementations::geometry::{DEFAULT_SIDE_FRACTION, clamp_side_fraction};
 use crate::{Board, Deck, Placement, PlacementPreference, SavedBoard, SavedDeck, StretchTarget};
 
+/// Only explicit UI actions create this volatile board.
+pub const PREVIEW_ID: &str = "flux.local-preview";
+
 const AGENT_SHOWING_DURATION: Duration = Duration::from_millis(3200);
 
 pub(in crate::model) fn default_auto_open() -> bool {
@@ -126,6 +129,9 @@ impl Deck {
         attention: bool,
         wide: bool,
     ) -> Result<(), &'static str> {
+        if (id == crate::PREVIEW_ID) != document.preview().is_some() {
+            return Err("Reserved local preview id");
+        }
         if id.trim().is_empty() || id.len() > 128 || title.trim().is_empty() || title.len() > 512 {
             return Err("Invalid board name or title");
         }
@@ -276,6 +282,9 @@ impl Deck {
             .iter_mut()
             .find(|b| b.id == id)
             .ok_or("Unknown board")?;
+        if b.document.preview().is_some() {
+            return Err("Local previews use the development server");
+        }
         b.document.update(data)?;
         self.revision += 1;
         b.revision = self.revision;
@@ -448,12 +457,12 @@ impl Deck {
     /// Captures durable per-chat board state (pages, latest data, and placement) without any
     /// WebKit runtime state, snapshots, pending pointers, or pending questions.
     pub fn to_saved(&self) -> Option<SavedDeck> {
-        if self.boards.is_empty() {
-            return None;
-        }
-        let boards = self
+        // A live page can contain private development data. Never copy it or its
+        // origin grant into chat history. Other tabs remain independently durable.
+        let boards: Vec<_> = self
             .boards
             .iter()
+            .filter(|b| b.document.preview().is_none())
             .map(|b| SavedBoard {
                 id: b.id.clone(),
                 title: b.title.clone(),
@@ -461,9 +470,15 @@ impl Deck {
                 data: b.document.data().clone(),
             })
             .collect();
+        let fallback = boards.first()?;
+        let current_id = self
+            .current()
+            .filter(|b| b.document.preview().is_none())
+            .map(|b| b.id.clone())
+            .unwrap_or_else(|| fallback.id.clone());
         Some(SavedDeck {
             boards,
-            current_id: self.current().map(|b| b.id.clone()),
+            current_id: Some(current_id),
             placement: if self.narrow_full {
                 Placement::Side
             } else {
@@ -484,7 +499,8 @@ impl Deck {
         let mut boards = Vec::new();
         let mut revision = 0_u64;
         for entry in saved.boards {
-            if entry.id.trim().is_empty()
+            if entry.id == crate::PREVIEW_ID
+                || entry.id.trim().is_empty()
                 || entry.id.len() > 128
                 || entry.title.trim().is_empty()
                 || entry.title.len() > 512
@@ -721,6 +737,59 @@ mod tests {
         assert!(!deck.fail_native_page("plan", rev));
         assert!(!deck.current().unwrap().native_failed());
         assert!(deck.current().unwrap().last_error().is_none());
+    }
+
+    #[test]
+    fn local_preview_is_not_restored_or_copied_into_history() {
+        use std::{
+            io::{Read, Write},
+            net::TcpListener,
+        };
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let target =
+            flux_web::PreviewTarget::parse(&listener.local_addr().unwrap().to_string()).unwrap();
+        let worker = std::thread::spawn(move || {
+            let (mut client, _) = listener.accept().unwrap();
+            let mut request = [0; 1024];
+            let _ = client.read(&mut request).unwrap();
+            client.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 7\r\n\r\nprivate").unwrap();
+        });
+        let page = target.load_document().unwrap();
+        worker.join().unwrap();
+        let mut deck = Deck::default();
+        deck.show(
+            crate::PREVIEW_ID.into(),
+            "Development".into(),
+            page.clone(),
+            true,
+            true,
+        )
+        .unwrap();
+        assert!(deck.to_saved().is_none());
+        show(&mut deck, "offline", true);
+        deck.show(
+            crate::PREVIEW_ID.into(),
+            "Development".into(),
+            page,
+            true,
+            true,
+        )
+        .unwrap();
+        assert!(
+            deck.show(
+                crate::PREVIEW_ID.into(),
+                "Overwrite".into(),
+                Document::new("x".into(), json!({})).unwrap(),
+                true,
+                true
+            )
+            .is_err()
+        );
+        assert!(deck.update(crate::PREVIEW_ID, json!({})).is_err());
+        let saved = deck.to_saved().unwrap();
+        assert_eq!(saved.boards.len(), 1);
+        assert_eq!(saved.current_id.as_deref(), Some("offline"));
+        assert!(!serde_json::to_string(&saved).unwrap().contains("private"));
     }
 
     #[test]

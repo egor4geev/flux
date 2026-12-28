@@ -822,19 +822,7 @@ impl AgentSession {
     /// Sends the user's message; a session whose backend exited starts again, resuming the
     /// conversation. Automated flow sessions opened via "Chat ↗" are read-only for the user.
     pub fn send(&mut self, input: UserInput, cx: &mut Context<Self>) {
-        if self.reject_reserved_input(&input, cx) {
-            return;
-        }
-        if self.is_flow() && !self.builder {
-            let changes = self.model.push_notice(Notice::Error {
-                kind: "flow_read_only".into(),
-                text: tr("This session belongs to an automation and is read-only.").into(),
-            });
-            self.emit(changes, cx);
-            return;
-        }
-        self.note_user_send(cx);
-        self.send_inner_as(input, None, cx);
+        self.send_user_input(input, None, cx);
     }
 
     /// Sends a prompt driven by `flux-flow` into a flow-owned session.

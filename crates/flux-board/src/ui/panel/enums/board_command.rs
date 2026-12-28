@@ -4,6 +4,10 @@ use crate::StretchTarget;
 #[derive(Clone, Debug, PartialEq)]
 pub enum BoardCommand {
     Select(String),
+    BeginPreview,
+    CancelPreview,
+    ConfirmPreview,
+    ReloadPreview,
     Full,
     ToggleAutoOpen,
     ToggleFull,

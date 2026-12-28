@@ -39,6 +39,10 @@ impl Workspace {
     ) {
         let owner = chat.read(cx).session().entity_id();
         match event {
+            BoardHostEvent::Inspect { revision, x, y } => {
+                self.inspect_spot(chat, revision, x, y, cx);
+                return;
+            }
             BoardHostEvent::QuestionAnswered { id, choice } => {
                 let session = chat.read(cx).session().clone();
                 let valid = session
@@ -322,6 +326,8 @@ impl Workspace {
             live.owner != session.entity_id()
                 || live.id != board.id()
                 || live.document.html() != board.document().html()
+                || live.document.preview() != board.document().preview()
+                || (board.document().preview().is_some() && live.revision != board.revision())
         }) {
             self.close_board(cx);
         }
@@ -438,6 +444,9 @@ impl Workspace {
             colors: &page_colors(palette),
         });
         self.live_board = Some(LiveBoard {
+            diagnostics: Default::default(),
+            inspection_id: 0,
+            inspection: None,
             access: Default::default(),
             owner: session.entity_id(),
             session: session.downgrade(),
@@ -499,7 +508,51 @@ impl Workspace {
         let id = live.id.clone();
         let revision = live.revision;
         match event {
-            PageNotice::Fetch { id, url } => self.request_network(id, url, cx),
+            PageNotice::Inspection { id, payload } => {
+                if id == live.inspection_id
+                    && let Some(tx) = live.inspection.take()
+                {
+                    let _ = tx.send(payload);
+                }
+            }
+            PageNotice::Diagnostic(line) => live.record_diagnostic(line),
+            PageNotice::Resource { id, path } => {
+                let Some(target) = live.document.preview().cloned() else {
+                    live.page.respond(id, None);
+                    return;
+                };
+                let epoch = self.board_epoch;
+                let label: String = path
+                    .split('?')
+                    .next()
+                    .unwrap_or_default()
+                    .chars()
+                    .take(200)
+                    .collect();
+                let read = cx
+                    .background_executor()
+                    .spawn(async move { target.read_resource(&path) });
+                cx.spawn(async move |weak, cx| {
+                    let result = read.await;
+                    let _ = weak.update(cx, |workspace, _| {
+                        if workspace.board_epoch == epoch
+                            && let Some(live) = workspace.live_board.as_mut()
+                        {
+                            let status = result.as_ref().map_or(502, |r| r.status);
+                            if status >= 400 {
+                                live.record_diagnostic(format!("HTTP {status} {label}"));
+                            }
+                            live.page.respond(id, result.as_ref());
+                        }
+                    });
+                })
+                .detach();
+            }
+            PageNotice::Fetch { id, url } => {
+                if live.document.preview().is_none() {
+                    self.request_network(id, url, cx);
+                }
+            }
             PageNotice::Ready => {
                 live.ready = true;
                 self.deliver_pending_point();
