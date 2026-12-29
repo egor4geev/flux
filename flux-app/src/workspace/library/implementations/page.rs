@@ -8,7 +8,7 @@ use crate::workspace::{
     board_host::{native_surface_scale, page_colors, page_palette},
     library::{Library, StandalonePage},
 };
-use flux_board::StoredBoard;
+use flux_board::{BoardPermissionScope, StoredBoard};
 use flux_web::{Command, NativePage, PageNotice};
 use gpui::{Context, Window};
 use std::time::Duration;
@@ -54,7 +54,11 @@ impl Workspace {
             weak.update(cx, |ws, cx| {
                 if ws.library.epoch == epoch
                     && (ws.library.pending_board.is_some()
-                        || ws.library.page.as_ref().is_some_and(|p| !p.ready))
+                        || ws
+                            .library
+                            .page
+                            .as_ref()
+                            .is_some_and(|p| !p.ready && !p.access.is_busy()))
                 {
                     ws.standalone_failed(cx);
                 }
@@ -97,13 +101,20 @@ impl Workspace {
             dark,
             colors: &page_colors(palette),
         });
+        let board_id = stored.summary.id.clone();
+        let scope = BoardPermissionScope::Saved {
+            saved_board_id: board_id.clone(),
+        };
+        let access =
+            crate::workspace::library::PageAccess::for_board(Some(scope), stored.document.html());
         self.library.page = Some(StandalonePage {
-            access: Default::default(),
+            access,
             page,
             ready: false,
             palette,
             dark,
         });
+        self.sync_network_views(cx);
         self.sync_standalone(win, cx);
         cx.notify();
         cx.spawn_in(win, async move |weak, cx| {
@@ -114,6 +125,7 @@ impl Workspace {
                     }
                     match event {
                         PageNotice::Fetch { id, url } => ws.request_network(id, url, cx),
+                        PageNotice::FetchBlocked(reason) => ws.record_network_blocked(&reason, cx),
                         PageNotice::Ready => {
                             if let Some(page) = ws.library.page.as_mut() {
                                 page.ready = true;

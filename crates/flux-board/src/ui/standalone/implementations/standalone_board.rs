@@ -16,6 +16,7 @@ use gpui::{
     RenderImage, Window, div, px,
 };
 
+use crate::api::BoardNetworkView;
 use crate::api::gallery::{BoardSnapshotLoader, SavedBoardSummary, SnapshotRequest};
 use crate::api::standalone::{
     StandaloneChatTarget, StandaloneEvent, StandalonePageBounds, StandaloneRefreshStatus,
@@ -24,6 +25,7 @@ use crate::model::implementations::gallery_dates::now_unix_seconds;
 use crate::model::implementations::standalone_session::build_refresh_prompt;
 use crate::model::structs::standalone_session::StandaloneSession;
 use crate::ui::gallery::decode_snapshot_bytes;
+use crate::ui::panel::render_network_bar;
 use crate::ui::standalone::enums::standalone_bar_mode::StandaloneBarMode;
 use crate::ui::standalone::implementations::keys::{
     Back, FirstBoard, LastBoard, MenuConfirm, MenuDown, MenuUp, NextBoard, PrevBoard,
@@ -71,6 +73,8 @@ impl StandaloneBoard {
             bar_mode: StandaloneBarMode::Normal,
             ask_menu: None,
             quiet_bar: false,
+            network: BoardNetworkView::default(),
+            reveal_pending_url: false,
             viewport_bounds: Rc::new(Cell::new(Bounds::default())),
             page_bounds: Rc::new(Cell::new(Bounds::default())),
             motion: StandaloneMotion::default(),
@@ -186,6 +190,57 @@ impl StandaloneBoard {
         self.session.page_ready()
     }
 
+    /// Host updates the inline network permission state for the active standalone page.
+    pub fn set_network_view(&mut self, view: BoardNetworkView, cx: &mut Context<Self>) {
+        if self.network == view {
+            return;
+        }
+        let prev_token = self.network.pending.as_ref().map(|p| p.token);
+        let next_token = view.pending.as_ref().map(|p| p.token);
+        if prev_token != next_token {
+            self.reveal_pending_url = false;
+        }
+        if view.pending.is_some() {
+            self.quiet_bar = false;
+        }
+        self.network = view;
+        cx.notify();
+    }
+
+    pub(in crate::ui::standalone) fn toggle_reveal_pending_url(&mut self, cx: &mut Context<Self>) {
+        self.reveal_pending_url = !self.reveal_pending_url;
+        cx.notify();
+    }
+
+    fn render_network_strip(
+        &self,
+        window: &Window,
+        ui: UiColors,
+        cx: &Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let width = f32::from(window.viewport_size().width);
+        let height = f32::from(window.viewport_size().height);
+        let weak_action = cx.weak_entity();
+        let weak_reveal = cx.weak_entity();
+        render_network_bar(
+            "standalone",
+            &self.network,
+            self.reveal_pending_url,
+            (width, (height - 56.).max(180.)),
+            ui,
+            Rc::new(move |action, _, cx| {
+                weak_action
+                    .update(cx, |_, cx| cx.emit(StandaloneEvent::Network(action)))
+                    .ok();
+            }),
+            Rc::new(move |_, cx| {
+                weak_reveal
+                    .update(cx, |this, cx| this.toggle_reveal_pending_url(cx))
+                    .ok();
+            }),
+        )
+    }
+
     /// Host notifies whether the native web page rendered its first frame over the stage.
     pub fn set_page_ready(&mut self, ready: bool, cx: &mut Context<Self>) {
         if self.session.page_ready() != ready {
@@ -281,6 +336,8 @@ impl StandaloneBoard {
     ) {
         self.ask_menu = None;
         self.bar_mode = StandaloneBarMode::Normal;
+        self.network = BoardNetworkView::default();
+        self.reveal_pending_url = false;
         self.drop_owned_snapshot(cx);
         self.snapshot_tag = None;
         self._load_task = None;
@@ -569,6 +626,10 @@ impl Render for StandaloneBoard {
             ui.editor
         };
 
+        let network_bar = (!animating)
+            .then(|| self.render_network_strip(window, ui, cx))
+            .flatten();
+
         div()
             .id("board-standalone")
             .key_context("BoardStandalone")
@@ -621,6 +682,7 @@ impl Render for StandaloneBoard {
                             })
                             .child(self.render_bar(window, cx)),
                     )
+                    .children(network_bar)
                     .child(self.render_stage(window, cx)),
             )
             .children(self.render_transition_overlay(ui))

@@ -35,6 +35,11 @@ pub(crate) fn delete_session(
         forget_session_title(agent_id.as_str(), &id);
         super::chat_progress::forget(&cwd, agent_id.as_str(), &id);
         chat_boards::forget(&cwd, agent_id.as_str(), &id);
+        flux_board::BoardPermissionsStore::open_default().forget_chat_session(
+            &key(&cwd),
+            agent_id.as_str(),
+            &id,
+        );
         drafts::change(|book| book.forget(&DraftKey::Chat(id)));
     }
     result

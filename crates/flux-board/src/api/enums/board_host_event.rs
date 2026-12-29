@@ -1,5 +1,5 @@
 use crate::Placement;
-use crate::api::{BoardPoint, SurfaceGeometry};
+use crate::api::{BoardNetworkAction, BoardPoint, SurfaceGeometry};
 
 /// Events emitted by a chat's board view to the workspace native-page host.
 #[derive(Clone, Debug, PartialEq)]
@@ -38,4 +38,6 @@ pub enum BoardHostEvent {
     PointRequested(BoardPoint),
     /// The user answered a board question from the progress strip.
     QuestionAnswered { id: String, choice: usize },
+    /// The user interacted with the board's inline network permission controls.
+    Network(BoardNetworkAction),
 }

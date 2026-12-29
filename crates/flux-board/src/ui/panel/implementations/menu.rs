@@ -65,7 +65,7 @@ pub(in crate::ui::panel) fn render_menu(
                     IconName::Close,
                     false,
                     None,
-                    BoardCommand::Remove(id),
+                    BoardCommand::RequestRemove(id),
                     ctx,
                     on_cmd,
                 ))
