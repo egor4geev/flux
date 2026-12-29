@@ -9,8 +9,10 @@
     const url = new URL(req.url);
     if (url.protocol !== 'https:' || url.username || url.password || url.hash ||
         req.method !== 'GET' || req.body || req.credentials === 'include' ||
-        req.mode === 'no-cors' || req.headers.keys().next().done === false)
+        req.mode === 'no-cors' || req.headers.keys().next().done === false) {
+      parent.postMessage({flux: 'fetch_blocked', reason: 'policy'}, '*');
       throw new TypeError('Boards allow public HTTPS GET only, without headers or credentials');
+    }
     req.signal.throwIfAborted();
     const text = await ask(url.href);
     req.signal.throwIfAborted();

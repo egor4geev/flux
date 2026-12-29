@@ -85,7 +85,7 @@ fn link_targets(text: &str, spans: &[Span], ctx: &Ctx) -> Vec<(Range<usize>, Tar
     targets.extend(links::plugin_targets(text, &taken).into_iter().filter_map(
         |(range, target)| match target {
             links::Target::Plugin(link) => Some((range, Target::Plugin(link))),
-            links::Target::Url(_) => None,
+            links::Target::Url(_) | links::Target::File { .. } => None,
         },
     ));
     targets.sort_by_key(|(range, _)| range.start);

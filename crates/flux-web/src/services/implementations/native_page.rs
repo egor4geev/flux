@@ -12,6 +12,11 @@ pub(super) fn receive(message: &str, tx: &async_channel::Sender<PageNotice>) {
     }
     let event = match Event::decode(message) {
         Ok(Event::Fetch { id, url }) if url.len() <= 1024 => PageNotice::Fetch { id, url },
+        Ok(Event::FetchBlocked { reason })
+            if matches!(reason.as_str(), "policy" | "busy" | "limit" | "invalid") =>
+        {
+            PageNotice::FetchBlocked(reason)
+        }
         Ok(Event::Ready) => PageNotice::Ready,
         Ok(Event::Error { message }) => PageNotice::Error(message),
         _ => return,
@@ -136,10 +141,16 @@ mod tests {
         for msg in [
             r#"{"flux":"answer","id":"x","choice":1}"#,
             r#"{"flux":"note","x":0,"y":0,"text":"x"}"#,
+            r#"{"flux":"fetch_blocked","reason":"https://secret.example/?key=123"}"#,
             "bad",
         ] {
             receive(msg, &tx);
         }
         assert!(rx.try_recv().is_err());
+        receive(r#"{"flux":"fetch_blocked","reason":"policy"}"#, &tx);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(PageNotice::FetchBlocked(ref r)) if r == "policy"
+        ));
     }
 }

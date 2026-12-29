@@ -7,13 +7,15 @@ use gpui::{Bounds, Pixels, TextLayout};
 pub fn point_at(drawn: &Drawn, entry: EntryId, position: gpui::Point<Pixels>) -> Option<Point> {
     let drawn = drawn.borrow();
     let texts = drawn.get(&entry)?;
+    let clip_bottom = texts.clip_bottom;
     let laid: Vec<(usize, &TextLayout, Bounds<Pixels>)> = texts
         .texts
         .iter()
         .enumerate()
         .filter_map(|(index, text)| {
             let layout = text.layout.as_ref()?;
-            Some((index, layout, layout.bounds()))
+            let bounds = clipped_bounds(layout.bounds(), clip_bottom)?;
+            Some((index, layout, bounds))
         })
         .collect();
     // The text whose rows hold the position, the nearest by its distance across; else the
@@ -45,11 +47,28 @@ pub fn point_at(drawn: &Drawn, entry: EntryId, position: gpui::Point<Pixels>) ->
         })
         .copied()?;
     let len = texts.texts[index].text.len();
+    let clipped_tail =
+        clip_bottom.is_some_and(|limit| layout.bounds().bottom() > limit + gpui::px(0.5));
     // Beside a text in its rows: the nearest place of that row.
     let byte = if position.y >= bounds.top() && position.y <= bounds.bottom() {
-        boundary_at(layout, &texts.texts[index].text, position)
+        let clamped_y = match clip_bottom {
+            Some(limit) => position.y.min((limit - gpui::px(1.)).max(bounds.top())),
+            None => position.y,
+        };
+        boundary_at(
+            layout,
+            &texts.texts[index].text,
+            gpui::Point::new(position.x, clamped_y),
+        )
     } else if position.y < bounds.top() {
         0
+    } else if clipped_tail {
+        let last_y = (bounds.bottom() - gpui::px(1.)).max(bounds.top());
+        boundary_at(
+            layout,
+            &texts.texts[index].text,
+            gpui::Point::new(bounds.right(), last_y),
+        )
     } else {
         len
     };
@@ -66,12 +85,23 @@ pub fn in_text_rows(drawn: &Drawn, entry: EntryId, position: gpui::Point<Pixels>
         texts
             .texts
             .iter()
-            .filter_map(|text| text.layout.as_ref())
-            .any(|layout| {
-                let bounds = layout.bounds();
-                position.y >= bounds.top() && position.y <= bounds.bottom()
-            })
+            .filter_map(|text| clipped_bounds(text.layout.as_ref()?.bounds(), texts.clip_bottom))
+            .any(|bounds| position.y >= bounds.top() && position.y <= bounds.bottom())
     })
+}
+
+fn clipped_bounds(
+    mut bounds: Bounds<Pixels>,
+    clip_bottom: Option<Pixels>,
+) -> Option<Bounds<Pixels>> {
+    if let Some(limit) = clip_bottom {
+        if bounds.top() >= limit - gpui::px(1.) {
+            return None;
+        }
+        let bottom = bounds.bottom().min(limit);
+        bounds.size.height = (bottom - bounds.top()).max(Pixels::ZERO);
+    }
+    Some(bounds)
 }
 
 /// The character boundary of `text` (drawn with `layout`) nearest to `position`: past the middle

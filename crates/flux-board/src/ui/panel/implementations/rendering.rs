@@ -1,9 +1,13 @@
+use std::rc::Rc;
+
 use gpui::prelude::*;
 use gpui::{AnyElement, App, Hsla, SharedString, div, px};
 
+use crate::ui::panel::implementations::close_confirm_bar::render_close_confirm;
 use crate::ui::panel::implementations::header::render_header;
+use crate::ui::panel::implementations::network_bar::render_network_bar;
 use crate::ui::panel::implementations::stage::render_stage;
-use crate::ui::panel::{BoardCommandCallback, BoardRenderContext, BoardViewState};
+use crate::ui::panel::{BoardCommand, BoardCommandCallback, BoardRenderContext, BoardViewState};
 use crate::{Deck, Placement};
 use flux_base::theme::{self, UiColors};
 
@@ -16,7 +20,7 @@ pub fn board_surface_color(ui: UiColors, dark: bool) -> Hsla {
     }
 }
 
-/// Renders the open board container (`Side`, or `Full`): rounded card, header, and stage.
+/// Renders the open board container (`Side`, or `Full`): rounded card, header, inline bars, and stage.
 pub fn render_open_board(
     deck: &Deck,
     state: &BoardViewState,
@@ -29,6 +33,32 @@ pub fn render_open_board(
     let ui = ctx.ui;
     let annotating = state.is_annotating();
     let header = render_header(deck, state, board_width, ctx, on_cmd, cx);
+    let close_confirm = state
+        .close_confirm()
+        .filter(|confirm| deck.boards().iter().any(|b| b.id() == confirm.board_id))
+        .map(|confirm| render_close_confirm(confirm, ctx, on_cmd));
+    let current_board = deck.current().filter(|b| b.document().preview().is_none());
+    let board_body_height = if deck.placement() == Placement::Full {
+        (ctx.chat_height - 210.).max(96.)
+    } else {
+        (ctx.chat_height - 60.).max(140.)
+    };
+    let network_bar = current_board.and_then(|board| {
+        if !state.network().shows_bar(Some(board.id())) {
+            return None;
+        }
+        let cmd_net = on_cmd.clone();
+        let cmd_reveal = on_cmd.clone();
+        render_network_bar(
+            &ctx.scope,
+            state.network(),
+            state.reveal_pending_url(),
+            (board_width, board_body_height),
+            ui,
+            Rc::new(move |action, win, cx| cmd_net(BoardCommand::Network(action), win, cx)),
+            Rc::new(move |win, cx| cmd_reveal(BoardCommand::ToggleRevealPendingUrl, win, cx)),
+        )
+    });
     let stage = render_stage(deck, state, ctx, note_input, on_cmd);
     div()
         .id(SharedString::from(format!("{}-board-panel", ctx.scope)))
@@ -48,6 +78,8 @@ pub fn render_open_board(
         .font_family(theme::ui_font())
         .text_color(ui.foreground)
         .child(header)
+        .children(close_confirm)
+        .children(network_bar)
         .child(stage)
         .child(state.observe_card())
         .opacity(state.card_opacity())

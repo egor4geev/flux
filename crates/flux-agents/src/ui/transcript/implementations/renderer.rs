@@ -647,31 +647,14 @@ impl Renderer<'_> {
                     if let Some(location) = targets.get(index).cloned() {
                         chat.update(cx, |_, cx| cx.emit(AgentChatEvent::OpenLocation(location)))
                             .ok();
-                    } else {
-                        match clicked.get(index - mentions) {
-                            Some((_, flux_base::links::Target::Plugin(link))) => {
-                                let store = flux_base::links::store_of(window, cx);
-                                flux_base::links::activate(link, store, cx);
-                            }
-                            Some((_, flux_base::links::Target::Url(url))) => {
-                                flux_base::links::open_url(url, cx)
-                            }
-                            None => {}
-                        }
+                    } else if let Some((_, target)) = clicked.get(index - mentions) {
+                        flux_base::links::activate_target(target, window, cx);
                     }
                 },
             )
             .tooltip(move |index, window, cx| {
                 let (_, target) = links.iter().find(|(range, _)| range.contains(&index))?;
-                match target {
-                    flux_base::links::Target::Plugin(link) => {
-                        let store = flux_base::links::store_of(window, cx);
-                        flux_base::links::tooltip_view(link, store, cx)
-                    }
-                    flux_base::links::Target::Url(url) => {
-                        Some(flux_base::links::url_tooltip(url, cx))
-                    }
-                }
+                flux_base::links::target_tooltip(target, window, cx)
             })
             .into_any_element();
         selectable(text)

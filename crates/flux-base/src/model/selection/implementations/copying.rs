@@ -93,6 +93,7 @@ mod tests {
                 marker: None,
                 layout: None,
             }],
+            clip_bottom: None,
         };
         drawn.borrow_mut().insert(1, message());
         drawn.borrow_mut().insert(2, message());

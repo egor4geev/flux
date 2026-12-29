@@ -20,8 +20,18 @@
   const pending=new Map();
   let next=0;
   window.fluxFetch=url=>new Promise((resolve,reject)=>{
-    if(typeof url!=='string' || url.length>1024 || next>=32 || pending.size)
+    if(typeof url!=='string' || url.length>1024){
+      parent.postMessage({flux:'fetch_blocked',reason:'invalid'},'*');
       return reject(new Error('Invalid or busy board request'));
+    }
+    if(next>=32){
+      parent.postMessage({flux:'fetch_blocked',reason:'limit'},'*');
+      return reject(new Error('Invalid or busy board request'));
+    }
+    if(pending.size){
+      parent.postMessage({flux:'fetch_blocked',reason:'busy'},'*');
+      return reject(new Error('Invalid or busy board request'));
+    }
     const id=++next;
     pending.set(id,{resolve,reject});
     parent.postMessage({flux:'fetch',id,url},'*');

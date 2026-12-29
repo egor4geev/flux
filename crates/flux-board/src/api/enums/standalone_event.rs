@@ -1,3 +1,4 @@
+use crate::api::BoardNetworkAction;
 use crate::api::standalone::{StandaloneChatTarget, StandalonePageBounds};
 
 /// Events emitted by [`StandaloneBoard`](crate::standalone::StandaloneBoard) for the host.
@@ -23,6 +24,8 @@ pub enum StandaloneEvent {
     },
     /// Record that the board was viewed in full screen so storage can update `opened_at_unix`.
     MarkOpened { id: String },
+    /// User interacted with the standalone board's inline network permission controls.
+    Network(BoardNetworkAction),
     /// Closing transition finished; host may drop the inert standalone view.
     CloseFinished,
 }

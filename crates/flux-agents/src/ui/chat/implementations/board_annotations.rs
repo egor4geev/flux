@@ -171,8 +171,10 @@ impl AgentChat {
         board_id: &str,
         cx: &mut Context<Self>,
     ) {
-        self.board.end_annotation();
-        self.clear_annotation_input(cx);
+        if self.board.is_annotating_id(board_id) {
+            self.board.end_annotation();
+            self.clear_annotation_input(cx);
+        }
         if self.board.remove_annotations_for_board(board_id) {
             self.sync_composer_annotations(cx);
         }

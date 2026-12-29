@@ -38,6 +38,7 @@ mod implementations {
     pub(super) mod formatting;
     pub(super) mod grouping;
     mod item;
+    pub(super) mod mail_fold;
     pub(super) mod mentions;
     pub(super) mod message_list;
     pub(super) mod message_tone;
@@ -95,10 +96,16 @@ pub(crate) use implementations::grouping::item_index;
 pub(crate) use implementations::grouping::items;
 pub(crate) use implementations::grouping::plugin_of;
 pub(crate) use implementations::grouping::scope_entries;
+pub(crate) use implementations::mail_fold::{
+    MAIL_LINE_HEIGHT, MAIL_PREVIEW_LINES, collapsed_height_for_text_boxes,
+    mail_likely_exceeds_preview_lines,
+};
 pub(crate) use implementations::mentions::edge_mentions;
 pub(crate) use implementations::message_list::image_format;
 pub(crate) use implementations::message_list::is_hidden;
-pub(crate) use implementations::message_tone::{classify_user_message, message_surface_colors};
+pub(crate) use implementations::message_tone::{
+    classify_user_message, message_label_color, message_surface_colors,
+};
 use implementations::patches::first_changed_line;
 pub(crate) use implementations::patches::patch_counts;
 pub(crate) use implementations::patches::patch_lines;

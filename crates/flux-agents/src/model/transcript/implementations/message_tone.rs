@@ -67,6 +67,69 @@ pub(crate) fn message_surface_colors(tone: MessageTone, ui: UiColors) -> (Hsla, 
     )
 }
 
+/// Accessible label/icon accent color for a mailbox card header, echoing the tone's beta 6 tint
+/// while guaranteeing at least 4.5:1 WCAG AA contrast against the blended card surface.
+pub(crate) fn message_label_color(tone: MessageTone, ui: UiColors) -> Hsla {
+    let (tint, _) = message_surface_colors(tone, ui);
+    let surface = Hsla { a: 1., ..ui.editor }.blend(tint);
+    let hue = match tone {
+        MessageTone::User => ui.accent,
+        MessageTone::SubagentReply => distinct_hue(ui.accent, ui.violet, ui.teal),
+        MessageTone::ParentTask => distinct_hue(ui.accent, ui.teal, ui.amber),
+    };
+    ensure_aa_contrast(Hsla { a: 1., ..hue }, surface, 4.65)
+}
+
+fn ensure_aa_contrast(color: Hsla, background: Hsla, min: f32) -> Hsla {
+    if contrast_ratio(color, background) >= min {
+        return color;
+    }
+    let darken = contrast_ratio(Hsla { l: 0., ..color }, background)
+        > contrast_ratio(Hsla { l: 1., ..color }, background);
+    let (mut low, mut high) = if darken {
+        (0.0_f32, color.l)
+    } else {
+        (color.l, 1.0_f32)
+    };
+    let mut best = Hsla {
+        l: if darken { 0.0 } else { 1.0 },
+        ..color
+    };
+    for _ in 0..18 {
+        let mid = (low + high) * 0.5;
+        let probe = Hsla { l: mid, ..color };
+        if contrast_ratio(probe, background) >= min {
+            best = probe;
+            if darken {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        } else if darken {
+            high = mid;
+        } else {
+            low = mid;
+        }
+    }
+    best
+}
+
+fn contrast_ratio(a: Hsla, b: Hsla) -> f32 {
+    let lum = |c: Hsla| {
+        let rgba = gpui::Rgba::from(Hsla { a: 1., ..c });
+        let lin = |v: f32| {
+            if v <= 0.03928 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * lin(rgba.r) + 0.7152 * lin(rgba.g) + 0.0722 * lin(rgba.b)
+    };
+    let (l1, l2) = (lum(a), lum(b));
+    (l1.max(l2) + 0.05) / (l1.min(l2) + 0.05)
+}
+
 /// Chooses `preferred` unless the user's `accent` is already close to it in hue, in which case
 /// `fallback` guarantees unmistakable color separation.
 fn distinct_hue(accent: Hsla, preferred: Hsla, fallback: Hsla) -> Hsla {
@@ -233,6 +296,22 @@ mod tests {
         let (tone, body) = classify_user_message(&legacy_parent);
         assert_eq!(tone, MessageTone::ParentTask);
         assert_eq!(body, "Run tests.");
+
+        let legacy_followup = entry(
+            "[Follow-up from parent agent \"Lead\" (session p1)]\r\n\r\nCheck dark theme too.",
+            None,
+        );
+        let (tone, body) = classify_user_message(&legacy_followup);
+        assert_eq!(tone, MessageTone::ParentTask);
+        assert_eq!(body, "Check dark theme too.");
+
+        let trailing_nl_batch = entry(
+            "First\n\n\n[Reply from subagent \"Two\" (session s2)]\n\nSecond",
+            Some(AgentSender::Subagent("One".into())),
+        );
+        let (tone, body) = classify_user_message(&trailing_nl_batch);
+        assert_eq!(tone, MessageTone::SubagentReply);
+        assert_eq!(body, "First\n\nSecond");
     }
 
     #[test]
@@ -264,8 +343,10 @@ mod tests {
                 for ui in variants {
                     let (user_tint, _) = message_surface_colors(MessageTone::User, ui);
                     let (sub_tint, _) = message_surface_colors(MessageTone::SubagentReply, ui);
+                    let (parent_tint, _) = message_surface_colors(MessageTone::ParentTask, ui);
                     let user_bg = ui.editor.blend(user_tint);
                     let sub_bg = ui.editor.blend(sub_tint);
+                    let parent_bg = ui.editor.blend(parent_tint);
 
                     assert!(
                         contrast(ui.foreground, user_bg) >= 4.5,
@@ -274,6 +355,20 @@ mod tests {
                     assert!(
                         contrast(ui.foreground, sub_bg) >= 4.5,
                         "subagent reply contrast too low in {appearance:?}"
+                    );
+                    assert!(
+                        contrast(ui.foreground, parent_bg) >= 4.5,
+                        "parent message contrast too low in {appearance:?}"
+                    );
+                    assert!(
+                        contrast(message_label_color(MessageTone::SubagentReply, ui), sub_bg)
+                            >= 4.5,
+                        "subagent label contrast too low in {appearance:?}"
+                    );
+                    assert!(
+                        contrast(message_label_color(MessageTone::ParentTask, ui), parent_bg)
+                            >= 4.5,
+                        "parent label contrast too low in {appearance:?}"
                     );
                     assert!(
                         rgb_distance(user_bg, ui.editor) > 0.03,

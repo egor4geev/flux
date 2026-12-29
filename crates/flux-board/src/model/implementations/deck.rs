@@ -449,8 +449,11 @@ impl Deck {
                 b.last_error = Some(message);
                 true
             }
-            // Only a trusted UI action may resolve an outstanding question.
-            Event::Fetch { .. } | Event::Answer { .. } | Event::Note { .. } => false,
+            // Only a trusted UI action may resolve an outstanding question or network prompt.
+            Event::Fetch { .. }
+            | Event::FetchBlocked { .. }
+            | Event::Answer { .. }
+            | Event::Note { .. } => false,
         }
     }
 
@@ -561,22 +564,45 @@ impl Deck {
         }
     }
 
-    /// Removes a page from the deck. When none remain, resets `current` and collapses if needed.
+    /// Removes a page from the deck. Keeps the active board unchanged when removing a neighbor,
+    /// clears stale pointers/news, and collapses the panel cleanly when the last board is closed.
     pub fn remove(&mut self, id: &str) -> bool {
         let Some(index) = self.boards.iter().position(|b| b.id == id) else {
             return false;
         };
         self.boards.remove(index);
+        if self
+            .pending_point
+            .as_ref()
+            .is_some_and(|point| point.board_id == id)
+        {
+            self.pending_point = None;
+        }
         if self.boards.is_empty() {
             self.current = None;
             self.selected_by_user = false;
             self.has_news = false;
             self.pending_point = None;
-        } else if let Some(current) = self.current {
-            if current == index {
-                self.current = Some(index.min(self.boards.len() - 1));
-            } else if current > index {
-                self.current = Some(current - 1);
+            self.empty_thumbnail = false;
+            self.narrow_full = false;
+            if self.placement != Placement::Hidden {
+                self.placement = Placement::Thumbnail;
+            }
+        } else {
+            if let Some(current) = self.current {
+                if current == index {
+                    self.current = Some(index.min(self.boards.len() - 1));
+                } else if current > index {
+                    self.current = Some(current - 1);
+                }
+            }
+            if self.is_open() {
+                if let Some(active) = self.current.and_then(|i| self.boards.get_mut(i)) {
+                    active.unread = false;
+                }
+                if !self.boards.iter().any(Board::has_unread) {
+                    self.has_news = false;
+                }
             }
         }
         true
@@ -865,5 +891,40 @@ mod tests {
         assert_eq!(dismissed.dismiss(), Placement::Hidden);
         show(&mut dismissed, "first", true);
         assert_eq!(dismissed.placement(), Placement::Hidden);
+    }
+
+    #[test]
+    fn removing_inactive_tabs_preserves_active_and_closing_last_collapses_cleanly() {
+        let mut deck = Deck::default();
+        show(&mut deck, "counter", true);
+        show(&mut deck, "fx-desk", true);
+        show(&mut deck, "fx-online", true);
+        assert!(deck.select("fx-desk"));
+        deck.update("fx-online", json!({"rate": 1})).unwrap();
+        deck.point(Some("counter"), "#btn".into(), true).unwrap();
+
+        // Removing a neighbor before the active tab keeps the active tab selected and clears its point.
+        assert!(deck.remove("counter"));
+        assert_eq!(deck.current().map(Board::id), Some("fx-desk"));
+        assert!(deck.pending_point().is_none());
+        assert_eq!(deck.boards().len(), 2);
+
+        // Removing the unread neighbor after the active tab keeps active selected and clears unread news.
+        assert!(deck.remove("fx-online"));
+        assert_eq!(deck.current().map(Board::id), Some("fx-desk"));
+        assert!(!deck.has_news());
+        assert_eq!(deck.boards().len(), 1);
+
+        // Removing the last tab resets current and collapses to Thumbnail without an empty thumbnail,
+        // leaving auto-open ready for the next board.
+        assert!(deck.remove("fx-desk"));
+        assert!(!deck.has_boards());
+        assert!(deck.current().is_none());
+        assert_eq!(deck.placement(), Placement::Thumbnail);
+        assert!(!deck.has_visible_thumbnail());
+
+        show(&mut deck, "next", true);
+        assert_eq!(deck.placement(), Placement::Side);
+        assert_eq!(deck.current().map(Board::id), Some("next"));
     }
 }

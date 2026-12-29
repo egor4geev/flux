@@ -28,13 +28,27 @@ pub fn word_at(drawn: &Drawn, entry: EntryId, point: Point) -> (Point, Point) {
     )
 }
 
-/// The whole text `point` is in (a triple click).
+/// The whole text `point` is in (a triple click), clipped to the visible fold when collapsed.
 pub fn text_at(drawn: &Drawn, entry: EntryId, point: Point) -> (Point, Point) {
-    let len = drawn
-        .borrow()
+    let drawn = drawn.borrow();
+    let end = drawn
         .get(&entry)
-        .and_then(|texts| texts.texts.get(point.text))
-        .map_or(point.byte, |text| text.text.len());
+        .and_then(|texts| {
+            let text = texts.texts.get(point.text)?;
+            if let Some(limit) = texts.clip_bottom
+                && let Some(layout) = text.layout.as_ref()
+                && layout.bounds().bottom() > limit + gpui::px(0.5)
+            {
+                let bounds = layout.bounds();
+                let y = (limit - gpui::px(1.)).max(bounds.top());
+                let byte = match layout.index_for_position(gpui::Point::new(bounds.right(), y)) {
+                    Ok(byte) | Err(byte) => byte.min(text.text.len()),
+                };
+                return Some(byte);
+            }
+            Some(text.text.len())
+        })
+        .unwrap_or(point.byte);
     (
         Point {
             text: point.text,
@@ -42,7 +56,7 @@ pub fn text_at(drawn: &Drawn, entry: EntryId, point: Point) -> (Point, Point) {
         },
         Point {
             text: point.text,
-            byte: len,
+            byte: end,
         },
     )
 }

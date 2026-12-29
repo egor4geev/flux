@@ -16,9 +16,10 @@ use gpui::{
 };
 
 use crate::api::gallery::SavedBoardSummary;
-use crate::api::standalone::{StandaloneChatTarget, StandaloneRefreshStatus};
+use crate::api::standalone::{StandaloneChatTarget, StandaloneEvent, StandaloneRefreshStatus};
 use crate::model::implementations::gallery_dates::data_freshness;
 use crate::ui::gallery::agent_mark;
+use crate::ui::panel::render_network_button;
 use crate::ui::standalone::enums::standalone_bar_mode::StandaloneBarMode;
 use crate::ui::standalone::structs::standalone_board::StandaloneBoard;
 
@@ -32,7 +33,12 @@ impl StandaloneBoard {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let ui = Theme::ui(cx);
-        if self.quiet_bar && self.bar_mode == StandaloneBarMode::Normal && self.ask_menu.is_none() {
+        if self.quiet_bar
+            && self.bar_mode == StandaloneBarMode::Normal
+            && self.ask_menu.is_none()
+            && self.network.pending.is_none()
+            && !self.network.panel_open
+        {
             return self.render_quiet_edge(ui, cx).into_any_element();
         }
         let width = f32::from(window.viewport_size().width);
@@ -98,6 +104,18 @@ impl StandaloneBoard {
         let freshness = data_freshness(board.data_at_unix, self.now_unix());
         let multiple = self.session.len() > 1;
 
+        let weak = cx.weak_entity();
+        let network_btn = render_network_button(
+            "standalone",
+            &self.network,
+            !narrow,
+            ui,
+            Rc::new(move |action, _, cx| {
+                weak.update(cx, |_, cx| cx.emit(StandaloneEvent::Network(action)))
+                    .ok();
+            }),
+        );
+
         div()
             .size_full()
             .px(px(12.))
@@ -112,6 +130,7 @@ impl StandaloneBoard {
             })
             .child(div().flex_1())
             .children(self.refresh_status_badge(board, ui))
+            .child(network_btn)
             .when(self.session.can_refresh(), |bar| {
                 bar.child(self.refresh_button(narrow, ui, cx))
             })

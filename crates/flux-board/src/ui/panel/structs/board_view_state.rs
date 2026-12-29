@@ -3,10 +3,12 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Instant;
 
-use gpui::{App, Bounds, Pixels, Point, Window};
+use gpui::{App, Bounds, Pixels, Point, ScrollHandle, Window};
 
-use crate::api::{BoardHostEvent, SurfaceGeometry};
-use crate::ui::panel::{BoardCommand, CachedSnapshot, FlingDrag, SaveForm, SplitDrag, StretchDrag};
+use crate::api::{BoardHostEvent, BoardNetworkView, SurfaceGeometry};
+use crate::ui::panel::{
+    BoardCommand, CachedSnapshot, CloseConfirm, FlingDrag, SaveForm, SplitDrag, StretchDrag,
+};
 
 use crate::{AnnotationDraft, BoardAnnotation, LogicalRect, Placement};
 
@@ -38,6 +40,11 @@ pub struct BoardViewState {
     pub(in crate::ui::panel) native_cutout: bool,
     /// Host-confirmed gallery titles and scopes, indexed by this chat's board IDs.
     pub(in crate::ui::panel) saved: HashMap<String, (String, bool)>,
+    pub(in crate::ui::panel) network: BoardNetworkView,
+    pub(in crate::ui::panel) reveal_pending_url: bool,
+    pub(in crate::ui::panel) close_confirm: Option<CloseConfirm>,
+    pub(in crate::ui::panel) tabs_scroll: ScrollHandle,
+    pub(in crate::ui::panel) last_scrolled_board: Option<String>,
     pub(in crate::ui::panel) preview_form: Option<super::preview_form::PreviewForm>,
     pub(in crate::ui::panel) save_form: Option<SaveForm>,
     pub(in crate::ui::panel) menu_open: bool,

@@ -399,12 +399,17 @@ fn apply_untrusted_page_event(
 /// Removes `id` from `deck` and clears any pending question attached to that board (or left behind
 /// after the last board is removed).
 fn remove_board_and_reset_question(deck: &mut Deck, id: &str) -> bool {
+    let was_current = deck.current().is_some_and(|b| b.id() == id);
     if !deck.remove(id) {
         return false;
     }
     if let Some(qid) = deck
         .pending_question()
-        .filter(|q| q.board_id.as_deref() == Some(id) || !deck.has_boards())
+        .filter(|q| {
+            q.board_id.as_deref() == Some(id)
+                || (q.board_id.is_none() && was_current)
+                || !deck.has_boards()
+        })
         .map(|q| q.id.clone())
     {
         deck.resolve_question(&qid);

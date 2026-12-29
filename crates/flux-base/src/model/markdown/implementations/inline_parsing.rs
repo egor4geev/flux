@@ -515,6 +515,92 @@ pub fn is_web_link(target: &str) -> bool {
     lower.starts_with("https://") || lower.starts_with("http://") || lower.starts_with("mailto:")
 }
 
+/// Parses a local `file://` URL (including percent-encoded UTF-8 paths and `#L10` / `#L10-L20`
+/// line anchors) into a filesystem path and optional 0-based line number. Rejects remote hosts.
+pub fn parse_file_link(target: &str) -> Option<(std::path::PathBuf, Option<usize>)> {
+    let prefix = target.get(..7)?;
+    if !prefix.eq_ignore_ascii_case("file://") {
+        return None;
+    }
+    let rest = &target[7..];
+    let path_and_frag = if rest.starts_with('/') {
+        rest
+    } else if rest
+        .get(..10)
+        .is_some_and(|s| s.eq_ignore_ascii_case("localhost/"))
+    {
+        &rest[9..]
+    } else {
+        return None;
+    };
+    let (before_frag, frag) = match path_and_frag.split_once('#') {
+        Some((path, frag)) => (path, Some(frag)),
+        None => (path_and_frag, None),
+    };
+    let raw_path = before_frag.split_once('?').map_or(before_frag, |(p, _)| p);
+    let decoded = percent_decode_utf8(raw_path)?;
+    // A second separator after decoding could turn a local link into a UNC path.
+    if decoded.starts_with("//") || decoded.starts_with("/\\") || decoded.contains('\0') {
+        return None;
+    }
+    let path = strip_windows_leading_slash(&decoded);
+    let line = frag.and_then(parse_line_fragment);
+    Some((std::path::PathBuf::from(path), line))
+}
+
+fn percent_decode_utf8(input: &str) -> Option<String> {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(hi), Some(lo)) = (hex_digit(bytes[i + 1]), hex_digit(bytes[i + 2]))
+        {
+            out.push((hi << 4) | lo);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8(out).ok()
+}
+
+fn hex_digit(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn strip_windows_leading_slash(path: &str) -> &str {
+    let bytes = path.as_bytes();
+    if bytes.len() >= 4
+        && bytes[0] == b'/'
+        && bytes[1].is_ascii_alphabetic()
+        && bytes[2] == b':'
+        && (bytes[3] == b'/' || bytes[3] == b'\\')
+    {
+        &path[1..]
+    } else {
+        path
+    }
+}
+
+fn parse_line_fragment(frag: &str) -> Option<usize> {
+    let trimmed = frag.trim();
+    let rest = trimmed
+        .strip_prefix('L')
+        .or_else(|| trimmed.strip_prefix('l'))
+        .unwrap_or(trimmed);
+    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    let one_based = digits.parse::<usize>().ok()?;
+    one_based.checked_sub(1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -529,6 +615,87 @@ mod tests {
         assert!(is_web_link("HTTPS://example.org"));
         assert!(is_web_link("mailto:a@example.org"));
         assert!(!is_web_link("docs/readme.md"));
+        assert!(!is_web_link("file:///Users/demo/notes.md"));
+    }
+
+    #[test]
+    fn file_links_reject_nonlocal_hosts_and_encoded_network_paths() {
+        for uri in [
+            "file://aсервер/a.txt",
+            "file:////server/share/file.txt",
+            "file:///%2Fserver/share/file.txt",
+            "file://localhost/%5Cserver/share/file.txt",
+        ] {
+            assert_eq!(parse_file_link(uri), None, "{uri}");
+        }
+        assert!(parse_file_link("file:///tmp/отчёт.md").is_some());
+    }
+
+    #[test]
+    fn file_links_and_bold_code_markdown_parse_cleanly() {
+        assert_eq!(
+            parse_file_link("file:///Users/demo/Manual%20Check.md"),
+            Some((
+                std::path::PathBuf::from("/Users/demo/Manual Check.md"),
+                None
+            ))
+        );
+        assert_eq!(
+            parse_file_link("file:///Users/demo/notes.md#L10-L20"),
+            Some((std::path::PathBuf::from("/Users/demo/notes.md"), Some(9)))
+        );
+        assert_eq!(
+            parse_file_link("file:///C:/repo/src/lib.rs#L4"),
+            Some((std::path::PathBuf::from("C:/repo/src/lib.rs"), Some(3)))
+        );
+        assert_eq!(
+            parse_file_link("file://localhost/tmp/a.txt"),
+            Some((std::path::PathBuf::from("/tmp/a.txt"), None))
+        );
+        assert_eq!(parse_file_link("file://evil.example/share/a.txt"), None);
+        assert_eq!(parse_file_link("https://example.org"), None);
+
+        let sample = concat!(
+            "### 3. Финальные проверки и документация\n\n",
+            "- **`checks.sh flux` — `ALL OK`:** `fmt` ok, **2720 passed**\n",
+            "- Обновлён [Journal.md](file:///Users/demo/Journal.md) (`StandalonePage`).\n",
+            "- **Не проверено:** Windows / `WebView2` (в [Manual Check.md](file:///Users/demo/Manual%20Check.md)).",
+        );
+        let blocks = crate::model::markdown::parse_with_breaks(sample);
+        assert_eq!(blocks.len(), 4);
+        assert!(matches!(
+            &blocks[0],
+            crate::model::markdown::Block::Heading { level: 3, .. }
+        ));
+        let crate::model::markdown::Block::Item { spans, .. } = &blocks[1] else {
+            panic!("{blocks:#?}");
+        };
+        assert!(
+            spans
+                .iter()
+                .any(|s| s.text == "checks.sh flux" && s.style.bold && s.style.code)
+        );
+        assert!(
+            spans
+                .iter()
+                .any(|s| s.text == "ALL OK" && s.style.bold && s.style.code)
+        );
+        assert!(
+            spans
+                .iter()
+                .any(|s| s.text == "2720 passed" && s.style.bold && !s.style.code)
+        );
+        let crate::model::markdown::Block::Item {
+            spans: link_spans, ..
+        } = &blocks[3]
+        else {
+            panic!("{blocks:#?}");
+        };
+        assert!(link_spans.iter().any(|s| {
+            s.text == "Manual Check.md"
+                && s.style.link
+                && s.target.as_deref() == Some("file:///Users/demo/Manual%20Check.md")
+        }));
     }
 
     #[test]

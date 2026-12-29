@@ -33,6 +33,40 @@ pub fn prune(drawn: &Drawn, frame: u64, selection: Option<&Selection>) {
     });
 }
 
+/// Records or clears the vertical clip boundary (in window coordinates) for a collapsed message so
+/// mouse selection never reaches hidden lines below the fold.
+pub fn set_clip_bottom(drawn: &Drawn, entry: EntryId, frame: u64, clip_bottom: Option<Pixels>) {
+    if let Some(texts) = drawn
+        .borrow_mut()
+        .get_mut(&entry)
+        .filter(|texts| texts.frame == frame)
+    {
+        texts.clip_bottom = clip_bottom;
+    }
+}
+
+/// Returns `(top, height, line_height)` in logical pixels for every laid-out text block of `entry`
+/// painted during `frame`.
+pub fn text_boxes(drawn: &Drawn, entry: EntryId, frame: u64) -> Vec<(f32, f32, f32)> {
+    let drawn = drawn.borrow();
+    let Some(texts) = drawn.get(&entry).filter(|texts| texts.frame == frame) else {
+        return Vec::new();
+    };
+    texts
+        .texts
+        .iter()
+        .filter_map(|text| {
+            let layout = text.layout.as_ref()?;
+            let bounds = layout.bounds();
+            Some((
+                f32::from(bounds.top()),
+                f32::from(bounds.size.height),
+                f32::from(layout.line_height()),
+            ))
+        })
+        .collect()
+}
+
 /// Where the match number `active` of `needle` stands in the message `entry` (counted over its
 /// texts as they are drawn): the top of its line in the window and the line's height. `None` while
 /// the text isn't laid out.

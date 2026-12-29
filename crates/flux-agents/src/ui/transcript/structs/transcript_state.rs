@@ -10,7 +10,7 @@ use crate::model::cards::Decision;
 use crate::model::transcript::{FoldKey, Item};
 use crate::search::SearchMarks;
 use crate::ui::transcript::{
-    DecodedThumb, Fold, Glide, MatchLine, MatchSeek, Parsed, PictureJob, Typing,
+    DecodedThumb, Fold, Glide, MailMeasure, MatchLine, MatchSeek, Parsed, PictureJob, Typing,
 };
 use flux_base::components as ui;
 use flux_base::selection;
@@ -34,6 +34,14 @@ pub struct TranscriptState {
     pub(in crate::ui) decisions: HashMap<String, Decision>,
     /// Long outputs and diffs the user asked to see whole.
     pub(in crate::ui::transcript) unclipped: HashSet<EntryId>,
+    /// Long inter-agent mailbox messages the user explicitly expanded.
+    pub(in crate::ui::transcript) mail_expanded: HashSet<EntryId>,
+    /// A mailbox message the user explicitly collapsed even while it holds the current search match.
+    pub(crate) mail_search_collapsed: Option<EntryId>,
+    /// Measured visual-line fold geometry per mailbox entry and layout width.
+    pub(in crate::ui::transcript) mail_measure: Rc<RefCell<HashMap<EntryId, MailMeasure>>>,
+    /// Set during `MailBody::prepaint` when a mailbox card's measured fold state changed.
+    pub(in crate::ui::transcript) mail_remeasured: Rc<Cell<bool>>,
     /// Claude's texts and thinking, parsed (and highlighted once complete), by entry.
     pub(in crate::ui::transcript) texts: HashMap<EntryId, Parsed>,
     /// The answers being typed out.

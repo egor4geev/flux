@@ -752,7 +752,6 @@ impl Render for Workspace {
         let journal = self.render_journal(ui, cx);
         root.child(page)
             .child(route)
-            .children(self.network_controls(cx))
             .children(cards)
             .children(journal)
             .children(self.render_project_search(cx))
