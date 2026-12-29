@@ -35,7 +35,7 @@ services:
       - telemetry
     environment:
       TELEMETRY_UPSTREAM: telemetry:8787
-      BOARD_KEY: ${BOARD_KEY:?set BOARD_KEY}
+      BOARD_KEY: ${BOARD_KEY:-}
       FLUX_TELEMETRY_STATS_TOKEN: ${FLUX_TELEMETRY_STATS_TOKEN:?set FLUX_TELEMETRY_STATS_TOKEN}
       TELEMETRY_SITE: ${TELEMETRY_SITE:-:8080}
     ports:

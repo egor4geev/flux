@@ -36,8 +36,13 @@ thread_local! {
 pub(crate) fn capsule_anchor(window: &Window) -> Point<Pixels> {
     CAPSULES
         .with_borrow(|map| map.get(&window.window_handle().window_id()).copied())
-        .map(|bounds| point(bounds.left(), bounds.bottom() + px(POPOVER_GAP)))
-        .unwrap_or_else(|| crate::base::popup::window_middle(window, POPOVER_WIDTH))
+        .map(|bounds| point(bounds.right(), bounds.bottom() + px(POPOVER_GAP)))
+        .unwrap_or_else(|| {
+            point(
+                (window.viewport_size().width + px(POPOVER_WIDTH)) / 2.,
+                px(ui::TITLE_BAR_HEIGHT + 2.),
+            )
+        })
 }
 
 /// Renders the compact 28 px Run capsule in the window title bar.

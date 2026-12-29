@@ -18,11 +18,11 @@ use crate::run::ui::toolbar::structs::run_config_modal::RunConfigModal;
 
 const MODAL_WIDTH: f32 = 720.;
 const MODAL_HEIGHT: f32 = 510.;
-const MODAL_MARGIN: f32 = 20.;
+
 const SIDEBAR_WIDTH: f32 = 210.;
 
 impl RunConfigModal {
-    fn render_header(&self, ui: UiColors, cx: &Context<Self>) -> Div {
+    fn render_header(&self, compact: bool, ui: UiColors, cx: &Context<Self>) -> Div {
         let badge = div()
             .flex_none()
             .h(px(20.))
@@ -38,13 +38,14 @@ impl RunConfigModal {
             .text_color(ui.text_muted)
             .child(flux_run::RUN_CONFIG_REL_PATH);
         let close = ui::icon_button("run-modal-close", IconName::Close, ui)
+            .flex_none()
             .tooltip(ui::tooltip(tr("Close"), Some("⎋".into())))
             .on_click(cx.listener(|_, _, _, cx| cx.emit(DismissEvent)));
         div()
             .flex_none()
             .w_full()
-            .h(px(52.))
-            .px_5()
+            .h(px(if compact { 36. } else { 52. }))
+            .px(px(if compact { 8. } else { 20. }))
             .flex()
             .items_center()
             .gap_2()
@@ -53,20 +54,23 @@ impl RunConfigModal {
             .child(icon(IconName::Play, ui.accent).size(px(sheet::MARK)))
             .child(
                 div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
                     .text_size(px(theme::TEXT_LG))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(ui.foreground)
                     .child(tr("Run Configurations")),
             )
-            .child(badge)
-            .child(div().flex_1())
+            .when(!compact, |header| header.child(badge))
             .child(close)
     }
 
-    fn render_sidebar(&self, ui: UiColors, cx: &Context<Self>) -> Stateful<Div> {
+    fn render_sidebar(&self, compact: bool, ui: UiColors, cx: &Context<Self>) -> Stateful<Div> {
         let add_btn = div()
             .id("run-modal-add")
             .w_full()
+            .flex_none()
             .h(px(28.))
             .px_2p5()
             .flex()
@@ -87,14 +91,16 @@ impl RunConfigModal {
         div()
             .id("run-modal-sidebar")
             .flex_none()
-            .w(px(SIDEBAR_WIDTH))
-            .h_full()
+            .when(compact, |side| {
+                side.w_full().max_h(px(72.)).h(px(38.)).p_1().border_b_1()
+            })
+            .when(!compact, |side| {
+                side.w(px(SIDEBAR_WIDTH)).h_full().p_3().border_r_1()
+            })
             .overflow_y_scroll()
-            .p_3()
             .flex()
             .flex_col()
             .gap_1p5()
-            .border_r_1()
             .border_color(ui.divider)
             .child(add_btn)
             .when(matches!(self.editing, EditingTarget::NewDraft), |side| {
@@ -128,6 +134,7 @@ impl RunConfigModal {
         div()
             .id("run-modal-draft")
             .w_full()
+            .flex_none()
             .h(px(28.))
             .px_2()
             .flex()
@@ -162,6 +169,7 @@ impl RunConfigModal {
         div()
             .id((group, index))
             .w_full()
+            .flex_none()
             .h(px(28.))
             .px_2()
             .flex()
@@ -187,16 +195,17 @@ impl RunConfigModal {
             .into_any_element()
     }
 
-    fn render_form(&self, ui: UiColors, cx: &Context<Self>) -> Stateful<Div> {
+    fn render_form(&self, compact: bool, ui: UiColors, cx: &Context<Self>) -> Stateful<Div> {
         let draft = self.draft_config(cx);
         let preview = flux_run::render_single_toml_preview(&draft);
         div()
             .id("run-modal-form")
             .flex_1()
             .min_w_0()
-            .h_full()
+            .min_h_0()
+            .when(compact, |form| form.w_full().px_2().py_1())
+            .when(!compact, |form| form.h_full().p_4())
             .overflow_y_scroll()
-            .p_4()
             .flex()
             .flex_col()
             .gap_3()
@@ -209,14 +218,15 @@ impl RunConfigModal {
                 div()
                     .w_full()
                     .flex()
-                    .flex_wrap()
-                    .items_end()
-                    .gap_3()
-                    .child(div().flex_1().min_w(px(180.)).child(field_block(
-                        tr("Name"),
-                        self.name_input.clone(),
-                        ui,
-                    )))
+                    .flex_none()
+                    .when(compact, |row| row.flex_col().gap_1())
+                    .when(!compact, |row| row.flex_wrap().items_end().gap_3())
+                    .child(
+                        div()
+                            .when(compact, |name| name.w_full().flex_none())
+                            .when(!compact, |name| name.flex_1().min_w(px(180.)))
+                            .child(field_block(tr("Name"), self.name_input.clone(), ui)),
+                    )
                     .child(self.render_kind_picker(ui, cx)),
             )
             .child(field_block(tr("Command"), self.command_input.clone(), ui))
@@ -337,14 +347,14 @@ impl RunConfigModal {
             .children(rows)
     }
 
-    fn render_footer(&self, ui: UiColors, cx: &Context<Self>) -> Div {
+    fn render_footer(&self, compact: bool, ui: UiColors, cx: &Context<Self>) -> Div {
         let show_delete = self.can_delete();
         let can_save = !self.blocked;
         div()
             .flex_none()
             .w_full()
-            .px_4()
-            .py_3()
+            .when(compact, |footer| footer.p_1())
+            .when(!compact, |footer| footer.px_4().py_3())
             .flex()
             .flex_wrap()
             .items_center()
@@ -411,7 +421,8 @@ fn render_toml_preview(preview: &str, ui: UiColors) -> Div {
 impl Render for RunConfigModal {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::ui(cx);
-        let width = MODAL_WIDTH.min(f32::from(window.viewport_size().width) - 2. * MODAL_MARGIN);
+        let width = (f32::from(window.viewport_size().width) - 16.).clamp(320., MODAL_WIDTH);
+        let compact = width < 540.;
         let height = ui::dialog_height(MODAL_HEIGHT, window);
         ui::dialog_width(ui::window(ui), width)
             .h(px(height))
@@ -421,16 +432,17 @@ impl Render for RunConfigModal {
             .flex_col()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_action(cx.listener(|_, _: &ModalDismiss, _, cx| cx.emit(DismissEvent)))
-            .child(self.render_header(ui, cx))
+            .child(self.render_header(compact, ui, cx))
             .child(
                 div()
                     .flex_1()
                     .min_h_0()
                     .w_full()
                     .flex()
-                    .child(self.render_sidebar(ui, cx))
-                    .child(self.render_form(ui, cx)),
+                    .when(compact, |body| body.flex_col())
+                    .child(self.render_sidebar(compact, ui, cx))
+                    .child(self.render_form(compact, ui, cx)),
             )
-            .child(self.render_footer(ui, cx))
+            .child(self.render_footer(compact, ui, cx))
     }
 }

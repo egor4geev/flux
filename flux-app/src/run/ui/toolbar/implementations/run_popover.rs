@@ -22,7 +22,6 @@ use crate::run::ui::toolbar::structs::run_popover::RunPopover;
 
 /// Width of the Run target selector popover.
 pub(crate) const POPOVER_WIDTH: f32 = 344.;
-const LIST_MAX_HEIGHT: f32 = 320.;
 
 impl EventEmitter<DismissEvent> for RunPopover {}
 impl EventEmitter<RunPopoverEvent> for RunPopover {}
@@ -120,7 +119,7 @@ impl RunPopover {
         cx.emit(DismissEvent);
     }
 
-    fn render_list(&self, ui: UiColors, cx: &Context<Self>) -> Stateful<Div> {
+    fn render_list(&self, max_height: f32, ui: UiColors, cx: &Context<Self>) -> Stateful<Div> {
         let q = self.query.read(cx).text();
         let filtered = filter_configs(&self.configs, &q);
         let (proj, auto) = split_by_source(&filtered);
@@ -172,7 +171,7 @@ impl RunPopover {
             .id("run-popover-list")
             .track_scroll(&self.list_scroll)
             .w_full()
-            .max_h(px(LIST_MAX_HEIGHT))
+            .max_h(px(max_height))
             .overflow_y_scroll()
             .p_1p5()
             .flex()
@@ -279,7 +278,7 @@ impl RunPopover {
             .flex_col()
             .child(ui::divider(ui))
             .child(
-                div().p_1p5().child(
+                div().p_1().child(
                     div()
                         .id("run-popover-configure")
                         .w_full()
@@ -303,7 +302,7 @@ impl RunPopover {
                 ),
             )
             .child(ui::divider(ui))
-            .child(div().px_3().py_1p5().child(ui::hint_bar(
+            .child(div().px_3().py_1().child(ui::hint_bar(
                 &[("↵", tr("Select")), ("⌃R", tr("Run")), ("Esc", tr("Close"))],
                 ui,
             )))
@@ -381,12 +380,14 @@ fn render_row_actions(
 }
 
 impl Render for RunPopover {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::ui(cx);
+        let width = (f32::from(window.viewport_size().width) - 16.).clamp(240., POPOVER_WIDTH);
+        let max_height = (f32::from(window.viewport_size().height) - 150.).clamp(64., 260.);
         popup::panel(ui)
             .key_context("RunPopover")
             .track_focus(&self.focus_handle)
-            .w(px(POPOVER_WIDTH))
+            .w(px(width))
             .flex()
             .flex_col()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -399,12 +400,12 @@ impl Render for RunPopover {
                 div()
                     .w_full()
                     .px_3()
-                    .py_2()
+                    .py_1()
                     .border_b_1()
                     .border_color(ui.divider)
                     .child(self.query.clone()),
             )
-            .child(self.render_list(ui, cx))
+            .child(self.render_list(max_height, ui, cx))
             .child(self.render_footer(ui, cx))
     }
 }

@@ -2,7 +2,7 @@ use super::super::structs::{document::Document, entry::Entry};
 use crate::{ConfigSource, RunConfig, RunError, RunFile, RunLanguage, split_command_line};
 use std::{
     fs,
-    io::{self, Write},
+    io::{self, Read, Write},
     path::Path,
 };
 
@@ -88,15 +88,73 @@ fn io_error(e: io::Error) -> RunError {
     RunError::Io(e.to_string())
 }
 
-pub fn load_project_file(root: &Path) -> Result<RunFile, RunError> {
-    let path = root.join(RUN_CONFIG_REL_PATH);
-    match fs::metadata(&path) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(RunFile::default()),
-        Ok(meta) if !meta.is_file() => return Err(RunError::Io("Expected a regular file".into())),
+pub const MAX_RUN_TOML_BYTES: u64 = 1024 * 1024;
+
+#[cfg(unix)]
+fn open_config(root: &Path) -> io::Result<fs::File> {
+    use rustix::fs::{Mode, OFlags, open, openat};
+    // Pin the directory and refuse links or a blocking FIFO swapped in after metadata.
+    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
+    let dir = open(root.join(".flux"), flags | OFlags::DIRECTORY, Mode::empty())?;
+    Ok(openat(dir, "run.toml", flags, Mode::empty())?.into())
+}
+
+#[cfg(windows)]
+fn open_config(root: &Path) -> io::Result<fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x00200000;
+    fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(root.join(RUN_CONFIG_REL_PATH))
+}
+
+fn check_file(meta: &fs::Metadata) -> Result<(), RunError> {
+    if !meta.is_file() || meta.is_symlink() {
+        return Err(RunError::Io("Expected a regular file".into()));
+    }
+    check_size(meta.len())
+}
+
+fn check_size(size: u64) -> Result<(), RunError> {
+    if size > MAX_RUN_TOML_BYTES {
+        return Err(RunError::Io("File exceeds 1 MiB limit".into()));
+    }
+    Ok(())
+}
+
+/// Read one bounded snapshot for both discovery and editing.
+pub fn read_project_raw(root: &Path) -> Result<Option<String>, RunError> {
+    match fs::symlink_metadata(root.join(".flux")) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(io_error(e)),
+        Ok(meta) if meta.is_symlink() || !meta.is_dir() => {
+            return Err(RunError::Io("Expected a .flux directory".into()));
+        }
         _ => {}
     }
-    parse_toml(&fs::read_to_string(path).map_err(io_error)?)
+    match fs::symlink_metadata(root.join(RUN_CONFIG_REL_PATH)) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(io_error(e)),
+        Ok(meta) => check_file(&meta)?,
+    }
+    let file = open_config(root).map_err(io_error)?;
+    check_file(&file.metadata().map_err(io_error)?)?;
+    let mut raw = String::new();
+    let count = file
+        .take(MAX_RUN_TOML_BYTES + 1)
+        .read_to_string(&mut raw)
+        .map_err(io_error)?;
+    check_size(count as u64)?;
+    Ok(Some(raw))
+}
+
+pub fn load_project_file(root: &Path) -> Result<RunFile, RunError> {
+    read_project_raw(root)?
+        .as_deref()
+        .map(parse_toml)
+        .transpose()
+        .map(Option::unwrap_or_default)
 }
 
 pub fn save_project_file(root: &Path, configs: &[RunConfig]) -> Result<(), RunError> {
@@ -106,6 +164,7 @@ pub fn save_project_file(root: &Path, configs: &[RunConfig]) -> Result<(), RunEr
         .cloned()
         .collect();
     let text = serialize_toml(&project);
+    check_size(text.len() as u64)?;
     if parse_toml(&text)?.configs.len() != project.len() {
         return Err(RunError::InvalidToml("Cannot serialize run entries".into()));
     }
@@ -121,4 +180,66 @@ pub fn save_project_file(root: &Path, configs: &[RunConfig]) -> Result<(), RunEr
     tmp.persist(root.join(RUN_CONFIG_REL_PATH))
         .map_err(|e| io_error(e.error))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::load_all;
+    const VALID: &str = "[[run]]\nname='Example'\ncommand='example'\n";
+
+    fn project() -> tempfile::TempDir {
+        let root = tempfile::tempdir().unwrap();
+        fs::create_dir(root.path().join(".flux")).unwrap();
+        fs::write(root.path().join(RUN_CONFIG_REL_PATH), VALID).unwrap();
+        root
+    }
+
+    fn rejected(root: &Path) {
+        assert!(matches!(read_project_raw(root), Err(RunError::Io(_))));
+        assert!(load_all(root).is_empty());
+    }
+
+    #[test]
+    fn regular_project_config() {
+        let dir = project();
+        assert_eq!(
+            read_project_raw(dir.path()).unwrap().as_deref(),
+            Some(VALID)
+        );
+        assert_eq!(load_all(dir.path())[0].name, "Example");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_directory() {
+        let dir = project();
+        let other = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(dir.path().join(".flux"), other.path().join(".flux")).unwrap();
+        rejected(other.path());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_file() {
+        let dir = project();
+        let path = dir.path().join(RUN_CONFIG_REL_PATH);
+        let target = dir.path().join("original");
+        fs::rename(&path, &target).unwrap();
+        std::os::unix::fs::symlink(target, path).unwrap();
+        rejected(dir.path());
+    }
+
+    #[test]
+    fn oversized_config() {
+        let dir = project();
+        let path = dir.path().join(RUN_CONFIG_REL_PATH);
+        fs::OpenOptions::new()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_len(MAX_RUN_TOML_BYTES + 1)
+            .unwrap();
+        rejected(dir.path());
+    }
 }

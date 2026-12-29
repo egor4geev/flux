@@ -5,7 +5,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Usage data", "Данные об использовании"),
     ("Enabled", "Включено"),
     ("Enabled · {0}", "Включено · {0}"),
-    ("Dev / Anti-Junk", "Dev / Anti-Junk"),
+    ("Dev / Anti-Junk", "Локальная сборка"),
     (
         "Only anonymous counters and coarse system specs — no code, prompts, paths or IP.",
         "Только анонимные счётчики и общие параметры системы — без кода, промптов, путей и IP.",

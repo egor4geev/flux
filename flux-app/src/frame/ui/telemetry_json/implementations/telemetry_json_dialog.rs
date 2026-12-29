@@ -139,7 +139,7 @@ impl TelemetryJsonDialog {
         )
     }
 
-    fn render_header(&self, ui: UiColors, cx: &mut Context<Self>) -> Div {
+    fn render_header(&self, compact: bool, ui: UiColors, cx: &mut Context<Self>) -> Div {
         let badge = self
             .pretty_json
             .as_ref()
@@ -156,8 +156,8 @@ impl TelemetryJsonDialog {
             });
         div()
             .flex_none()
-            .h(px(HEADER))
-            .px_4()
+            .h(px(if compact { 36. } else { HEADER }))
+            .px(px(if compact { 8. } else { 16. }))
             .flex()
             .items_center()
             .gap(px(8.))
@@ -182,7 +182,7 @@ impl TelemetryJsonDialog {
             )
     }
 
-    fn render_body(&self, ui: UiColors) -> impl IntoElement {
+    fn render_body(&self, compact: bool, ui: UiColors) -> impl IntoElement {
         if self.is_blocked() {
             return div()
                 .id("telemetry-json-empty-scroll")
@@ -239,33 +239,33 @@ impl TelemetryJsonDialog {
         div()
             .flex_1()
             .min_h_0()
+            .id("telemetry-json-scroll")
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
             .flex()
             .flex_col()
-            .gap_3()
-            .p_4()
+            .when(compact, |body| body.gap_1().px_2().py_1())
+            .when(!compact, |body| body.gap_3().p_4())
             .child(ui::notice(
                 NoticeKind::Info,
                 tr(
                     "This exact payload was sent to the telemetry endpoint. Every field is a typed enum or coarse bucket — no source code, prompts, paths or IP addresses.",
                 ),
                 ui,
-            ))
+            ).flex_none().when(compact, |notice| notice.p_1()))
             .child(ui::section_label(
                 "POST /v1/events · application/json (gzip)",
                 ui,
-            ))
+            ).flex_none())
             .child(
                 div()
-                    .id("telemetry-json-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
+                    .flex_none()
+                    .min_h(px(110.))
                     .rounded(px(RADIUS_MD))
                     .border_1()
                     .border_color(ui.divider)
                     .bg(ui.editor)
-                    .p_3()
+                    .p(px(if compact {4.} else {12.}))
                     .font_family(theme::code_font())
                     .text_size(px(theme::TEXT_SM))
                     .line_height(gpui::relative(1.5))
@@ -275,7 +275,7 @@ impl TelemetryJsonDialog {
             .into_any_element()
     }
 
-    fn render_footer(&self, ui: UiColors, cx: &mut Context<Self>) -> Div {
+    fn render_footer(&self, compact: bool, ui: UiColors, cx: &mut Context<Self>) -> Div {
         let copy = (!self.is_blocked())
             .then(|| self.pretty_json.clone())
             .flatten()
@@ -289,7 +289,7 @@ impl TelemetryJsonDialog {
         div()
             .flex_none()
             .px_4()
-            .py_3()
+            .py(px(if compact { 4. } else { 12. }))
             .flex()
             .items_center()
             .gap_2()
@@ -352,10 +352,11 @@ fn render_blocked_state(reason: Option<BlockReason>, ui: UiColors) -> Div {
 impl Render for TelemetryJsonDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::ui(cx);
-        let room = window.viewport_size().width - px(ui::GAP * 4.);
+        let width = (f32::from(window.viewport_size().width) - 16.).clamp(300., WIDTH);
+        let compact = window.viewport_size().height < px(380.);
         ui::window(ui)
             .track_focus(&self.focus_handle)
-            .w(px(WIDTH).min(room))
+            .w(px(width))
             .h(px(ui::dialog_height(HEIGHT, window)))
             .on_key_down(cx.listener(|_, event: &KeyDownEvent, _, cx| {
                 if event.keystroke.key == "escape" {
@@ -363,9 +364,9 @@ impl Render for TelemetryJsonDialog {
                     cx.emit(DismissEvent);
                 }
             }))
-            .child(self.render_header(ui, cx))
-            .child(self.render_body(ui))
-            .child(self.render_footer(ui, cx))
+            .child(self.render_header(compact, ui, cx))
+            .child(self.render_body(compact, ui))
+            .child(self.render_footer(compact, ui, cx))
     }
 }
 

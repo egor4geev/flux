@@ -135,12 +135,6 @@ impl Workspace {
                 return cx.notify();
             }
         };
-        telemetry::record(if config.kind == RunKind::Test {
-            Metric::TestRunHuman
-        } else {
-            Metric::RunLaunchHuman
-        });
-        telemetry::record_milestone(Metric::FirstRunOrDebug);
         self.run.running_config = Some(config.clone());
         let title: SharedString = config.name.into();
         if let Some((pre_program, pre_args)) = spec.pre_launch.clone() {
@@ -150,7 +144,7 @@ impl Workspace {
         }
     }
 
-    /// Runs `pre_launch` safely via `login_shell_command` (no shell string concatenation); on exit 0
+    /// Runs `pre_launch` safely via `terminal_command` (no shell string concatenation); on exit 0
     /// proceeds to the main command, on failure halts and keeps the build output tab open.
     fn launch_pre_launch(
         &mut self,
@@ -165,7 +159,7 @@ impl Workspace {
         self.run.state = RunState::Building;
         self.run.pending_main = Some((spec.clone(), title.clone()));
         let build_title: SharedString = trf("{0} (build)", &[&title.as_ref()]).into();
-        let command = flux_run::login_shell_command(&pre_program, &pre_args);
+        let command = flux_run::terminal_command(&pre_program, &pre_args);
         let spawn = SpawnSpec {
             keep_on_exit: true,
             command: Some(command),
@@ -217,7 +211,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let generation = self.run.next_generation();
-        let command = flux_run::login_shell_command(&spec.program, &spec.args);
+        let command = flux_run::terminal_command(&spec.program, &spec.args);
         let spawn = SpawnSpec {
             keep_on_exit: true,
             command: Some(command),
@@ -229,6 +223,14 @@ impl Workspace {
         let Some((group, view)) = self.spawn_run_terminal(spawn, window, cx) else {
             return;
         };
+        if let Some(config) = &self.run.running_config {
+            telemetry::record(if config.kind == RunKind::Test {
+                Metric::TestRunHuman
+            } else {
+                Metric::RunLaunchHuman
+            });
+            telemetry::record_milestone(Metric::FirstRunOrDebug);
+        }
         self.run.state = RunState::Running;
         self.run.started_at = Some(Instant::now());
         self.run.active_terminal = Some((group.downgrade(), view.downgrade()));
@@ -354,11 +356,15 @@ impl Workspace {
     pub(super) fn open_run_popover(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let configs = self.run.configs.clone();
         let active_id = self.run.active_config().map(|cfg| cfg.id.clone());
-        let anchor = capsule_anchor(window);
+        let mut anchor = capsule_anchor(window);
+        anchor.x = anchor.x.min(window.viewport_size().width - gpui::px(8.));
+        anchor.y = anchor
+            .y
+            .max(gpui::px(crate::base::components::TITLE_BAR_HEIGHT + 2.));
         self.toggle_modal(window, cx, move |_, cx| {
             RunPopover::new(configs, active_id, cx)
         });
-        self.anchor_modal(anchor);
+        self.anchor_modal_at(anchor, gpui::Corner::TopRight);
         if let Some(popover) = self.modal_view::<RunPopover>() {
             cx.subscribe_in(
                 &popover,
@@ -401,6 +407,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let Some(root) = self.root.clone() else {
+            self.show_message(
+                tr("Open a project first to configure run targets").into(),
+                cx,
+            );
             return;
         };
         let selected = initial_id.or_else(|| self.run.active_config().map(|cfg| cfg.id.clone()));

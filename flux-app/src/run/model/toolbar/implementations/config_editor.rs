@@ -1,5 +1,5 @@
+#[cfg(test)]
 use std::fs;
-use std::io;
 use std::path::Path;
 
 use flux_run::{ConfigSource, RUN_CONFIG_REL_PATH, RunConfig};
@@ -7,13 +7,10 @@ use flux_run::{ConfigSource, RUN_CONFIG_REL_PATH, RunConfig};
 use crate::run::model::toolbar::enums::editing_target::EditingTarget;
 use crate::run::model::toolbar::structs::editor_snapshot::EditorSnapshot;
 
-/// Maximum `.flux/run.toml` size read on the UI thread (1 MiB).
-const MAX_RUN_TOML_BYTES: u64 = 1024 * 1024;
-
 /// Reads `.flux/run.toml` safely once and parses `saved_project` from that exact snapshot.
 pub(crate) fn load_editor_snapshot(root: &Path) -> EditorSnapshot {
     let auto_configs = flux_run::detect_project(root);
-    let baseline_raw = match read_raw_config(root) {
+    let baseline_raw = match flux_run::read_project_raw(root).map_err(|err| err.to_string()) {
         Ok(raw) => raw,
         Err(err) => {
             return EditorSnapshot {
@@ -48,35 +45,9 @@ pub(crate) fn load_editor_snapshot(root: &Path) -> EditorSnapshot {
     }
 }
 
-/// Safely reads `.flux/run.toml` after verifying neither `.flux` nor `run.toml` is a symlink,
-/// `run.toml` is a regular file (never a FIFO/device), and its size is bounded.
-pub(crate) fn read_raw_config(root: &Path) -> Result<Option<String>, String> {
-    let dir = root.join(".flux");
-    if let Ok(meta) = fs::symlink_metadata(&dir)
-        && meta.file_type().is_symlink()
-    {
-        return Err("Refusing to read through a .flux symlink".into());
-    }
-    let path = root.join(RUN_CONFIG_REL_PATH);
-    let meta = match fs::symlink_metadata(&path) {
-        Ok(meta) => meta,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(err) => return Err(err.to_string()),
-    };
-    if meta.file_type().is_symlink() || !meta.is_file() {
-        return Err("Expected a regular file".into());
-    }
-    if meta.len() > MAX_RUN_TOML_BYTES {
-        return Err("File exceeds 1 MiB limit".into());
-    }
-    fs::read_to_string(&path)
-        .map(Some)
-        .map_err(|err| err.to_string())
-}
-
 /// Returns `Ok(())` only if `.flux/run.toml` on disk still matches `baseline_raw`.
 pub(crate) fn verify_unchanged(root: &Path, baseline_raw: Option<&str>) -> Result<(), String> {
-    let current = read_raw_config(root)?;
+    let current = flux_run::read_project_raw(root).map_err(|err| err.to_string())?;
     if current.as_deref() != baseline_raw {
         return Err("conflict".into());
     }

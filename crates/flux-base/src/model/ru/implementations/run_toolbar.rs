@@ -1,6 +1,10 @@
 //! Russian translations for the Run toolbar, popover, and configuration modal (0.12.0-beta.1).
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
+    (
+        "Open a project first to configure run targets",
+        "Сначала откройте проект, чтобы настроить запуск",
+    ),
     ("Add run config", "Добавить запуск"),
     ("Add run configuration", "Добавить конфигурацию запуска"),
     ("Exit {0}", "Код {0}"),

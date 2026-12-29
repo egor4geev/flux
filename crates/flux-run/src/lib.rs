@@ -20,10 +20,10 @@ mod services {
 pub use api::{
     ConfigSource, RunConfig, RunError, RunEvent, RunFile, RunKind, RunLanguage, RunSpec, RunState,
 };
-pub use model::command::{login_shell_command, resolve_spec, split_command_line};
+pub use model::command::{login_shell_command, resolve_spec, split_command_line, terminal_command};
 pub use model::config::{
-    RUN_CONFIG_REL_PATH, load_project_file, parse_toml, render_single_toml_preview,
-    save_project_file, serialize_toml,
+    MAX_RUN_TOML_BYTES, RUN_CONFIG_REL_PATH, load_project_file, parse_toml, read_project_raw,
+    render_single_toml_preview, save_project_file, serialize_toml,
 };
 pub use model::detect::{detect_project, load_all};
 pub use services::runner::RunHandle;
