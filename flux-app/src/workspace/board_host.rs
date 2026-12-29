@@ -647,6 +647,10 @@ impl Workspace {
     }
 
     pub(super) fn refresh_network_snapshot(&mut self, cx: &mut Context<Self>) {
+        if self.library.open() {
+            self.schedule_standalone_capture(cx);
+            return;
+        }
         let Some(live) = &mut self.live_board else {
             return;
         };

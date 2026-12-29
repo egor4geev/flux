@@ -113,6 +113,9 @@ impl Workspace {
             ready: false,
             palette,
             dark,
+            snapshot_pending: false,
+            capture_again: false,
+            capture_timer: None,
         });
         self.sync_network_views(cx);
         self.sync_standalone(win, cx);
@@ -131,6 +134,32 @@ impl Workspace {
                                 page.ready = true;
                             }
                             ws.sync_standalone(win, cx);
+                            ws.schedule_standalone_capture(cx);
+                        }
+                        PageNotice::Snapshot(bytes) => {
+                            let retry = if let Some(page) = ws.library.page.as_mut() {
+                                page.snapshot_pending = false;
+                                std::mem::take(&mut page.capture_again)
+                            } else {
+                                false
+                            };
+                            if let Some(view) = ws.library.standalone.clone() {
+                                view.update(cx, |v, cx| v.set_live_snapshot(bytes, cx));
+                            }
+                            if retry {
+                                ws.schedule_standalone_capture(cx);
+                            }
+                        }
+                        PageNotice::SnapshotFailed => {
+                            let retry = if let Some(page) = ws.library.page.as_mut() {
+                                page.snapshot_pending = false;
+                                std::mem::take(&mut page.capture_again)
+                            } else {
+                                false
+                            };
+                            if retry {
+                                ws.schedule_standalone_capture(cx);
+                            }
                         }
                         PageNotice::Terminated => {
                             ws.standalone_failed(cx);
@@ -140,9 +169,7 @@ impl Workspace {
                         PageNotice::Diagnostic(_)
                         | PageNotice::Inspection { .. }
                         | PageNotice::Resource { .. }
-                        | PageNotice::Error(_)
-                        | PageNotice::Snapshot(_)
-                        | PageNotice::SnapshotFailed => {}
+                        | PageNotice::Error(_) => {}
                     }
                     true
                 });
@@ -162,6 +189,40 @@ impl Workspace {
             view.update(cx, |v, cx| v.set_page_ready(false, cx));
         }
         self.notify(Notification::error(tr("Couldn’t open the board")), cx);
+    }
+
+    pub(in crate::workspace) fn schedule_standalone_capture(&mut self, cx: &mut Context<Self>) {
+        let epoch = self.library.epoch;
+        let Some(live) = self.library.page.as_mut() else {
+            return;
+        };
+        live.capture_timer = Some(cx.spawn(async move |weak, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(350))
+                .await;
+            weak.update(cx, |ws, _| {
+                if ws.library.epoch == epoch {
+                    ws.capture_standalone();
+                }
+            })
+            .ok();
+        }));
+    }
+
+    fn capture_standalone(&mut self) {
+        let Some(live) = self.library.page.as_mut() else {
+            return;
+        };
+        if !live.ready {
+            live.capture_again = true;
+            return;
+        }
+        if live.snapshot_pending {
+            live.capture_again = true;
+            return;
+        }
+        live.snapshot_pending = true;
+        live.page.snapshot();
     }
 
     pub(in crate::workspace) fn standalone_overlay(&self, rects: &[[f32; 4]]) {

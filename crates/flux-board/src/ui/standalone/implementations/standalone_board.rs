@@ -252,6 +252,40 @@ impl StandaloneBoard {
         }
     }
 
+    /// Replaces the displayed fallback snapshot with a freshly captured live frame of the current
+    /// standalone page (for example right after an approved `fluxFetch` updates the DOM).
+    pub fn set_live_snapshot(&mut self, bytes: Arc<[u8]>, cx: &mut Context<Self>) {
+        let Some(expected_id) = self.session.current_id().map(str::to_owned) else {
+            return;
+        };
+        let dark = Theme::global(cx).appearance == Appearance::Dark;
+        if let Some(key) = self.session.current().and_then(|b| b.snapshot_key.clone()) {
+            self.snapshot_tag = Some((key, dark));
+        }
+        self._load_task = Some(cx.spawn(async move |this, cx| {
+            let decoded = cx
+                .background_executor()
+                .spawn(
+                    async move { decode_snapshot_bytes(&bytes, "image/png", STANDALONE_MAX_SIDE) },
+                )
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.session.current_id() != Some(expected_id.as_str()) {
+                    if let Some(img) = decoded {
+                        cx.drop_image(img, None);
+                    }
+                    return;
+                }
+                if let Some(decoded) = decoded {
+                    this.drop_owned_snapshot(cx);
+                    this.snapshot = Some(decoded);
+                    this.snapshot_owned = true;
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
     /// Host updates a board's metadata (e.g. fresh `data_at_unix` or renamed title).
     pub fn upsert_board(&mut self, board: SavedBoardSummary, cx: &mut Context<Self>) {
         if self.session.upsert_board(board) {
