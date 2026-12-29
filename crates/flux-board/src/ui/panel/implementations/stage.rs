@@ -20,7 +20,7 @@ pub(in crate::ui::panel) fn render_stage(
     ctx: &BoardRenderContext,
     note_input: Option<AnyElement>,
     on_cmd: &BoardCommandCallback,
-) -> AnyElement {
+) -> gpui::Div {
     let surface = state.compute_surface_geometry(deck);
     let mode = surface.surface_mode(state.native_cutout());
     let bg = board_surface_color(ctx.ui, ctx.dark);
@@ -85,7 +85,6 @@ pub(in crate::ui::panel) fn render_stage(
                 },
             ))
         })
-        .into_any_element()
 }
 
 fn render_empty(ctx: &BoardRenderContext) -> AnyElement {
