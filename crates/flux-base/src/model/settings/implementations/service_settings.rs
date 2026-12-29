@@ -89,6 +89,7 @@ pub fn share_usage(cx: &App) -> bool {
 pub fn set_share_usage(on: bool, cx: &mut App) {
     let settings = cx.default_global::<Settings>();
     settings.share_usage = on;
+    settings.share_usage_explicit = true;
     save(settings);
 }
 

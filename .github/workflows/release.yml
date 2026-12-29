@@ -131,6 +131,8 @@ jobs:
           - arch: x86_64
             target: x86_64-apple-darwin
     env:
+      FLUX_TELEMETRY_RELEASE_URL: ${{ needs.verify.outputs.publish == 'true' && 'https://telemetry.fluxeditor.tech/v1/events' || '' }}
+      FLUX_BUILD_CHANNEL: ${{ needs.verify.outputs.publish == 'true' && needs.verify.outputs.channel || '' }}
       FLUX_BUILD_VERSION: ${{ needs.verify.outputs.version }}
       FLUX_SIGN_REQUIRED: "1"
       # The same as Info.plist's LSMinimumSystemVersion, for Rust, C and C++ alike.
@@ -218,6 +220,8 @@ jobs:
             target: aarch64-pc-windows-msvc
             inno: arm64
     env:
+      FLUX_TELEMETRY_RELEASE_URL: ${{ needs.verify.outputs.publish == 'true' && 'https://telemetry.fluxeditor.tech/v1/events' || '' }}
+      FLUX_BUILD_CHANNEL: ${{ needs.verify.outputs.publish == 'true' && needs.verify.outputs.channel || '' }}
       FLUX_BUILD_VERSION: ${{ needs.verify.outputs.version }}
       # The C runtime linked in (the C code built with /MT too): a fresh Windows has no
       # vcruntime140.dll, and Flux.exe must start without the Visual C++ Redistributable.

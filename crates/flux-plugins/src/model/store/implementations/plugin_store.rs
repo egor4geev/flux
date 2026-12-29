@@ -894,9 +894,9 @@ impl PluginStore {
             };
             self.plugins.push(state);
         }
+        PluginState::report_plugins(&self.plugins);
         (to_start, changed)
     }
-
     /// Tells the other windows' stores that the plugins changed (this store installed, removed or
     /// turned one on or off): they find them again. The store itself is up to date already.
     fn announce(&mut self, cx: &mut Context<Self>) {

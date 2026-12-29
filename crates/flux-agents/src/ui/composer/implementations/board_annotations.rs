@@ -233,6 +233,7 @@ impl Composer {
         if blocked || (session.model().entries.len() == before && !session.waits_for_region()) {
             return true;
         }
+        flux_base::telemetry::record(flux_base::telemetry::Metric::BoardInspectorSend);
         let sent_attachments = self.sent_attachments(attach);
         self.remember_sent(
             sent,

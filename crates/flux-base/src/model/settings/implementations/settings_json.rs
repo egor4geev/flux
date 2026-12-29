@@ -112,7 +112,7 @@ pub(in crate::model::settings) fn to_json(settings: &Settings) -> String {
     {
         map.shift_remove("flux_instructions");
     }
-    if !settings.share_usage
+    if !settings.share_usage_explicit
         && let Some(map) = value.as_object_mut()
     {
         map.shift_remove("share_usage");
@@ -212,4 +212,18 @@ pub(in crate::model::settings) fn known_json(settings: &Settings) -> Value {
         "memory": { "status_bar": settings.memory_in_status_bar },
         "lsp": settings.lsp,
     })
+}
+
+#[test]
+fn usage_preference_preserves_absence_and_both_explicit_choices() {
+    for choice in [None, Some(false), Some(true)] {
+        let input = choice.map_or_else(|| json!({}), |value| json!({"share_usage":value}));
+        let parsed = crate::model::settings::parse(&input.to_string());
+        assert_eq!(
+            parsed.share_usage,
+            choice.unwrap_or_else(crate::telemetry::default_share_usage)
+        );
+        let output = serde_json::from_str::<Value>(&to_json(&parsed)).unwrap_or_default();
+        assert_eq!(output.get("share_usage"), input.get("share_usage"));
+    }
 }

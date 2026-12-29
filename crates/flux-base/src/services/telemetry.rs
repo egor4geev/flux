@@ -5,6 +5,7 @@ mod enums {
     pub mod arch;
     pub mod block_reason;
     pub mod channel;
+    pub(super) mod command;
     pub mod concurrent_agents_bucket;
     pub mod cpu_cores_bucket;
     pub mod custom_plugins_bucket;
@@ -39,8 +40,11 @@ mod structs {
 mod implementations {
     pub(super) mod client;
     mod delivery;
+    mod guard;
     pub(super) mod official_plugins;
+    mod profile;
     mod queue;
+    mod storage;
 }
 pub use enums::{
     agent_provider::AgentProvider, arch::Arch, block_reason::BlockReason, channel::Channel,

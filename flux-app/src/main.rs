@@ -28,7 +28,7 @@ use gpui::{App, Application};
 use base::theme::Theme;
 
 fn main() {
-    // What syntax trees hold, for the memory report: before anything touches tree-sitter.
+    let started = std::time::Instant::now();
     flux_syntax::count_tree_sitter_memory();
     // MCP stdio bridge mode (`flux --mcp-bridge <endpoint>`): invoked by agents such as
     // `agy acp` to talk to Flux's in-window MCP server. Runs headless without logging, single-
@@ -199,10 +199,10 @@ fn main() {
         app::memory_status::init(cx);
         app::update_notes::init(cx);
 
-        // The project of the command line, or the projects open when Flux quit (part 10.1);
-        // on the first launch the welcome guide — alone when started from the Dock — and after
-        // an update What's New (part 10.7).
+        // Restore windows or open the first-launch guide.
+        workspace::Workspace::observe_projects(cx);
         let _window = welcome::startup(root, paths, cx).expect("failed to open window");
+        startup_metrics(started, _window, cx);
         // Windows: a Flux started by its update brings its window to the front — the Flux that
         // started it has exited, and the system leaves a window nobody clicked behind the others;
         // `cx.activate` below does nothing there, the window's activation pushes through.
@@ -242,6 +242,39 @@ fn init_profile(cx: &mut App) {
     base::settings::init(cx);
     base::telemetry::init(cx);
     base::theme::apply_fonts(cx);
+}
+
+fn startup_metrics(start: std::time::Instant, handle: gpui::AnyWindowHandle, cx: &mut App) {
+    use base::telemetry::{self, EventValue::*, Metric, ThemeMode, UiLocale};
+    telemetry::record_value(
+        Metric::StartupMsBucket,
+        match start.elapsed().as_millis() {
+            0..=299 => StartupLt300ms,
+            300..=699 => Startup300To700ms,
+            700..=1499 => Startup700msTo1500ms,
+            1500..=3000 => Startup1500msTo3s,
+            _ => StartupGt3s,
+        },
+    );
+    let _ = handle.update(cx, |_, window, cx| {
+        let locale = match i18n::lang_code() {
+            "ru" => UiLocale::Ru,
+            "en" => UiLocale::En,
+            _ => UiLocale::Other,
+        };
+        let mode = if Theme::get(cx).appearance == base::theme::Appearance::Dark {
+            ThemeMode::Dark
+        } else {
+            ThemeMode::Light
+        };
+        telemetry::update_system_ui(
+            locale,
+            (base::settings::ui_scale(cx) * 100.).round() as u16,
+            mode,
+            (window.scale_factor() * 100.).round() as u16,
+            cx.displays().len().min(255) as u8,
+        );
+    });
 }
 
 fn init_agents(cx: &mut App) {

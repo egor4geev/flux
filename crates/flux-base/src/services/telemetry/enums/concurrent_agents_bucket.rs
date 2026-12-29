@@ -1,5 +1,8 @@
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum ConcurrentAgentsBucket {
+    #[default]
     #[serde(rename = "1")]
     One,
     #[serde(rename = "2")]

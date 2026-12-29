@@ -94,8 +94,10 @@ impl AgentSession {
     }
 
     fn interrupt_inner(&mut self, by: InterruptedBy, cx: &mut Context<Self>) {
-        if let Some(conn) = &self.connection {
-            let _ = conn.interrupt();
+        if let Some(conn) = &self.connection
+            && conn.interrupt().is_ok()
+        {
+            flux_base::telemetry::record(flux_base::telemetry::Metric::AgentInterrupt);
         }
         self.clear_board_question_silent();
         self.end_plugin_calls(None, CallEnd::Interrupted, cx);

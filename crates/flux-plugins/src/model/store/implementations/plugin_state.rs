@@ -3,6 +3,13 @@ use flux_plugin::registry::PluginSource;
 use crate::model::store::PluginState;
 
 impl PluginState {
+    pub(super) fn report_plugins(plugins: &[Self]) {
+        use flux_base::telemetry::{EnvironmentUpdate, update_environment};
+        update_environment(EnvironmentUpdate {
+            official_plugins: Some(plugins.iter().map(|p| p.id().to_owned()).collect()),
+            ..Default::default()
+        });
+    }
     pub(super) fn record_command(&self) {
         if self.source() == PluginSource::Bundled {
             flux_base::telemetry::record(flux_base::telemetry::Metric::PluginOfficial);

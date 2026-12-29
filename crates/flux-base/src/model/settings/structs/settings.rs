@@ -31,6 +31,8 @@ pub struct Settings {
     /// turns it off).
     pub confirm_terminate: bool,
     pub share_usage: bool,
+    /// Keep a missing key distinct from an explicit opt-out across build channels.
+    pub share_usage_explicit: bool,
     /// Plugins the user turned off, by id (`plugins.disabled`); the rest are on.
     pub disabled_plugins: BTreeSet<String>,
     /// Folders of plugins under development (`plugins.dev`).

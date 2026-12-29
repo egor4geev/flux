@@ -127,6 +127,7 @@ impl TurnReview {
         };
         if !self.accepted.remove(&key) {
             self.accepted.insert(key);
+            flux_base::telemetry::record(flux_base::telemetry::Metric::EditAccept);
         }
         cx.notify();
     }

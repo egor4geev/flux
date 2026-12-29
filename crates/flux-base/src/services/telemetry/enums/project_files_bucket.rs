@@ -1,5 +1,8 @@
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum ProjectFilesBucket {
+    #[default]
     #[serde(rename = "<100")]
     Lt100,
     #[serde(rename = "100-1k")]
