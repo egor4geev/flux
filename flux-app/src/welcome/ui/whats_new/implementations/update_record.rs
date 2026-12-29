@@ -21,6 +21,13 @@ pub fn after_update(cx: &mut App) -> bool {
     let recorded = std::fs::read_to_string(&path)
         .ok()
         .map(|text| text.trim().to_string());
+    if let Some(old) = recorded
+        .as_deref()
+        .and_then(|v| flux_update::Version::parse(v).ok())
+        && flux_update::is_newer(&flux_update::current_version(), &old)
+    {
+        flux_base::telemetry::record(flux_base::telemetry::Metric::UpdateApplied);
+    }
     if recorded.as_deref() != Some(RUNNING)
         && let Err(error) = write_atomically(&path, RUNNING)
     {

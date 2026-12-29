@@ -432,9 +432,9 @@ impl AgentStore {
         self.finished.get(&id).copied()
     }
 
-    /// While a session works, the window redraws each second: the clocks on its pill, its editor
-    /// tab and in their tooltips go on (part 10.2).
+    /// Redraw active session clocks every second.
     fn update_ticker(&mut self, cx: &mut Context<Self>) {
+        self.report_concurrency(cx);
         let live = |store: &Self, cx: &App| {
             store
                 .sessions

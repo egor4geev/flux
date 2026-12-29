@@ -1,0 +1,17 @@
+[package]
+name = "flux-run"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+flux-platform.workspace = true
+futures = "0.3.34"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+shlex = "1.3"
+toml = "1"
+tempfile = "3"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }

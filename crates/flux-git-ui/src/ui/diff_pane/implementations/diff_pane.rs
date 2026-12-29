@@ -93,6 +93,7 @@ impl DiffPane {
         };
         let git = self.git.clone();
         let brief = self.brief;
+        flux_base::telemetry::record(flux_base::telemetry::Metric::FirstDiffReviewed);
         let view = cx.new(|cx| {
             let DiffTarget {
                 repo,

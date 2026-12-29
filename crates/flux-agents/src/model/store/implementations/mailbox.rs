@@ -13,6 +13,28 @@ use crate::model::store::AgentStore;
 use crate::session::{AgentSession, SessionEvent, SubagentPolicy};
 
 impl AgentStore {
+    pub(super) fn report_concurrency(&self, cx: &App) {
+        use flux_base::telemetry::{
+            ConcurrentAgentsBucket::*, EnvironmentUpdate, update_environment,
+        };
+        let count = self
+            .sessions()
+            .iter()
+            .filter(|s| s.read(cx).model().is_working())
+            .take(5)
+            .count();
+        let bucket = match count {
+            0 => return,
+            1 => One,
+            2 => Two,
+            3 | 4 => ThreeToFour,
+            _ => FivePlus,
+        };
+        update_environment(EnvironmentUpdate {
+            concurrent_agents_max: Some(bucket),
+            ..Default::default()
+        });
+    }
     pub fn draft_address(session: &Entity<AgentSession>) -> String {
         format!("flux-draft-{}", session.entity_id().as_u64())
     }

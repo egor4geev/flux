@@ -11,7 +11,11 @@ scenario = []
 serde = { version = "1", features = ["derive"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 flate2 = "1"
-ureq = { version = "3.4", default-features = false }
+ureq = { version = "3.4", default-features = false, features = [
+    "_ring",
+    "platform-verifier",
+    "rustls-no-provider",
+] }
 flux-acp.workspace = true
 flux-agent.workspace = true
 flux-claude.workspace = true

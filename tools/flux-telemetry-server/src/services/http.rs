@@ -2,9 +2,8 @@
 
 mod structs {
     pub(super) mod app_state;
-    pub(super) mod days_query;
+
     pub(super) mod error_response;
-    pub(super) mod weeks_query;
 }
 
 mod implementations {

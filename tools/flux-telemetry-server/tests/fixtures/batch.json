@@ -1,0 +1,263 @@
+{
+  "schema_version": 2,
+  "channel": "stable",
+  "batch_id": "b72e4c10-6f8a-4d19-9e3c-11048b9f2a01",
+  "install_id": "9a4e7c21-6f8a-4d19-9e3c-11048b9f2a01",
+  "app_version": "0.12.0-beta.1",
+  "os": "macos",
+  "arch": "aarch64",
+  "system_profile": {
+    "os": "macos",
+    "os_major": "15",
+    "arch": "aarch64",
+    "ram_bucket": "24-32gb",
+    "cpu_cores_bucket": "10-12",
+    "display_scale": "2x",
+    "monitors_bucket": "2",
+    "ui_locale": "ru",
+    "ui_scale_bucket": "100%",
+    "theme_mode": "dark",
+    "tz_bucket": "UTC+3",
+    "install_source": "dmg"
+  },
+  "environment": {
+    "has_claude_cli": true,
+    "has_codex_cli": true,
+    "has_agy_cli": true,
+    "official_plugins": [
+      "flux.rust",
+      "flux.python",
+      "flux.remote"
+    ],
+    "custom_plugins_bucket": "0",
+    "uses_proxy": false,
+    "project_files_bucket": "1k-10k",
+    "concurrent_agents_max": "2"
+  },
+  "events": [
+    {
+      "at": 0,
+      "kind": "time_editor"
+    },
+    {
+      "kind": "time_chat",
+      "at": 0
+    },
+    {
+      "kind": "time_git",
+      "at": 0
+    },
+    {
+      "kind": "time_board",
+      "at": 0
+    },
+    {
+      "kind": "time_flow",
+      "at": 0
+    },
+    {
+      "kind": "time_terminal",
+      "at": 0
+    },
+    {
+      "kind": "time_debug_run",
+      "at": 0
+    },
+    {
+      "kind": "time_other",
+      "at": 0
+    },
+    {
+      "kind": "app_first_launch",
+      "at": 0
+    },
+    {
+      "kind": "onboarding_completed",
+      "at": 0
+    },
+    {
+      "kind": "onboarding_skipped",
+      "at": 0
+    },
+    {
+      "kind": "first_project_opened",
+      "at": 0
+    },
+    {
+      "kind": "first_agent_connected",
+      "at": 0
+    },
+    {
+      "kind": "first_agent_turn_completed",
+      "at": 0
+    },
+    {
+      "kind": "first_board_shown",
+      "at": 0
+    },
+    {
+      "kind": "first_diff_reviewed",
+      "at": 0
+    },
+    {
+      "kind": "first_commit_made",
+      "at": 0
+    },
+    {
+      "kind": "first_run_or_debug",
+      "at": 0
+    },
+    {
+      "at": 0,
+      "kind": "session_start"
+    },
+    {
+      "kind": "session_duration_bucket",
+      "at": 0,
+      "value": "1-5m"
+    },
+    {
+      "kind": "update_applied",
+      "at": 0
+    },
+    {
+      "kind": "agent_claude",
+      "at": 0
+    },
+    {
+      "kind": "agent_gemini",
+      "at": 0
+    },
+    {
+      "kind": "agent_chatgpt",
+      "at": 0
+    },
+    {
+      "kind": "agent_other",
+      "at": 0
+    },
+    {
+      "kind": "subagent",
+      "at": 0
+    },
+    {
+      "kind": "agent_interrupt",
+      "at": 0
+    },
+    {
+      "kind": "edit_accept",
+      "at": 0
+    },
+    {
+      "kind": "edit_rollback",
+      "at": 0
+    },
+    {
+      "kind": "board_show",
+      "at": 0
+    },
+    {
+      "kind": "board_save",
+      "at": 0
+    },
+    {
+      "kind": "board_live_preview",
+      "at": 0
+    },
+    {
+      "kind": "board_inspector_send",
+      "at": 0
+    },
+    {
+      "kind": "board_network_allow",
+      "at": 0
+    },
+    {
+      "kind": "git_commit",
+      "at": 0
+    },
+    {
+      "kind": "git_push",
+      "at": 0
+    },
+    {
+      "kind": "git_merge",
+      "at": 0
+    },
+    {
+      "kind": "flow_success",
+      "at": 0
+    },
+    {
+      "kind": "flow_fail",
+      "at": 0
+    },
+    {
+      "kind": "flow_taint",
+      "at": 0
+    },
+    {
+      "kind": "flow_remote",
+      "at": 0
+    },
+    {
+      "kind": "run_launch_human",
+      "at": 0
+    },
+    {
+      "kind": "run_launch_agent",
+      "at": 0
+    },
+    {
+      "kind": "test_run_human",
+      "at": 0
+    },
+    {
+      "kind": "test_run_agent",
+      "at": 0
+    },
+    {
+      "kind": "test_send_to_agent",
+      "at": 0
+    },
+    {
+      "at": 0,
+      "kind": "debug_launch_human",
+      "adapter": "codelldb",
+      "value": "5-30s"
+    },
+    {
+      "kind": "debug_launch_agent",
+      "at": 0
+    },
+    {
+      "at": 0,
+      "kind": "startup_ms_bucket",
+      "value": "300-700ms"
+    },
+    {
+      "kind": "peak_ram_bucket",
+      "at": 0,
+      "value": "<250mb"
+    },
+    {
+      "kind": "region_block",
+      "at": 0
+    },
+    {
+      "kind": "plugin_official",
+      "at": 0
+    },
+    {
+      "at": 0,
+      "kind": "crash",
+      "reason": "panic"
+    },
+    {
+      "at": 0,
+      "kind": "cli_error",
+      "provider": "claude",
+      "reason": "rate_limit"
+    }
+  ]
+}

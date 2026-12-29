@@ -77,6 +77,18 @@ impl Workspace {
             }
             BoardHostEvent::Network(action) => {
                 if self.current_claude_chat(win, cx).as_ref() == Some(chat) {
+                    if matches!(
+                        action,
+                        flux_board::BoardNetworkAction::Decide {
+                            decision: flux_board::AccessDecision::Once
+                                | flux_board::AccessDecision::Always,
+                            ..
+                        }
+                    ) {
+                        flux_base::telemetry::record(
+                            flux_base::telemetry::Metric::BoardNetworkAllow,
+                        );
+                    }
                     self.handle_network_action(action, cx);
                 }
                 return;
@@ -466,6 +478,7 @@ impl Workspace {
             colors: &page_colors(palette),
         });
         let scope = if doc.preview().is_some() {
+            flux_base::telemetry::record(flux_base::telemetry::Metric::BoardLivePreview);
             None
         } else {
             self.chat_board_scope(&session, &id, cx)
@@ -615,6 +628,7 @@ impl Workspace {
                 s.apply_board_event(&id, revision, Event::Error { message }, cx)
             }),
             PageNotice::Terminated => {
+                flux_base::telemetry::record_crash(flux_base::telemetry::ErrorReason::WebviewCrash);
                 let retry = !live.retried;
                 self.close_board(cx);
                 if retry {

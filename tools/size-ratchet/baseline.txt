@@ -200,7 +200,7 @@ fn	173	flux-app/src/app/services/scenario/implementations/steps.rs	run_step
 fn	103	flux-app/src/app/ui/update_notes/implementations/release_notes.rs	ReleaseNotes::render_footer
 fn	162	flux-app/src/frame/ui/notifications_panel/implementations/notifications_panel.rs	<NotificationsPanel as Render>::render
 fn	224	flux-app/src/frame/ui/notifications_panel/implementations/notifications_panel.rs	NotificationsPanel::render_entry
-fn	210	flux-app/src/main.rs	main
+fn	209	flux-app/src/main.rs	main
 file	1826	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs
 fn	163	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	<FileTreePanel as Render>::render
 fn	148	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	FileTreePanel::render_row

@@ -1,200 +1,142 @@
-use std::collections::{BTreeMap, BTreeSet};
-
+use crate::api::Channel;
+use crate::model::validation::{arch_as_str, event_kind_as_str, os_as_str, ValidatedBatch};
+use crate::services::storage::{IngestOutcome, StorageError};
 use rusqlite::{params, Connection, TransactionBehavior};
 
-use crate::api::EventItem;
-use crate::model::validation::{
-    arch_as_str, event_category, event_kind_as_str, os_as_str, EventCategory, ValidatedBatch,
-};
-
-use super::super::enums::ingest_outcome::IngestOutcome;
-use super::super::enums::storage_error::StorageError;
-
-/// Writes a validated batch and updates all daily aggregates atomically in one transaction.
-pub(in crate::services::storage) fn ingest_batch(
+pub(super) fn ingest_batch(
     conn: &mut Connection,
-    batch: &ValidatedBatch,
+    b: &ValidatedBatch,
     received_at: i64,
 ) -> Result<IngestOutcome, StorageError> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-
-    let inserted = tx.execute(
-        "INSERT OR IGNORE INTO received_batches (batch_id, received_at) VALUES (?1, ?2)",
-        params![&batch.batch_id, received_at],
-    )?;
-    if inserted == 0 {
-        tx.commit()?;
+    if tx.execute(
+        "INSERT OR IGNORE INTO received_batches VALUES (?,?)",
+        params![b.batch_id, received_at],
+    )? == 0
+    {
         return Ok(IngestOutcome::Duplicate);
     }
-
-    let os_str = os_as_str(batch.os);
-    let arch_str = arch_as_str(batch.arch);
-
-    let mut active_days: BTreeSet<&str> = BTreeSet::new();
-    let mut time_counts: BTreeMap<(&str, &str), i64> = BTreeMap::new();
-    let mut feature_counts: BTreeMap<(&str, &str), i64> = BTreeMap::new();
-    let mut error_counts: BTreeMap<(&str, &str), i64> = BTreeMap::new();
-
+    let channel = match b.channel {
+        Channel::Stable => "stable",
+        Channel::Beta => "beta",
+    };
+    let mut minutes = 0;
+    let mut engaged = false;
     {
-        let mut insert_raw = tx.prepare_cached(
-            "INSERT INTO raw_events \
-             (batch_id, install_id, event_at, day, kind, app_version, os, arch, payload, received_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, json(?9), ?10)",
+        let mut raw = tx.prepare_cached(
+            "INSERT INTO raw_events (batch_id,install_id,event_at,day,kind,
+ app_version,os,arch,payload,received_at,channel)
+ VALUES (?,?,?,?,?,?,?,?,?,?,?)",
         )?;
-
-        for event in &batch.events {
-            let kind_str = event_kind_as_str(event.kind);
-            let payload_json = serde_json::to_string(&EventItem {
-                at: event.at,
-                kind: event.kind,
-            })?;
-            insert_raw.execute(params![
-                &batch.batch_id,
-                &batch.install_id,
-                event.at,
-                &event.day,
-                kind_str,
-                &batch.app_version,
-                os_str,
-                arch_str,
-                &payload_json,
+        let mut daily=tx.prepare_cached("INSERT INTO daily_active VALUES (?,?,?,?,?,?,?)
+ ON CONFLICT DO UPDATE SET app_version=excluded.app_version,os=excluded.os,arch=excluded.arch,last_at=excluded.last_at
+ WHERE excluded.last_at>=last_at")?;
+        let mut metric = tx.prepare_cached(
+            "INSERT INTO daily_metrics VALUES (?,?,?,?,json_remove(?,'$.at','$.kind'),1)
+ ON CONFLICT DO UPDATE SET n=n+1",
+        )?;
+        for e in &b.events {
+            let k = event_kind_as_str(e.item.kind);
+            let payload = serde_json::to_string(&e.item)?;
+            let os = os_as_str(b.os);
+            let arch = arch_as_str(b.arch);
+            raw.execute(params![
+                b.batch_id,
+                b.install_id,
+                e.item.at,
+                e.day,
+                k,
+                b.app_version,
+                os,
+                arch,
+                payload,
                 received_at,
+                channel
             ])?;
-
-            active_days.insert(event.day.as_str());
-            match event_category(event.kind) {
-                EventCategory::TimeBucket => {
-                    *time_counts
-                        .entry((event.day.as_str(), kind_str))
-                        .or_insert(0) += 1;
-                }
-                EventCategory::Feature => {
-                    *feature_counts
-                        .entry((event.day.as_str(), kind_str))
-                        .or_insert(0) += 1;
-                }
-                EventCategory::Error => {
-                    *error_counts
-                        .entry((event.day.as_str(), kind_str))
-                        .or_insert(0) += 1;
-                }
+            daily.execute(params![
+                e.day,
+                b.install_id,
+                channel,
+                b.app_version,
+                os,
+                arch,
+                e.item.at
+            ])?;
+            metric.execute(params![e.day, b.install_id, channel, k, payload])?;
+            if k.starts_with("time_") {
+                minutes += 1
+            }
+            engaged |= matches!(
+                k,
+                "first_project_opened"
+                    | "first_agent_turn_completed"
+                    | "agent_claude"
+                    | "agent_gemini"
+                    | "agent_chatgpt"
+                    | "agent_other"
+            );
+            if super::reports::STEPS.contains(&k) {
+                tx.execute(
+                    "INSERT INTO install_milestones VALUES (?,?,?,?)
+ ON CONFLICT DO UPDATE SET day=min(day,excluded.day)",
+                    params![b.install_id, channel, k, e.day],
+                )?;
             }
         }
     }
-
-    if let (Some(first_day), Some(last_day)) = (active_days.first(), active_days.last()) {
-        upsert_install(&tx, batch, first_day, last_day, os_str, arch_str)?;
-    }
-    upsert_daily_active(&tx, batch, &active_days, os_str, arch_str)?;
-    upsert_time_buckets(&tx, &time_counts)?;
-    upsert_features(&tx, &feature_counts)?;
-    upsert_errors(&tx, &error_counts)?;
-
+    update_install(&tx, b, channel, minutes, engaged)?;
     tx.commit()?;
-    Ok(IngestOutcome::Accepted(batch.events.len()))
+    Ok(IngestOutcome::Accepted(b.events.len()))
 }
 
-fn upsert_install(
-    tx: &rusqlite::Transaction<'_>,
-    batch: &ValidatedBatch,
-    first_day: &str,
-    last_day: &str,
-    os_str: &str,
-    arch_str: &str,
+fn update_install(
+    tx: &Connection,
+    b: &ValidatedBatch,
+    channel: &str,
+    minutes: i64,
+    engaged: bool,
 ) -> Result<(), StorageError> {
-    tx.execute(
-        "INSERT INTO installs \
-         (install_id, first_seen_day, last_seen_day, last_app_version, os, arch) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
-         ON CONFLICT(install_id) DO UPDATE SET \
-             first_seen_day = MIN(installs.first_seen_day, excluded.first_seen_day), \
-             last_seen_day = MAX(installs.last_seen_day, excluded.last_seen_day), \
-             last_app_version = CASE \
-                 WHEN excluded.last_seen_day >= installs.last_seen_day \
-                 THEN excluded.last_app_version ELSE installs.last_app_version END, \
-             os = CASE \
-                 WHEN excluded.last_seen_day >= installs.last_seen_day \
-                 THEN excluded.os ELSE installs.os END, \
-             arch = CASE \
-                 WHEN excluded.last_seen_day >= installs.last_seen_day \
-                 THEN excluded.arch ELSE installs.arch END",
-        params![
-            &batch.install_id,
-            first_day,
-            last_day,
-            &batch.app_version,
-            os_str,
-            arch_str
-        ],
-    )?;
-    Ok(())
-}
-
-fn upsert_daily_active(
-    tx: &rusqlite::Transaction<'_>,
-    batch: &ValidatedBatch,
-    active_days: &BTreeSet<&str>,
-    os_str: &str,
-    arch_str: &str,
-) -> Result<(), StorageError> {
-    let mut stmt = tx.prepare_cached(
-        "INSERT INTO daily_active (day, install_id, app_version, os, arch) \
-         VALUES (?1, ?2, ?3, ?4, ?5) \
-         ON CONFLICT(day, install_id) DO UPDATE SET \
-             app_version = excluded.app_version, \
-             os = excluded.os, \
-             arch = excluded.arch",
-    )?;
-    for day in active_days {
-        stmt.execute(params![
-            day,
-            &batch.install_id,
-            &batch.app_version,
-            os_str,
-            arch_str
-        ])?;
+    let Some(last) = b.events.iter().max_by_key(|e| e.item.at) else {
+        return Ok(());
+    };
+    let first = b.events.iter().map(|e| &e.day).min();
+    let at = last.item.at;
+    tx.execute("INSERT INTO installs(install_id,channel,first_seen_day,last_seen_day,
+ last_app_version,os,arch,last_at,active_minutes,engaged)
+ VALUES (?,?,?,?,?,?,?,?,?,?)
+ ON CONFLICT DO UPDATE SET first_seen_day=min(first_seen_day,excluded.first_seen_day),
+ last_seen_day=max(last_seen_day,excluded.last_seen_day),
+ last_app_version=iif(excluded.last_at>=last_at,excluded.last_app_version,last_app_version),
+ os=iif(excluded.last_at>=last_at,excluded.os,os),arch=iif(excluded.last_at>=last_at,excluded.arch,arch),
+ last_at=max(last_at,excluded.last_at),active_minutes=active_minutes+excluded.active_minutes,
+ engaged=engaged OR excluded.engaged OR active_minutes+excluded.active_minutes>=3",
+ params![b.install_id,channel,first,last.day,b.app_version,os_as_str(b.os),arch_as_str(b.arch),at,minutes,engaged||minutes>=3])?;
+    if let Some(p) = &b.system_profile {
+        tx.execute(
+            "UPDATE installs SET system_profile=?1,profile_at=?2
+ WHERE install_id=?3 AND channel=?4 AND coalesce(profile_at,0)<=?2",
+            params![serde_json::to_string(p)?, at, b.install_id, channel],
+        )?;
     }
-    Ok(())
-}
-
-fn upsert_time_buckets(
-    tx: &rusqlite::Transaction<'_>,
-    counts: &BTreeMap<(&str, &str), i64>,
-) -> Result<(), StorageError> {
-    let mut stmt = tx.prepare_cached(
-        "INSERT INTO daily_time_buckets (day, bucket, minutes) VALUES (?1, ?2, ?3) \
-         ON CONFLICT(day, bucket) DO UPDATE SET minutes = minutes + excluded.minutes",
+    let Some(env) = &b.environment else {
+        return Ok(());
+    };
+    let updated = tx.execute(
+        "UPDATE installs SET environment=?1,environment_at=?2
+         WHERE install_id=?3 AND channel=?4 AND coalesce(environment_at,0)<=?2",
+        params![serde_json::to_string(env)?, at, b.install_id, channel],
     )?;
-    for ((day, bucket), minutes) in counts {
-        stmt.execute(params![day, bucket, minutes])?;
-    }
-    Ok(())
-}
-
-fn upsert_features(
-    tx: &rusqlite::Transaction<'_>,
-    counts: &BTreeMap<(&str, &str), i64>,
-) -> Result<(), StorageError> {
-    let mut stmt = tx.prepare_cached(
-        "INSERT INTO daily_features (day, feature, events_count) VALUES (?1, ?2, ?3) \
-         ON CONFLICT(day, feature) DO UPDATE SET events_count = events_count + excluded.events_count",
-    )?;
-    for ((day, feature), count) in counts {
-        stmt.execute(params![day, feature, count])?;
-    }
-    Ok(())
-}
-
-fn upsert_errors(
-    tx: &rusqlite::Transaction<'_>,
-    counts: &BTreeMap<(&str, &str), i64>,
-) -> Result<(), StorageError> {
-    let mut stmt = tx.prepare_cached(
-        "INSERT INTO daily_errors (day, error_kind, events_count) VALUES (?1, ?2, ?3) \
-         ON CONFLICT(day, error_kind) DO UPDATE SET events_count = events_count + excluded.events_count",
-    )?;
-    for ((day, error_kind), count) in counts {
-        stmt.execute(params![day, error_kind, count])?;
+    if updated > 0 {
+        tx.execute(
+            "DELETE FROM install_plugins WHERE install_id=? AND channel=?",
+            params![b.install_id, channel],
+        )?;
+        for id in &env.official_plugins {
+            tx.execute(
+                "INSERT INTO install_plugins VALUES (?,?,?)",
+                params![b.install_id, channel, id],
+            )?;
+        }
     }
     Ok(())
 }

@@ -27,6 +27,17 @@ pub fn probe_agent(factory: &dyn AgentFactory, settings: &AgentSettings) -> Agen
         return AgentRuntimeState::default();
     }
     let status = factory.probe(settings);
+
+    use flux_base::telemetry::{EnvironmentUpdate, update_environment};
+    let installed = !matches!(status, AgentStatus::Missing);
+    let id = &factory.descriptor().id;
+    update_environment(EnvironmentUpdate {
+        has_claude_cli: (id.as_str() == "claude").then_some(installed),
+        has_codex_cli: matches!(id.as_str(), "chatgpt" | "codex").then_some(installed),
+        has_agy_cli: matches!(id.as_str(), "gemini" | "agy").then_some(installed),
+        uses_proxy: matches!(settings.proxy, flux_agent::ProxyConfig::Custom(_)).then_some(true),
+        ..Default::default()
+    });
     let (tier, models, modes, efforts) = match &status {
         AgentStatus::Ready {
             tier,

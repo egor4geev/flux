@@ -1,36 +1,80 @@
 {
-	# Never persist client IPs in access logs (ADR-049).
 	admin off
 	log {
 		output discard
 	}
 }
 
+(private_proxy) {
+	header_up -X-Forwarded-For
+	header_up -X-Real-IP
+	header_up -Forwarded
+	header_up -Accept-Encoding
+	transport http {
+		compression off
+	}
+}
+
 {$TELEMETRY_SITE::8080} {
-	# Explicitly disable per-site access logs so client IP addresses are never written.
 	log {
 		output discard
 	}
 
 	header {
-		X-Content-Type-Options "nosniff"
-		Referrer-Policy "no-referrer"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
 		-Server
 	}
 
-	# Enforce 64 KiB compressed payload limit on event ingestion.
 	@events {
 		method POST
 		path /v1/events
 	}
-	request_body @events {
-		max_size 65536
+	@health {
+		method GET
+		path /health
+	}
+	@stats {
+		method GET
+		path /v1/stats/*
+	}
+	@board {
+		method GET
+		path /board/{$BOARD_KEY}/*
+		expression `"{$BOARD_KEY}" != ""`
 	}
 
-	reverse_proxy telemetry:8787 {
-		# Strip IP-carrying headers before forwarding to the telemetry server.
-		header_up -X-Forwarded-For
-		header_up -X-Real-IP
-		header_up -Forwarded
+	handle @events {
+		request_body {
+			max_size 65536
+		}
+		reverse_proxy {$TELEMETRY_UPSTREAM:127.0.0.1:8787} {
+			import private_proxy
+		}
+	}
+	handle @health {
+		reverse_proxy {$TELEMETRY_UPSTREAM:127.0.0.1:8787} {
+			import private_proxy
+		}
+	}
+	handle @stats {
+		header Cache-Control no-store
+		reverse_proxy {$TELEMETRY_UPSTREAM:127.0.0.1:8787} {
+			import private_proxy
+		}
+	}
+	handle @board {
+		header Cache-Control no-store
+		route {
+			uri strip_prefix /board/{$BOARD_KEY}
+			rewrite * /v1/stats{path}
+		}
+		reverse_proxy {$TELEMETRY_UPSTREAM:127.0.0.1:8787} {
+			import private_proxy
+			header_up Authorization "Bearer {$FLUX_TELEMETRY_STATS_TOKEN}"
+		}
+	}
+	handle {
+		respond 404
 	}
 }

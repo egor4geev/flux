@@ -18,6 +18,7 @@ mod ui {
     pub(crate) mod settings_look;
     pub(crate) mod settings_view;
     pub(crate) mod start_screen;
+    pub(crate) mod telemetry_json;
     pub(crate) mod title_bar;
 }
 
@@ -27,7 +28,9 @@ mod services {
 }
 
 pub(crate) use model::editor_menu;
-pub(crate) use ui::{appearance_settings, launchpad, notifications_panel, start_screen, title_bar};
+pub(crate) use ui::{
+    appearance_settings, launchpad, notifications_panel, start_screen, telemetry_json, title_bar,
+};
 
 /// The details of the pages about the look that the first run shows too.
 pub(crate) mod settings_look {

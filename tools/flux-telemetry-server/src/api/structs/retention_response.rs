@@ -6,6 +6,7 @@ use super::cohort_retention::CohortRetention;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RetentionResponse {
     pub weeks: u32,
-    pub as_of_day: String,
+    pub channel: String,
+    pub exclude_internal: bool,
     pub cohorts: Vec<CohortRetention>,
 }

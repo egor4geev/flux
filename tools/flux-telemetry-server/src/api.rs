@@ -1,11 +1,29 @@
 //! Public HTTP and wire contracts for `flux-telemetry-server`.
 
 mod enums {
+    pub(super) mod agent_provider;
     pub(super) mod arch;
+    pub(super) mod channel;
+    pub(super) mod concurrent_agents_max;
+    pub(super) mod cpu_cores_bucket;
+    pub(super) mod custom_plugins_bucket;
+    pub(super) mod debug_adapter_kind;
+    pub(super) mod display_scale;
+    pub(super) mod error_reason;
     pub(super) mod event_kind;
+    pub(super) mod event_value;
+    pub(super) mod install_source;
+    pub(super) mod monitors_bucket;
     pub(super) mod operating_system;
+    pub(super) mod project_files_bucket;
+    pub(super) mod ram_bucket;
+    pub(super) mod theme_mode;
+    pub(super) mod tz_bucket;
+    pub(super) mod ui_locale;
+    pub(super) mod ui_scale_bucket;
 }
 
+pub use structs::stats_query::StatsQuery;
 mod structs {
     pub(super) mod agent_totals;
     pub(super) mod arch_count;
@@ -13,12 +31,14 @@ mod structs {
     pub(super) mod cohort_retention;
     pub(super) mod daily_feature_point;
     pub(super) mod daily_overview_point;
+    pub(super) mod environment_profile;
     pub(super) mod error_totals;
     pub(super) mod event_batch;
     pub(super) mod event_item;
     pub(super) mod feature_totals;
     pub(super) mod features_response;
     pub(super) mod flow_totals;
+    pub(super) mod git_totals;
     pub(super) mod health_response;
     pub(super) mod ingest_response;
     pub(super) mod os_count;
@@ -26,25 +46,47 @@ mod structs {
     pub(super) mod overview_response;
     pub(super) mod overview_summary;
     pub(super) mod retention_response;
+    pub(super) mod run_test_dap_totals;
+    pub(super) mod stats_query;
+    pub(super) mod system_profile;
     pub(super) mod time_bucket_totals;
     pub(super) mod version_count;
 }
 
+pub use enums::agent_provider::AgentProvider;
 pub use enums::arch::Arch;
+pub use enums::channel::Channel;
+pub use enums::concurrent_agents_max::ConcurrentAgentsMax;
+pub use enums::cpu_cores_bucket::CpuCoresBucket;
+pub use enums::custom_plugins_bucket::CustomPluginsBucket;
+pub use enums::debug_adapter_kind::DebugAdapterKind;
+pub use enums::display_scale::DisplayScale;
+pub use enums::error_reason::ErrorReason;
 pub use enums::event_kind::EventKind;
+pub use enums::event_value::EventValue;
+pub use enums::install_source::InstallSource;
+pub use enums::monitors_bucket::MonitorsBucket;
 pub use enums::operating_system::OperatingSystem;
+pub use enums::project_files_bucket::ProjectFilesBucket;
+pub use enums::ram_bucket::RamBucket;
+pub use enums::theme_mode::ThemeMode;
+pub use enums::tz_bucket::TzBucket;
+pub use enums::ui_locale::UiLocale;
+pub use enums::ui_scale_bucket::UiScaleBucket;
 pub use structs::agent_totals::AgentTotals;
 pub use structs::arch_count::ArchCount;
 pub use structs::board_totals::BoardTotals;
 pub use structs::cohort_retention::CohortRetention;
 pub use structs::daily_feature_point::DailyFeaturePoint;
 pub use structs::daily_overview_point::DailyOverviewPoint;
+pub use structs::environment_profile::EnvironmentProfile;
 pub use structs::error_totals::ErrorTotals;
 pub use structs::event_batch::EventBatch;
 pub use structs::event_item::EventItem;
 pub use structs::feature_totals::FeatureTotals;
 pub use structs::features_response::FeaturesResponse;
 pub use structs::flow_totals::FlowTotals;
+pub use structs::git_totals::GitTotals;
 pub use structs::health_response::HealthResponse;
 pub use structs::ingest_response::IngestResponse;
 pub use structs::os_count::OsCount;
@@ -52,5 +94,7 @@ pub use structs::other_feature_totals::OtherFeatureTotals;
 pub use structs::overview_response::OverviewResponse;
 pub use structs::overview_summary::OverviewSummary;
 pub use structs::retention_response::RetentionResponse;
+pub use structs::run_test_dap_totals::RunTestDapTotals;
+pub use structs::system_profile::SystemProfile;
 pub use structs::time_bucket_totals::TimeBucketTotals;
 pub use structs::version_count::VersionCount;

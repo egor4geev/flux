@@ -7,15 +7,9 @@ use chrono::Utc;
 use crate::api::HealthResponse;
 
 use super::super::structs::app_state::AppState;
-use super::super::structs::days_query::DaysQuery;
 use super::super::structs::error_response::ErrorResponse;
-use super::super::structs::weeks_query::WeeksQuery;
-
-const DEFAULT_DAYS: u32 = 14;
-const MAX_DAYS: u32 = 365;
-const DEFAULT_WEEKS: u32 = 8;
-const MAX_WEEKS: u32 = 52;
-
+use crate::api::StatsQuery;
+use axum::extract::Path;
 /// Handles `GET /health`.
 pub(in crate::services::http) async fn get_health(State(state): State<AppState>) -> Response {
     let store = state.store.clone();
@@ -39,72 +33,37 @@ pub(in crate::services::http) async fn get_health(State(state): State<AppState>)
     }
 }
 
-/// Handles `GET /v1/stats/overview?days=14`.
-pub(in crate::services::http) async fn get_overview(
+pub(super) async fn stats(
     State(state): State<AppState>,
-    Query(query): Query<DaysQuery>,
+    Path(report): Path<String>,
+    Query(q): Query<StatsQuery>,
 ) -> Response {
-    let days = query.days.unwrap_or(DEFAULT_DAYS);
-    if days == 0 || days > MAX_DAYS {
-        return bad_query("days must be between 1 and 365");
+    if !matches!(
+        report.as_str(),
+        "overview" | "funnel" | "features" | "system" | "installs" | "retention"
+    ) {
+        return stats_not_found().await;
     }
-
-    let as_of = Utc::now().date_naive();
-    let store = state.store.clone();
-    match tokio::task::spawn_blocking(move || store.overview(days, as_of)).await {
-        Ok(Ok(payload)) => (StatusCode::OK, Json(payload)).into_response(),
-        Ok(Err(err)) => {
-            tracing::error!("overview query error: {err}");
-            storage_error()
-        }
-        Err(_) => storage_error(),
+    if !matches!(q.channel.as_deref(), None | Some("stable" | "beta" | "all"))
+        || !matches!(
+            q.exclude_internal.as_deref(),
+            None | Some("true" | "false" | "1" | "0")
+        )
+        || !matches!(q.days, None | Some(1..=365))
+        || !matches!(q.weeks, None | Some(1..=52))
+        || !matches!(q.limit, None | Some(1..=500))
+    {
+        return bad_query("invalid stats filter");
+    }
+    match tokio::task::spawn_blocking(move || {
+        state.store.stats(&report, q, Utc::now().date_naive())
+    })
+    .await
+    {
+        Ok(Ok(payload)) => Json(payload).into_response(),
+        _ => storage_error(),
     }
 }
-
-/// Handles `GET /v1/stats/features?days=14`.
-pub(in crate::services::http) async fn get_features(
-    State(state): State<AppState>,
-    Query(query): Query<DaysQuery>,
-) -> Response {
-    let days = query.days.unwrap_or(DEFAULT_DAYS);
-    if days == 0 || days > MAX_DAYS {
-        return bad_query("days must be between 1 and 365");
-    }
-
-    let as_of = Utc::now().date_naive();
-    let store = state.store.clone();
-    match tokio::task::spawn_blocking(move || store.features(days, as_of)).await {
-        Ok(Ok(payload)) => (StatusCode::OK, Json(payload)).into_response(),
-        Ok(Err(err)) => {
-            tracing::error!("features query error: {err}");
-            storage_error()
-        }
-        Err(_) => storage_error(),
-    }
-}
-
-/// Handles `GET /v1/stats/retention?weeks=8`.
-pub(in crate::services::http) async fn get_retention(
-    State(state): State<AppState>,
-    Query(query): Query<WeeksQuery>,
-) -> Response {
-    let weeks = query.weeks.unwrap_or(DEFAULT_WEEKS);
-    if weeks == 0 || weeks > MAX_WEEKS {
-        return bad_query("weeks must be between 1 and 52");
-    }
-
-    let as_of = Utc::now().date_naive();
-    let store = state.store.clone();
-    match tokio::task::spawn_blocking(move || store.retention(weeks, as_of)).await {
-        Ok(Ok(payload)) => (StatusCode::OK, Json(payload)).into_response(),
-        Ok(Err(err)) => {
-            tracing::error!("retention query error: {err}");
-            storage_error()
-        }
-        Err(_) => storage_error(),
-    }
-}
-
 /// Returns `404 Not Found` for unknown subpaths inside `/v1/stats` after auth succeeds.
 pub(in crate::services::http) async fn stats_not_found() -> Response {
     (

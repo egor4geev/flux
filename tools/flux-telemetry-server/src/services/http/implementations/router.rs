@@ -9,9 +9,7 @@ use super::{auth, ingest_handler, stats_handlers};
 /// Builds the complete axum HTTP router with auth on all `/v1/stats` routes.
 pub fn build_router(state: AppState) -> Router {
     let stats_routes = Router::new()
-        .route("/overview", get(stats_handlers::get_overview))
-        .route("/features", get(stats_handlers::get_features))
-        .route("/retention", get(stats_handlers::get_retention))
+        .route("/{report}", get(stats_handlers::stats))
         .fallback(stats_handlers::stats_not_found)
         .layer(middleware::from_fn_with_state(
             state.clone(),
@@ -22,8 +20,9 @@ pub fn build_router(state: AppState) -> Router {
         .route("/health", get(stats_handlers::get_health))
         .route(
             "/v1/events",
-            post(ingest_handler::post_events)
-                .layer(DefaultBodyLimit::max(ingest_handler::MAX_COMPRESSED_BYTES)),
+            post(ingest_handler::post_events).layer(DefaultBodyLimit::max(
+                ingest_handler::MAX_DECOMPRESSED_BYTES,
+            )),
         )
         .nest("/v1/stats", stats_routes)
         .with_state(state)

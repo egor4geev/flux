@@ -463,6 +463,7 @@ impl AgentChat {
                 .await;
             chat.update(cx, |chat, cx| {
                 let notification = if errors.is_empty() {
+                    flux_base::telemetry::record(flux_base::telemetry::Metric::EditRollback);
                     Notification::success(match paths.as_slice() {
                         [path] => trf("Rolled back Claude's changes: {0}", &[&file_name(path)]),
                         _ => trf(

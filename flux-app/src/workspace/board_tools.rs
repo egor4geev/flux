@@ -168,6 +168,7 @@ fn show(
         }) {
             Ok(Ok(revision)) => {
                 flux_base::telemetry::record(flux_base::telemetry::Metric::BoardShow);
+                flux_base::telemetry::record(flux_base::telemetry::Metric::FirstBoardShown);
                 ToolOutput::text(json!({"id":id,"revision":revision,"status":"queued"}).to_string())
             }
             Ok(Err(message)) => ToolOutput::error(message),

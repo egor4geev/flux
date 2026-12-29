@@ -60,7 +60,11 @@ pub(in crate::ui::commit::panel) async fn run_commit(
     let mut summary = String::new();
     for task in tasks {
         match task.await {
-            Ok(result) => summary = result.summary,
+            Ok(result) => {
+                flux_base::telemetry::record(flux_base::telemetry::Metric::GitCommit);
+                flux_base::telemetry::record(flux_base::telemetry::Metric::FirstCommitMade);
+                summary = result.summary
+            }
             Err(err) => {
                 let title = tr("Commit failed");
                 let notification =

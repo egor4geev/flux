@@ -109,6 +109,7 @@ mod implementations {
     pub(super) mod region_chat;
     pub(super) mod region_guard;
     pub(super) mod region_status;
+    pub(super) mod run_toolbar;
     pub(super) mod scrollbar;
     pub(super) mod search;
     pub(super) mod search_files;
@@ -118,6 +119,7 @@ mod implementations {
     pub(super) mod stash;
     pub(super) mod sync;
     pub(super) mod task_contexts;
+    pub(super) mod telemetry_ui;
     pub(super) mod terminal;
     pub(super) mod terminal_panel;
     pub(super) mod terminal_search;

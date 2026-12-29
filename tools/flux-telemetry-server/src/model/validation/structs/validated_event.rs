@@ -1,9 +1,8 @@
-use crate::api::EventKind;
+use crate::api::EventItem;
 
 /// Canonical validated event with precomputed UTC day string (`YYYY-MM-DD`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValidatedEvent {
-    pub at: i64,
+    pub item: EventItem,
     pub day: String,
-    pub kind: EventKind,
 }

@@ -17,6 +17,13 @@ async fn main() -> ExitCode {
 
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
+        Some("exclude") => match run_exclude(&args[1..]) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("exclude failed: {err}");
+                ExitCode::FAILURE
+            }
+        },
         Some("backup") => run_backup_command(&args[1..]),
         Some("prune") => run_prune_command(&args[1..]),
         Some("--help" | "-h" | "help") => {
@@ -127,6 +134,27 @@ fn spawn_retention_worker(
             }
         }
     });
+}
+
+fn run_exclude(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    let usage = "exclude --db <path> (--add <id> [--note <text>] | --remove <id> | --list)";
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
+    let ["--db", db, action @ ..] = args.as_slice() else {
+        return Err(usage.into());
+    };
+    let store = TelemetryStore::open(std::path::Path::new(db))?;
+    match action {
+        ["--list"] => {
+            for (pattern, note) in store.exclusions()? {
+                println!("{pattern}\t{note}")
+            }
+        }
+        ["--add", id] => store.add_exclusion(id, "")?,
+        ["--add", id, "--note", note] => store.add_exclusion(id, note)?,
+        ["--remove", id] => store.remove_exclusion(id)?,
+        _ => return Err(usage.into()),
+    }
+    Ok(())
 }
 
 fn run_backup_command(args: &[String]) -> ExitCode {
@@ -242,6 +270,7 @@ fn print_usage() {
         "flux-telemetry-server\n\n\
          Commands:\n  \
            (default)                                     Start HTTP server\n  \
+           exclude --db <path> (--add <id> [--note <text>] | --remove <id> | --list)\n  \
            backup --db <path> --output <path>            Create online SQLite WAL backup\n  \
            prune  --db <path> [--ttl-days 90]            Delete expired raw events"
     );

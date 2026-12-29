@@ -1,32 +1,72 @@
 # flux-telemetry-server
 
-Standalone privacy-first telemetry receiver and Read API for Flux (ADR-049).
+Standalone Flux telemetry v2 receiver and dashboard API (ADR-049).
 
-## Privacy & Security Guarantees
+## Ingestion
 
-- Never reads, logs, or persists client IP addresses or request bodies.
-- Strictly validates event payloads with `deny_unknown_fields`: only UUID v4 IDs, strict semver/`-beta.N[.N]` versions, fixed `os`/`arch` enums, and 22 fixed `kind` enums.
-- Binds to loopback (`127.0.0.1:8787`) by default. Non-loopback binding requires explicit `FLUX_TELEMETRY_ALLOW_NON_LOOPBACK=1` (used only on internal Docker networks behind Caddy).
-- All `/v1/stats/*` endpoints require `Authorization: Bearer <FLUX_TELEMETRY_STATS_TOKEN>` verified in constant time.
-- In-memory rate limiting (global + per-`install_id`) without touching IP addresses or disk.
-- SQLite in WAL mode with transactional incremental daily aggregates, 90-day TTL on raw events/dedup records, and permanent daily aggregates.
+`GET /health` checks SQLite. Send `POST /v1/events` as `application/json` with
+`Content-Encoding: gzip` (64 KiB compressed, 256 KiB expanded). Direct tests can
+also use plain JSON up to 256 KiB. Caddy limits all event requests to 64 KiB.
+A new batch returns 202. Repeating its UUID returns 200 without incrementing counters.
 
-## Endpoints
+The receiver accepts 1–128 events, UUID v4 identifiers, X.Y.Z or X.Y.Z-beta.N[.M]
+versions, 54 event kinds, typed dimensions and optional system and environment
+profiles. Only unique official plugin IDs are allowed. Unknown fields are rejected.
+Omitting the schema version or channel selects v1 or stable respectively.
+The service applies global and per-install memory limits without recording IPs or
+logging bodies. The default listener is 127.0.0.1:8787. Compose enables non-loopback
+binding only on its internal network.
 
-- `GET /health` — liveness & SQLite check.
-- `POST /v1/events` — gzip-compressed JSON batch (`Content-Encoding: gzip`, `Content-Type: application/json`, ≤ 64 KiB compressed, 1..=128 events). Deduplicated by `batch_id` (returns `202` for new batches, `200` for duplicate `batch_id`).
-- `GET /v1/stats/overview?days=14` — Bearer auth. DAU/WAU/MAU, active installs by version/OS/arch, daily series, and active time buckets.
-- `GET /v1/stats/features?days=14` — Bearer auth. Agent/provider usage, boards, flows, region guard, plugins, and anonymous error counts.
-- `GET /v1/stats/retention?weeks=8` — Bearer auth. Weekly cohort D1/D7/D30 retention by `install_id`.
+## Reports
 
-## Local Run
+All six GET routes require `Authorization: Bearer <FLUX_TELEMETRY_STATS_TOKEN>`.
+Use `channel=stable|beta|all` (default stable) and `exclude_internal=1|0|true|false`
+(default true). Day windows include today in UTC and accept 1–365 days.
+
+| Path and defaults | Results |
+| --- | --- |
+| /v1/stats/overview?days=30 | DAU, WAU, MAU, lifetime installs and engagement, daily activity, versions, platforms, minutes and sessions |
+| /v1/stats/funnel?days=30 | Ten activation steps for installs first seen in the window, plus updates in the window |
+| /v1/stats/features?days=30 | Agent, board, Git, flow, run, test, debug and error counts and daily series |
+| /v1/stats/system?days=30 | Latest profiles of active installs, official plugins, startup and peak RAM |
+| /v1/stats/installs?days=30&limit=100 | Active installs with short IDs and lifetime minutes, newest first, limit 1–500 |
+| /v1/stats/retention?weeks=8 | ISO weekly cohorts and exact D1/D7/D30 returns, 1–52 weeks |
+
+Channel history is independent. The all-channel view counts each UUID once and
+sums its minutes. Three minutes, opening a first project, completing a first turn
+or any provider turn qualifies an install as engaged.
+
+Set `FLUX_TELEMETRY_EXCLUDED_INSTALLS` to comma-separated UUID v4 or short IDs
+before startup. Short IDs match the first eight hex digits, including collisions.
+Database exclusions take effect on the next query and combine with environment
+exclusions. The CLI lists and edits database entries only. Keep notes anonymous.
 
 ```sh
-export PATH="/opt/homebrew/opt/rustup/bin:$PATH"
-FLUX_TELEMETRY_STATS_TOKEN="local-dev-token" \
-FLUX_TELEMETRY_DB_PATH="./data/telemetry.db" \
-cargo run --release
+cargo run --release -- exclude --db ./data/telemetry.db --add flx-1234-abcd --note internal
+cargo run --release -- exclude --db ./data/telemetry.db --list
+cargo run --release -- exclude --db ./data/telemetry.db --remove flx-1234-abcd
 ```
+
+## Local run
+
+Set a random `FLUX_TELEMETRY_STATS_TOKEN` in the process environment and run
+`cargo run --locked --release`. For Compose, copy .env.example to .env and set
+both the stats token and an independent random hex BOARD_KEY. Run
+`docker compose up --build` for localhost port 8080. For public HTTPS, set
+TELEMETRY_SITE to the hostname and publish ports 80 and 443 on Caddy only.
+The Caddyfile defaults to a loopback upstream outside Compose. Caddy rewrites
+`GET /board/<BOARD_KEY>/<report>` to the corresponding stats path and supplies
+the Bearer header for fluxFetch. Treat this URL as a secret. Both read routes
+disable compression and caching. Keep proxy logs disabled.
+
+## Storage
+
+Back up v1 with the old binary before upgrading. Startup migrates SQLite WAL
+transactionally. Existing history is stable. Raw events and batch markers expire
+after 90 days by default. Per-install daily counts and milestones persist.
+For already expired v1 events, the legacy global counters can only be attributed
+when one install was active that day. Unattributed counts remain available in
+unfiltered totals and are omitted when exclusions are active.
 
 ## Backup & Manual Retention
 
@@ -39,10 +79,4 @@ cargo run --release -- backup --db ./data/telemetry.db --output ./backups/snapsh
 
 # Run TTL retention sweep immediately
 cargo run --release -- prune --db ./data/telemetry.db --ttl-days 90
-```
-
-## Docker + Caddy (Local Verification)
-
-```sh
-FLUX_TELEMETRY_STATS_TOKEN="local-dev-token" docker compose up --build
 ```

@@ -72,7 +72,16 @@ impl Workspace {
             + window_buttons_width
             + button(menu_shown)
             + button(launchpad::all_hidden(self, cx));
-        let fit = HeaderFit::new(window.viewport_size().width.into(), taken);
+        let run_extra = self.root.is_some().then(|| match &self.run.state {
+            flux_run::RunState::Building => HeaderFit::RUN_EXTRA_BUILDING,
+            flux_run::RunState::Running => HeaderFit::RUN_EXTRA_RUNNING,
+            flux_run::RunState::Exited { code } if *code != Some(0) => HeaderFit::RUN_EXTRA_ERROR,
+            flux_run::RunState::Failed { .. } => HeaderFit::RUN_EXTRA_ERROR,
+            flux_run::RunState::Idle | flux_run::RunState::Exited { .. } => {
+                HeaderFit::RUN_EXTRA_IDLE
+            }
+        });
+        let fit = HeaderFit::with_run(window.viewport_size().width.into(), taken, run_extra);
         self.project_header(bar, fit, os, ui, cx)
             .children(window_buttons)
     }
@@ -88,7 +97,10 @@ impl Workspace {
     ) -> Stateful<gpui::Div> {
         let mark = home_button(tr("Start Page"), os, ui, cx);
         let project = crate::project::popup::project_chip(self, fit.project, cx);
-        let branch = self.render_branch_chip(fit.branch, cx);
+        let branch = fit
+            .show_branch
+            .then(|| self.render_branch_chip(fit.branch, cx))
+            .flatten();
         let search = match fit.search {
             Some(width) => search_field(width, fit.keys, os, ui, cx),
             None => action_button(
@@ -101,6 +113,9 @@ impl Workspace {
                 cx,
             ),
         };
+        let run_capsule = self
+            .render_run_capsule(fit.run_name_max, cx)
+            .map(|capsule| title_bar::clickable_any(os, capsule));
         bar.child(
             div()
                 .flex_1()
@@ -112,6 +127,7 @@ impl Workspace {
                 .children(branch.map(|branch| title_bar::clickable_any(os, branch))),
         )
         .child(search)
+        .children(run_capsule)
         .child(
             div()
                 // The field is in the middle while the names at its left leave it there.

@@ -111,7 +111,14 @@ fn report_integration(
     cx: &mut App,
 ) {
     let outcome = match result {
-        Ok(outcome) => outcome,
+        Ok(outcome) => {
+            if matches!(kind, Integration::Merge { .. })
+                && !matches!(outcome, Outcome::Conflicts | Outcome::UpToDate)
+            {
+                flux_base::telemetry::record(flux_base::telemetry::Metric::GitMerge);
+            }
+            outcome
+        }
         Err(error) => {
             if let Some(blocked) = flux_git::blocked_by(&error)
                 && !blocked.untracked.is_empty()

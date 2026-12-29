@@ -115,6 +115,8 @@ pub struct Workspace {
     /// Terminals: an island under the editor (⌥F12).
     pub(in crate::workspace) terminal_panel: Entity<TerminalPanel>,
     pub(in crate::workspace) terminal_open: bool,
+    /// Title bar Run toolbar state and active terminal launch (`0.12.0-beta.1`).
+    pub(in crate::workspace) run: crate::run::RunToolbarState,
     /// The island under the editor shows the terminals or the Git window; they share its height.
     pub(in crate::workspace) bottom_height: ui::BottomIslandHeight,
     /// The Git window (⌘9): the log and histories; made when first shown, recreated with the git

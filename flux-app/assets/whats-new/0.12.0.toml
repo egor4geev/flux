@@ -1,0 +1,30 @@
+# What's New in Flux 0.12
+version = "0.12.0"
+date = "2026-12-29"
+
+[[items]]
+icon = "play"
+color = "green"
+action = "run::OpenConfigPopover"
+title = "Run targets from the title bar"
+text = "Pick an auto-detected Cargo, Node, Python, Go, CMake, or Make target right from the window header, then run, restart, or stop it while output streams in the terminal."
+ru.title = "Запуск целей прямо из шапки окна"
+ru.text = "Выбирайте автоматически найденные цели Cargo, Node, Python, Go, CMake или Make прямо в шапке окна — запускайте, перезапускайте и останавливайте их с выводом в терминале."
+
+[[items]]
+icon = "settings"
+color = "blue"
+action = "run::OpenConfigModal"
+title = "Save project run configurations"
+text = "Create and edit custom targets in .flux/run.toml with arguments, working directory, a pre-launch build step, environment variables, and a live TOML preview."
+ru.title = "Проектные конфигурации в .flux/run.toml"
+ru.text = "Создавайте и редактируйте собственные цели запуска с аргументами, рабочей папкой, шагом сборки перед запуском, переменными окружения и живым предпросмотром TOML."
+
+[[items]]
+icon = "shield"
+color = "violet"
+settings = "system"
+title = "Transparent usage statistics"
+text = "Open Settings → System to see your anonymous installation ID, opt out in one click, or inspect the exact JSON batch last sent — zero source code, prompts, file paths, or IP addresses."
+ru.title = "Прозрачные данные об использовании"
+ru.text = "В «Настройки → Система» виден анонимный ID установки, переключатель в один клик и кнопка просмотра последнего отправленного JSON — без исходного кода, промптов, путей и IP."

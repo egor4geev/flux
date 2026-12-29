@@ -69,37 +69,82 @@ impl TelemetryStore {
         ingest::ingest_batch(&mut conn, batch, received_at)
     }
 
-    /// Returns the overview stats payload for the given rolling window ending on `as_of`.
-    pub fn overview(&self, days: u32, as_of: NaiveDate) -> Result<OverviewResponse, StorageError> {
-        let conn = self
-            .conn
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        queries::query_overview(&conn, days, as_of)
+    pub fn stats(
+        &self,
+        report: &str,
+        q: crate::api::StatsQuery,
+        as_of: NaiveDate,
+    ) -> Result<serde_json::Value, StorageError> {
+        use super::reports;
+        use serde_json::to_value;
+        let days = q.days.unwrap_or(30).clamp(1, 365);
+        let channel = q.channel.as_deref().unwrap_or("stable");
+        let hide = !matches!(q.exclude_internal.as_deref(), Some("0" | "false"));
+        let start = as_of - chrono::Duration::days(i64::from(days) - 1);
+        let mut conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let tx = conn.transaction()?;
+        tx.execute(
+            "UPDATE selection SET channel=?,hide=?,start=?,finish=?",
+            rusqlite::params![channel, hide, start.to_string(), as_of.to_string()],
+        )?;
+        let mut body = match report {
+            "overview" => to_value(queries::query_overview(&tx, days, as_of)?)?,
+            "features" => to_value(queries::query_features(&tx, days, as_of)?)?,
+            "retention" => to_value(queries::query_retention(
+                &tx,
+                q.weeks.unwrap_or(8).clamp(1, 52),
+                as_of,
+            )?)?,
+            "system" => reports::system(&tx)?,
+            "installs" => reports::installs(&tx, q.limit.unwrap_or(100).clamp(1, 500))?,
+            "funnel" => reports::funnel(&tx)?,
+            _ => return Err(rusqlite::Error::InvalidQuery.into()),
+        };
+        if report != "retention" {
+            body["days"] = days.into()
+        }
+        body["channel"] = channel.into();
+        body["exclude_internal"] = hide.into();
+        tx.commit()?;
+        Ok(body)
     }
 
-    /// Returns feature and anonymous error stats for the given window ending on `as_of`.
     pub fn features(&self, days: u32, as_of: NaiveDate) -> Result<FeaturesResponse, StorageError> {
-        let conn = self
-            .conn
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        queries::query_features(&conn, days, as_of)
+        Ok(serde_json::from_value(self.stats(
+            "features",
+            crate::api::StatsQuery {
+                days: Some(days),
+                ..Default::default()
+            },
+            as_of,
+        )?)?)
     }
 
-    /// Returns weekly cohort D1/D7/D30 retention stats ending on `as_of`.
+    pub fn overview(&self, days: u32, as_of: NaiveDate) -> Result<OverviewResponse, StorageError> {
+        Ok(serde_json::from_value(self.stats(
+            "overview",
+            crate::api::StatsQuery {
+                days: Some(days),
+                ..Default::default()
+            },
+            as_of,
+        )?)?)
+    }
+
     pub fn retention(
         &self,
         weeks: u32,
         as_of: NaiveDate,
     ) -> Result<RetentionResponse, StorageError> {
-        let conn = self
-            .conn
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        queries::query_retention(&conn, weeks, as_of)
+        Ok(serde_json::from_value(self.stats(
+            "retention",
+            crate::api::StatsQuery {
+                weeks: Some(weeks),
+                ..Default::default()
+            },
+            as_of,
+        )?)?)
     }
-
     /// Deletes raw events and dedup markers older than `ttl_days` while keeping daily aggregates.
     pub fn prune_expired(
         &self,
@@ -134,6 +179,16 @@ mod tests {
 
     use super::{IngestOutcome, TelemetryStore};
 
+    fn event(at: i64, kind: EventKind) -> EventItem {
+        EventItem {
+            at,
+            kind,
+            value: None,
+            reason: None,
+            adapter: None,
+            provider: None,
+        }
+    }
     fn ts(year: i32, month: u32, day: u32, hour: u32) -> i64 {
         NaiveDate::from_ymd_opt(year, month, day)
             .expect("valid test date")
@@ -155,15 +210,16 @@ mod tests {
         let now = ts(2026, 12, 28, 12);
         let batch = validate_batch(
             EventBatch {
+                channel: None,
+                schema_version: None,
+                system_profile: None,
+                environment: None,
                 batch_id: Uuid::new_v4().to_string(),
                 install_id: Uuid::new_v4().to_string(),
                 app_version: "0.11.0-beta.4".to_string(),
                 os: OperatingSystem::Macos,
                 arch: Arch::Aarch64,
-                events: vec![EventItem {
-                    at: ts(2026, 12, 28, 10),
-                    kind: EventKind::BoardShow,
-                }],
+                events: vec![event(ts(2026, 12, 28, 10), EventKind::BoardShow)],
             },
             now,
         )
@@ -178,7 +234,7 @@ mod tests {
         let features = restored
             .features(7, NaiveDate::from_ymd_opt(2026, 12, 28).expect("date"))
             .expect("features");
-        assert_eq!(features.totals.boards.board_show, 1);
+        assert_eq!(features.totals.boards.show, 1);
     }
 
     #[test]
@@ -193,22 +249,10 @@ mod tests {
             OperatingSystem::Macos,
             Arch::Aarch64,
             vec![
-                EventItem {
-                    at: ts(2026, 12, 21, 10),
-                    kind: EventKind::TimeEditor,
-                },
-                EventItem {
-                    at: ts(2026, 12, 21, 10) + 60,
-                    kind: EventKind::AgentClaude,
-                },
-                EventItem {
-                    at: ts(2026, 12, 22, 11),
-                    kind: EventKind::TimeBoard,
-                },
-                EventItem {
-                    at: ts(2026, 12, 28, 9),
-                    kind: EventKind::CliError,
-                },
+                event(ts(2026, 12, 21, 10), EventKind::TimeEditor),
+                event(ts(2026, 12, 21, 10) + 60, EventKind::AgentClaude),
+                event(ts(2026, 12, 22, 11), EventKind::TimeBoard),
+                event(ts(2026, 12, 28, 9), EventKind::CliError),
             ],
             now,
         );
@@ -227,14 +271,8 @@ mod tests {
             OperatingSystem::Linux,
             Arch::X86_64,
             vec![
-                EventItem {
-                    at: ts(2026, 12, 21, 14),
-                    kind: EventKind::FlowSuccess,
-                },
-                EventItem {
-                    at: ts(2026, 12, 21, 15),
-                    kind: EventKind::TimeChat,
-                },
+                event(ts(2026, 12, 21, 14), EventKind::FlowSuccess),
+                event(ts(2026, 12, 21, 15), EventKind::TimeChat),
             ],
             now,
         );
@@ -247,16 +285,16 @@ mod tests {
         assert_eq!(overview.summary.dau, 1);
         assert_eq!(overview.summary.wau, 1);
         assert_eq!(overview.summary.mau, 2);
-        assert_eq!(overview.summary.window_active_installs, 2);
+        assert_eq!(overview.summary.engaged_installs, 1);
         assert_eq!(overview.summary.total_installs, 2);
-        assert_eq!(overview.summary.total_active_minutes, 3);
-        assert_eq!(overview.time_buckets_minutes.time_editor, 1);
-        assert_eq!(overview.time_buckets_minutes.time_board, 1);
-        assert_eq!(overview.time_buckets_minutes.time_chat, 1);
+        assert_eq!(overview.summary.active_minutes, 3);
+        assert_eq!(overview.time_buckets.editor, 1);
+        assert_eq!(overview.time_buckets.board, 1);
+        assert_eq!(overview.time_buckets.chat, 1);
 
         let features = store.features(14, as_of).expect("features");
-        assert_eq!(features.totals.agents.agent_claude, 1);
-        assert_eq!(features.totals.flows.flow_success, 1);
+        assert_eq!(features.totals.agents.claude, 1);
+        assert_eq!(features.totals.flows.success, 1);
         assert_eq!(features.totals.errors.cli_error, 1);
     }
 
@@ -272,18 +310,9 @@ mod tests {
             OperatingSystem::Macos,
             Arch::Aarch64,
             vec![
-                EventItem {
-                    at: ts(2026, 12, 21, 10),
-                    kind: EventKind::TimeEditor,
-                },
-                EventItem {
-                    at: ts(2026, 12, 22, 11),
-                    kind: EventKind::TimeBoard,
-                },
-                EventItem {
-                    at: ts(2026, 12, 28, 9),
-                    kind: EventKind::BoardShow,
-                },
+                event(ts(2026, 12, 21, 10), EventKind::TimeEditor),
+                event(ts(2026, 12, 22, 11), EventKind::TimeBoard),
+                event(ts(2026, 12, 28, 9), EventKind::BoardShow),
             ],
             now,
         );
@@ -292,10 +321,7 @@ mod tests {
             "0.11.0",
             OperatingSystem::Linux,
             Arch::X86_64,
-            vec![EventItem {
-                at: ts(2026, 12, 21, 14),
-                kind: EventKind::TimeChat,
-            }],
+            vec![event(ts(2026, 12, 21, 14), EventKind::TimeChat)],
             now,
         );
         let w48_d30 = make_batch(
@@ -304,14 +330,8 @@ mod tests {
             OperatingSystem::Windows,
             Arch::X86_64,
             vec![
-                EventItem {
-                    at: ts(2026, 11, 28, 12),
-                    kind: EventKind::BoardShow,
-                },
-                EventItem {
-                    at: ts(2026, 12, 28, 12),
-                    kind: EventKind::BoardSave,
-                },
+                event(ts(2026, 11, 28, 12), EventKind::BoardShow),
+                event(ts(2026, 12, 28, 12), EventKind::BoardSave),
             ],
             now,
         );
@@ -324,11 +344,11 @@ mod tests {
         let w52 = retention
             .cohorts
             .iter()
-            .find(|c| c.week_start == "2026-12-21")
+            .find(|c| c.cohort_start_day == "2026-12-21")
             .expect("2026-12-21 cohort");
         assert_eq!(
             (
-                w52.cohort_size,
+                w52.installs,
                 w52.d1_retained,
                 w52.d7_retained,
                 w52.d30_retained
@@ -340,9 +360,9 @@ mod tests {
         let w48 = retention
             .cohorts
             .iter()
-            .find(|c| c.week_start == "2026-11-23")
+            .find(|c| c.cohort_start_day == "2026-11-23")
             .expect("2026-11-23 cohort");
-        assert_eq!((w48.cohort_size, w48.d30_retained), (1, 1));
+        assert_eq!((w48.installs, w48.d30_retained), (1, 1));
         assert_eq!(w48.d30_rate, 1.0);
     }
 
@@ -356,6 +376,10 @@ mod tests {
     ) -> crate::model::validation::ValidatedBatch {
         validate_batch(
             EventBatch {
+                channel: None,
+                schema_version: None,
+                system_profile: None,
+                environment: None,
                 batch_id: Uuid::new_v4().to_string(),
                 install_id: install_id.to_string(),
                 app_version: app_version.to_string(),
@@ -376,15 +400,16 @@ mod tests {
 
         let old_batch = validate_batch(
             EventBatch {
+                channel: None,
+                schema_version: None,
+                system_profile: None,
+                environment: None,
                 batch_id: Uuid::new_v4().to_string(),
                 install_id: Uuid::new_v4().to_string(),
                 app_version: "0.11.0-beta.4".to_string(),
                 os: OperatingSystem::Windows,
                 arch: Arch::X86_64,
-                events: vec![EventItem {
-                    at: old_ts,
-                    kind: EventKind::BoardSave,
-                }],
+                events: vec![event(old_ts, EventKind::BoardSave)],
             },
             now,
         )
@@ -399,6 +424,6 @@ mod tests {
         let features = store
             .features(7, NaiveDate::from_ymd_opt(2026, 9, 5).expect("date"))
             .expect("features");
-        assert_eq!(features.totals.boards.board_save, 1);
+        assert_eq!(features.totals.boards.save, 1);
     }
 }

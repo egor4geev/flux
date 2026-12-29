@@ -5,6 +5,7 @@ use super::super::enums::validation_error::ValidationError;
 impl fmt::Display for ValidationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::InvalidMetadata => write!(f, "invalid telemetry metadata"),
             Self::InvalidBatchId => write!(f, "batch_id must be a canonical UUID v4"),
             Self::InvalidInstallId => write!(f, "install_id must be a canonical UUID v4"),
             Self::InvalidAppVersion => {

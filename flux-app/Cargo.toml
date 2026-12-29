@@ -37,6 +37,7 @@ flux-git-ui.workspace = true
 flux-lsp.workspace = true
 flux-plugin.workspace = true
 flux-plugins.workspace = true
+flux-run.workspace = true
 flux-search.workspace = true
 flux-syntax.workspace = true
 flux-term.workspace = true

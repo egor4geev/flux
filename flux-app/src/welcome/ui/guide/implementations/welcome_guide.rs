@@ -139,7 +139,12 @@ impl WelcomeGuide {
                 .update(cx, |step, cx| step.install_chosen(window, cx));
         }
         match SLIDES.get(self.slide.index() + 1) {
-            Some(next) => self.show(*next, window, cx),
+            Some(next) => {
+                if self.first_launch && *next == Slide::Finish {
+                    flux_base::telemetry::record(flux_base::telemetry::Metric::OnboardingCompleted);
+                }
+                self.show(*next, window, cx)
+            }
             None => self.close(window, cx),
         }
     }
@@ -172,6 +177,9 @@ impl WelcomeGuide {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.first_launch {
+            flux_base::telemetry::record(flux_base::telemetry::Metric::OnboardingSkipped);
+        }
         self.show(Slide::Finish, window, cx);
     }
 
@@ -204,6 +212,7 @@ impl WelcomeGuide {
         if !early {
             return;
         }
+        flux_base::telemetry::record(flux_base::telemetry::Metric::OnboardingSkipped);
         let front = cx
             .active_window()
             .and_then(|window| window.downcast::<Workspace>())

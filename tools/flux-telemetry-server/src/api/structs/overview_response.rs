@@ -10,12 +10,14 @@ use super::version_count::VersionCount;
 /// Response payload returned by `GET /v1/stats/overview`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OverviewResponse {
-    pub window_days: u32,
-    pub as_of_day: String,
+    pub days: u32,
+    pub channel: String,
+    pub exclude_internal: bool,
     pub summary: OverviewSummary,
     pub daily: Vec<DailyOverviewPoint>,
-    pub by_version: Vec<VersionCount>,
-    pub by_os: Vec<OsCount>,
-    pub by_arch: Vec<ArchCount>,
-    pub time_buckets_minutes: TimeBucketTotals,
+    pub versions: Vec<VersionCount>,
+    pub operating_systems: Vec<OsCount>,
+    pub architectures: Vec<ArchCount>,
+    pub session_durations: Vec<serde_json::Value>,
+    pub time_buckets: TimeBucketTotals,
 }
