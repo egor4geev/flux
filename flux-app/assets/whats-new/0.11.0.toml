@@ -16,9 +16,9 @@ icon = "agents"
 color = "green"
 action = "launchpad::ToggleBoards"
 title = "Choose which addresses a board can read"
-text = "Approve a request directly on the board to run it immediately. Allow always remembers the exact address for that board. Use the globe to revoke access. Click × to close an individual board tab in chat."
+text = "A dialog over the board shows the address. Allow the request once or always, or deny it. Approval runs the request immediately. Use the globe to revoke access. Click × to close a board tab."
 ru.title = "Доступ к сети прямо на доске"
-ru.text = "Разрешите запрос на доске, и он выполнится сразу. «Разрешить всегда» запоминает точный адрес для этой доски. Для отзыва нажмите на глобус. Крестик на вкладке закрывает только эту доску."
+ru.text = "В окне поверх доски виден адрес. Разрешите запрос один раз, запомните выбор для этого адреса или отклоните запрос. После разрешения запрос уйдёт сразу. Нажмите на глобус, чтобы отозвать доступ. Крестик закрывает одну вкладку."
 
 [[items]]
 icon = "chat"

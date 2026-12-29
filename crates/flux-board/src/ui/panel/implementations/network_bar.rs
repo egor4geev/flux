@@ -111,9 +111,9 @@ pub(crate) fn render_network_button(
     btn.into_any_element()
 }
 
-/// Inline network permission panel rendered inside the board directly below its header/bar.
-/// Pushes the page stage down so it never overlaps WebKit or WebView2 input.
-pub(crate) fn render_network_bar(
+/// Painted after the native surface marker so only this board is shielded from input.
+/// The absolute layer never changes the web page's viewport or scroll position.
+pub(crate) fn render_network_dialog(
     scope: &str,
     network: &BoardNetworkView,
     reveal_full_url: bool,
@@ -125,219 +125,193 @@ pub(crate) fn render_network_bar(
     if network.pending.is_none() && !network.panel_open {
         return None;
     }
-    let (width, available_height) = size;
-    let compact = width < 440. || available_height < 220.;
-    let ultra_short = available_height < 150.;
-    let has_pending = network.pending.is_some();
-    let pad_x = if compact { 8. } else { 12. };
-    let pad_y = if compact { 6. } else { 9. };
-    let scroll_cap = if ultra_short {
-        available_height.max(64.)
-    } else if has_pending {
-        (available_height - 58.).clamp(48., 190.)
+    let (width, height) = size;
+    let compact = width < 484.;
+    let pad = if height < 280. || width < 410. {
+        12.
     } else {
-        (available_height * 0.6).clamp(80., 260.)
+        18.
     };
-    let scroll_body = render_network_scroll_body(
-        scope,
-        network,
-        reveal_full_url,
-        compact,
-        ultra_short,
-        pad_x,
-        pad_y,
-        scroll_cap,
-        ui,
-        on_action.clone(),
-        on_toggle_reveal,
-    );
-    let pinned_actions = (!ultra_short)
-        .then_some(network.pending.as_ref())
-        .flatten()
-        .map(|req| {
-            div()
-                .flex_none()
-                .w_full()
-                .px(px(pad_x))
-                .pt(px(2.))
-                .pb(px(pad_y))
-                .child(render_pending_actions(
-                    scope,
-                    req.token,
-                    req.allow_ready,
-                    ui,
-                    on_action,
-                ))
-        });
-    let bg = if has_pending {
-        ui.elevated.blend(UiColors::tint(ui.accent, 0.06))
-    } else {
-        ui.elevated
-    };
-    Some(
-        div()
-            .id(SharedString::from(format!("{scope}-board-network-bar")))
-            .flex_shrink()
-            .min_h_0()
-            .w_full()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .bg(bg)
-            .border_b_1()
-            .border_color(if has_pending {
-                UiColors::tint(ui.accent, 0.35)
-            } else {
-                ui.divider
-            })
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(scroll_body)
-            .children(pinned_actions)
-            .into_any_element(),
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn render_network_scroll_body(
-    scope: &str,
-    network: &BoardNetworkView,
-    reveal_full_url: bool,
-    compact: bool,
-    ultra_short: bool,
-    pad_x: f32,
-    pad_y: f32,
-    scroll_cap: f32,
-    ui: UiColors,
-    on_action: NetworkActionCallback,
-    on_toggle_reveal: RevealToggleCallback,
-) -> AnyElement {
-    let has_pending = network.pending.is_some();
-    let mut scroll_body = div()
+    let mut body = div()
         .id(SharedString::from(format!("{scope}-board-network-scroll")))
         .flex_shrink()
+        .min_h_0()
         .w_full()
         .min_w_0()
-        .min_h_0()
-        .max_h(px(scroll_cap))
         .overflow_y_scroll()
-        .px(px(pad_x))
-        .pt(px(pad_y))
-        .pb(px(if has_pending && !ultra_short {
-            4.
-        } else {
-            pad_y
-        }))
+        .p(px(pad))
         .flex()
         .flex_col()
-        .gap(px(if compact { 5. } else { 7. }));
-
-    if let Some(pending) = &network.pending {
-        scroll_body = scroll_body.child(render_pending_details(
+        .gap(px(12.));
+    if let Some(req) = &network.pending {
+        body = body.child(render_pending_details(
             scope,
-            pending,
+            req,
             reveal_full_url,
-            compact,
+            width,
             ui,
             on_toggle_reveal,
         ));
-        if ultra_short {
-            scroll_body = scroll_body.child(render_pending_actions(
-                scope,
-                pending.token,
-                pending.allow_ready,
-                ui,
-                on_action.clone(),
-            ));
-        }
     } else {
-        scroll_body =
-            scroll_body.child(render_drawer_header(scope, network, ui, on_action.clone()));
-    }
-
-    if network.in_flight && !has_pending {
-        scroll_body = scroll_body.child(render_in_flight(scope, ui));
-    }
-    if let Some(issue) = network.last_issue
-        && !has_pending
-    {
-        scroll_body = scroll_body.child(render_issue(issue, ui));
+        body = body.child(render_drawer_header(scope, network, ui, on_action.clone()));
+        if network.in_flight {
+            body = body.child(render_in_flight(scope, ui));
+        }
+        if let Some(issue) = network.last_issue {
+            body = body.child(render_issue(issue, ui));
+        }
+        if network.grants.is_empty() && !network.in_flight && network.last_issue.is_none() {
+            body = body.child(render_offline_help(ui));
+        }
     }
     if !network.grants.is_empty() && network.panel_open {
-        scroll_body = scroll_body.child(render_grants_section(
+        body = body.child(render_grants_section(
             scope,
             &network.grants,
             compact,
             ui,
-            on_action,
+            on_action.clone(),
         ));
-    } else if !has_pending && network.grants.is_empty() && !network.in_flight {
-        scroll_body = scroll_body.child(render_offline_help(ui));
     }
-    scroll_body.into_any_element()
+    let actions = network
+        .pending
+        .as_ref()
+        .map(|req| render_pending_actions(scope, req.token, req.allow_ready, width, ui, on_action));
+    let scroll_actions = height < 180. || width < 284.;
+    let mut dialog = ui::popover(ui)
+        .id(SharedString::from(format!("{scope}-board-network-dialog")))
+        .w_full()
+        .max_w(px(if compact { 372. } else { 448. }))
+        .max_h_full()
+        .min_h_0()
+        .flex()
+        .flex_col();
+    if scroll_actions {
+        dialog = dialog.child(body.children(actions));
+    } else {
+        dialog = dialog.child(body).children(
+            actions.map(|buttons| div().flex_none().px(px(pad)).pb(px(pad)).child(buttons)),
+        );
+    }
+    Some(
+        board_backdrop(scope, size, ui)
+            .child(dialog)
+            .into_any_element(),
+    )
+}
+
+fn board_backdrop(
+    scope: &str,
+    (width, height): (f32, f32),
+    ui: UiColors,
+) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(SharedString::from(format!("{scope}-board-network-bar")))
+        .absolute()
+        .inset_0()
+        .occlude()
+        .flex()
+        .items_center()
+        .justify_center()
+        .p(px(if width < 410. || height < 270. {
+            8.
+        } else {
+            14.
+        }))
+        .bg(UiColors::tint(ui.shadow, 0.24))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
 }
 
 fn render_pending_details(
     scope: &str,
     req: &PendingNetworkRequest,
     reveal_full_url: bool,
-    compact: bool,
+    width: f32,
     ui: UiColors,
     on_toggle_reveal: RevealToggleCallback,
 ) -> AnyElement {
-    let shown_url = if reveal_full_url {
+    let url = if reveal_full_url {
         &req.full_url
     } else {
         &req.safe_url
     };
-    let wrap_width = if compact { 32 } else { 52 };
-
+    let chunk =
+        ((width.min(if width < 484. { 372. } else { 448. }) - 52.) / 7.5).clamp(10., 50.) as usize;
     div()
         .w_full()
         .min_w_0()
+        .flex_none()
         .flex()
         .flex_col()
-        .gap(px(if compact { 5. } else { 7. }))
+        .gap(px(if width < 410. { 5. } else { 8. }))
         .child(
             div()
                 .flex()
-                .flex_wrap()
                 .items_center()
-                .gap(px(6.))
-                .child(icon(IconName::Globe, ui.accent_text).size(px(14.)).flex_none())
+                .gap(px(10.))
                 .child(
                     div()
-                        .text_size(px(theme::TEXT_SM))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(ui.foreground)
-                        .child(tr("Board requests network access")),
+                        .flex_none()
+                        .size(px(34.))
+                        .rounded_full()
+                        .bg(UiColors::tint(ui.accent, 0.12))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(icon(IconName::Globe, ui.accent_text).size(px(19.))),
                 )
                 .child(
                     div()
-                        .px(px(6.))
-                        .py(px(1.))
-                        .rounded(px(5.))
-                        .bg(ui.hover)
-                        .font_family(theme::code_font())
-                        .text_size(px(theme::TEXT_XS))
-                        .text_color(ui.foreground)
-                        .child(req.host.clone()),
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(15.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(tr("Allow network access?")),
                 ),
         )
-        .child(render_url_box(
-            scope,
-            shown_url,
-            wrap_width,
-            req.has_hidden_query,
-            reveal_full_url,
-            ui,
-            on_toggle_reveal,
-        ))
         .child(
             div()
-                .text_size(px(theme::TEXT_XS))
-                .text_color(ui.text_muted)
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(5.))
+                .child(
+                    div()
+                        .font_family(theme::code_font())
+                        .text_size(px(theme::TEXT_SM))
+                        .text_color(ui.foreground)
+                        .child(wrap_ascii_url(url, chunk)),
+                )
+                .when(req.has_hidden_query, |el| {
+                    let label = if reveal_full_url {
+                        tr("Hide query parameters")
+                    } else {
+                        tr("Show full URL")
+                    };
+                    el.child(
+                        div().flex().child(
+                            div()
+                                .id(SharedString::from(format!("{scope}-net-reveal-url")))
+                                .text_size(px(theme::TEXT_XS))
+                                .text_color(ui.accent_text)
+                                .cursor_pointer()
+                                .hover(|s| s.underline())
+                                .on_click(move |_, window, cx| {
+                                    cx.stop_propagation();
+                                    on_toggle_reveal(window, cx);
+                                })
+                                .child(label),
+                        ),
+                    )
+                }),
+        )
+        .child(
+            div()
+                .text_size(px(theme::TEXT_SM))
+                .text_color(ui.text_soft)
                 .child(tr(
-                    "Exact URL only, HTTPS GET without cookies. “Allow always” resets if this page changes.",
+                    "Only this address, without cookies. Flux will ask again if the board changes.",
                 )),
         )
         .into_any_element()
@@ -347,136 +321,65 @@ fn render_pending_actions(
     scope: &str,
     token: u64,
     ready: bool,
+    width: f32,
     ui: UiColors,
     on_action: NetworkActionCallback,
 ) -> AnyElement {
-    let once_action = on_action.clone();
-    let always_action = on_action.clone();
-    let deny_action = on_action;
-    div()
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .gap(px(6.))
-        .child(
-            ui::primary_button(
-                SharedString::from(format!("{scope}-net-allow-once")),
-                tr("Allow once"),
-                ready,
-                ui,
-            )
-            .when(ready, |btn| {
+    let compact = width < 484.;
+    let stacked = width < 284.;
+    let button = |id, label, decision| {
+        let id = SharedString::from(format!("{scope}-net-{id}"));
+        let enabled = ready || decision == AccessDecision::Deny;
+        let action = on_action.clone();
+        let btn = match decision {
+            AccessDecision::Once => ui::primary_button(id, label, enabled, ui),
+            AccessDecision::Always => {
+                ui::text_button(id, label, false, ui).when(!enabled, |btn| btn.opacity(0.5))
+            }
+            AccessDecision::Deny => ui::quiet_button(id, label, ui),
+        };
+        btn.h(px(30.))
+            .rounded(px(ui::RADIUS_SM))
+            .when(compact, |btn| btn.px(px(8.)))
+            .when(stacked, |btn| btn.w_full().justify_center())
+            .when(enabled, |btn| {
                 btn.on_click(move |_, window, cx| {
                     cx.stop_propagation();
-                    once_action(
-                        BoardNetworkAction::Decide {
-                            token,
-                            decision: AccessDecision::Once,
-                        },
-                        window,
-                        cx,
-                    );
+                    action(BoardNetworkAction::Decide { token, decision }, window, cx);
                 })
-            }),
-        )
-        .child(
-            ui::text_button(
-                SharedString::from(format!("{scope}-net-allow-always")),
-                tr("Allow always"),
-                false,
-                ui,
-            )
-            .when(!ready, |btn| btn.opacity(0.5))
-            .when(ready, |btn| {
-                btn.on_click(move |_, window, cx| {
-                    cx.stop_propagation();
-                    always_action(
-                        BoardNetworkAction::Decide {
-                            token,
-                            decision: AccessDecision::Always,
-                        },
-                        window,
-                        cx,
-                    );
-                })
-            }),
-        )
-        .child(
-            ui::text_button(
-                SharedString::from(format!("{scope}-net-deny")),
-                tr("Deny"),
-                false,
-                ui,
-            )
-            .on_click(move |_, window, cx| {
-                cx.stop_propagation();
-                deny_action(
-                    BoardNetworkAction::Decide {
-                        token,
-                        decision: AccessDecision::Deny,
-                    },
-                    window,
-                    cx,
-                );
-            }),
-        )
-        .into_any_element()
-}
-
-fn render_url_box(
-    scope: &str,
-    url: &str,
-    chunk: usize,
-    has_hidden_query: bool,
-    revealed: bool,
-    ui: UiColors,
-    on_toggle_reveal: RevealToggleCallback,
-) -> AnyElement {
-    let wrapped = wrap_ascii_url(url, chunk);
-    div()
-        .w_full()
-        .min_w_0()
-        .px(px(8.))
-        .py(px(6.))
-        .rounded(px(7.))
-        .bg(ui.editor)
-        .border_1()
-        .border_color(ui.divider)
-        .flex()
-        .flex_col()
-        .gap(px(4.))
-        .child(
-            div()
-                .w_full()
-                .min_w_0()
-                .font_family(theme::code_font())
-                .text_size(px(theme::TEXT_XS))
-                .text_color(ui.foreground)
-                .child(wrapped),
-        )
-        .when(has_hidden_query, |el| {
-            let label = if revealed {
-                tr("Hide query parameters")
-            } else {
-                tr("Show full URL")
-            };
-            el.child(
-                div().flex().items_center().child(
-                    div()
-                        .id(SharedString::from(format!("{scope}-net-reveal-url")))
-                        .text_size(px(theme::TEXT_XS))
-                        .text_color(ui.accent_text)
-                        .cursor_pointer()
-                        .hover(|s| s.underline())
-                        .on_click(move |_, window, cx| {
-                            cx.stop_propagation();
-                            on_toggle_reveal(window, cx);
-                        })
-                        .child(label),
-                ),
-            )
-        })
-        .into_any_element()
+            })
+    };
+    let once = button(
+        "allow-once",
+        if compact {
+            tr("Just once")
+        } else {
+            tr("Allow once")
+        },
+        AccessDecision::Once,
+    );
+    let always = button(
+        "allow-always",
+        if compact {
+            tr("Always")
+        } else {
+            tr("Allow always")
+        },
+        AccessDecision::Always,
+    );
+    let deny = button("deny", tr("Deny"), AccessDecision::Deny);
+    let row = div().w_full().flex_none().flex().gap(px(6.));
+    if stacked {
+        row.flex_col().child(once).child(always).child(deny)
+    } else {
+        row.items_center()
+            .flex_wrap()
+            .child(deny)
+            .child(div().flex_1())
+            .child(always)
+            .child(once)
+    }
+    .into_any_element()
 }
 
 fn render_drawer_header(

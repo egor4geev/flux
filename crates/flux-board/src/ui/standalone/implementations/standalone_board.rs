@@ -25,7 +25,7 @@ use crate::model::implementations::gallery_dates::now_unix_seconds;
 use crate::model::implementations::standalone_session::build_refresh_prompt;
 use crate::model::structs::standalone_session::StandaloneSession;
 use crate::ui::gallery::decode_snapshot_bytes;
-use crate::ui::panel::render_network_bar;
+use crate::ui::panel::render_network_dialog;
 use crate::ui::standalone::enums::standalone_bar_mode::StandaloneBarMode;
 use crate::ui::standalone::implementations::keys::{
     Back, FirstBoard, LastBoard, MenuConfirm, MenuDown, MenuUp, NextBoard, PrevBoard,
@@ -212,7 +212,7 @@ impl StandaloneBoard {
         cx.notify();
     }
 
-    fn render_network_strip(
+    fn render_network_dialog(
         &self,
         window: &Window,
         ui: UiColors,
@@ -222,7 +222,7 @@ impl StandaloneBoard {
         let height = f32::from(window.viewport_size().height);
         let weak_action = cx.weak_entity();
         let weak_reveal = cx.weak_entity();
-        render_network_bar(
+        render_network_dialog(
             "standalone",
             &self.network,
             self.reveal_pending_url,
@@ -660,8 +660,8 @@ impl Render for StandaloneBoard {
             ui.editor
         };
 
-        let network_bar = (!animating)
-            .then(|| self.render_network_strip(window, ui, cx))
+        let network_dialog = (!animating)
+            .then(|| self.render_network_dialog(window, ui, cx))
             .flatten();
 
         div()
@@ -716,8 +716,7 @@ impl Render for StandaloneBoard {
                             })
                             .child(self.render_bar(window, cx)),
                     )
-                    .children(network_bar)
-                    .child(self.render_stage(window, cx)),
+                    .child(self.render_stage(window, cx).children(network_dialog)),
             )
             .children(self.render_transition_overlay(ui))
             .when(!cfg!(windows) && !animating, |board| {
