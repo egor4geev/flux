@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DailyOverviewPoint {
     pub day: String,
-    pub dau: u64,
+    pub new_installs: u64,
+    pub active_installs: u64,
     pub active_minutes: u64,
 }

@@ -7,7 +7,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use chrono::Utc;
-use flate2::read::GzDecoder;
+use flate2::read::MultiGzDecoder;
 
 use crate::api::{EventBatch, IngestResponse};
 use crate::model::validation::validate_batch;
@@ -20,7 +20,7 @@ use super::super::structs::error_response::ErrorResponse;
 pub(in crate::services::http) const MAX_COMPRESSED_BYTES: usize = 64 * 1024;
 
 /// Maximum decompressed JSON body size to defend against gzip bombs (256 KiB).
-const MAX_DECOMPRESSED_BYTES: usize = 256 * 1024;
+pub(super) const MAX_DECOMPRESSED_BYTES: usize = 256 * 1024;
 
 /// Handles `POST /v1/events` with strict gzip, size, schema, and dedup enforcement.
 ///
@@ -38,16 +38,21 @@ pub(in crate::services::http) async fn post_events(
         return resp;
     }
 
-    if body.len() > MAX_COMPRESSED_BYTES {
+    let gzip = headers.contains_key(CONTENT_ENCODING);
+    if gzip && body.len() > MAX_COMPRESSED_BYTES {
         return error_json(
             StatusCode::PAYLOAD_TOO_LARGE,
             "compressed payload too large",
         );
     }
 
-    let decompressed = match decompress_gzip_bounded(&body) {
-        Ok(bytes) => bytes,
-        Err(resp) => return resp,
+    let decompressed = if !gzip {
+        body.to_vec()
+    } else {
+        match decompress_gzip_bounded(&body) {
+            Ok(bytes) => bytes,
+            Err(resp) => return resp,
+        }
     };
 
     let raw_batch: EventBatch = match serde_json::from_slice(&decompressed) {
@@ -107,7 +112,7 @@ fn verify_ingest_headers(headers: &HeaderMap) -> Result<(), Response> {
         .and_then(|v| v.to_str().ok())
         .map(|s| s.trim().eq_ignore_ascii_case("gzip"))
         .unwrap_or(false);
-    if !encoding_ok {
+    if headers.contains_key(CONTENT_ENCODING) && !encoding_ok {
         return Err(error_json(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
             "Content-Encoding must be gzip",
@@ -131,7 +136,7 @@ fn verify_ingest_headers(headers: &HeaderMap) -> Result<(), Response> {
 }
 
 fn decompress_gzip_bounded(compressed: &[u8]) -> Result<Vec<u8>, Response> {
-    let decoder = GzDecoder::new(compressed);
+    let decoder = MultiGzDecoder::new(compressed);
     let mut limited = decoder.take((MAX_DECOMPRESSED_BYTES + 1) as u64);
     let mut out = Vec::new();
     if limited.read_to_end(&mut out).is_err() {

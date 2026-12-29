@@ -89,6 +89,65 @@ pub(in crate::services::storage) fn initialize_connection(
          PRAGMA busy_timeout = 5000;\n\
          PRAGMA temp_store = MEMORY;",
     )?;
-    conn.execute_batch(SCHEMA_SQL)?;
+    let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+    tx.execute_batch(SCHEMA_SQL)?;
+    if tx.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? < 2 {
+        tx.execute_batch(include_str!("migration.sql"))?;
+    }
+    tx.commit()?;
+    conn.execute_batch(include_str!("slice.sql"))?;
+    if let Ok(ids) = std::env::var("FLUX_TELEMETRY_EXCLUDED_INSTALLS") {
+        for id in ids.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+            conn.execute(
+                "INSERT OR IGNORE INTO env_exclusions VALUES (?)",
+                [super::exclusions::normalize(id)?],
+            )?;
+        }
+    }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::storage::TelemetryStore;
+    use chrono::Utc;
+
+    #[test]
+    fn v1_disk_migrates_once_with_live_and_expired_counts() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("v1.db");
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(SCHEMA_SQL).unwrap();
+        conn.execute_batch("
+ PRAGMA user_version=1;
+ INSERT INTO received_batches VALUES('a',unixepoch());
+ INSERT INTO installs VALUES ('12345678-0000-4000-8000-000000000001',date('now'),date('now'),'0.11.0','macos','aarch64');
+ INSERT INTO daily_active SELECT last_seen_day,install_id,last_app_version,os,arch FROM installs;
+ INSERT INTO raw_events SELECT NULL,'a',install_id,unixepoch(),day,'time_editor',app_version,os,arch,'{}',unixepoch() FROM daily_active;
+ INSERT INTO daily_time_buckets VALUES(date('now'),'time_editor',3);
+ INSERT INTO daily_features VALUES(date('now'),'board_show',7);
+ INSERT INTO daily_errors VALUES(date('now'),'crash',2);").unwrap();
+        drop(conn);
+        for _ in 0..2 {
+            let store = TelemetryStore::open(&path).unwrap();
+            let today = Utc::now().date_naive();
+            let o = store.overview(1, today).unwrap();
+            assert_eq!(o.summary.total_installs, 1);
+            assert_eq!(o.summary.engaged_installs, 1);
+            assert_eq!(o.summary.active_minutes, 3);
+            let f = store.features(1, today).unwrap();
+            assert_eq!(f.totals.boards.show, 7);
+            assert_eq!(f.totals.errors.crash, 2);
+            let db = store.conn.lock().unwrap();
+            for table in ["received_batches", "raw_events", "installs", "daily_active"] {
+                assert_eq!(
+                    db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r
+                        .get::<_, usize>(0))
+                        .unwrap(),
+                    1
+                );
+            }
+        }
+    }
 }

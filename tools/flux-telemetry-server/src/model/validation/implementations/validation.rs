@@ -18,11 +18,14 @@ const MAX_FUTURE_SKEW_SECS: i64 = 86_400;
 
 const MAX_VERSION_LEN: usize = 32;
 
-/// Validates an incoming `EventBatch` against the strict v1 contract.
+/// Validates an incoming `EventBatch` against the v1/v2 contract.
 pub fn validate_batch(
     batch: EventBatch,
     now_unix_secs: i64,
 ) -> Result<ValidatedBatch, ValidationError> {
+    if !super::metadata::valid(&batch) {
+        return Err(ValidationError::InvalidMetadata);
+    }
     let batch_id = parse_uuid_v4(&batch.batch_id).ok_or(ValidationError::InvalidBatchId)?;
     let install_id = parse_uuid_v4(&batch.install_id).ok_or(ValidationError::InvalidInstallId)?;
 
@@ -49,13 +52,15 @@ pub fn validate_batch(
         let dt = DateTime::<Utc>::from_timestamp(item.at, 0)
             .ok_or(ValidationError::InvalidEventTimestamp { index })?;
         validated_events.push(ValidatedEvent {
-            at: item.at,
+            item,
             day: dt.format("%Y-%m-%d").to_string(),
-            kind: item.kind,
         });
     }
 
     Ok(ValidatedBatch {
+        channel: batch.channel.unwrap_or(crate::api::Channel::Stable),
+        system_profile: batch.system_profile,
+        environment: batch.environment,
         batch_id,
         install_id,
         app_version: batch.app_version,
@@ -86,12 +91,14 @@ pub fn is_valid_app_version(version: &str) -> bool {
     }
 }
 
-fn parse_uuid_v4(raw: &str) -> Option<String> {
+pub fn parse_uuid_v4(raw: &str) -> Option<String> {
     if raw.len() != 36 {
         return None;
     }
     let parsed = Uuid::try_parse(raw).ok()?;
-    if parsed.get_version() != Some(Version::Random) {
+    if parsed.get_variant() != uuid::Variant::RFC4122
+        || parsed.get_version() != Some(Version::Random)
+    {
         return None;
     }
     Some(parsed.hyphenated().to_string())
@@ -151,6 +158,10 @@ mod tests {
 
     fn sample_batch(events: Vec<EventItem>) -> EventBatch {
         EventBatch {
+            channel: None,
+            schema_version: None,
+            system_profile: None,
+            environment: None,
             batch_id: Uuid::new_v4().to_string(),
             install_id: Uuid::new_v4().to_string(),
             app_version: "0.11.0-beta.4".to_string(),
@@ -203,6 +214,10 @@ mod tests {
     fn validates_canonical_uuid_v4_only() {
         let now = 1_798_400_500;
         let mut batch = sample_batch(vec![EventItem {
+            value: None,
+            reason: None,
+            provider: None,
+            adapter: None,
             at: 1_798_400_000,
             kind: EventKind::BoardShow,
         }]);
@@ -231,6 +246,10 @@ mod tests {
 
         let too_many = (0..129)
             .map(|i| EventItem {
+                value: None,
+                reason: None,
+                provider: None,
+                adapter: None,
                 at: 1_798_400_000 + i,
                 kind: EventKind::TimeEditor,
             })
@@ -250,6 +269,10 @@ mod tests {
         assert_eq!(
             validate_batch(
                 sample_batch(vec![EventItem {
+                    value: None,
+                    reason: None,
+                    provider: None,
+                    adapter: None,
                     at: 1_000_000,
                     kind: EventKind::Crash,
                 }]),
@@ -261,6 +284,10 @@ mod tests {
         assert_eq!(
             validate_batch(
                 sample_batch(vec![EventItem {
+                    value: None,
+                    reason: None,
+                    provider: None,
+                    adapter: None,
                     at: now + 90_000,
                     kind: EventKind::Crash,
                 }]),
