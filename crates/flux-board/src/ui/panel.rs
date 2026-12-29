@@ -35,7 +35,7 @@ mod implementations {
 
 pub use enums::board_command::BoardCommand;
 pub use enums::close_confirm_reason::CloseConfirmReason;
-pub(crate) use implementations::network_bar::{render_network_bar, render_network_button};
+pub(crate) use implementations::network_bar::{render_network_button, render_network_dialog};
 pub use implementations::rendering::{
     board_surface_color, render_ghost, render_menu, render_open_board, render_split_handle,
     render_thumbnail,

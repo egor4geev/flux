@@ -5,7 +5,7 @@ use gpui::{AnyElement, App, Hsla, SharedString, div, px};
 
 use crate::ui::panel::implementations::close_confirm_bar::render_close_confirm;
 use crate::ui::panel::implementations::header::render_header;
-use crate::ui::panel::implementations::network_bar::render_network_bar;
+use crate::ui::panel::implementations::network_bar::render_network_dialog;
 use crate::ui::panel::implementations::stage::render_stage;
 use crate::ui::panel::{BoardCommand, BoardCommandCallback, BoardRenderContext, BoardViewState};
 use crate::{Deck, Placement};
@@ -43,13 +43,13 @@ pub fn render_open_board(
     } else {
         (ctx.chat_height - 60.).max(140.)
     };
-    let network_bar = current_board.and_then(|board| {
+    let network_dialog = current_board.and_then(|board| {
         if !state.network().shows_bar(Some(board.id())) {
             return None;
         }
         let cmd_net = on_cmd.clone();
         let cmd_reveal = on_cmd.clone();
-        render_network_bar(
+        render_network_dialog(
             &ctx.scope,
             state.network(),
             state.reveal_pending_url(),
@@ -79,8 +79,7 @@ pub fn render_open_board(
         .text_color(ui.foreground)
         .child(header)
         .children(close_confirm)
-        .children(network_bar)
-        .child(stage)
+        .child(stage.children(network_dialog))
         .child(state.observe_card())
         .opacity(state.card_opacity())
         .into_any_element()

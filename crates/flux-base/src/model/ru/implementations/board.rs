@@ -19,6 +19,8 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Only this local port, read-only",
         "Только этот локальный порт, без записи",
     ),
+    ("Just once", "Один раз"),
+    ("Always", "Всегда"),
     ("Allow once", "Разрешить один раз"),
     ("Allow always", "Разрешить всегда"),
     ("Revoke", "Отозвать"),
@@ -34,9 +36,10 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Loading approved request…",
         "Выполняется разрешённый запрос…",
     ),
+    ("Allow network access?", "Разрешить доступ к сети?"),
     (
-        "Exact URL only, HTTPS GET without cookies. “Allow always” resets if this page changes.",
-        "Только этот точный URL, HTTPS GET без cookie. «Разрешить всегда» сбросится, если страница изменится.",
+        "Only this address, without cookies. Flux will ask again if the board changes.",
+        "Только этот адрес, без cookie. Если доска изменится, Flux спросит снова.",
     ),
     (
         "Last request was blocked: boards allow only public HTTPS GET without custom headers or credentials.",
