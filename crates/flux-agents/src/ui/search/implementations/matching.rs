@@ -53,14 +53,23 @@ pub(crate) fn entry_texts(entry: &Entry, root: &Path, tasks: &[TaskItem]) -> Vec
     match &entry.kind {
         EntryKind::User(user) => {
             let (tone, body) = crate::model::transcript::classify_user_message(user);
-            let text = match tone {
-                crate::model::transcript::MessageTone::User => transcript::bubble_text(&body),
-                _ => body.as_ref(),
-            };
-            if text.trim().is_empty() {
-                Vec::new()
-            } else {
-                vec![text.to_string()]
+            match tone {
+                crate::model::transcript::MessageTone::User => {
+                    let text = transcript::bubble_text(&body);
+                    if text.trim().is_empty() {
+                        Vec::new()
+                    } else {
+                        vec![text.to_string()]
+                    }
+                }
+                crate::model::transcript::MessageTone::SubagentReply
+                | crate::model::transcript::MessageTone::ParentTask => {
+                    if body.trim().is_empty() {
+                        Vec::new()
+                    } else {
+                        markdown::block_texts(&markdown::parse_with_breaks(&body))
+                    }
+                }
             }
         }
         EntryKind::Text { text, .. } => markdown::block_texts(&markdown::parse(text)),
@@ -178,6 +187,41 @@ mod tests {
         });
         let entries = vec![entry(7, shell)];
         assert_eq!(find(&entries, &needle("test")), vec![(7, 3)]);
+    }
+
+    #[test]
+    fn mailbox_messages_are_searched_as_clean_markdown_including_hidden_lines() {
+        let mut lines: Vec<String> = (1..=12).map(|i| format!("Line {i} details")).collect();
+        lines.push("## **Hidden** target `needle_token`".to_string());
+        let body = lines.join("\n");
+        let reply = EntryKind::User(UserEntry {
+            sender: None,
+            uuid: None,
+            text: format!("[Reply from subagent \"Audit\" (session secret-uuid-99)]\n\n{body}"),
+            images: Vec::new(),
+            queued: false,
+            cancelled: false,
+            at: None,
+        });
+        let parent = EntryKind::User(UserEntry {
+            sender: Some(flux_agent::session::AgentSender::Parent("Lead".into())),
+            uuid: None,
+            text: "Check **needle_token** below\n\n- item".to_string(),
+            images: Vec::new(),
+            queued: false,
+            cancelled: false,
+            at: None,
+        });
+        let entries = vec![entry(10, reply), entry(11, parent)];
+        // Hidden line 13 match and Markdown-formatted match are found.
+        assert_eq!(
+            find(&entries, &needle("needle_token")),
+            vec![(10, 1), (11, 1)]
+        );
+        assert_eq!(find(&entries, &needle("Hidden target")), vec![(10, 1)]);
+        // Raw envelope header and session UUID are never indexed in chat search.
+        assert!(find(&entries, &needle("secret-uuid-99")).is_empty());
+        assert!(find(&entries, &needle("Reply from subagent")).is_empty());
     }
 
     #[test]

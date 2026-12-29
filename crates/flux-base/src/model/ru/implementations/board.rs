@@ -19,15 +19,58 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Only this local port, read-only",
         "Только этот локальный порт, без записи",
     ),
-    ("For this board", "Для этой доски"),
     ("Allow once", "Разрешить один раз"),
+    ("Allow always", "Разрешить всегда"),
     ("Revoke", "Отозвать"),
+    ("Network", "Сеть"),
+    ("Board network access", "Доступ доски к сети"),
+    ("Board network access ({0})", "Доступ доски к сети ({0})"),
+    ("Network access is off", "Доступ к сети закрыт"),
+    ("Network request blocked", "Запрос в сеть заблокирован"),
+    ("Allowed for this board", "Разрешено для этой доски"),
+    ("Show full URL", "Показать полный URL"),
+    ("Hide query parameters", "Скрыть параметры"),
     (
-        "Only the exact URL below can be read. HTTPS GET, no cookies. Access expires when the page closes.",
-        "Только чтение по указанному адресу. HTTPS GET без cookie. Доступ действует до закрытия страницы.",
+        "Loading approved request…",
+        "Выполняется разрешённый запрос…",
     ),
-    ("Review network request", "Проверить запрос в сеть"),
-    ("Board permissions", "Разрешения доски"),
+    (
+        "Exact URL only, HTTPS GET without cookies. “Allow always” resets if this page changes.",
+        "Только этот точный URL, HTTPS GET без cookie. «Разрешить всегда» сбросится, если страница изменится.",
+    ),
+    (
+        "Last request was blocked: boards allow only public HTTPS GET without custom headers or credentials.",
+        "Последний запрос заблокирован: доскам доступен только публичный HTTPS GET без заголовков и cookie.",
+    ),
+    (
+        "Last request did not reach confirmation: use an exact public HTTPS URL without fragments or local addresses.",
+        "Последний запрос не дошёл до подтверждения: нужен точный публичный HTTPS-адрес без фрагментов и локальных адресов.",
+    ),
+    (
+        "Last request was skipped: a board can send one request at a time, up to 32 per page.",
+        "Последний запрос пропущен: доска может отправлять по одному запросу за раз, до 32 на страницу.",
+    ),
+    (
+        "The approved request could not be completed (network error, redirect, non-2xx status, or response over 32 KiB).",
+        "Не удалось выполнить разрешённый запрос (ошибка сети, перенаправление, статус не 2xx или ответ больше 32 КиБ).",
+    ),
+    (
+        "When this board calls window.fluxFetch(url) or fetch(url) for a public HTTPS GET without headers, the permission prompt appears right here.",
+        "Когда эта доска вызовет window.fluxFetch(url) или fetch(url) для публичного HTTPS GET без заголовков, запрос разрешения появится прямо здесь.",
+    ),
+    ("Close board", "Закрыть доску"),
+    (
+        "Close “{0}”? The agent’s pending question will be cancelled.",
+        "Закрыть «{0}»? Ожидающий вопрос агента будет отменён.",
+    ),
+    (
+        "Close “{0}”? Its pending network request will be declined.",
+        "Закрыть «{0}»? Ожидающий запрос в сеть будет отклонён.",
+    ),
+    (
+        "Close “{0}”? Its unsent board notes will be discarded.",
+        "Закрыть «{0}»? Неотправленные замечания на доске будут удалены.",
+    ),
     (
         "Board requests network access",
         "Доска запрашивает доступ к сети",

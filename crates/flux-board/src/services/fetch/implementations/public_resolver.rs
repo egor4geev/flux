@@ -70,7 +70,12 @@ impl crate::ApprovedGet {
             .header("Accept-Encoding", "identity")
             .call()
             .ok()?;
-        if !response.status().is_success() || response.headers().contains_key("content-encoding") {
+        let encoded = response.headers().get("content-encoding").is_some_and(|v| {
+            v.to_str()
+                .map(|s| !s.trim().eq_ignore_ascii_case("identity"))
+                .unwrap_or(true)
+        });
+        if !response.status().is_success() || encoded {
             return None;
         }
         let body = response

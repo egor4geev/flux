@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use gpui::{Bounds, FocusHandle, Pixels, Point, RenderImage, Subscription, Task};
 
+use crate::api::BoardNetworkView;
 use crate::api::gallery::BoardSnapshotLoader;
 use crate::model::structs::standalone_session::StandaloneSession;
 use crate::ui::standalone::enums::standalone_bar_mode::StandaloneBarMode;
@@ -19,6 +20,8 @@ pub struct StandaloneBoard {
     pub(in crate::ui::standalone) bar_mode: StandaloneBarMode,
     pub(in crate::ui::standalone) ask_menu: Option<(Point<Pixels>, usize)>,
     pub(in crate::ui::standalone) quiet_bar: bool,
+    pub(in crate::ui::standalone) network: BoardNetworkView,
+    pub(in crate::ui::standalone) reveal_pending_url: bool,
     pub(in crate::ui::standalone) viewport_bounds: Rc<Cell<Bounds<Pixels>>>,
     pub(in crate::ui::standalone) page_bounds: Rc<Cell<Bounds<Pixels>>>,
     pub(in crate::ui::standalone) motion: StandaloneMotion,

@@ -5,8 +5,8 @@ use flux_board::actions::{
     AnnotateBoard, DismissBoard, PlaceSide, PlaceThumbnail, ToggleBoard, ToggleFullBoard,
 };
 use flux_board::{
-    BoardCommand, BoardHostCallback, BoardHostEvent, BoardPoint, BoardQuestion, Document, Event,
-    Placement, SurfaceGeometry, WIDE_CHAT_THRESHOLD,
+    BoardCommand, BoardHostCallback, BoardHostEvent, BoardNetworkView, BoardPoint, BoardQuestion,
+    Document, Event, Placement, SurfaceGeometry, WIDE_CHAT_THRESHOLD,
 };
 use gpui::prelude::*;
 use gpui::{App, Context, Div, MouseButton, MouseMoveEvent, MouseUpEvent, Window, point, px};
@@ -33,6 +33,13 @@ impl AgentChat {
     /// Enables the transparent stage cutout when a real native webview is mounted underneath Flux.
     pub fn set_board_native_cutout(&mut self, enabled: bool, cx: &mut Context<Self>) {
         if self.board.set_native_cutout(enabled) {
+            cx.notify();
+        }
+    }
+
+    /// Updates the inline network permission state displayed inside the board header and bar.
+    pub fn set_board_network(&mut self, view: BoardNetworkView, cx: &mut Context<Self>) {
+        if self.board.set_network_view(view) {
             cx.notify();
         }
     }
@@ -225,6 +232,7 @@ impl AgentChat {
             let deck = session.board_deck();
             self.board
                 .sync_transition(deck, self.composer.read(cx).recall_bounds.get(), window);
+            self.board.scroll_active_tab_into_view(deck);
             self.progress.sync_deck(deck);
             let snapshot_entry = deck.current().and_then(|board| {
                 Some((
@@ -367,7 +375,10 @@ impl AgentChat {
             }))
             .capture_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() {
-                    if this.board.close_menu() {
+                    if this.board.cancel_close_confirm() {
+                        cx.stop_propagation();
+                        cx.notify();
+                    } else if this.board.close_menu() {
                         cx.stop_propagation();
                         this.focus_composer(window, cx);
                         cx.notify();
@@ -377,7 +388,9 @@ impl AgentChat {
                 }
             }))
             .on_action(cx.listener(|this, _: &Cancel, window, cx| {
-                if this.board.close_menu() {
+                if this.board.cancel_close_confirm() {
+                    cx.notify();
+                } else if this.board.close_menu() {
                     this.focus_composer(window, cx);
                     cx.notify();
                 } else if !this.handle_annotation_escape(window, cx) {
@@ -458,7 +471,19 @@ impl AgentChat {
                 self.session
                     .update(cx, |session, cx| session.set_board_auto_open(next, cx));
             }
+            BoardCommand::RequestRemove(id) => self.request_remove_board_tab(id, window, cx),
+            BoardCommand::ConfirmRemove => self.confirm_remove_board_tab(window, cx),
+            BoardCommand::CancelRemove => {
+                self.board.cancel_close_confirm();
+            }
             BoardCommand::Remove(id) => self.remove_board_tab(id, window, cx),
+            BoardCommand::Network(action) => {
+                self.board
+                    .emit_host_event(BoardHostEvent::Network(action), window, cx);
+            }
+            BoardCommand::ToggleRevealPendingUrl => {
+                self.board.toggle_reveal_pending_url();
+            }
             BoardCommand::BeginSave(id) => self.begin_board_save(id, window, cx),
             BoardCommand::SetSaveScope(shared) => self.board.set_save_scope(shared, window, cx),
             BoardCommand::ConfirmSave => self.confirm_board_save(window, cx),
@@ -504,6 +529,7 @@ impl AgentChat {
 
     fn cmd_select_board(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         self.board.close_menu();
+        self.board.cancel_close_confirm();
         self.cancel_board_annotation(cx);
         self.request_current_snapshot(window, cx);
         if self

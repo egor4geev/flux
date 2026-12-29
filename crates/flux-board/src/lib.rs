@@ -29,6 +29,7 @@ mod model {
         pub mod gallery_snippet;
         pub mod gallery_wall_layout;
         pub mod live_arbiter;
+        pub mod network_grant;
         pub mod saved_board;
         pub mod saved_deck;
         pub mod standalone_session;
@@ -37,7 +38,7 @@ mod model {
     pub(crate) mod implementations {
         pub(crate) mod annotations;
         mod board;
-        mod board_access;
+        pub(crate) mod board_access;
         pub(crate) mod board_text;
         pub(crate) mod deck;
         pub mod gallery_dates;
@@ -46,6 +47,7 @@ mod model {
         pub mod gallery_layout;
         pub(crate) mod geometry;
         mod live_arbiter;
+        pub(crate) mod sha256;
         pub mod standalone_session;
     }
 }
@@ -60,6 +62,7 @@ mod services {
     pub(crate) mod fetch;
     #[cfg(any(test, feature = "scenario"))]
     pub mod gallery_fixtures;
+    pub mod permissions;
     pub mod storage;
 }
 
@@ -71,8 +74,9 @@ pub use api::standalone::{
     StandaloneChatTarget, StandaloneEvent, StandalonePageBounds, StandaloneRefreshStatus,
 };
 pub use api::{
-    BoardHostEvent, BoardPoint, BoardQuestion, BoardSource, LogicalRect, StoredBoard,
-    SurfaceGeometry, SurfaceKey, SurfaceMode,
+    BoardHostEvent, BoardNetworkAction, BoardNetworkView, BoardPermissionScope, BoardPoint,
+    BoardQuestion, BoardSource, LogicalRect, NetworkGrantSummary, NetworkIssue,
+    PendingNetworkRequest, StoredBoard, SurfaceGeometry, SurfaceKey, SurfaceMode,
 };
 pub use flux_web::{Command, Document, Event, PreviewTarget};
 pub use model::enums::{
@@ -83,22 +87,25 @@ pub use model::implementations::annotations::{
     format_spot_coords, normalized_to_stage_local, point_to_normalized, popover_position,
     preview_evidence, sanitize_annotation_text,
 };
+pub use model::implementations::board_access::redact_url_for_display;
 pub use model::implementations::deck::PREVIEW_ID;
 pub use model::implementations::geometry::{
     NARROW_THUMBNAIL_THRESHOLD, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH, WIDE_CHAT_THRESHOLD,
 };
+pub use model::implementations::sha256::board_content_hash;
 pub use model::structs::approved_get::ApprovedGet;
 pub use model::structs::{
     annotation_draft::AnnotationDraft, board::Board, board_annotation::BoardAnnotation, deck::Deck,
-    live_arbiter::LiveBoardArbiter, saved_board::SavedBoard, saved_deck::SavedDeck,
-    stretch_target::StretchTarget,
+    live_arbiter::LiveBoardArbiter, network_grant::NetworkGrant, saved_board::SavedBoard,
+    saved_deck::SavedDeck, stretch_target::StretchTarget,
 };
 pub use model::{enums::access_decision::AccessDecision, structs::board_access::BoardAccess};
+pub use services::permissions::BoardPermissionsStore;
 pub use services::storage::BoardStore;
 pub use ui::panel::{
     BoardCommand, BoardCommandCallback, BoardHostCallback, BoardRenderContext, BoardViewState,
-    FlingDrag, SplitDrag, StretchDrag, board_surface_color, render_ghost, render_menu,
-    render_open_board, render_split_handle, render_thumbnail,
+    CloseConfirm, CloseConfirmReason, FlingDrag, SplitDrag, StretchDrag, board_surface_color,
+    render_ghost, render_menu, render_open_board, render_split_handle, render_thumbnail,
 };
 
 /// Saved-boards gallery (3.2): contracts, pure filtering/packing logic, and virtualized gpui view.

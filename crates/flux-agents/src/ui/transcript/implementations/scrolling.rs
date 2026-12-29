@@ -152,7 +152,11 @@ fn parse_texts(state: &mut TranscriptState, texts: Vec<TextJob>, cx: &mut Contex
         let source = state.typing_source(&text);
         // Of a text cut short the whole is parsed once it is complete.
         let cut = matches!(source, Cow::Owned(_));
-        let blocks = markdown::parse(&source);
+        let blocks = if text.breaks {
+            markdown::parse_with_breaks(&source)
+        } else {
+            markdown::parse(&source)
+        };
         let has_code = markdown::has_code(&blocks);
         let highlight = !text.streaming && has_code;
         state.texts.insert(

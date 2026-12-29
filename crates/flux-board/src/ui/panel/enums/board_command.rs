@@ -1,4 +1,5 @@
 use crate::StretchTarget;
+use crate::api::BoardNetworkAction;
 
 /// User interaction emitted by the board UI for the owning chat view to apply to its `Deck`.
 #[derive(Clone, Debug, PartialEq)]
@@ -15,6 +16,9 @@ pub enum BoardCommand {
     Dismiss,
     Open,
     OpenCover,
+    RequestRemove(String),
+    ConfirmRemove,
+    CancelRemove,
     Remove(String),
     BeginSave(String),
     SetSaveScope(bool),
@@ -34,4 +38,6 @@ pub enum BoardCommand {
     CancelAnnotationDraft,
     CommitAnnotationDraft,
     RemoveAnnotation(u64),
+    Network(BoardNetworkAction),
+    ToggleRevealPendingUrl,
 }

@@ -15,6 +15,7 @@
   };
   let shown=false;
   let loaded=false;
+  let fetchSeen=false;
   let restored=false;
   const state=new Map();
   const replies=[];
@@ -30,14 +31,14 @@
       return;
     }
     if(cmd.flux==='fetch_result'){
-      if(loaded) post(cmd);
+      if((loaded || fetchSeen) && view.contentWindow) post(cmd);
       else if(replies.length<32) replies.push(cmd);
       return;
     }
     if(cmd.flux!=='point'  || !loaded) state.set(cmd.flux,cmd);
     if(loaded) post(cmd);
   };
-  let requests=0;
+  let requests=0, blocked=0;
   let errors=0, diagnostics=0, lastInspection=0;
   addEventListener('message',e=>{
     if(e.source!==view.contentWindow || e.origin!=='null') return;
@@ -53,8 +54,13 @@
     if(m?.flux==='error' && typeof m.message==='string' && errors++<8)
       notify({flux:'error',message:m.message.slice(0,512)});
     if(m?.flux==='fetch' && Number.isSafeInteger(m.id) && m.id>0 && m.id<=4294967295 &&
-       typeof m.url==='string' && m.url.length<=1024 && requests++<32)
+       typeof m.url==='string' && m.url.length<=1024 && requests++<32){
+      fetchSeen=true;
       notify({flux:'fetch',id:m.id,url:m.url});
+    }
+    if(m?.flux==='fetch_blocked' && ['policy','busy','limit','invalid'].includes(m.reason) &&
+       blocked++<32)
+      notify({flux:'fetch_blocked',reason:m.reason});
     // The untrusted frame cannot send answers, navigate, or call host tools.
   });
   view.addEventListener('load',()=>{
@@ -66,6 +72,7 @@
       if(!restored){
         restored=true;
         loaded=false;
+        fetchSeen=false;
         view.srcdoc=view.srcdoc;
       }
       return;

@@ -67,21 +67,13 @@ impl Workspace {
             });
         let bar = title_bar::caption(os, bar).children(menu);
         let button = |shown| if shown { TITLE_BUTTON } else { 0. };
-        let compact = f32::from(window.viewport_size().width) < 1060.;
-        let network = self.network_badge(compact, cx);
-        let reserve = match (&network, compact) {
-            (None, _) => 0.,
-            (Some(_), true) => TITLE_BUTTON,
-            (Some(_), false) => 248.,
-        };
-        let taken = reserve
-            + title_bar::leading(os, fullscreen)
+        let taken = title_bar::leading(os, fullscreen)
             + title_bar::trailing(os, fullscreen)
             + window_buttons_width
             + button(menu_shown)
             + button(launchpad::all_hidden(self, cx));
         let fit = HeaderFit::new(window.viewport_size().width.into(), taken);
-        self.project_header(bar, fit, os, ui, network, cx)
+        self.project_header(bar, fit, os, ui, cx)
             .children(window_buttons)
     }
 
@@ -92,7 +84,6 @@ impl Workspace {
         fit: HeaderFit,
         os: KeyOs,
         ui: UiColors,
-        network: Option<AnyElement>,
         cx: &Context<Self>,
     ) -> Stateful<gpui::Div> {
         let mark = home_button(tr("Start Page"), os, ui, cx);
@@ -120,7 +111,6 @@ impl Workspace {
                 .child(title_bar::clickable_any(os, project))
                 .children(branch.map(|branch| title_bar::clickable_any(os, branch))),
         )
-        .children(network.map(|chip| title_bar::clickable_any(os, chip)))
         .child(search)
         .child(
             div()

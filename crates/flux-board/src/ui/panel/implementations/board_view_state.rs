@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use gpui::{App, Bounds, Pixels, Point, RenderImage, Window};
 
-use crate::api::{BoardHostEvent, LogicalRect, SurfaceGeometry};
+use crate::api::{BoardHostEvent, BoardNetworkView, LogicalRect, SurfaceGeometry};
 use crate::model::implementations::annotations::{
     MAX_STAGED_ANNOTATIONS, sanitize_annotation_text,
 };
@@ -14,7 +14,8 @@ use crate::model::implementations::geometry::{
 };
 use crate::ui::panel::structs::board_view_state::StageResizeCallback;
 use crate::ui::panel::{
-    BoardHostCallback, BoardViewState, CachedSnapshot, FlingDrag, SaveForm, SplitDrag, StretchDrag,
+    BoardHostCallback, BoardViewState, CachedSnapshot, CloseConfirm, CloseConfirmReason, FlingDrag,
+    SaveForm, SplitDrag, StretchDrag,
 };
 use crate::{AnnotationDraft, Board, BoardAnnotation, Deck, Placement, StretchTarget};
 
@@ -35,6 +36,11 @@ impl Default for BoardViewState {
             composer_occluded: false,
             native_cutout: false,
             saved: Default::default(),
+            network: BoardNetworkView::default(),
+            reveal_pending_url: false,
+            close_confirm: None,
+            tabs_scroll: gpui::ScrollHandle::new(),
+            last_scrolled_board: None,
             preview_form: None,
             save_form: None,
             menu_open: false,
@@ -112,6 +118,90 @@ impl BoardViewState {
 
     pub fn is_annotating(&self) -> bool {
         self.annotating.is_some()
+    }
+
+    pub fn is_annotating_id(&self, board_id: &str) -> bool {
+        self.annotating
+            .as_ref()
+            .is_some_and(|(id, _)| id == board_id)
+    }
+
+    pub fn has_annotations_for(&self, board_id: &str) -> bool {
+        self.annotations
+            .iter()
+            .any(|item| item.board_id == board_id)
+            || self
+                .annotation_draft
+                .as_ref()
+                .is_some_and(|draft| draft.board_id == board_id)
+    }
+
+    pub fn set_network_view(&mut self, view: BoardNetworkView) -> bool {
+        if self.network == view {
+            return false;
+        }
+        let prev_token = self.network.pending.as_ref().map(|p| p.token);
+        let next_token = view.pending.as_ref().map(|p| p.token);
+        if prev_token != next_token {
+            self.reveal_pending_url = false;
+        }
+        self.network = view;
+        true
+    }
+
+    pub fn network(&self) -> &BoardNetworkView {
+        &self.network
+    }
+
+    pub fn has_pending_network_for(&self, board_id: &str) -> bool {
+        self.network.has_pending_for(board_id)
+    }
+
+    pub fn toggle_reveal_pending_url(&mut self) {
+        self.reveal_pending_url = !self.reveal_pending_url;
+    }
+
+    pub(in crate::ui::panel) fn reveal_pending_url(&self) -> bool {
+        self.reveal_pending_url
+    }
+
+    pub fn begin_close_confirm(
+        &mut self,
+        board_id: String,
+        title: String,
+        reason: CloseConfirmReason,
+    ) {
+        self.close_menu();
+        self.close_confirm = Some(CloseConfirm {
+            board_id,
+            title,
+            reason,
+        });
+    }
+
+    pub fn close_confirm(&self) -> Option<&CloseConfirm> {
+        self.close_confirm.as_ref()
+    }
+
+    pub fn take_close_confirm(&mut self) -> Option<CloseConfirm> {
+        self.close_confirm.take()
+    }
+
+    pub fn cancel_close_confirm(&mut self) -> bool {
+        self.close_confirm.take().is_some()
+    }
+
+    pub fn scroll_active_tab_into_view(&mut self, deck: &Deck) {
+        let current_id = deck.current().map(|b| b.id());
+        if self.last_scrolled_board.as_deref() == current_id {
+            return;
+        }
+        self.last_scrolled_board = current_id.map(str::to_owned);
+        if let Some(id) = current_id
+            && let Some(idx) = deck.boards().iter().position(|b| b.id() == id)
+        {
+            self.tabs_scroll.scroll_to_item(idx);
+        }
     }
 
     pub fn annotating_board(&self, board: &Board) -> bool {
@@ -769,5 +859,58 @@ mod tests {
         state.end_annotation();
         assert!(state.annotation_draft().is_none());
         assert!(state.compute_surface_geometry(&deck).live_wanted);
+    }
+
+    #[test]
+    fn network_view_preserves_reveal_for_same_token_and_resets_for_new_request() {
+        let mut state = BoardViewState::default();
+        let req = |token, allow_ready| BoardNetworkView {
+            board_id: Some("fx".into()),
+            pending: Some(crate::api::PendingNetworkRequest {
+                token,
+                host: "api.example.com".into(),
+                safe_url: "https://api.example.com/v1?key=…".into(),
+                full_url: "https://api.example.com/v1?key=dummy".into(),
+                has_hidden_query: true,
+                allow_ready,
+            }),
+            panel_open: true,
+            ..Default::default()
+        };
+        assert!(state.set_network_view(req(1, false)));
+        assert!(state.has_pending_network_for("fx"));
+        assert!(!state.has_pending_network_for("other"));
+        state.toggle_reveal_pending_url();
+        assert!(state.reveal_pending_url());
+        // Cooldown finishing for the same request keeps full URL visible.
+        assert!(state.set_network_view(req(1, true)));
+        assert!(state.reveal_pending_url());
+        // A new request token resets the reveal toggle back to redacted.
+        assert!(state.set_network_view(req(2, false)));
+        assert!(!state.reveal_pending_url());
+    }
+
+    #[test]
+    fn close_confirm_closes_menu_and_clears_cleanly() {
+        let mut state = BoardViewState::default();
+        state.open_menu(None);
+        state.begin_close_confirm("fx".into(), "FX".into(), CloseConfirmReason::PendingNetwork);
+        assert!(!state.is_menu_open());
+        assert_eq!(
+            state.close_confirm().map(|c| c.board_id.as_str()),
+            Some("fx")
+        );
+        assert!(state.cancel_close_confirm());
+        assert!(state.close_confirm().is_none());
+        state.begin_close_confirm(
+            "fx".into(),
+            "FX".into(),
+            CloseConfirmReason::PendingQuestion,
+        );
+        assert_eq!(
+            state.take_close_confirm().map(|c| c.title),
+            Some("FX".into())
+        );
+        assert!(state.close_confirm().is_none());
     }
 }

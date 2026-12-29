@@ -3,8 +3,10 @@ use serde_json::{Value, json};
 
 /// Shared by the tool schema and the optional instructions sent at chat startup.
 pub(crate) const BOARD_NETWORK: &str = "Direct network and file access are blocked. Only on explicit \
-    request, use await window.fluxFetch(canonicalHttpsUrl) or fetch(url) for a public HTTPS GET with user \
-    permission in the title bar (exact URL, UTF-8 text, 32 KiB max, one at a time, no custom headers or credentials).";
+    request, use await window.fluxFetch(canonicalHttpsUrl) or fetch(url) for a public HTTPS GET: \
+    Flux automatically shows an inline permission prompt inside the board (Allow once, Allow always \
+    for this exact URL and page, or Deny) and resolves the pending Promise immediately after approval \
+    (UTF-8 text, 32 KiB max, one at a time, no custom headers or credentials; no extra Run button needed).";
 
 pub(crate) const NAMES: [&str; 9] = [
     "show_board",

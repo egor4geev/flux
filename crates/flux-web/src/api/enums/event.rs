@@ -6,6 +6,7 @@ use serde::Deserialize;
 pub enum Event {
     Ready,
     Fetch { id: u32, url: String },
+    FetchBlocked { reason: String },
     Size { width: u32, height: u32 },
     Error { message: String },
     Answer { id: String, choice: usize },

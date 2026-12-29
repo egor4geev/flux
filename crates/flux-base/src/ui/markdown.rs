@@ -42,6 +42,7 @@ pub use implementations::code_blocks::page_code_block;
 use implementations::code_blocks::{chat_code_block, code_block};
 pub use implementations::rendering::render;
 pub use implementations::rendering::render_selectable;
+pub use implementations::rendering::render_selectable_on;
 pub use implementations::rendering::render_with_selection;
 pub use implementations::rendering::styled_parts;
 use implementations::rendering::{clickable, render_blocks_on, styled_parts_on};

@@ -95,6 +95,11 @@ impl Workspace {
     }
 
     fn delete_saved(&self, id: String, cx: &mut Context<Self>) {
+        flux_board::BoardPermissionsStore::open_default().forget_scope(
+            &flux_board::BoardPermissionScope::Saved {
+                saved_board_id: id.clone(),
+            },
+        );
         self.change_library(false, move |store| store.delete(&id), cx);
     }
 
@@ -264,6 +269,7 @@ impl Workspace {
             StandaloneEvent::AskAgent { id, target, prompt } => {
                 self.board_chat(id, *target, prompt.clone(), win, cx)
             }
+            StandaloneEvent::Network(action) => self.handle_network_action(action.clone(), cx),
             StandaloneEvent::CloseFinished => {}
         }
     }

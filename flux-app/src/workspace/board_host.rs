@@ -6,7 +6,7 @@ use crate::agents::{
 };
 use crate::base::theme::{Appearance, Theme};
 use flux_agent::ToolOutput;
-use flux_board::{BoardHostEvent, SurfaceGeometry};
+use flux_board::{BoardHostEvent, BoardNetworkView, BoardPermissionsStore, SurfaceGeometry};
 use flux_web::{Command, Event, NativePage, PageNotice};
 use gpui::{App, Context, Entity, EntityId, Window};
 use std::collections::HashMap;
@@ -75,6 +75,12 @@ impl Workspace {
                 self.request_board_point(owner, point.board_id, point.selector, active);
                 return;
             }
+            BoardHostEvent::Network(action) => {
+                if self.current_claude_chat(win, cx).as_ref() == Some(chat) {
+                    self.handle_network_action(action, cx);
+                }
+                return;
+            }
             _ => {}
         }
         if self.current_claude_chat(win, cx).as_ref() != Some(chat) {
@@ -119,6 +125,7 @@ impl Workspace {
             return;
         }
         self.reconcile_network(cx);
+        self.sync_chat_network(&chat, cx);
         let host_covered = self.workspace_occluded(win, cx);
         chat.update(cx, |c, cx| c.set_board_occluded(host_covered, cx));
         if host_covered || chat.read(cx).has_board_overlay(cx) {
@@ -155,7 +162,6 @@ impl Workspace {
 
     pub(super) fn over_board(&self, win: &Window, cx: &App) -> bool {
         crate::base::dialog::is_open(win)
-            || self.network_open()
             || self.modal.is_some()
             || self.leaving_modal.as_ref().is_some_and(|l| !l.done())
             || self.over.is_some()
@@ -213,7 +219,11 @@ impl Workspace {
     ) {
         self.board_pending_points
             .remove(&(owner, board_id.to_owned()));
-        let empty = !chat.read(cx).session().read(cx).board_deck().has_boards();
+        let session = chat.read(cx).session().clone();
+        if let Some(scope) = self.chat_board_scope(&session, board_id, cx) {
+            BoardPermissionsStore::open_default().forget_scope(&scope);
+        }
+        let empty = !session.read(cx).board_deck().has_boards();
         if self
             .board_answers
             .get(&owner)
@@ -302,6 +312,7 @@ impl Workspace {
         if let Some(chat) = live.chat.upgrade() {
             chat.update(cx, |c, cx| {
                 c.set_board_native_cutout(false, cx);
+                c.set_board_network(BoardNetworkView::default(), cx);
             });
         }
         if let Some(session) = live.session.upgrade() {
@@ -454,11 +465,17 @@ impl Workspace {
             dark,
             colors: &page_colors(palette),
         });
+        let scope = if doc.preview().is_some() {
+            None
+        } else {
+            self.chat_board_scope(&session, &id, cx)
+        };
+        let access = crate::workspace::library::PageAccess::for_board(scope, doc.html());
         self.live_board = Some(LiveBoard {
             diagnostics: Default::default(),
             inspection_id: 0,
             inspection: None,
-            access: Default::default(),
+            access,
             owner: session.entity_id(),
             session: session.downgrade(),
             chat: chat.downgrade(),
@@ -475,6 +492,7 @@ impl Workspace {
             capture_again: false,
             snapshot_revision: None,
         });
+        self.sync_network_views(cx);
         cx.spawn_in(win, async move |workspace, cx| {
             while let Ok(event) = rx.recv().await {
                 let active = workspace.update_in(cx, |workspace, win, cx| {
@@ -497,7 +515,10 @@ impl Workspace {
             workspace
                 .update_in(cx, |workspace, win, cx| {
                     if workspace.board_epoch == epoch
-                        && workspace.live_board.as_ref().is_some_and(|b| !b.ready)
+                        && workspace
+                            .live_board
+                            .as_ref()
+                            .is_some_and(|b| !b.ready && !b.access.is_busy())
                     {
                         workspace.board_notice(PageNotice::Terminated, win, cx);
                     }
@@ -564,6 +585,11 @@ impl Workspace {
                     self.request_network(id, url, cx);
                 }
             }
+            PageNotice::FetchBlocked(reason) => {
+                if live.document.preview().is_none() {
+                    self.record_network_blocked(&reason, cx);
+                }
+            }
             PageNotice::Ready => {
                 live.ready = true;
                 self.deliver_pending_point();
@@ -621,6 +647,10 @@ impl Workspace {
     }
 
     pub(super) fn refresh_network_snapshot(&mut self, cx: &mut Context<Self>) {
+        if self.library.open() {
+            self.schedule_standalone_capture(cx);
+            return;
+        }
         let Some(live) = &mut self.live_board else {
             return;
         };
