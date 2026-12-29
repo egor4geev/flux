@@ -116,20 +116,41 @@ pub fn login_shell_command(program: &str, args: &[String]) -> (String, Vec<Strin
 }
 
 /// ConPTY receives a raw program token, unlike std::process::Command.
-pub fn terminal_command(program: &str, args: &[String]) -> (String, Vec<String>) {
+pub fn terminal_command(
+    program: &str,
+    args: &[String],
+    cwd: &Path,
+) -> Result<(String, Vec<String>), RunError> {
     #[cfg(unix)]
     {
-        login_shell_command(program, args)
+        let _ = cwd;
+        Ok(login_shell_command(program, args))
     }
     #[cfg(windows)]
     {
         let (exe, _) = login_shell_command(program, &[]);
-        format_windows_pty_command(&exe, args)
+        format_windows_pty_command(&windows_program_path(&exe, cwd), args)
     }
 }
 
 #[cfg(any(windows, test))]
-fn format_windows_pty_command(resolved_exe: &str, args: &[String]) -> (String, Vec<String>) {
+fn windows_program_path(program: &str, cwd: &Path) -> String {
+    let program = program.trim_matches('"');
+    if program.contains(['/', '\\']) && Path::new(program).is_relative() {
+        let path = cwd.join(program);
+        return std::path::absolute(&path)
+            .unwrap_or(path)
+            .to_string_lossy()
+            .into_owned();
+    }
+    program.to_owned()
+}
+
+#[cfg(any(windows, test))]
+fn format_windows_pty_command(
+    resolved_exe: &str,
+    args: &[String],
+) -> Result<(String, Vec<String>), RunError> {
     let exe = resolved_exe.trim_matches('"');
     let batch = exe
         .rsplit_once('.')
@@ -140,20 +161,46 @@ fn format_windows_pty_command(resolved_exe: &str, args: &[String]) -> (String, V
         } else {
             resolved_exe.to_owned()
         };
-        return (program, args.to_vec());
+        return Ok((program, args.to_vec()));
     }
-    let literal = |s: &str| format!("'{}'", s.replace('\'', "''"));
-    let mut script = format!("& {}", literal(exe));
-    if !args.is_empty() {
-        let items = args.iter().map(|arg| literal(arg)).collect::<Vec<_>>();
-        script.push_str(&format!(" @({})", items.join(", ")));
+    if args.iter().any(|arg| {
+        arg.contains([
+            '&', '|', '<', '>', '^', '(', ')', '%', '!', '"', '\r', '\n', '\0',
+        ])
+    }) {
+        return Err(RunError::InvalidCommandSyntax(
+            "Batch file (.cmd/.bat) arguments cannot contain cmd.exe metacharacters (& | < > ^ ( ) % !), double quotes, line breaks or NUL".into(),
+        ));
     }
-    script.push_str("; if ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }");
+    if exe.contains(['%', '"', '\r', '\n', '\0']) {
+        return Err(RunError::InvalidCommandSyntax(
+            "Invalid batch file path".into(),
+        ));
+    }
+    // Windows PowerShell drops empty native arguments. Supply cmd's exact command
+    // line, including outer /s quotes, and keep all target data out of PS syntax.
+    let mut line = format!(r#"/d /v:off /s /c ""{exe}""#);
+    for arg in args {
+        line.push_str(&format!(r#" "{arg}""#));
+    }
+    line.push('"');
+    let data = base64(
+        &line
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect::<Vec<_>>(),
+    );
+    let script = format!(
+        "$ErrorActionPreference='Stop'; $p=New-Object System.Diagnostics.ProcessStartInfo; \
+         $p.FileName=[Environment]::SystemDirectory+'\\cmd.exe'; $p.UseShellExecute=$false; \
+         $p.Arguments=[Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('{data}')); \
+         $child=[Diagnostics.Process]::Start($p); $child.WaitForExit(); exit $child.ExitCode"
+    );
     let bytes = script
         .encode_utf16()
         .flat_map(u16::to_le_bytes)
         .collect::<Vec<_>>();
-    (
+    Ok((
         "powershell.exe".into(),
         vec![
             "-NoProfile".into(),
@@ -161,7 +208,7 @@ fn format_windows_pty_command(resolved_exe: &str, args: &[String]) -> (String, V
             "-EncodedCommand".into(),
             base64(&bytes),
         ],
-    )
+    ))
 }
 
 #[cfg(any(windows, test))]
@@ -202,7 +249,7 @@ mod tests {
         let quoted = format!("\"{path}\"");
         for program in [path, &quoted] {
             assert_eq!(
-                format_windows_pty_command(program, &args),
+                format_windows_pty_command(program, &args).unwrap(),
                 (quoted.clone(), args.clone())
             );
         }
@@ -232,21 +279,55 @@ mod tests {
 
     #[test]
     fn windows_pty_encodes_batch_literals() {
-        let args = vec!["".into(), "a b".into(), r#""&|<>^%$'"#.into()];
-        let (exe, argv) = format_windows_pty_command(r"C:\Мой путь\npm.cmd", &args);
+        let args = vec!["".into(), "a b".into(), "--flag=val".into(), "$'".into()];
+        let (exe, argv) = format_windows_pty_command(r"C:\Мой путь\npm.cmd", &args).unwrap();
         assert_eq!(exe, "powershell.exe");
         assert_eq!(
             argv[..3],
             ["-NoProfile", "-NonInteractive", "-EncodedCommand"]
         );
+        let script = decode(&argv[3]);
+        let data = script
+            .split_once("FromBase64String('")
+            .unwrap()
+            .1
+            .split_once('\'')
+            .unwrap()
+            .0;
         assert_eq!(
-            decode(&argv[3]),
-            r#"& 'C:\Мой путь\npm.cmd' @('', 'a b', '"&|<>^%$'''); if ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }"#
+            decode(data),
+            r#"/d /v:off /s /c ""C:\Мой путь\npm.cmd" "" "a b" "--flag=val" "$'"""#
         );
-        let (_, argv) = format_windows_pty_command("a.BAT", &[]);
-        assert_eq!(
-            decode(&argv[3]),
-            "& 'a.BAT'; if ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }"
-        );
+    }
+
+    #[test]
+    fn windows_batch_rejects_cmd_syntax_only_for_batch() {
+        for ch in "&|<>^()%!\"\r\n\0".chars() {
+            let args = [format!("before{ch}after")];
+            for program in ["a.BAT", "b.CmD"] {
+                assert!(matches!(
+                    format_windows_pty_command(program, &args),
+                    Err(RunError::InvalidCommandSyntax(_))
+                ));
+            }
+            assert_eq!(
+                format_windows_pty_command("tool.exe", &args).unwrap().1,
+                args
+            );
+        }
+    }
+
+    #[test]
+    fn windows_paths_use_project_directory_before_quoting() {
+        let cwd = std::env::temp_dir().join("my project");
+        for program in [".venv/Scripts/pytest.exe", r"target\debug\app.exe"] {
+            let path = windows_program_path(program, &cwd);
+            assert_eq!(Path::new(&path), cwd.join(program));
+            assert_eq!(
+                format_windows_pty_command(&path, &[]).unwrap().0,
+                format!("\"{path}\"")
+            );
+        }
+        assert_eq!(windows_program_path("cargo", &cwd), "cargo");
     }
 }

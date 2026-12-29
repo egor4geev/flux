@@ -155,11 +155,14 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let command = match flux_run::terminal_command(&pre_program, &pre_args, &spec.cwd) {
+            Ok(command) => command,
+            Err(err) => return self.run_launch_failed(err.to_string(), cx),
+        };
         let generation = self.run.next_generation();
         self.run.state = RunState::Building;
         self.run.pending_main = Some((spec.clone(), title.clone()));
         let build_title: SharedString = trf("{0} (build)", &[&title.as_ref()]).into();
-        let command = flux_run::terminal_command(&pre_program, &pre_args);
         let spawn = SpawnSpec {
             keep_on_exit: true,
             command: Some(command),
@@ -210,8 +213,11 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let command = match flux_run::terminal_command(&spec.program, &spec.args, &spec.cwd) {
+            Ok(command) => command,
+            Err(err) => return self.run_launch_failed(err.to_string(), cx),
+        };
         let generation = self.run.next_generation();
-        let command = flux_run::terminal_command(&spec.program, &spec.args);
         let spawn = SpawnSpec {
             keep_on_exit: true,
             command: Some(command),
@@ -269,6 +275,18 @@ impl Workspace {
             }));
     }
 
+    fn run_launch_failed(&mut self, message: String, cx: &mut Context<Self>) {
+        let failed = self.run.running_config.clone();
+        self.run.fail_for(failed, message.clone());
+        self.notify(
+            Notification::error(tr("Cannot start run configuration"))
+                .body(message)
+                .group(NotificationGroup::Terminal),
+            cx,
+        );
+        cx.notify();
+    }
+
     fn spawn_run_terminal(
         &mut self,
         spec: SpawnSpec,
@@ -278,16 +296,7 @@ impl Workspace {
         let group = match TerminalGroup::spawn_with(spec, self.root.clone(), window, cx) {
             Ok(group) => group,
             Err(err) => {
-                let message = err.to_string();
-                let failed = self.run.running_config.clone();
-                self.run.fail_for(failed, message.clone());
-                self.notify(
-                    Notification::error(tr("Cannot start run configuration"))
-                        .body(message)
-                        .group(NotificationGroup::Terminal),
-                    cx,
-                );
-                cx.notify();
+                self.run_launch_failed(err.to_string(), cx);
                 return None;
             }
         };
