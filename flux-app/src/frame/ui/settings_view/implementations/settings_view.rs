@@ -58,6 +58,9 @@ impl SettingsView {
                 if settings::lsp(cx) != this.user_servers {
                     this.servers_changed(cx)
                 }
+                if this.section == Section::System {
+                    this.refresh_telemetry_status(cx);
+                }
                 cx.notify();
             }),
         ];
@@ -88,6 +91,10 @@ impl SettingsView {
             claude: handles.claude,
             custom_proxy_for: None,
             about_copied: ui::Copied::default(),
+            telemetry_copied: ui::Copied::default(),
+            telemetry_status: None,
+            #[cfg(feature = "scenario")]
+            telemetry_modal_opened: false,
             checks: Default::default(),
             crashes: None,
             _tasks: Vec::new(),
