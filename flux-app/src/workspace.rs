@@ -51,6 +51,7 @@ mod plugin_tasks;
 mod plugin_terminals;
 mod plugin_updates;
 mod problems;
+mod run;
 mod state;
 mod subagent_tools;
 mod subagent_worktrees;
@@ -360,6 +361,7 @@ impl Workspace {
             lsp,
             terminal_panel,
             terminal_open: false,
+            run: crate::run::RunToolbarState::default(),
             bottom_height,
             git_window: None,
             git_open: false,
@@ -402,8 +404,7 @@ impl Workspace {
             restoring: false,
             _subscriptions: subscriptions,
         };
-        // The project comes back as it was left (part 10.1); the files from the command line open
-        // after its documents.
+        // Restore the project's saved state (part 10.1), then open command-line files.
         workspace.restore_initial(paths, window, cx);
         workspace
     }
@@ -414,6 +415,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.reload_run_configs(cx);
         let state = self.root.as_deref().and_then(project_state::load);
         self.restore_state(state, paths, Source::CommandLine, window, cx);
         cx.defer(|cx| remember_open_projects(None, cx));
@@ -503,6 +505,7 @@ impl Workspace {
             self.git.update(cx, |store, cx| store.register(&editor, cx));
         }
         self.reset_problems(cx);
+        self.reload_run_configs(cx);
         self.reveal_active(cx);
         cx.notify();
     }
@@ -718,6 +721,7 @@ impl Render for Workspace {
             .font_family(theme::ui_font())
             .text_size(px(theme::TEXT_MD));
         let root = self.register_actions(root, claude_chat, cx);
+        let root = self.run_actions(root, cx);
         if self.tab_drop.is_some() && !cx.has_active_drag() {
             self.tab_drop = None;
         }
