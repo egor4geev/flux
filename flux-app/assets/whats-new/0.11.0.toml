@@ -4,6 +4,24 @@ date = "2026-12-29"
 
 [[items]]
 icon = "chat"
+color = "blue"
+action = "claude::ToggleClaude"
+title = "Read long agent replies at a glance"
+text = "Subagent replies and messages from the parent agent show the first ten lines. Click Show more to read the rest. Search finds hidden text too. Local file links open in Flux."
+ru.title = "Длинные ответы подагентов можно свернуть"
+ru.text = "В ответах подагентов и сообщениях от родителя видны первые десять строк. Нажмите «Развернуть», чтобы прочитать всё. Поиск находит и скрытый текст. Ссылки на файлы открываются в Flux."
+
+[[items]]
+icon = "agents"
+color = "green"
+action = "launchpad::ToggleBoards"
+title = "Choose which addresses a board can read"
+text = "Approve a request directly on the board to run it immediately. Allow always remembers the exact address for that board. Use the globe to revoke access. Click × to close an individual board tab in chat."
+ru.title = "Доступ к сети прямо на доске"
+ru.text = "Разрешите запрос на доске, и он выполнится сразу. «Разрешить всегда» запоминает точный адрес для этой доски. Для отзыва нажмите на глобус. Крестик на вкладке закрывает только эту доску."
+
+[[items]]
+icon = "chat"
 color = "violet"
 action = "claude::ToggleClaude"
 title = "Send photos and board snapshots to Flux Remote"

@@ -7,12 +7,23 @@ use crate::model::markdown::{Block, BlockParser, Open, Span, SpanStyle, parse_in
 
 /// Parses Markdown into blocks.
 pub fn parse(markdown: &str) -> Vec<Block> {
-    parse_at_depth(markdown, 0)
+    parse_at_depth_with(markdown, 0, false)
 }
 
-pub(in crate::model::markdown) fn parse_at_depth(markdown: &str, depth: usize) -> Vec<Block> {
+/// Parses Markdown into blocks while preserving single line breaks inside paragraphs, list items,
+/// and quotes (for chat messages and inter-agent replies where single newlines are intentional).
+pub fn parse_with_breaks(markdown: &str) -> Vec<Block> {
+    parse_at_depth_with(markdown, 0, true)
+}
+
+pub(in crate::model::markdown) fn parse_at_depth_with(
+    markdown: &str,
+    depth: usize,
+    breaks: bool,
+) -> Vec<Block> {
     let mut parser = BlockParser {
         depth,
+        breaks,
         ..BlockParser::default()
     };
     let lines: Vec<&str> = markdown.lines().collect();
@@ -251,6 +262,24 @@ pub fn join_lines(lines: &[&str]) -> String {
             if !last {
                 text.push(' ');
             }
+        }
+    }
+    text
+}
+
+/// Joins consecutive lines while preserving every explicit newline.
+pub(in crate::model::markdown) fn join_lines_preserving_breaks(lines: &[&str]) -> String {
+    let mut text = String::new();
+    for (i, line) in lines.iter().enumerate() {
+        let line = line.trim_start();
+        let last = i + 1 == lines.len();
+        if let Some(stripped) = line.strip_suffix('\\').filter(|_| !last) {
+            text.push_str(stripped);
+        } else {
+            text.push_str(line.trim_end());
+        }
+        if !last {
+            text.push('\n');
         }
     }
     text

@@ -9,7 +9,7 @@ use crate::api::CodeBlock;
 use crate::components::{self as ui, RADIUS_SM};
 use crate::icons;
 use crate::links::Target;
-use crate::model::markdown::{Block, Span, TextColor, is_web_link};
+use crate::model::markdown::{Block, Span, TextColor, is_web_link, parse_file_link};
 use crate::selection::{Collect, Joint};
 use crate::theme::{self, Theme, UiColors};
 use crate::ui::markdown::{
@@ -39,6 +39,31 @@ pub fn render_selectable(
     select: &Collect,
 ) -> AnyElement {
     render_blocks(blocks, color, theme, Some(id.into()), marks, Some(select))
+}
+
+/// As [`render_selectable`], resolving semantic colors and callouts against `surface` (such as a
+/// tinted inter-agent message card) instead of `theme.ui.editor`.
+pub fn render_selectable_on(
+    blocks: &[Block],
+    color: Hsla,
+    theme: &Theme,
+    surface: Hsla,
+    id: impl Into<gpui::SharedString>,
+    marks: Option<&Marks>,
+    select: &Collect,
+) -> AnyElement {
+    let copy = Some(id.into());
+    let texts = TextIds(copy.clone());
+    render_blocks_on(
+        blocks,
+        color,
+        theme,
+        surface,
+        copy,
+        marks,
+        Some(select),
+        &texts,
+    )
 }
 
 /// As [`render`], the texts selectable with the mouse as in [`render_selectable`], in the plain
@@ -346,6 +371,8 @@ pub(in crate::ui::markdown) fn clickable(
         start = range.end;
         if let Some(url) = span.target.as_ref().filter(|url| is_web_link(url)) {
             targets.push((range, Target::Url(url.clone())));
+        } else if let Some((path, line)) = span.target.as_deref().and_then(parse_file_link) {
+            targets.push((range, Target::File { path, line }));
         } else if span.style.code || span.style.link {
             code.push(range);
         } else {
