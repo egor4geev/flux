@@ -6,6 +6,9 @@ mod actions;
 mod agent_actions;
 mod agent_tools;
 mod areas;
+mod board_debug;
+mod board_host;
+mod board_tools;
 mod bottom_island;
 mod chat_console;
 mod chat_mentions;
@@ -21,6 +24,7 @@ mod git_tabs;
 mod home;
 mod islands;
 mod left_island;
+mod library;
 mod lsp;
 mod lsp_edits;
 mod lsp_navigation;
@@ -69,6 +73,7 @@ mod structs {
     pub(super) mod home;
     pub(super) mod layout_key;
     pub(super) mod left_island;
+    pub(super) mod live_board;
     pub(super) mod modal;
     pub(super) mod open_error;
     pub(super) mod open_reply;
@@ -183,6 +188,7 @@ actions!(
 );
 
 pub fn init(cx: &mut App) {
+    library::init(cx);
     bind_keys(cx);
     editor::problems::init(cx);
     editor_actions::install_highlighter_provider(cx);
@@ -195,6 +201,7 @@ pub fn init(cx: &mut App) {
     // open project windows are remembered for the next launch.
     cx.on_app_quit(|cx| {
         save_windows(cx);
+        flux_agents::history::flush_chat_boards();
         // ChatGPT's app-servers end now, with what they started: left to close on their own, the
         // processes they started meanwhile would keep Flux "open" in the Dock after quitting.
         flux_codex::end_all_processes();
@@ -283,15 +290,12 @@ impl Workspace {
             store.set_window_parts(git.clone(), lsp.clone(), cx);
         });
         // The plugins' tools for Claude join the window's sessions (API 0.5).
-        claude.update(cx, |s, _| s.set_plugins(tools::window_host(&plugins)));
-        if let Some(tree) = &file_tree {
-            tree.panel
-                .update(cx, |panel, _| panel.set_plugins(plugins.clone()));
-        }
+        Self::wire_plugins(&plugins, &claude, file_tree.as_ref(), cx);
         // A theme that follows macOS changes with it (Settings → Appearance → Sync with OS).
         crate::base::theme::system_appearance_changed(cx);
         plugin_updates::check_on_start(cx);
         let mut subscriptions = Self::window_subscriptions(window, cx);
+        subscriptions.push(library::observe(cx));
         subscriptions.extend(Self::search_subscriptions(
             &find_bar,
             &project_search,
@@ -378,6 +382,11 @@ impl Workspace {
             flows_view: None,
             claude,
             claude_console,
+            library: Default::default(),
+            live_board: None,
+            board_epoch: 0,
+            board_answers: Default::default(),
+            board_pending_points: Default::default(),
             claude_last_chat: None,
             claude_chat_subscriptions: Vec::new(),
             claude_pending_mention: None,
@@ -395,14 +404,36 @@ impl Workspace {
         };
         // The project comes back as it was left (part 10.1); the files from the command line open
         // after its documents.
-        let state = workspace.root.as_deref().and_then(project_state::load);
-        workspace.restore_state(state, paths, Source::CommandLine, window, cx);
-        cx.defer(|cx| remember_open_projects(None, cx));
+        workspace.restore_initial(paths, window, cx);
         workspace
+    }
+
+    fn restore_initial(
+        &mut self,
+        paths: Vec<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let state = self.root.as_deref().and_then(project_state::load);
+        self.restore_state(state, paths, Source::CommandLine, window, cx);
+        cx.defer(|cx| remember_open_projects(None, cx));
     }
 
     pub fn root(&self) -> Option<&Path> {
         self.root.as_deref()
+    }
+
+    fn wire_plugins(
+        plugins: &Entity<PluginStore>,
+        claude: &Entity<AgentStore>,
+        file_tree: Option<&TreePanel>,
+        cx: &mut Context<Self>,
+    ) {
+        claude.update(cx, |s, _| s.set_plugins(tools::window_host(plugins)));
+        if let Some(tree) = file_tree {
+            tree.panel
+                .update(cx, |panel, _| panel.set_plugins(plugins.clone()));
+        }
     }
 
     /// Recent projects, most recent first, as the file has them now: another window may have
@@ -661,6 +692,10 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.update_title(window, cx);
+        self.sync_live_board(window, cx);
+        if window.is_window_active() {
+            self.sample_usage();
+        }
         // The tabs or the islands changed since the last frame: the project's state is saved soon.
         let layout = self.layout_key();
         if self.layout.as_ref() != Some(&layout) {
@@ -696,9 +731,19 @@ impl Render for Workspace {
             self.render_frame(look, window, cx).into_any_element()
         };
         // The cards in the corner, unless the journal is in sight (then they go there).
+        let workspace = cx.weak_entity();
         let cards = (!self.journal_open)
             .then(|| notifications::overlay(self.notification_center.read(cx).cards(), cx))
             .flatten();
+        // Prepaint has collected the actual hitboxes, including deferred menus.
+        let route = gpui::canvas(
+            |_, _, _| (),
+            move |_, _, win, cx| {
+                let _ = workspace.read_with(cx, |ws, _| ws.route_page_input(win));
+            },
+        )
+        .absolute()
+        .inset_0();
         // The settings window covers their corner, and what is done in it is told by them.
         let (cards, over_settings) = match crate::frame::settings_view::is_open(self) {
             true => (None, cards),
@@ -706,6 +751,7 @@ impl Render for Workspace {
         };
         let journal = self.render_journal(ui, cx);
         root.child(page)
+            .child(route)
             .children(cards)
             .children(journal)
             .children(self.render_project_search(cx))

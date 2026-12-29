@@ -41,6 +41,7 @@ mod implementations {
     pub(super) mod lifecycle;
     pub(super) mod notifications;
     pub(super) mod plugins;
+    mod run_policy;
     pub(super) mod sessions;
     pub(super) mod status;
 }

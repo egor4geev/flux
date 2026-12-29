@@ -72,6 +72,7 @@ mod services {
     #[cfg(feature = "scenario")]
     pub mod scenario;
     pub mod system_open;
+    pub mod telemetry;
 }
 
 pub use model::{
@@ -81,7 +82,7 @@ pub use model::{
 
 #[cfg(feature = "scenario")]
 pub use services::scenario;
-pub use services::{power, system_open};
+pub use services::{power, system_open, telemetry};
 
 pub use ui::dragged_entry::DraggedEntry;
 
@@ -103,13 +104,16 @@ pub mod params {
 pub mod markdown {
     pub use super::api::{Align, CodeBlock, Table};
     pub use super::model::markdown::{
-        Block, Needle, Span, Tag, block_texts, entity, fence_start, heading_level, highlight,
-        highlight_code, indent_width, is_fence_end, is_rule, is_web_link, join_lines, link,
-        link_target, list_marker, markup, occurrences, parse, parse_inline, parse_inline_document,
-        plain, scopes, strip_indent, table_cells, table_separator, tag_at, tidy,
+        Block, CalloutKind, Needle, Span, Tag, TextColor, block_texts, entity, fence_start,
+        has_code, heading_level, highlight, highlight_code, indent_width, is_fence_end, is_rule,
+        is_web_link, join_lines, link, link_target, list_marker, markup, occurrences, parse,
+        parse_file_link, parse_inline, parse_inline_document, parse_with_breaks, plain,
+        plain_first_line, plain_inline, plain_title, scopes, strip_flux_markup, strip_indent,
+        table_cells, table_separator, tag_at, task_marker, tidy,
     };
     pub use super::ui::markdown::{
-        Marks, page_code_block, render, render_selectable, render_with_selection, styled_parts,
+        Marks, page_code_block, render, render_selectable, render_selectable_on,
+        render_with_selection, styled_parts,
     };
 }
 
@@ -155,7 +159,8 @@ pub mod region_guard {
 pub mod selection {
     pub use super::api::Joint;
     pub use super::model::selection::{
-        Drawn, Point, Selection, match_line, prune, selected_text, text_at, word_at,
+        Drawn, Point, Selection, match_line, prune, selected_text, set_clip_bottom, text_at,
+        text_boxes, word_at,
     };
     pub use super::ui::selection::{Collect, in_text_rows, place_from_end, point_at};
 }
@@ -167,7 +172,8 @@ pub mod links {
         set_patterns, web_links,
     };
     pub use super::ui::links::{
-        clickable_text, clickable_text_laid, init, link_runs, linked_plain, open_url, store_of,
-        tooltip_view, url_tooltip,
+        activate_target, clickable_text, clickable_text_laid, init, init_file_opener, link_runs,
+        linked_plain, open_file_link, open_url, store_of, target_tooltip, tooltip_view,
+        url_tooltip,
     };
 }

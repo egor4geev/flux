@@ -13,6 +13,7 @@ const NOTES: &[&str] = &[
     include_str!("../../../../../assets/whats-new/0.8.0.toml"),
     include_str!("../../../../../assets/whats-new/0.9.0.toml"),
     include_str!("../../../../../assets/whats-new/0.10.0.toml"),
+    include_str!("../../../../../assets/whats-new/0.11.0.toml"),
 ];
 
 /// Every bundled version's notes; a file that can't be read is left out (and said so in the log).

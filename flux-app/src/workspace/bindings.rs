@@ -196,4 +196,30 @@ pub(crate) fn init_contributions(cx: &mut App) {
         },
         cx,
     );
+    crate::base::links::init_file_opener(
+        |path, line, window, cx| {
+            if !path.is_file() {
+                return;
+            }
+            window.defer(cx, move |window, cx| {
+                if let Some(workspace) = window.root::<Workspace>().flatten() {
+                    workspace.update(cx, |workspace, cx| match line {
+                        Some(line) => workspace.open_location(
+                            flux_editor::api::Location {
+                                path,
+                                line,
+                                start: 0,
+                                end: 0,
+                            },
+                            true,
+                            window,
+                            cx,
+                        ),
+                        None => workspace.open_file(path, true, window, cx),
+                    });
+                }
+            });
+        },
+        cx,
+    );
 }

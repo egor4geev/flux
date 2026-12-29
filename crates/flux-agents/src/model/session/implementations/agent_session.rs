@@ -1,6 +1,6 @@
 use std::cell::Cell;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,12 +22,11 @@ use crate::model::session::{
     NoopSessionTools, RegionWait, RenameAction, Restart, SessionOrigin, ShellRun, TitleState,
     UnloadFacts, is_web_tool, keep, may_unload,
 };
-use crate::services::session::{find_edit_point, load_session, matches_original, spawn_shell};
+use crate::services::session::{find_edit_point, matches_original, spawn_shell};
 use flux_base::i18n::tr;
 use flux_base::region_guard::{self, Gate, Refusal, RegionEvent};
 
-/// How long an edit hook waits for the window's language servers before answering without
-/// diagnostics (the agent blocks on the hook until answered).
+/// How long an edit hook waits for LSP diagnostics before answering without them.
 const EDIT_HOOK_WAIT: Duration = Duration::from_secs(4);
 
 /// While a `!` command runs, the chat is redrawn this often (its clock).
@@ -106,7 +105,6 @@ impl AgentSession {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut session = Self::resumed(factory, options, None, cx);
-        session.ensure_loaded(cx);
         session.origin = SessionOrigin::Flow(FlowSessionPolicy {
             private: false,
             grants: Default::default(),
@@ -120,6 +118,7 @@ impl AgentSession {
             protected_branches: Vec::new(),
         });
         session.history_only = true;
+        session.ensure_loaded(cx);
         session
     }
 
@@ -245,38 +244,27 @@ impl AgentSession {
         };
         model.info.available_modes = factory.default_modes();
         model.info.available_efforts = factory.default_efforts();
-        if let Some(model_id) = options
-            .model
-            .as_ref()
-            .or(options.settings.model.as_ref())
-            .cloned()
-        {
-            model.info.model = Some(model_id);
+        let settings = &options.settings;
+        if let Some(id) = options.model.as_ref().or(settings.model.as_ref()) {
+            model.info.model = Some(id.clone());
         }
-        if let Some(mode) = options
-            .mode
-            .as_ref()
-            .or(options.settings.mode.as_ref())
-            .cloned()
-        {
-            model.info.mode = mode;
+        if let Some(mode) = options.mode.as_ref().or(settings.mode.as_ref()) {
+            model.info.mode.clone_from(mode);
         }
-        if let Some(effort) = options
-            .effort
-            .as_ref()
-            .or(options.settings.effort.as_ref())
-            .cloned()
-        {
-            model.info.effort = Some(effort);
+        if let Some(effort) = options.effort.as_ref().or(settings.effort.as_ref()) {
+            model.info.effort = Some(effort.clone());
         }
         Self {
             factory,
             origin: SessionOrigin::User,
             launch: Default::default(),
             turn_read_foreign_text: false,
+            remote_photo: None,
             turn_initiator: TurnInitiator::User,
             interrupted_by: None,
             pending_parent_reply: false,
+            denied_child_tool: None,
+            retried_child: false,
             model,
             options,
             connection: None,
@@ -302,6 +290,7 @@ impl AgentSession {
             history_only: false,
             history_failed: false,
             drawn: Cell::new(false),
+            board: flux_board::Deck::default(),
         }
     }
 
@@ -480,42 +469,6 @@ impl AgentSession {
         self.draft.take()
     }
 
-    /// Reads the saved conversation when it is only on disk (a restored chat coming into sight,
-    /// a message to it, a remote call that needs it); nothing when it is in memory or being read.
-    pub fn ensure_loaded(&mut self, cx: &mut Context<Self>) {
-        if !self.history.begin_read() {
-            return;
-        }
-        self.drawn.set(false);
-        let factory = self.factory.clone();
-        let cwd = self.options.cwd.clone();
-        let settings = self.options.settings.clone();
-        let session_id = self.cli_id().unwrap_or_default().to_string();
-        let parent = self.parent_session_id().map(str::to_owned);
-        let read =
-            cx.background_spawn(
-                async move { load_session(factory, settings, cwd, session_id, parent) },
-            );
-        #[cfg(feature = "scenario")]
-        let since = std::time::Instant::now();
-        self._load = Some(cx.spawn(async move |this, cx| {
-            let loaded = read.await;
-            this.update(cx, |this, cx| {
-                this.loaded(loaded, cx);
-                #[cfg(feature = "scenario")]
-                eprintln!(
-                    "flux: scenario: chat {} read in {} ms ({} entries)",
-                    this.cli_id().unwrap_or_default(),
-                    since.elapsed().as_millis(),
-                    this.model.entries.len()
-                );
-            })
-            .ok();
-        }));
-        cx.emit(SessionEvent::Changed);
-        cx.notify();
-    }
-
     /// Resolves once the conversation is in memory (read now when it is only on disk); at once
     /// when it already is. Dropped with the session.
     pub fn when_loaded(
@@ -532,7 +485,11 @@ impl AgentSession {
         rx
     }
 
-    fn loaded(&mut self, loaded: Result<Session, (String, String)>, cx: &mut Context<Self>) {
+    pub(in crate::model::session) fn loaded(
+        &mut self,
+        loaded: Result<Session, (String, String)>,
+        cx: &mut Context<Self>,
+    ) {
         self._load = None;
         let reread = self.history.loads > 0;
         let after = self.history.finish_read();
@@ -778,45 +735,6 @@ impl AgentSession {
         self.emit(changes, cx);
     }
 
-    pub(in crate::model::session) fn end_plugin_calls(
-        &mut self,
-        plugin: Option<&str>,
-        end: CallEnd,
-        cx: &mut Context<Self>,
-    ) {
-        let ended = self.plugin_tools.end_calls(plugin, end, cx);
-        let mut changes = Vec::new();
-        for (request, card) in ended {
-            if card {
-                changes.extend(self.model.resolve(
-                    &request,
-                    &Answer::Deny {
-                        message: String::new(),
-                        interrupt: false,
-                    },
-                ));
-            }
-            let error = match end {
-                CallEnd::Interrupted => Some("The user interrupted the call.".to_string()),
-                CallEnd::PluginStopped => Some(format!(
-                    "The plugin {} stopped before it answered.",
-                    plugin.unwrap_or("of this tool")
-                )),
-                CallEnd::Withdrawn => None,
-            };
-            if let Some(error) = error {
-                self.answer_tool(&request, ToolOutput::error(error), cx);
-            }
-        }
-        if !changes.is_empty() {
-            self.emit(changes, cx);
-        }
-    }
-
-    pub(crate) fn end_plugin_calls_on_close(&mut self, cx: &mut Context<Self>) {
-        self.end_plugin_calls(None, CallEnd::Withdrawn, cx);
-    }
-
     fn watch_plugins(&mut self, cx: &mut Context<Self>) {
         self._plugin_events = self.plugin_tools.watch_plugin_stopped(cx);
     }
@@ -849,8 +767,8 @@ impl AgentSession {
         self.model
             .info
             .title
-            .clone()
-            .map(SharedString::from)
+            .as_deref()
+            .map(|title| SharedString::from(flux_base::markdown::plain_title(title)))
             .unwrap_or_else(|| tr("New chat").into())
     }
 
@@ -866,19 +784,7 @@ impl AgentSession {
     /// Sends the user's message; a session whose backend exited starts again, resuming the
     /// conversation. Automated flow sessions opened via "Chat ↗" are read-only for the user.
     pub fn send(&mut self, input: UserInput, cx: &mut Context<Self>) {
-        if self.reject_reserved_input(&input, cx) {
-            return;
-        }
-        if self.is_flow() && !self.builder {
-            let changes = self.model.push_notice(Notice::Error {
-                kind: "flow_read_only".into(),
-                text: tr("This session belongs to an automation and is read-only.").into(),
-            });
-            self.emit(changes, cx);
-            return;
-        }
-        self.note_user_send(cx);
-        self.send_inner_as(input, None, cx);
+        self.send_user_input(input, None, cx);
     }
 
     /// Sends a prompt driven by `flux-flow` into a flow-owned session.
@@ -1063,6 +969,10 @@ impl AgentSession {
 
     /// Answers a pending request (permission, edit, questions, plan approval).
     pub fn answer(&mut self, request: &str, answer: Answer, cx: &mut Context<Self>) {
+        if self.has_remote_photo(request) {
+            self.answer_remote_photo(request, answer, cx);
+            return;
+        }
         if self.plugin_tools.card(request).is_some() {
             let choice = match answer {
                 Answer::Allow { .. } => ConfirmChoice::Confirmed,
@@ -1480,7 +1390,10 @@ impl AgentSession {
                 self.region_wait.start = true;
                 return self.wait_for_region(cx);
             }
-            Gate::Refuse(refusal) => return self.refused(&refusal, cx),
+            Gate::Refuse(refusal) => {
+                flux_base::telemetry::record(flux_base::telemetry::Metric::RegionBlock);
+                return self.refused(&refusal, cx);
+            }
         }
         if matches!(
             self.model.status,
@@ -1490,32 +1403,10 @@ impl AgentSession {
             cx.emit(SessionEvent::Status);
             cx.notify();
         }
-        let options = self.start_options(cx);
-        let (conn, events) = match self.factory.start_session(options) {
-            Ok(started) => started,
-            Err(err) => {
-                let changes = self.model.apply_event(AgentEvent::Exited {
-                    code: None,
-                    stderr: vec![err.to_string()],
-                });
-                self.emit(changes, cx);
-                return;
-            }
-        };
-        self.connection = Some(conn);
-        self._pump = Some(
-            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                let mut events = events;
-                while let Some(event) = events.next().await {
-                    if this.update(cx, |this, cx| this.handle(event, cx)).is_err() {
-                        break;
-                    }
-                }
-            }),
-        );
+        self.connect_backend(cx);
     }
 
-    fn handle(&mut self, event: AgentEvent, cx: &mut Context<Self>) {
+    pub(in crate::model::session) fn handle(&mut self, event: AgentEvent, cx: &mut Context<Self>) {
         if self.restart.is_some() {
             if matches!(event, AgentEvent::Exited { .. }) {
                 self.connection = None;
@@ -1544,22 +1435,11 @@ impl AgentSession {
                 return;
             }
             AgentEvent::McpCallCancelled { request_id } => {
-                self.plugin_tools.withdraw(request_id, cx);
+                self.cancel_mcp_call(request_id, cx);
                 return;
             }
             AgentEvent::EditHook { request_id, path } => {
-                cx.emit(SessionEvent::FilesChanged(vec![path.clone()]));
-                cx.emit(SessionEvent::EditHook {
-                    request: request_id.clone(),
-                    path: path.clone(),
-                });
-                let request = request_id.clone();
-                cx.spawn(async move |this, cx| {
-                    cx.background_executor().timer(EDIT_HOOK_WAIT).await;
-                    this.update(cx, |this, cx| this.answer_edit_hook(&request, None, cx))
-                        .ok();
-                })
-                .detach();
+                self.handle_edit_hook(request_id, path, cx);
                 return;
             }
             AgentEvent::Exited { .. } => {
@@ -1597,6 +1477,9 @@ impl AgentSession {
                 AgentEvent::CommandsUpdated(commands) => !commands.is_empty(),
                 _ => false,
             };
+        if matches!(event, AgentEvent::TurnFinished(_)) {
+            self.cancel_remote_photo(CallEnd::Withdrawn, cx);
+        }
         let mut changes = self.model.apply_event(event);
         self.after_agent_event(is_ready, cx);
         if catalog {
@@ -1607,12 +1490,27 @@ impl AgentSession {
                 .model
                 .pending
                 .iter()
-                .any(|pending| self.plugin_tools.card(&pending.id).is_some())
+                .any(|p| self.has_remote_photo(&p.id) || self.plugin_tools.card(&p.id).is_some())
         {
             self.model.status = Status::WaitingForUser;
             changes.push(Change::Status);
         }
         self.emit(changes, cx);
+    }
+
+    fn handle_edit_hook(&mut self, request_id: &str, path: &Path, cx: &mut Context<Self>) {
+        cx.emit(SessionEvent::FilesChanged(vec![path.to_path_buf()]));
+        cx.emit(SessionEvent::EditHook {
+            request: request_id.to_owned(),
+            path: path.to_path_buf(),
+        });
+        let request = request_id.to_owned();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(EDIT_HOOK_WAIT).await;
+            this.update(cx, |this, cx| this.answer_edit_hook(&request, None, cx))
+                .ok();
+        })
+        .detach();
     }
 
     // --- The country check ---
@@ -1718,7 +1616,7 @@ impl AgentSession {
         }
     }
 
-    fn emit(&mut self, changes: Vec<Change>, cx: &mut Context<Self>) {
+    pub(in crate::model::session) fn emit(&mut self, changes: Vec<Change>, cx: &mut Context<Self>) {
         if changes.is_empty() {
             return;
         }

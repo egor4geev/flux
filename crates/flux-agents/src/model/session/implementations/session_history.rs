@@ -1,9 +1,13 @@
-use crate::model::session::{AfterRead, History, HistoryState};
+use crate::api::SessionEvent;
+use crate::model::session::{AfterRead, AgentSession, History, HistoryState};
+use crate::services::session::load_session;
+use gpui::{AppContext, Context};
 
 impl History {
     pub(in crate::model::session) fn new(state: HistoryState) -> Self {
         Self {
             state,
+            report: None,
             loads: 0,
             start: false,
             inputs: Vec::new(),
@@ -34,5 +38,107 @@ impl History {
     /// Something waits for the read.
     pub(in crate::model::session) fn has_waiting(&self) -> bool {
         self.start || !self.inputs.is_empty()
+    }
+}
+
+impl AgentSession {
+    pub(crate) fn progress_report(&self) -> Option<&crate::model::progress::ProgressOverride> {
+        self.history.report.as_ref()
+    }
+
+    pub(crate) fn save_progress(
+        &mut self,
+        data: Option<&crate::model::progress::ProgressOverride>,
+        cx: &gpui::App,
+    ) {
+        if !self.keeps_chat_boards() {
+            return;
+        }
+        self.history.report = data
+            .filter(|d| d.steps.as_ref().is_some_and(|s| !s.is_empty()))
+            .map(|d| crate::model::progress::ProgressOverride {
+                title: d.title.clone(),
+                steps: d.steps.clone(),
+                kind: d.kind,
+                text: d.text.clone(),
+                ..Default::default()
+            });
+        self.persist_progress(cx);
+    }
+
+    pub(in crate::model::session) fn persist_progress(&self, cx: &gpui::App) {
+        if let Some(id) = self.cli_id()
+            && crate::services::chat_progress::queue(
+                &self.options.cwd,
+                self.agent_id().as_str(),
+                id,
+                self.history.report.as_ref(),
+            )
+        {
+            cx.background_executor()
+                .spawn(async { crate::services::chat_progress::flush() })
+                .detach();
+        }
+    }
+
+    /// Reads the saved conversation when it is only on disk (a restored chat coming into sight,
+    /// a message to it, a remote call that needs it); nothing when it is in memory or being read.
+    pub fn ensure_loaded(&mut self, cx: &mut Context<Self>) {
+        if !self.history.begin_read() {
+            return;
+        }
+        self.drawn.set(false);
+        let factory = self.factory.clone();
+        let cwd = self.options.cwd.clone();
+        let settings = self.options.settings.clone();
+        let session_id = self.cli_id().unwrap_or_default().to_string();
+        let parent = self.parent_session_id().map(str::to_owned);
+        let restore = self.history.loads == 0 && self.keeps_chat_boards();
+        let agent = self.agent_id().clone();
+        let read = cx.background_spawn(async move {
+            let board = if restore {
+                crate::services::chat_boards::load(&cwd, agent.as_str(), &session_id)
+            } else {
+                None
+            };
+            (
+                restore
+                    .then(|| {
+                        crate::services::chat_progress::load(&cwd, agent.as_str(), &session_id)
+                    })
+                    .flatten(),
+                load_session(factory, settings, cwd, session_id, parent),
+                board,
+            )
+        });
+        #[cfg(feature = "scenario")]
+        let since = std::time::Instant::now();
+        self._load = Some(cx.spawn(async move |this, cx| {
+            let (report, loaded, board) = read.await;
+            this.update(cx, |this, cx| {
+                if report.is_some() && this.history.report.is_none() && this.keeps_chat_boards() {
+                    this.history.report = report;
+                    cx.notify();
+                }
+                if let Some(board) = board
+                    && !this.board.has_boards()
+                    && this.keeps_chat_boards()
+                {
+                    this.board = board;
+                    cx.notify();
+                }
+                this.loaded(loaded, cx);
+                #[cfg(feature = "scenario")]
+                eprintln!(
+                    "flux: scenario: chat {} read in {} ms ({} entries)",
+                    this.cli_id().unwrap_or_default(),
+                    since.elapsed().as_millis(),
+                    this.model.entries.len()
+                );
+            })
+            .ok();
+        }));
+        cx.emit(SessionEvent::Changed);
+        cx.notify();
     }
 }

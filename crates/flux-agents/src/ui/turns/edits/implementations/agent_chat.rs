@@ -6,7 +6,7 @@ use gpui::{AppContext, ClipboardItem, Context, Image, Window};
 
 use crate::chat::{AgentChat, AgentChatEvent};
 use crate::ui::turns::edits::{
-    changed_since, file_name, find_tool, relative, restore_jobs, to_restore,
+    changed_since, current, file_name, find_tool, guard_root, relative, restore_files, to_restore,
 };
 use flux_base::dialog::Dialog;
 use flux_base::i18n::{tr, trf, trn};
@@ -18,9 +18,23 @@ use flux_editor::diff_view::DiffSide;
 const LISTED_FILES: usize = 12;
 
 impl AgentChat {
-    /// A message of the user to the clipboard: its text, mentions as typed.
+    /// A message of the user (or a subagent reply) to the clipboard: its displayed text.
     pub fn copy_message(&mut self, id: EntryId, cx: &mut Context<Self>) {
-        if let Some((text, _)) = self.user_message(id, cx) {
+        let text = self
+            .session()
+            .read(cx)
+            .model()
+            .entries
+            .iter()
+            .find_map(|entry| match &entry.kind {
+                EntryKind::User(user) if entry.id == id => Some(
+                    crate::model::transcript::classify_user_message(user)
+                        .1
+                        .into_owned(),
+                ),
+                _ => None,
+            });
+        if let Some(text) = text {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         }
     }
@@ -189,14 +203,20 @@ impl AgentChat {
             .entries
             .iter()
             .find_map(|entry| find_tool(entry, tool));
-        let disk = std::fs::read_to_string(&file.path).ok();
+        let guard = guard_root(&model.info);
+        let Ok(disk) = current(guard.as_deref(), &file.path) else {
+            cx.emit(AgentChatEvent::Notify(Notification::error(tr(
+                "Couldn't roll back Claude's changes",
+            ))));
+            return;
+        };
         if disk == file.before {
             cx.emit(AgentChatEvent::Notify(Notification::info(tr(
                 "The files are as they were before Claude's edits",
             ))));
             return;
         }
-        let restored = if disk.is_some() && disk == file.after {
+        let restored = if (disk.is_some() || guard.is_some()) && disk == file.after {
             Some(file.before.clone())
         } else {
             match (&disk, &call) {
@@ -385,7 +405,8 @@ impl AgentChat {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let files = to_restore(files);
+        let guard = guard_root(&self.session().read(cx).model().info);
+        let files = to_restore(files, guard.as_deref());
         if files.is_empty() {
             cx.emit(AgentChatEvent::Notify(Notification::info(tr(
                 "The files are as they were before Claude's edits",
@@ -410,7 +431,14 @@ impl AgentChat {
             ))
             .details(list.trim_end().to_string());
         for file in &files {
-            if changed_since(file) {
+            if changed_since(file, guard.as_deref()) {
+                if guard.is_some() {
+                    cx.emit(AgentChatEvent::Notify(
+                        Notification::error(tr("Couldn't roll back Claude's changes"))
+                            .body(file.path.display().to_string()),
+                    ));
+                    return;
+                }
                 dialog = dialog.point(
                     IconName::Warning,
                     trf(
@@ -429,14 +457,11 @@ impl AgentChat {
             if answer.await != Some(0) {
                 return;
             }
-            let jobs = restore_jobs(&files);
+            let paths: Vec<PathBuf> = files.iter().map(|file| file.path.clone()).collect();
             let errors = cx
-                .background_spawn(
-                    async move { flux_git_ui::commit_panel::restore_originals(&jobs) },
-                )
+                .background_spawn(async move { restore_files(&files, guard.as_deref()) })
                 .await;
             chat.update(cx, |chat, cx| {
-                let paths: Vec<PathBuf> = files.iter().map(|file| file.path.clone()).collect();
                 let notification = if errors.is_empty() {
                     Notification::success(match paths.as_slice() {
                         [path] => trf("Rolled back Claude's changes: {0}", &[&file_name(path)]),
@@ -449,8 +474,10 @@ impl AgentChat {
                     Notification::error(tr("Couldn't roll back Claude's changes"))
                         .body(errors.join("\n"))
                 };
-                chat.session()
-                    .update(cx, |session, cx| session.files_restored(paths, cx));
+                if errors.is_empty() {
+                    chat.session()
+                        .update(cx, |session, cx| session.files_restored(paths, cx));
+                }
                 cx.emit(AgentChatEvent::Notify(notification));
             })
             .ok();

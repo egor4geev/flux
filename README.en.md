@@ -29,6 +29,20 @@ Flux groups changes by session. Open Claude's edits, compare them with your code
 
 **ChatGPT** works through the Codex CLI: give it tasks and generate images right in the chat. New features come to the **Beta** channel first. You can choose it in **Settings → Updates**.
 
+## Open a board next to your chat
+
+Try this short prompt in the beta.
+
+> Show three tasks on a board with checkboxes and an “Incomplete only” button. Use sample tasks.
+
+Click **Mark up**, pick a spot on the board and write a comment. You can mark several places and send all the comments in one message.
+
+To keep the board handy outside the chat, click the bookmark and choose this project or all projects on this computer. Open **Boards** on the left or search for a word inside the board with **Cmd+P** on Mac or **Ctrl+P** on Windows. Flux saves the page and the agent’s data. Form entries can reset when you reopen it.
+
+**Review a local site.** Start your server, choose **Open local site…** in the board menu and enter a port, for example `localhost:5173`. Click **Mark up** and pick an element. A note can include a screenshot, selector, styles and an HTML excerpt. Check the page for private data before sending. In ask-before-edits or plan mode, you can ask the agent to check page errors and reload after a fix.
+
+Only you can start a preview. It reads HTTP resources on the chosen loopback port. Use relative paths and the reload button. Cookies, redirects, form submissions and WebSocket hot reload are unavailable. Reopen the site after closing the chat.
+
 ## Describe a routine. Flux turns it into a workflow.
 
 > When someone mentions me on Telegram, draft a short reply. Show it to me before sending.

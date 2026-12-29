@@ -10,7 +10,7 @@ use crate::model::cards::Decision;
 use crate::model::transcript::{FoldKey, Item};
 use crate::search::SearchMarks;
 use crate::ui::transcript::{
-    DecodedThumb, Fold, Glide, MatchLine, MatchSeek, Parsed, PictureJob, Typing,
+    DecodedThumb, Fold, Glide, MailMeasure, MatchLine, MatchSeek, Parsed, PictureJob, Typing,
 };
 use flux_base::components as ui;
 use flux_base::selection;
@@ -28,13 +28,20 @@ pub struct TranscriptState {
     pub(in crate::ui::transcript) item_of: HashMap<EntryId, usize>,
     /// Entries whose expansion the user flipped (tool details, thinking, a card's output).
     pub(crate) toggled: HashSet<EntryId>,
-    /// Runs of steps and lines of several steps the user opened or closed (otherwise a long run is
-    /// open while its turn runs and closed after, a line of several steps is closed).
-    pub(in crate::ui::transcript) opened: HashMap<FoldKey, bool>,
+    /// Action groups and shared rows opened by a click or a search match.
+    pub(in crate::ui::transcript) opened: HashSet<FoldKey>,
     /// How the user let the calls go, by the call's id: a quiet line in the conversation.
     pub(in crate::ui) decisions: HashMap<String, Decision>,
     /// Long outputs and diffs the user asked to see whole.
     pub(in crate::ui::transcript) unclipped: HashSet<EntryId>,
+    /// Long inter-agent mailbox messages the user explicitly expanded.
+    pub(in crate::ui::transcript) mail_expanded: HashSet<EntryId>,
+    /// A mailbox message the user explicitly collapsed even while it holds the current search match.
+    pub(crate) mail_search_collapsed: Option<EntryId>,
+    /// Measured visual-line fold geometry per mailbox entry and layout width.
+    pub(in crate::ui::transcript) mail_measure: Rc<RefCell<HashMap<EntryId, MailMeasure>>>,
+    /// Set during `MailBody::prepaint` when a mailbox card's measured fold state changed.
+    pub(in crate::ui::transcript) mail_remeasured: Rc<Cell<bool>>,
     /// Claude's texts and thinking, parsed (and highlighted once complete), by entry.
     pub(in crate::ui::transcript) texts: HashMap<EntryId, Parsed>,
     /// The answers being typed out.
@@ -99,13 +106,10 @@ pub struct TranscriptState {
     /// Entries that arrived while the chat was open, and when: the user's message rises from the
     /// field, Claude's blocks fade in, the "Done" card pops.
     pub(in crate::ui::transcript) arrived: HashMap<EntryId, Instant>,
-    /// Bodies unfolding or folding away (a click on a row, a card, a group; a group closing by
-    /// itself when its turn moves on), by entry.
+    /// Bodies unfolding or folding away after a click on a row, a card or a group.
     pub(in crate::ui::transcript) folds: HashMap<FoldKey, Fold>,
     /// The natural height of each folding body as last drawn: its clip glides to it.
     pub(in crate::ui::transcript) fold_heights: Rc<RefCell<HashMap<FoldKey, Pixels>>>,
-    /// The group open while its turn runs, as of the last sync: when it closes by itself, it folds.
-    pub(in crate::ui::transcript) live_group: Option<EntryId>,
     /// A redraw at the next animation tick is on its way ([`request_tick`](crate::ui::transcript::request_tick)).
     pub(in crate::ui::transcript) tick_pending: Rc<Cell<bool>>,
     /// A jump gliding to its place ([`Glide`]); the wheel drops it (the list's scroll handler).

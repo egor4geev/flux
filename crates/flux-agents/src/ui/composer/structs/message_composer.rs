@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
-use gpui::{Bounds, Entity, Image, Pixels, Point, SharedString, Subscription};
+use gpui::{App, Bounds, Entity, Image, Pixels, Point, SharedString, Subscription, Window};
 
 use crate::model::cards::Reply;
 use crate::model::composer::{AgentTarget, Choice, Editing, EditorContext, Sent, Suggestions};
@@ -43,6 +43,7 @@ pub struct Composer {
     pub(in crate::ui::composer) chips_leaving: Option<motion::Leaving<Chips>>,
     pub(in crate::ui::composer) chips_height: Rc<Cell<f32>>,
     /// Where the card and the pickers were drawn: the list and the menus open above them.
+    pub(in crate::ui) recall_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     pub(in crate::ui::composer) card_bounds: Option<Bounds<Pixels>>,
     pub(in crate::ui::composer) picker_bounds: HashMap<Picker, Bounds<Pixels>>,
     /// `!` typed first in the empty field: what's typed is a shell command (part 10.2).
@@ -71,7 +72,24 @@ pub struct Composer {
     pub(in crate::ui::composer) region_refusal: Option<Refusal>,
     /// The last messages sent from here, as they were written (part «Флаг страны»).
     pub(in crate::ui::composer) sent: Vec<Sent>,
+    /// True while the progress strip is docked directly onto the top edge of the composer card.
+    pub(in crate::ui::composer) docked_above: bool,
+    /// When the chat's board is dismissed (`Placement::Hidden`), `Some(has_news)` shows the recall
+    /// button in the composer footer with an optional blue news dot (part 1.6).
+    pub(in crate::ui::composer) board_recall: Option<bool>,
+    pub(in crate::ui::composer) on_show_board: Option<ShowBoardCallback>,
+    /// Staged user annotations picked on the chat's board snapshot (part 4.1).
+    pub(in crate::ui::composer) board_annotations: Vec<flux_board::BoardAnnotation>,
+    pub(in crate::ui::composer) on_remove_annotation: Option<RemoveAnnotationCallback>,
+    pub(in crate::ui::composer) on_annotations_sent: Option<AnnotationsSentCallback>,
     /// Keeps what is typed; none in a subagent's view.
     pub(in crate::ui::composer) draft: Option<DraftKeeper>,
     pub(in crate::ui::composer) _subscriptions: Vec<Subscription>,
 }
+
+/// Callback invoked when the user clicks the composer footer's "Board" recall button.
+pub(crate) type ShowBoardCallback = Rc<dyn Fn(&mut Window, &mut App)>;
+/// Callback invoked when the user clicks `×` on a staged board annotation chip.
+pub(crate) type RemoveAnnotationCallback = Rc<dyn Fn(u64, &mut Window, &mut App)>;
+/// Callback invoked after staged board annotations are explicitly sent to the chat.
+pub(crate) type AnnotationsSentCallback = Rc<dyn Fn(&mut Window, &mut App)>;

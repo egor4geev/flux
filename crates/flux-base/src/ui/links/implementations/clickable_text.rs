@@ -10,7 +10,7 @@ use gpui::{
 
 use crate::model::links::{Target, activate, plugin_targets};
 use crate::theme::Theme;
-use crate::ui::links::{open_url, store_of, tooltip_view, url_tooltip};
+use crate::ui::links::{open_file_link, open_url, store_of, tooltip_view, url_tooltip};
 
 /// The runs of a text with these byte ranges drawn as links: `color`, underlined.
 pub fn link_runs(runs: Vec<TextRun>, ranges: &[Range<usize>], color: Hsla) -> Vec<TextRun> {
@@ -84,26 +84,51 @@ pub fn clickable_text_laid(
     let targets = Rc::new(targets);
     let clicked = targets.clone();
     let element = InteractiveText::new(id, styled)
-        .on_click(ranges, move |index, window, cx| match clicked.get(index) {
-            Some((_, Target::Plugin(link))) => {
-                let store = store_of(window, cx);
-                activate(link, store, cx);
+        .on_click(ranges, move |index, window, cx| {
+            if let Some((_, target)) = clicked.get(index) {
+                activate_target(target, window, cx);
             }
-            Some((_, Target::Url(url))) => open_url(url, cx),
-            None => {}
         })
         .tooltip(move |index, window, cx| {
             let (_, target) = targets.iter().find(|(range, _)| range.contains(&index))?;
-            match target {
-                Target::Plugin(link) => {
-                    let store = store_of(window, cx);
-                    tooltip_view(link, store, cx)
-                }
-                Target::Url(url) => Some(url_tooltip(url, cx)),
-            }
+            target_tooltip(target, window, cx)
         })
         .into_any_element();
     (element, layout)
+}
+
+/// Follows a clicked link target (plugin link, web URL, or local `file://` path).
+pub fn activate_target(target: &Target, window: &mut gpui::Window, cx: &mut App) {
+    match target {
+        Target::Plugin(link) => {
+            let store = store_of(window, cx);
+            activate(link, store, cx);
+        }
+        Target::Url(url) => open_url(url, cx),
+        Target::File { path, line } => open_file_link(path.clone(), *line, window, cx),
+    }
+}
+
+/// Builds a hover tooltip view for a link target.
+pub fn target_tooltip(
+    target: &Target,
+    window: &mut gpui::Window,
+    cx: &mut App,
+) -> Option<gpui::AnyView> {
+    match target {
+        Target::Plugin(link) => {
+            let store = store_of(window, cx);
+            tooltip_view(link, store, cx)
+        }
+        Target::Url(url) => Some(url_tooltip(url, cx)),
+        Target::File { path, line } => {
+            let display = match line {
+                Some(line) => format!("{}:{}", path.display(), line + 1),
+                None => path.display().to_string(),
+            };
+            Some(url_tooltip(&display, cx))
+        }
+    }
 }
 
 /// Text in one font and color whose plugin links click and show tooltips: a commit's message.

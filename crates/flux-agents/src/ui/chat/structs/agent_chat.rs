@@ -3,6 +3,7 @@ use gpui::{Entity, FocusHandle, Subscription, Task};
 use crate::agent_view::AgentView;
 use crate::cards::CardsState;
 use crate::composer::Composer;
+use crate::progress::ProgressBarState;
 use crate::search::{ChatSearch, SearchSlide};
 use crate::session::AgentSession;
 use crate::transcript::TranscriptState;
@@ -13,6 +14,12 @@ pub struct AgentChat {
     pub(in crate::ui::chat) session: Entity<AgentSession>,
     pub(crate) transcript: TranscriptState,
     pub(crate) cards: CardsState,
+    /// Progress strip docked above the composer (steps, active question, board attention).
+    pub(crate) progress: ProgressBarState,
+    /// Per-chat board view state (stage geometry, menu, resize/stretch/fling gestures, snapshot).
+    pub(crate) board: flux_board::BoardViewState,
+    /// Single-line input for the active board annotation popover (allocated lazily on first mark).
+    pub(in crate::ui::chat) annotation_input: Option<Entity<flux_base::input::TextInput>>,
     pub(in crate::ui::chat) composer: Entity<Composer>,
     /// The field of a subagent's view (made the first time one is opened): its own draft, the
     /// message goes to Claude for the agent ([`crate::composer::AgentTarget`]).

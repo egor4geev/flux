@@ -16,21 +16,37 @@ pub fn block_texts(blocks: &[Block]) -> Vec<String> {
     };
     let mut texts = Vec::new();
     for block in blocks {
-        match block {
-            Block::Paragraph(spans) | Block::Heading(spans) | Block::Quote(spans) => {
-                texts.push(spans_text(spans))
-            }
-            Block::Item { spans, .. } => texts.push(spans_text(spans)),
-            Block::Code(code) => texts.push(code.text.clone()),
-            Block::Table(table) => {
-                for row in std::iter::once(&table.header).chain(&table.rows) {
-                    texts.extend(row.iter().map(|cell| spans_text(cell)));
-                }
-            }
-            Block::Rule => {}
-        }
+        collect_block_texts(block, &spans_text, &mut texts);
     }
     texts
+}
+
+fn collect_block_texts(
+    block: &Block,
+    spans_text: &impl Fn(&[Span]) -> String,
+    texts: &mut Vec<String>,
+) {
+    match block {
+        Block::Paragraph(spans) | Block::Heading { spans, .. } | Block::Quote(spans) => {
+            texts.push(spans_text(spans))
+        }
+        Block::Item { spans, .. } => texts.push(spans_text(spans)),
+        Block::Callout { title, blocks, .. } => {
+            if !title.is_empty() {
+                texts.push(spans_text(title));
+            }
+            for inner in blocks {
+                collect_block_texts(inner, spans_text, texts);
+            }
+        }
+        Block::Code(code) => texts.push(code.text.clone()),
+        Block::Table(table) => {
+            for row in std::iter::once(&table.header).chain(&table.rows) {
+                texts.extend(row.iter().map(|cell| spans_text(cell)));
+            }
+        }
+        Block::Rule => {}
+    }
 }
 
 /// Where `needle` occurs in `text`, without overlaps: byte ranges of `text`.
@@ -89,5 +105,31 @@ mod tests {
         );
         assert!(found("cONFIG", true).is_empty());
         assert_eq!(occurrences("aaa", &Needle::new("aa", false)).len(), 1);
+    }
+
+    #[test]
+    fn search_covers_callouts_tasks_colors_markers_and_strike() {
+        let md = concat!(
+            "## :blue[Заголовок]\n\n",
+            "- [x] :green[готово]\n",
+            "- [ ] ~~старое~~ ==новое==\n\n",
+            "> [!warning] Важно\n",
+            "> Проверь :orange[контраст].\n",
+        );
+        let texts = block_texts(&parse(md));
+        assert_eq!(
+            texts,
+            [
+                "Заголовок",
+                "готово",
+                "старое новое",
+                "Важно",
+                "Проверь контраст."
+            ]
+        );
+        assert_eq!(
+            occurrences(&texts[4], &Needle::new("контраст", false)).len(),
+            1
+        );
     }
 }

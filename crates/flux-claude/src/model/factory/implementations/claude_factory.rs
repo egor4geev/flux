@@ -275,12 +275,14 @@ impl AgentFactory for ClaudeFactory {
             Cli::locate(options.settings.executable.as_deref()).ok_or(AgentError::NotInstalled)?;
         let mut extra_env = proxy_env(&options.settings.proxy);
         extra_env.extend(options.extra_env.iter().cloned());
-        let append_system_prompt_file = match options.system_prompt_append.as_deref() {
-            Some(text) if !text.trim().is_empty() => Some(
-                system_prompt_file(options.session_id.as_deref(), text).map_err(AgentError::Io)?,
-            ),
-            _ => None,
+        let extra_args = if options.strip_user_extra_args {
+            Vec::new()
+        } else {
+            options.settings.extra_args
         };
+        let prompt_path = system_prompt_file(options.system_prompt_append.as_deref(), &extra_args)
+            .map_err(AgentError::Io)?;
+        let append_system_prompt_file = prompt_path.as_ref().map(|path| path.to_path_buf());
         let launch = LaunchOptions {
             cwd: options.cwd.clone(),
             model: options.model.or(options.settings.model),
@@ -300,11 +302,7 @@ impl AgentFactory for ClaudeFactory {
                 .flatten(),
             resume_at: options.resume_at,
             session_id: (!options.resume).then_some(options.session_id).flatten(),
-            extra_args: if options.strip_user_extra_args {
-                Vec::new()
-            } else {
-                options.settings.extra_args
-            },
+            extra_args,
             extra_env,
             disallow_skip_permissions: options.strip_user_extra_args,
             builtin_tools: options.builtin_tools,
@@ -348,6 +346,7 @@ impl AgentFactory for ClaudeFactory {
             thread::Builder::new()
                 .name("claude-events".into())
                 .spawn(move || {
+                    let _prompt_path = prompt_path;
                     let mut proc_events = proc_events;
                     while let Some(event) = block_on(proc_events.next()) {
                         let is_exit = matches!(event, ProcessEvent::Exited { .. });

@@ -282,6 +282,7 @@ impl Workspace {
             Tool::Git => !self.covered() && self.bottom_tool() == Some(BottomTool::Git),
             Tool::Problems => self.problems_shown(),
             Tool::Agents => !self.covered() && self.left.console_open(),
+            Tool::Boards => self.library.open() && !self.home.open,
             Tool::Flows => self.flows_open && !self.home.open,
             Tool::Notifications => self.journal_open,
             Tool::Settings => crate::frame::settings_view::is_open(self),
@@ -361,6 +362,7 @@ impl Workspace {
 
     /// Opens the full-content Automations view without toggling it closed if already open.
     pub(crate) fn open_flows(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_library(window, cx);
         self.leave_home(window, cx);
         let root = self.root.clone();
         let view = self
@@ -379,12 +381,13 @@ impl Workspace {
     /// a tab, a file brought forward takes it away first. `true` — something covered them.
     pub(crate) fn uncover(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let home = self.leave_home(window, cx);
-        self.leave_flows(window, cx) || home
+        let library = self.close_library(window, cx);
+        self.leave_flows(window, cx) || home || library
     }
 
     /// The start page or Automations are over the islands and the editor.
     pub(super) fn covered(&self) -> bool {
-        self.flows_open || self.home.open
+        self.flows_open || self.home.open || self.library.open()
     }
 
     /// Automations are what the user looks at: open, with no window over them.

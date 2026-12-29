@@ -399,7 +399,8 @@ class AcpServer:
                         {"optionId": "deny", "name": "Deny", "kind": "reject_once"},
                     ],
                 }, cancel_ev)
-                if reply is None or cancel_ev.is_set():
+                denied = (reply or {}).get("outcome", {}).get("optionId") == "deny"
+                if denied or reply is None or cancel_ev.is_set():
                     self.send_update(sid, {
                         "sessionUpdate": "tool_call_update",
                         "toolCallId": call_id,
@@ -681,10 +682,27 @@ class AcpServer:
                 suffix = " [image]" if has_image else ""
                 reply_text = f"Echo({sess['model']}/{sess['effort']}/{sess['mode']}): {text}{suffix}"
 
-            self.send_update(sid, {
-                "sessionUpdate": "agent_message_chunk",
-                "content": {"type": "text", "text": reply_text},
-            })
+            if "Stream this report" in text and os.environ.get("FLUX_FAKE_DELEGATION"):
+                scenario = os.environ.get("FLUX_FAKE_RACE")
+                prefix = reply_text.split("Unread")[0] if scenario == "mid-test" else reply_text
+                self.send_update(sid, {"sessionUpdate": "agent_message_chunk",
+                                       "content": {"type": "text", "text": prefix}})
+                if scenario == "restart":
+                    if cancel_ev.wait(timeout=8):
+                        return
+                if scenario in ("mid-test", "early-test"):
+                    for _ in range(80):
+                        if os.path.exists(os.environ["FLUX_FAKE_DELEGATION"] + ".read"):
+                            break
+                        time.sleep(0.05)
+                remaining = reply_text[len(prefix):]
+            else:
+                remaining = reply_text
+            if remaining:
+                self.send_update(sid, {
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": {"type": "text", "text": remaining},
+                })
             self.send_update(sid, {
                 "sessionUpdate": "usage_update",
                 "used": 1234,
@@ -769,7 +787,7 @@ class AcpServer:
                 if os.environ.get("FAKE_ACP_UNAUTH") == "1":
                     self.send_error(req_id, -32000, "Authentication required")
                     continue
-                sid = str(uuid.uuid4())
+                sid = os.environ.get("FLUX_FAKE_REPLAY_ID") or str(uuid.uuid4())
                 sess = {
                     "sessionId": sid,
                     "cwd": params.get("cwd", os.getcwd()),

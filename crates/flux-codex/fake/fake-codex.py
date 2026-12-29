@@ -856,7 +856,7 @@ class FakeAppServer:
     ) -> None:
         tid = thread["id"]
         item_id = f"cmd-{uuid.uuid4()}"
-        cmd = "/bin/zsh -lc 'printf flux-approval'"
+        cmd = r"""/bin/zsh -lc "printf 'value = 20\n' >> counter.txt" """ if writes else "/bin/zsh -lc 'printf flux-approval'"
         self.notify(
             "item/started",
             {

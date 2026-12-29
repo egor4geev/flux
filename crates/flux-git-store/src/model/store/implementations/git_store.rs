@@ -307,7 +307,8 @@ impl<E: GitDocument> GitStore<E> {
                 };
                 entry.refreshing = false;
                 let (changed, head_moved) = match result {
-                    Ok((status, dirs, operation, took)) => {
+                    Ok(None) => return,
+                    Ok(Some((status, dirs, operation, took))) => {
                         log(|| {
                             format!(
                                 "status of {}: {} ms, {} entries",
@@ -340,11 +341,10 @@ impl<E: GitDocument> GitStore<E> {
                     }
                 };
                 // Refreshes that change nothing: perhaps a build made a new ignored directory.
-                let reread_ignored = entry.idle_refreshes >= IDLE_REFRESHES_BEFORE_IGNORED
-                    && entry
-                        .ignored_read_at
-                        .is_none_or(|at| at.elapsed() >= IGNORED_REREAD_INTERVAL);
-                if reread_ignored {
+                let due = |at: Instant| at.elapsed() >= IGNORED_REREAD_INTERVAL;
+                if entry.idle_refreshes >= IDLE_REFRESHES_BEFORE_IGNORED
+                    && entry.ignored_read_at.is_none_or(due)
+                {
                     entry.idle_refreshes = 0;
                     this.read_ignored(index, cx);
                 }

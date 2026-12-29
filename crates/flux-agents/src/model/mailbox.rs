@@ -24,6 +24,7 @@ mod implementations {
     pub(super) mod formatting;
     mod mailbox_book;
     mod mailbox_state;
+    mod receipts;
 }
 
 pub use enums::enqueue_outcome::EnqueueOutcome;
@@ -37,7 +38,7 @@ pub use implementations::formatting::{
     extract_turn_reply, format_envelope_prompt, should_reply_to_parent,
 };
 pub(crate) use implementations::formatting::{
-    plain_answer, turn_was_interrupted, user_turn_follows,
+    messages, plain_answer, turn_was_interrupted, user_turn_follows,
 };
 pub use structs::envelope::Envelope;
 pub use structs::mailbox_book::MailboxBook;

@@ -3,6 +3,12 @@ use flux_plugin::registry::PluginSource;
 use crate::model::store::PluginState;
 
 impl PluginState {
+    pub(super) fn record_command(&self) {
+        if self.source() == PluginSource::Bundled {
+            flux_base::telemetry::record(flux_base::telemetry::Metric::PluginOfficial);
+        }
+    }
+
     pub fn id(&self) -> &str {
         self.entry.id()
     }

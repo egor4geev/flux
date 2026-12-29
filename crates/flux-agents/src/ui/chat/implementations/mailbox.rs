@@ -90,7 +90,7 @@ impl AgentChat {
         let parent = self.parent(store, cx);
         let title: SharedString = match &parent {
             Some(SessionRef::Live(session)) => session.read(cx).title(),
-            Some(SessionRef::Saved(saved)) => saved.title.clone().into(),
+            Some(SessionRef::Saved(saved)) => flux_base::markdown::plain_title(&saved.title).into(),
             None => tr("Parent unavailable").into(),
         };
         let link = crumb(

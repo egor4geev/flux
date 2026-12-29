@@ -6,6 +6,7 @@ pub(in crate::model::markdown) enum Open<'a> {
     Item {
         depth: usize,
         marker: String,
+        checked: Option<bool>,
         lines: Vec<&'a str>,
     },
     Quote(Vec<&'a str>),

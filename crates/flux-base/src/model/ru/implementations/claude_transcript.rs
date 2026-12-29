@@ -13,6 +13,10 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Stop {0}", "Остановить {0}"),
     ("Starting Claude…", "Запускаем Claude…"),
     // Mailbox messages
+    ("Subagent reply", "Ответ подагента"),
+    ("Message from parent", "Сообщение от родителя"),
+    ("Show more", "Развернуть"),
+    ("Show less", "Свернуть"),
     ("From parent agent", "От родительского агента"),
     ("Reply from a subagent", "Ответ от субагента"),
     ("From parent agent · {0}", "От родительского агента · {0}"),
@@ -135,6 +139,10 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
 ];
 
 pub(super) const PLURALS: &[(&str, [&str; 3])] = &[
+    (
+        "{n} action",
+        ["{n} действие", "{n} действия", "{n} действий"],
+    ),
     // Part 10.2: a group of Claude's steps, in short
     (
         "read {n} file",

@@ -282,6 +282,15 @@ jobs:
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y }
+          # Ship the signed Evergreen bootstrapper only in Setup, outside the OTA archive.
+          $bootstrap = "$PWD\dist\MicrosoftEdgeWebview2Setup.exe"
+          Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' `
+            -OutFile $bootstrap -MaximumRetryCount 3 -RetryIntervalSec 5
+          $signature = Get-AuthenticodeSignature -FilePath $bootstrap
+          if ($signature.Status -ne 'Valid' -or
+              $signature.SignerCertificate.GetNameInfo('SimpleName', $false) -ne 'Microsoft Corporation') {
+            throw 'Unexpected WebView2 bootstrapper signature'
+          }
           & $iscc "/DVersion=$env:FLUX_BUILD_VERSION" "/DArch=${{ matrix.inno }}" `
             "/DAppDir=$PWD\dist\app" "/DOutputDir=$PWD\dist" scripts\windows\flux.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

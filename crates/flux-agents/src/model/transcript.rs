@@ -7,11 +7,13 @@ mod enums {
     pub(super) mod item;
     pub(super) mod kin;
     pub(super) mod line_kind;
+    pub(super) mod message_tone;
     pub(super) mod segment;
     pub(super) mod step_row;
 }
 /// Structs, one per file.
 mod structs {
+    pub(super) mod action_summary;
     pub(super) mod attachment_block;
     pub(super) mod mention;
     pub(super) mod open;
@@ -27,6 +29,7 @@ mod traits {
 }
 /// Methods, trait implementations and free functions.
 mod implementations {
+    pub(super) mod action_summary;
     pub(super) mod activity;
     pub(super) mod attachments;
     pub(super) mod classification;
@@ -35,8 +38,10 @@ mod implementations {
     pub(super) mod formatting;
     pub(super) mod grouping;
     mod item;
+    pub(super) mod mail_fold;
     pub(super) mod mentions;
     pub(super) mod message_list;
+    pub(super) mod message_tone;
     pub(super) mod patches;
     pub(super) mod segments;
     pub(super) mod step_rows;
@@ -56,8 +61,10 @@ pub(crate) use enums::background_run::BackgroundRun;
 pub(crate) use enums::fold_key::FoldKey;
 pub(crate) use enums::item::Item;
 pub(crate) use enums::line_kind::LineKind;
+pub(crate) use enums::message_tone::MessageTone;
 pub(crate) use enums::segment::Segment;
 pub(crate) use enums::step_row::StepRow;
+pub(crate) use implementations::action_summary::action_status;
 pub(crate) use implementations::activity::activity_label;
 pub(crate) use implementations::attachments::bubble_text;
 pub(crate) use implementations::attachments::leading_attachments;
@@ -89,16 +96,21 @@ pub(crate) use implementations::grouping::item_index;
 pub(crate) use implementations::grouping::items;
 pub(crate) use implementations::grouping::plugin_of;
 pub(crate) use implementations::grouping::scope_entries;
+pub(crate) use implementations::mail_fold::{
+    MAIL_LINE_HEIGHT, MAIL_PREVIEW_LINES, collapsed_height_for_text_boxes,
+    mail_likely_exceeds_preview_lines,
+};
 pub(crate) use implementations::mentions::edge_mentions;
 pub(crate) use implementations::message_list::image_format;
 pub(crate) use implementations::message_list::is_hidden;
+pub(crate) use implementations::message_tone::{
+    classify_user_message, message_label_color, message_surface_colors,
+};
 use implementations::patches::first_changed_line;
 pub(crate) use implementations::patches::patch_counts;
 pub(crate) use implementations::patches::patch_lines;
 pub(crate) use implementations::segments::split_mentions;
-pub(crate) use implementations::step_rows::{
-    chat_items, is_long_run, is_step, stands_out, step_rows,
-};
+pub(crate) use implementations::step_rows::{chat_items, is_step, step_rows};
 pub(crate) use implementations::step_titles::step_title;
 pub(crate) use implementations::subagents::agent_answer;
 pub(crate) use implementations::subagents::agent_card_answer;
@@ -123,6 +135,7 @@ pub(crate) use implementations::typable::typable;
 pub(crate) use implementations::typed_blocks::{block_text, type_on, typed_end, typed_place};
 #[cfg(test)]
 pub(crate) use implementations::typed_blocks::{shown_text, typed_blocks};
+pub(crate) use structs::action_summary::ActionSummary;
 pub(crate) use structs::attachment_block::AttachmentBlock;
 pub(crate) use structs::mention::Mention;
 use structs::open::Open;

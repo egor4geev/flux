@@ -16,7 +16,7 @@ mod implementations {
 
 pub use implementations::copying::selected_text;
 pub use implementations::drawn_texts::range_in;
-pub use implementations::drawn_texts::{Drawn, match_line, prune};
+pub use implementations::drawn_texts::{Drawn, match_line, prune, set_clip_bottom, text_boxes};
 pub use implementations::words::{text_at, word_at};
 use structs::part::Part;
 pub use structs::point::Point;

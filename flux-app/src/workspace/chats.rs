@@ -437,6 +437,7 @@ impl Workspace {
                 ControlFlow::Continue(())
             }
             AgentStoreEvent::Finished { session, is_error } => {
+                self.finish_board_updates(session, *is_error, cx);
                 self.on_session_finished(session, *is_error, window, cx)
             }
             AgentStoreEvent::Failed {
@@ -766,6 +767,7 @@ impl Workspace {
     ) -> Entity<AgentChat> {
         let chat =
             cx.new(|cx| AgentChat::new(session.clone(), window, cx).with_mailbox(&self.claude, cx));
+        self.bind_board(&chat, cx);
         let subscription = cx.subscribe_in(&chat, window, Self::on_claude_chat_event);
         self.claude_chat_subscriptions
             .push((chat.clone(), subscription));

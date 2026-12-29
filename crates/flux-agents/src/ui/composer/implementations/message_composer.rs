@@ -136,6 +136,7 @@ impl Composer {
             menu_leaving: None,
             chips_leaving: None,
             chips_height: Rc::default(),
+            recall_bounds: Rc::default(),
             card_bounds: None,
             picker_bounds: HashMap::new(),
             shell_mode: false,
@@ -150,6 +151,12 @@ impl Composer {
             reply: None,
             region_refusal,
             sent: Vec::new(),
+            docked_above: false,
+            board_recall: None,
+            on_show_board: None,
+            board_annotations: Vec::new(),
+            on_remove_annotation: None,
+            on_annotations_sent: None,
             draft: None,
             _subscriptions: subscriptions,
         };
@@ -444,7 +451,9 @@ impl Composer {
         if self.shell_mode {
             return self.run_command(body, priority.is_some(), window, cx);
         }
-        if self.send_reply(body, priority.is_some(), cx) {
+        if self.send_reply(body, priority.is_some(), cx)
+            || self.send_board_annotations(body, priority, window, cx)
+        {
             return;
         }
         if body.is_empty() && self.images.is_empty() && self.attachments.is_empty() {
@@ -540,14 +549,12 @@ impl Composer {
         );
         // The chips go with the message: they fade out as their row folds away (when none
         // stays).
+        // Staged board notes are sent via `send_board_annotations` above.
         let leaving = Chips {
             context: self.shown_context().cloned(),
-            attachments: if attach {
-                self.attachments.clone()
-            } else {
-                Vec::new()
-            },
+            attachments: self.sent_attachments(attach),
             images: self.images.clone(),
+            board_annotations: Vec::new(),
             notice: self.notice.clone(),
         };
         self.input.update(cx, |input, cx| input.set_text("", cx));
@@ -655,6 +662,18 @@ impl Composer {
 
     // --- The country check (part «Флаг страны») ---
 
+    pub(in crate::ui::composer) fn sent_attachments(&self, attach: bool) -> Vec<Attachment> {
+        if attach {
+            self.attachments.clone()
+        } else {
+            Vec::new()
+        }
+    }
+
+    pub(in crate::ui::composer) fn remember_sent(&mut self, message: String, returned: Returned) {
+        self.remember(message, returned);
+    }
+
     fn remember(&mut self, message: String, returned: Returned) {
         if self.sent.len() == SENT_KEPT {
             self.sent.remove(0);
@@ -722,6 +741,30 @@ impl Composer {
         self.notice = None;
         cx.notify();
     }
+
+    /// Tells the composer whether the progress strip sits docked on its top edge (zero top gap).
+    pub(crate) fn set_docked_above(&mut self, docked: bool) {
+        self.docked_above = docked;
+    }
+
+    /// Shows or hides the "Board" recall button in the composer footer when the board is dismissed
+    /// (`Some(has_news)` shows the button, with a blue news dot when `has_news` is true; part 1.6).
+    pub(crate) fn set_board_recall(
+        &mut self,
+        recall: Option<bool>,
+        on_show: Option<crate::ui::composer::ShowBoardCallback>,
+    ) {
+        self.board_recall = recall;
+        self.on_show_board = on_show;
+    }
+
+    /// Whether any floating popup of the composer (picker menu or `@`/`/` suggestions list) is on
+    /// screen and may overlap a live board stage.
+    pub fn has_open_overlay(&self) -> bool {
+        self.menu.is_some()
+            || self.menu_leaving.as_ref().is_some_and(|l| !l.done())
+            || self.suggestions.is_some()
+    }
 }
 
 impl Focusable for Composer {
@@ -748,8 +791,8 @@ impl Render for Composer {
         let placeholder = self.placeholder(&agent_name, blocked || rechecking, cx);
         self.input
             .update(cx, |input, _| input.set_placeholder(placeholder));
-        let has_message =
-            !self.input.read(cx).is_empty() || !self.shell_mode && !self.images.is_empty();
+        let has_message = !self.input.read(cx).is_empty()
+            || !self.shell_mode && (!self.images.is_empty() || !self.board_annotations.is_empty());
         self.note_buttons(has_message, window, cx);
         let focused = self.input.focus_handle(cx).is_focused(window);
         let queue = self.render_queue(self.narrow(), ui, cx);
@@ -757,7 +800,7 @@ impl Render for Composer {
         let chips = self.render_chips(CARD_GAP, ui, window, cx);
         let footer = self.render_footer(has_message, blocked, cx);
         let list = self.render_list(ui, cx);
-        let menus = self.render_menus(window);
+        let menus = self.render_menus(window, cx);
         let card = div()
             .id("claude-composer-card")
             .relative()
@@ -792,11 +835,16 @@ impl Render for Composer {
             .child(footer)
             .child(self.measure_card(cx));
         let card = card_ring(card, focused, self.shell_mode, ui);
+        let top_pad = if self.docked_above && queue.is_none() {
+            0.
+        } else {
+            8.
+        };
         self.on_keys(div(), cx)
             .flex()
             .flex_col()
             .px(px(10.))
-            .pt(px(8.))
+            .pt(px(top_pad))
             .pb(px(12.))
             .font_family(theme::ui_font())
             .text_size(px(theme::TEXT_MD))

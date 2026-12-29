@@ -1,0 +1,102 @@
+# What's New in Flux 0.11
+version = "0.11.0"
+date = "2026-12-29"
+
+[[items]]
+icon = "chat"
+color = "blue"
+action = "claude::ToggleClaude"
+title = "Read long agent replies at a glance"
+text = "Subagent replies and messages from the parent agent show the first ten lines. Click Show more to read the rest. Search finds hidden text too. Local file links open in Flux."
+ru.title = "Длинные ответы подагентов можно свернуть"
+ru.text = "В ответах подагентов и сообщениях от родителя видны первые десять строк. Нажмите «Развернуть», чтобы прочитать всё. Поиск находит и скрытый текст. Ссылки на файлы открываются в Flux."
+
+[[items]]
+icon = "agents"
+color = "green"
+action = "launchpad::ToggleBoards"
+title = "Choose which addresses a board can read"
+text = "A dialog over the board shows the address. Allow the request once or always, or deny it. Approval runs the request immediately. Use the globe to revoke access. Click × to close a board tab."
+ru.title = "Доступ к сети прямо на доске"
+ru.text = "В окне поверх доски виден адрес. Разрешите запрос один раз, запомните выбор для этого адреса или отклоните запрос. После разрешения запрос уйдёт сразу. Нажмите на глобус, чтобы отозвать доступ. Крестик закрывает одну вкладку."
+
+[[items]]
+icon = "chat"
+color = "violet"
+action = "claude::ToggleClaude"
+title = "Send photos and board snapshots to Flux Remote"
+text = "Ask an agent in a chat linked to Flux Remote to send a project image or a snapshot of its board. Confirm once per photo to deliver it to that chat’s topic, even from your phone."
+ru.title = "Фото и снимки досок во Flux Remote"
+ru.text = "Попросите агента в чате, связанном с Flux Remote, прислать файл картинки из проекта или снимок текущей доски. После разового подтверждения фото уйдёт в тему этого чата — в том числе с телефона."
+
+[[items]]
+icon = "agents"
+color = "blue"
+action = "claude::ToggleClaude"
+title = "Clearer chat, questions and Codex edit cards"
+text = "Your messages and subagent replies stand apart by color, question cards wrap and scroll with clear multi-select and recommendations, and Codex edits show inline diffs with safe rollback."
+ru.title = "Удобнее чат, вопросы и правки Codex"
+ru.text = "Ваши сообщения и ответы субагентов различаются цветом, карточки вопросов переносят текст и прокручиваются с удобным мультивыбором, а правки Codex показывают дифф и безопасный откат."
+
+[[items]]
+icon = "agents"
+color = "blue"
+action = "claude::ToggleClaude"
+title = "Review a local site in chat"
+text = "Start your server, then choose Open local site… in the board menu. Enter an address such as localhost:5173. Click Mark up to send a note with a screenshot and element details."
+ru.title = "Локальный сайт рядом с чатом"
+ru.text = "Запустите сервер и выберите «Открыть локальный сайт…» в меню доски. Введите адрес, например localhost:5173. Нажмите «Поправить» и выберите элемент, чтобы отправить замечание со снимком и данными элемента."
+
+[[items]]
+icon = "agents"
+color = "blue"
+action = "claude::ToggleClaude"
+title = "Mark a spot on a board"
+text = "Click the pencil, choose a spot and describe the change. Review the notes in your message and send them together. To make room for the chat, tuck the board into a corner."
+ru.title = "Замечания прямо на доске"
+ru.text = "Нажмите карандаш, укажите место и напишите, что поправить. Замечания появятся в поле ввода. Их можно проверить и отправить вместе. Чтобы освободить место для чата, сверните доску в угол."
+
+[[items]]
+icon = "agents"
+color = "green"
+action = "launchpad::ToggleBoards"
+title = "Keep your boards in a gallery"
+text = "Click the bookmark on a board and choose this project or all projects. Open Boards on the left or use Quick Open to find it by name or content."
+ru.title = "Галерея сохранённых досок"
+ru.text = "Нажмите закладку на доске и выберите, где её сохранить — в этом проекте или во всех. Откройте «Доски» слева или найдите доску по названию и содержимому через быстрый поиск."
+
+[[items]]
+icon = "agents"
+color = "blue"
+action = "claude::ToggleClaude"
+title = "An interactive board in your chat"
+text = "Click the easel on the right below the message field and ask the agent for a task list with a filter. Reopen the chat to see its boards and the latest data from the agent."
+ru.title = "Интерактивная доска в чате"
+ru.text = "Нажмите значок мольберта справа под полем ввода и попросите агента показать список дел с фильтром. Когда откроете чат снова, доски вернутся с последними данными от агента."
+
+[[items]]
+icon = "agents"
+color = "violet"
+action = "claude::ToggleClaude"
+title = "The agent’s step is always in sight"
+text = "A strip above the message field says what the agent is doing and what is left. When it asks you something, answer right there."
+ru.title = "Шаг агента всегда на виду"
+ru.text = "Полоска над полем ввода говорит, чем занят агент и сколько осталось. Если он о чём-то спрашивает, ответьте прямо в ней."
+
+[[items]]
+icon = "palette"
+color = "green"
+action = "claude::ToggleClaude"
+title = "Answers that are easier to read"
+text = "Headings of different sizes, to-do lists, callouts, colored and highlighted words. You can select, copy and find all of it."
+ru.title = "Ответы, которые легче читать"
+ru.text = "Заголовки разного размера, списки дел, выноски, цвет и маркер. Всё это выделяется, копируется и находится поиском."
+
+[[items]]
+icon = "chat"
+color = "blue"
+settings = "agents"
+title = "Agents don’t repeat themselves"
+text = "Flux remembers what the main agent has read of a subagent’s report and brings only the rest, all reports in one turn."
+ru.title = "Агенты не повторяются"
+ru.text = "Flux помнит, что главный агент уже прочитал в отчёте помощника, и приносит только остальное. Все отчёты приходят за один ход."

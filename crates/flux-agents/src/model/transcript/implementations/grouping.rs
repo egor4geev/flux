@@ -143,8 +143,9 @@ pub(crate) fn find_user(entries: &[Entry], id: EntryId) -> Option<&UserEntry> {
 mod tests {
     use super::*;
     use crate::model::transcript::{
-        BackgroundRun, LineKind, background_run, command_output, first_changed_line, group_summary,
-        patch_counts, patch_lines, tool_image_filename, tool_summary,
+        BackgroundRun, LineKind, background_run, bash_body_texts, command_output,
+        first_changed_line, group_summary, patch_counts, patch_lines, tool_image_filename,
+        tool_summary,
     };
     use flux_base::icons::IconName;
     use serde_json::Value;
@@ -396,6 +397,10 @@ mod tests {
             Some(json!({ "exitCode": 0 })),
         );
         command.result.as_mut().unwrap().text = "counter.txt\n/project".into();
+        assert_eq!(
+            bash_body_texts(&command, "ls\npwd"),
+            ["ls\npwd", "counter.txt\n/project"]
+        );
         assert_eq!(
             command_output(&command),
             ("counter.txt\n/project", "", false)

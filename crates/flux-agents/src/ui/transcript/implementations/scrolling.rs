@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::cell::Cell;
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -8,15 +9,14 @@ use gpui::{App, Context, Entity, ListOffset, WeakEntity, px};
 
 use crate::chat::AgentChat;
 use crate::model::transcript::{
-    FoldKey, Item, StepRow, agent_running, chat_items, find_tool, is_hidden, is_long_run, is_step,
-    item_index, plugin_of, scope_entries, step_rows,
+    FoldKey, Item, StepRow, chat_items, item_index, plugin_of, scope_entries, step_rows,
 };
 use crate::session::AgentSession;
 use crate::ui::transcript::{
-    GlideTo, Parsed, Redraw, TextJob, TranscriptState, collect_texts, item_fingerprint,
-    start_pictures, typing_on,
+    GlideTo, Parsed, TextJob, TranscriptState, collect_texts, item_fingerprint, start_pictures,
+    typing_on,
 };
-use flux_base::markdown::{self, Block};
+use flux_base::markdown;
 use flux_base::motion;
 
 /// Space kept above (or below) an entry a click brings into sight.
@@ -94,22 +94,15 @@ pub fn sync(
             let index = *state.item_of.get(&id)?;
             if let Item::Group { start, end } = items[index] {
                 let run = &entries[start..end];
-                open_steps(state, run, &step_rows(run, cards, &owner), id);
+                open_steps(&mut state.opened, run, &step_rows(run, &owner), id);
             }
             Some(index)
         });
-        let working = match state.scope {
-            None => model.status.is_working(),
-            Some(tool) => find_tool(&model.entries, tool).is_some_and(agent_running),
-        };
         let fresh = fresh_entries(state, entries, loading);
         state.note_typing(entries, &fresh, typing);
         note_arrivals(state, entries, loading, fresh);
-        note_live_group(state, entries, &items, working, &|run| {
-            is_long_run(&step_rows(run, cards, &owner))
-        });
         let fingerprints: Vec<u64> = (0..items.len())
-            .map(|index| item_fingerprint(entries, &items, index, working, state))
+            .map(|index| item_fingerprint(entries, &items, index, state))
             .collect();
         collect_texts(entries, &state.texts, &mut texts);
         // The user's own new message (or `!` command) brings the view to the end.
@@ -159,8 +152,12 @@ fn parse_texts(state: &mut TranscriptState, texts: Vec<TextJob>, cx: &mut Contex
         let source = state.typing_source(&text);
         // Of a text cut short the whole is parsed once it is complete.
         let cut = matches!(source, Cow::Owned(_));
-        let blocks = markdown::parse(&source);
-        let has_code = blocks.iter().any(|block| matches!(block, Block::Code(_)));
+        let blocks = if text.breaks {
+            markdown::parse_with_breaks(&source)
+        } else {
+            markdown::parse(&source)
+        };
+        let has_code = markdown::has_code(&blocks);
         let highlight = !text.streaming && has_code;
         state.texts.insert(
             text.id,
@@ -271,46 +268,37 @@ fn reveal_item(state: &TranscriptState, index: usize, at_once: bool) {
     }
 }
 
-/// Opens what hides the step `id` of a run: the run, when it is long, and the line the step
-/// shares.
-fn open_steps(state: &mut TranscriptState, run: &[Entry], rows: &[StepRow], id: EntryId) {
-    let Some(first) = rows.first() else {
-        return;
-    };
-    if is_long_run(rows) {
-        state.opened.insert(FoldKey::Group(first.lead(run)), true);
-    }
+/// Reveal both the outer action group and the inner row containing a search result.
+fn open_steps(opened: &mut HashSet<FoldKey>, run: &[Entry], rows: &[StepRow], id: EntryId) {
+    let Some(first) = run.first() else { return };
+    opened.insert(FoldKey::Group(first.id));
     let shared = rows.iter().find(|row| {
         row.entries().len() > 1 && row.entries().iter().any(|index| run[*index].id == id)
     });
     if let Some(row) = shared {
-        state.opened.insert(FoldKey::Row(row.lead(run)), true);
+        opened.insert(FoldKey::Row(row.lead(run)));
     }
 }
 
-/// The long run open while its turn runs closes by itself once something follows it or the turn
-/// ends: it folds away — on the tick, as that happens while the agent streams.
-fn note_live_group(
-    state: &mut TranscriptState,
-    entries: &[Entry],
-    items: &[Item],
-    working: bool,
-    is_long: &dyn Fn(&[Entry]) -> bool,
-) {
-    let live = match items.last() {
-        Some(Item::Group { start, end }) if working && is_long(&entries[*start..*end]) => entries
-            [*start..*end]
-            .iter()
-            .find(|entry| is_step(&entry.kind) && !is_hidden(&entry.kind))
-            .map(|entry| entry.id),
-        _ => None,
+#[test]
+fn search_reveals_single_actions_and_shared_rows() {
+    let entry = |id| Entry {
+        id,
+        kind: EntryKind::Notice(flux_agent::Notice::Interrupted),
     };
-    if let Some(previous) = state.live_group.filter(|previous| live != Some(*previous))
-        && !state.opened.contains_key(&FoldKey::Group(previous))
-    {
-        state.fold(FoldKey::Group(previous), false, Redraw::Tick);
-    }
-    state.live_group = live;
+    let run = [entry(11), entry(12), entry(13)];
+    let mut opened = HashSet::new();
+    open_steps(&mut opened, &run[..1], &[StepRow::One(0)], 11);
+    assert!(opened.contains(&FoldKey::Group(11)));
+    opened.clear();
+    open_steps(
+        &mut opened,
+        &run,
+        &[StepRow::One(0), StepRow::Looks(vec![1, 2])],
+        13,
+    );
+    assert!(opened.contains(&FoldKey::Group(11)));
+    assert!(opened.contains(&FoldKey::Row(12)));
 }
 
 /// Draws the conversation again at the next tick of the 30 fps grid the streamed text redraws on

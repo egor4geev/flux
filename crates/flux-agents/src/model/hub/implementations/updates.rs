@@ -12,7 +12,7 @@ pub(in crate::model::hub) fn text_event(
     RemoteEvent::Text {
         session: session.to_string(),
         message,
-        text: text.to_string(),
+        text: flux_base::markdown::strip_flux_markup(text),
         done,
     }
 }
@@ -229,5 +229,22 @@ mod tests {
         posted.extend(completed_generations(&model).map(|(id, _)| id));
         assert_eq!(posted, HashSet::from([4]));
         assert!(collect_generated_images(&model, &posted, true).is_empty());
+    }
+
+    #[test]
+    fn remote_text_strips_flux_colors_and_markers_but_keeps_code() {
+        let event = text_event(
+            "s1",
+            1,
+            "Статус :green[готово], ==важно==, `:green[code]`\n```rust\nlet s = \":red[raw] ==raw==\";\n```",
+            true,
+        );
+        let RemoteEvent::Text { text, .. } = event else {
+            panic!("{event:?}");
+        };
+        assert_eq!(
+            text,
+            "Статус готово, важно, `:green[code]`\n```rust\nlet s = \":red[raw] ==raw==\";\n```"
+        );
     }
 }

@@ -23,6 +23,8 @@ pub struct AgentSession {
     pub(in crate::model::session) interrupted_by: Option<InterruptedBy>,
     /// Set when a parent-initiated mailbox envelope is sent; consumed once when the turn ends.
     pub(in crate::model::session) pending_parent_reply: bool,
+    pub(in crate::model::session) denied_child_tool: Option<String>,
+    pub(in crate::model::session) retried_child: bool,
     pub(in crate::model::session) model: Session,
     pub(in crate::model::session) options: SessionStartOptions,
     pub(in crate::model::session) connection: Option<Box<dyn AgentConnection>>,
@@ -30,6 +32,8 @@ pub struct AgentSession {
     /// The tools of the window's plugins (API 0.5): those the server lists, their calls, how
     /// their steps look.
     pub(in crate::model::session) plugin_tools: Box<dyn SessionToolHost>,
+    /// At most one photo waiting for this chat's explicit, one-time approval.
+    pub(in crate::model::session) remote_photo: Option<crate::model::session::RemotePhoto>,
     /// A plugin that stops ends its calls.
     pub(in crate::model::session) _plugin_events: Option<Subscription>,
     /// Whether the conversation is in memory, on disk only, or being read.
@@ -71,6 +75,8 @@ pub struct AgentSession {
     /// A chat drew the conversation since its last read began ([`Self::note_drawn`]): a read for
     /// the commit panel's lists doesn't let a chat on screen go ([`Self::read_for_lists`]).
     pub(in crate::model::session) drawn: Cell<bool>,
+    /// Chat-local board state (pages, placement, unread news, split ratios; parts 1.3 & 1.6).
+    pub(in crate::model::session) board: flux_board::Deck,
 }
 
 /// Gives the text the agent reads in front of the user's message, or nothing.

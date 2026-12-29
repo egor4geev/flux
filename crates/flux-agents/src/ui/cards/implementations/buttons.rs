@@ -13,7 +13,7 @@ use crate::ui::cards::{
 };
 use flux_base::components as ui;
 use flux_base::i18n::tr;
-use flux_base::icons::{IconName, icon};
+use flux_base::icons::IconName;
 use flux_base::theme::UiColors;
 
 /// The part of a card the keys go to while it has them: the arrows, the numbers, ↵, ⌘↵ and Esc.
@@ -70,12 +70,12 @@ pub(in crate::ui::cards) fn answer_keys(
 }
 
 /// The answer the keys are on, once they left the recommended one: a ring around it.
-pub(in crate::ui::cards) fn ringed(button: Stateful<Div>, on: bool, ui: UiColors) -> Stateful<Div> {
+pub(crate) fn ringed(button: Stateful<Div>, on: bool, ui: UiColors) -> Stateful<Div> {
     button.when(on, |button| button.shadow(ui::focus_ring_at(ui, 1., false)))
 }
 
 /// The keys that take the answer `index`, for its tooltip: "⌘↵", "Esc", its number.
-pub(in crate::ui::cards) fn answer_key(
+pub(crate) fn answer_key(
     index: usize,
     recommended: bool,
     declines: bool,
@@ -146,9 +146,4 @@ pub(in crate::ui::cards) fn render_buttons(
             }))
     });
     answer_row().children(buttons).children(more)
-}
-
-/// A star before the recommended option.
-pub(in crate::ui::cards) fn star(ui: UiColors) -> impl IntoElement {
-    icon(IconName::Star, ui.accent_label()).size(px(13.))
 }

@@ -92,8 +92,77 @@ impl Composer {
             .children(self.render_mode_choice(fit, ui, cx))
             .child(div().flex_1())
             .children(checking)
+            .children(self.render_board_recall(ui, cx))
             .children(ring)
             .child(self.render_send(ui, has_message, blocked, cx))
+    }
+
+    /// Recall button shown when the chat's board is dismissed (`Placement::Hidden`, part 1.6),
+    /// with a bouncing accent dot while unseen updates wait on the board.
+    fn render_board_recall(&self, ui: UiColors, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let has_news = self.board_recall?;
+        let origin = self.recall_bounds.clone();
+        let on_show = self.on_show_board.clone();
+        let color = if has_news {
+            ui.accent_text
+        } else {
+            ui.text_soft
+        };
+        let tip = ui::tooltip(
+            tr("Show board"),
+            ui::shortcut_for(&flux_board::actions::ToggleBoard, cx),
+        );
+        let dot = div()
+            .absolute()
+            .left(px(19.))
+            .top(px(3.))
+            .size(px(7.))
+            .rounded_full()
+            .bg(ui.accent)
+            .border_1()
+            .border_color(ui.editor)
+            .with_transition(
+                gpui::SharedString::from(format!(
+                    "claude-board-recall-news-{}",
+                    cx.entity_id().as_u64()
+                )),
+                if has_news { 1.0_f32 } else { 0.0_f32 },
+                motion::BOUNCE,
+                |dot, t| dot.opacity(t),
+            );
+        Some(
+            div()
+                .id(("claude-board-recall", cx.entity_id()))
+                .relative()
+                .h(px(CHOICE_HEIGHT))
+                .w(px(CHOICE_HEIGHT))
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .rounded(px(RADIUS_SM))
+                .cursor_pointer()
+                .hover(move |style| style.bg(ui.hover))
+                .active(motion::press)
+                .tooltip(tip)
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    if let Some(cb) = &on_show {
+                        cb(window, cx);
+                    }
+                })
+                .child(flux_base::icons::glyph(IconName::Easel, color, 16.))
+                .child(
+                    canvas(
+                        move |bounds, _, _| origin.set(Some(bounds)),
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .inset_0(),
+                )
+                .child(dot)
+                .into_any_element(),
+        )
     }
 
     /// The agent can be switched before the chat starts; with one connected there is nothing to
@@ -130,7 +199,13 @@ impl Composer {
         let width = self
             .card_bounds
             .map_or(USUAL_WIDTH, |card| card.size.width.into());
-        FooterFit::new(width - CARD_INSETS, &words)
+        // Reserve horizontal space for the "Board" recall button when shown.
+        let board_reserve = if self.board_recall.is_some() {
+            CHOICE_HEIGHT + 1.
+        } else {
+            0.
+        };
+        FooterFit::new((width - CARD_INSETS - board_reserve).max(0.), &words)
     }
 
     /// The effort of the session, where its model has levels.

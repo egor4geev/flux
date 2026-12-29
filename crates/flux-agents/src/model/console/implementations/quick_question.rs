@@ -5,18 +5,70 @@ use flux_agent::{Pending, PendingKind};
 
 use crate::model::console::{Picks, QuickQuestion};
 
+const RECOMMENDED_TAG: &str = "(recommended)";
+
 impl QuickQuestion {
     pub(crate) fn current(&self) -> &Question {
         &self.questions[self.step]
     }
 }
 
-/// An option's label and whether the agent recommends it: it says so at the label's end.
+/// An option's display label and whether the agent explicitly marked it recommended (either as a
+/// leading prefix like `(Recommended) ...` or a trailing suffix like `... (Recommended)`).
+/// Never invents a recommendation when the marker is absent, and never strips the entire label.
 pub(crate) fn option_label(label: &str) -> (&str, bool) {
-    match label.trim_end().strip_suffix("(Recommended)") {
-        Some(label) => (label.trim_end(), true),
-        None => (label, false),
+    let trimmed = label.trim();
+    if let Some(rest) = strip_recommended_prefix(trimmed) {
+        return (rest, true);
     }
+    if let Some(rest) = strip_recommended_suffix(trimmed) {
+        return (rest, true);
+    }
+    (label, false)
+}
+
+/// Removes raw `(Recommended)` prefixes/suffixes from a formatted (possibly comma-joined) answer
+/// string for display in transcripts and answered-question summaries, without mutating the wire
+/// value sent to the agent.
+pub(crate) fn strip_recommended_markers(answer: &str) -> String {
+    if !answer.contains('(') {
+        return answer.to_string();
+    }
+    answer
+        .split(", ")
+        .map(|part| option_label(part).0)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn strip_recommended_prefix(text: &str) -> Option<&str> {
+    let prefix = text.get(..RECOMMENDED_TAG.len())?;
+    if !prefix.eq_ignore_ascii_case(RECOMMENDED_TAG) {
+        return None;
+    }
+    let rest = text[RECOMMENDED_TAG.len()..].trim_start();
+    let rest = rest
+        .strip_prefix(':')
+        .or_else(|| rest.strip_prefix('—'))
+        .or_else(|| rest.strip_prefix('-'))
+        .map(str::trim_start)
+        .unwrap_or(rest);
+    (!rest.is_empty()).then_some(rest)
+}
+
+fn strip_recommended_suffix(text: &str) -> Option<&str> {
+    let start = text.len().checked_sub(RECOMMENDED_TAG.len())?;
+    let suffix = text.get(start..)?;
+    if !suffix.eq_ignore_ascii_case(RECOMMENDED_TAG) {
+        return None;
+    }
+    let rest = text[..start].trim_end();
+    let rest = rest
+        .strip_suffix('—')
+        .or_else(|| rest.strip_suffix('-'))
+        .map(str::trim_end)
+        .unwrap_or(rest);
+    (!rest.is_empty()).then_some(rest)
 }
 
 /// Reads the pending question and picks on the app thread before rendering or answering.
@@ -49,12 +101,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_recommended_option_is_told_by_its_label() {
+    fn the_recommended_option_is_told_by_its_prefix_or_suffix() {
         assert_eq!(
             option_label("Only Graphite (Recommended)"),
             ("Only Graphite", true)
         );
+        assert_eq!(
+            option_label(
+                "(Recommended) Нативное macOS-приложение (Autopigger.app на SwiftUI) рядом с проектом"
+            ),
+            (
+                "Нативное macOS-приложение (Autopigger.app на SwiftUI) рядом с проектом",
+                true
+            )
+        );
+        assert_eq!(
+            option_label("(recommended): SwiftUI app"),
+            ("SwiftUI app", true)
+        );
         assert_eq!(option_label("All themes"), ("All themes", false));
+        assert_eq!(option_label("(Recommended)"), ("(Recommended)", false));
+        assert_eq!(
+            strip_recommended_markers("(Recommended) Alpha, Beta (Recommended), Gamma"),
+            "Alpha, Beta, Gamma"
+        );
     }
 
     #[test]

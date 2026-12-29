@@ -10,6 +10,7 @@ scenario = ["flux-base/scenario"]
 [dependencies]
 flux-agent.workspace = true
 flux-base.workspace = true
+flux-board.workspace = true
 flux-codex.workspace = true
 flux-core.workspace = true
 flux-editor.workspace = true

@@ -9,7 +9,7 @@ use flux_agent::FileDiff;
 use serde_json::Value;
 
 use crate::model::diff::{
-    FileChangeEntry, FileChangeKind, apply_hunks_forward, apply_hunks_reverse, parse_file_changes,
+    FileChangeEntry, FileChangeKind, apply_hunks_forward, apply_hunks_reverse, project_changes,
     strip_move_suffix,
 };
 
@@ -104,6 +104,7 @@ fn reconstruct_file_diffs_with(
 /// Reconstruct older patches against the text just after each edit. A path already visited may
 /// be absent or have an unknown state, so only the newest edit can read its after-text from disk.
 pub(crate) fn history_file_diffs<'a>(
+    root: &Path,
     newest_first: impl Iterator<Item = &'a Value>,
 ) -> HashMap<String, Vec<FileDiff>> {
     let mut snapshots = HashMap::new();
@@ -119,7 +120,7 @@ pub(crate) fn history_file_diffs<'a>(
         if by_item.contains_key(id) {
             continue;
         }
-        let changes = parse_file_changes(&item["changes"]);
+        let changes = project_changes(&item["changes"], Some(root));
         let diffs = reconstruct_file_diffs_with(&changes, &no_pre_snapshots, |path| {
             snapshots
                 .get(path)
@@ -148,29 +149,24 @@ fn reconstruct_update(
     pre_snapshot: Option<&str>,
     after_snapshot: Option<String>,
 ) -> Option<(String, String)> {
-    // Pure rename with no textual hunks.
-    if hunk_text.trim().is_empty() {
-        if let Some(after) = after_snapshot {
-            return Some((after.clone(), after));
-        }
-        if let Some(before) = pre_snapshot {
+    // Prefer a verified pre-edit image. If the file changed again while the event was
+    // in flight, the card must keep the original expected text, not absorb later changes.
+    if let Some(before) = pre_snapshot {
+        if hunk_text.trim().is_empty() {
             return Some((before.to_string(), before.to_string()));
         }
-        return None;
+        if let Ok(after) = apply_hunks_forward(before, hunk_text) {
+            return Some((before.to_string(), after));
+        }
     }
 
-    // Primary path: read after-image at destination and reverse-apply hunks (`PROTOCOL.md`).
+    // A rename without hunks and without a pre-image cannot prove the identity of
+    // whatever is at the destination now. Never offer to remove it on that basis.
     if let Some(after) = after_snapshot
         && let Ok(before) = apply_hunks_reverse(&after, hunk_text)
+        && apply_hunks_forward(&before, hunk_text).is_ok_and(|text| text == after)
     {
         return Some((before, after));
-    }
-
-    // Secondary path: forward-apply against our pre-edit snapshot if the file was later modified.
-    if let Some(before) = pre_snapshot
-        && let Ok(after) = apply_hunks_forward(before, hunk_text)
-    {
-        return Some((before.to_string(), after));
     }
 
     // Explicit mismatch / missing file: never infer creation from a missing original.
@@ -180,6 +176,7 @@ fn reconstruct_update(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::diff::parse_file_changes;
     use serde_json::json;
 
     #[test]
@@ -268,7 +265,7 @@ mod tests {
         );
         let delete = change("delete", &moved, json!({ "type": "delete" }), "third\n");
 
-        let diffs = history_file_diffs([&delete, &rename, &edit].into_iter());
+        let diffs = history_file_diffs(dir.path(), [&delete, &rename, &edit].into_iter());
         assert_eq!(diffs["rename"].len(), 2);
         assert_eq!(diffs["edit"][0].old_text.as_deref(), Some("first\n"));
         assert_eq!(diffs["edit"][0].new_text, "second\n");
@@ -276,7 +273,7 @@ mod tests {
         assert!(!moved.exists());
 
         fs::write(&original, "second\n").unwrap();
-        let diffs = history_file_diffs([&rename, &edit].into_iter());
+        let diffs = history_file_diffs(dir.path(), [&rename, &edit].into_iter());
         assert!(diffs["rename"].is_empty());
         assert!(diffs["edit"].is_empty());
     }

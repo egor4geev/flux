@@ -55,6 +55,9 @@ pub(super) fn call(
     cx: &mut Context<Workspace>,
 ) -> Task<ToolOutput> {
     let result = match tool {
+        name if crate::agents::tools::is_board_tool(name) => {
+            super::board_tools::call(workspace, caller, name, input, window, cx)
+        }
         name if crate::agents::tools::is_subagent_tool(name) => {
             super::subagent_tools::call(workspace, caller, name, input, window, cx)
         }

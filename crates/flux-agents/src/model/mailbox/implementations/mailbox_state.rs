@@ -245,12 +245,12 @@ mod tests {
     fn an_answer_the_parent_has_read_leaves_the_queue_and_the_rest_waits() {
         let mut state = MailboxState::new();
         let report = Envelope {
-            answer: Some("The report".into()),
+            answer: Some(3),
             ..sample_envelope("On it.\n\nThe report")
         };
         state.enqueue(report);
         state.enqueue(sample_envelope("[Turn ended with error]"));
-        let read = |letter: &Envelope| letter.answer.as_deref() == Some("The report");
+        let read = |letter: &Envelope| letter.answer == Some(3);
         assert!(state.discard(read));
         assert!(!state.discard(read));
         // What was dropped doesn't count as an exchange.

@@ -43,7 +43,7 @@ pub(in crate::model::hub) fn turn_summary(model: &Session, is_error: bool) -> Op
         .iter()
         .rev()
         .find_map(|entry| match &entry.kind {
-            EntryKind::Text { text, .. } => Some(text.clone()),
+            EntryKind::Text { text, .. } => Some(flux_base::markdown::strip_flux_markup(text)),
             _ => None,
         })
         .unwrap_or_default();

@@ -16,10 +16,21 @@ use crate::theme::Theme;
 /// and may compile a language's query: call it off the UI thread.
 pub fn highlight(blocks: &mut [Block], fallback: Option<Arc<Language>>, scopes: &[String]) {
     for block in blocks {
-        if let Block::Code(code) = block {
-            highlight_code(code, fallback.clone(), scopes);
+        match block {
+            Block::Code(code) => highlight_code(code, fallback.clone(), scopes),
+            Block::Callout { blocks, .. } => highlight(blocks, fallback.clone(), scopes),
+            _ => {}
         }
     }
+}
+
+/// Whether any block (including blocks nested inside a callout) is a fenced code block.
+pub fn has_code(blocks: &[Block]) -> bool {
+    blocks.iter().any(|block| match block {
+        Block::Code(_) => true,
+        Block::Callout { blocks, .. } => has_code(blocks),
+        _ => false,
+    })
 }
 
 /// Skip tree-sitter highlighting for very large code blocks (logs, dumps) to avoid stalling

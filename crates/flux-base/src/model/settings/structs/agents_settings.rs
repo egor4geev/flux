@@ -11,6 +11,8 @@ pub struct AgentsSettings {
     pub diff_tabs: bool,
     /// Expose Flux LSP/navigation tools and plugin tools to agents over MCP.
     pub flux_tools: bool,
+    /// Explain available Flux tools in the system instructions of interactive chats.
+    pub flux_instructions: bool,
     /// How to handle worktrees created for writing subagents once they finish.
     pub subagent_worktree: SubagentWorktree,
     /// Attach the active editor selection as a chip above the message field.

@@ -7,6 +7,7 @@ impl News {
     pub fn load(cx: &App) -> Self {
         Self {
             notes: Notes::current(),
+            show_opening: false,
             choices: Choices::current(cx),
         }
     }

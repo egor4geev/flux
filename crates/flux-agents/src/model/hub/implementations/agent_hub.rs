@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
@@ -24,7 +24,7 @@ use crate::model::hub::{
 use crate::services::hub::{self, post};
 use crate::session::{AgentSession, SessionEvent};
 use crate::{self as agents, AgentStore, AgentStoreEvent, ConsoleItem, LatestLimits};
-use flux_base::{agent_registry, region_guard};
+use flux_base::{agent_registry, markdown, region_guard};
 
 /// Claude's text and steps go out at most this often per session while they grow: about four a
 /// second.
@@ -162,7 +162,7 @@ impl AgentHub {
                 let model = session.read(cx).model();
                 let mode = remote_mode(model.info.current_mode_role());
                 let context = model.context.map(remote_context);
-                let title = model.info.title.as_deref().unwrap_or("");
+                let title = markdown::plain_title(model.info.title.as_deref().unwrap_or(""));
                 let model_name = session_model_name(model);
                 let unchanged = self.posted.get(&id).is_none_or(|(_, posted)| {
                     posted.mode == mode
@@ -306,7 +306,7 @@ impl AgentHub {
             agent,
             agent_name,
             project: model.info.cwd.to_string_lossy().into_owned(),
-            title: model.info.title.clone().unwrap_or_default(),
+            title: markdown::plain_title(model.info.title.as_deref().unwrap_or("")),
             state: match model.status {
                 Status::Draft | Status::Idle => SessionState::Idle,
                 Status::Starting => SessionState::Starting,
@@ -1083,12 +1083,13 @@ impl AgentHub {
         let model = session.read(cx).model();
         let end = turn_end(model, turn)?;
         let cwd = &model.info.cwd;
-        let files = crate::turns::to_restore(model.turn_restores(end));
+        let guard = crate::turns::guard_root(&model.info);
+        let files = crate::turns::to_restore(model.turn_restores(end), guard.as_deref());
         Ok(RemoteReply::Rollback(RollbackCheck {
             files: files.iter().map(|file| relative(&file.path, cwd)).collect(),
             changed_since: files
                 .iter()
-                .filter(|file| crate::turns::changed_since(file))
+                .filter(|file| crate::turns::changed_since(file, guard.as_deref()))
                 .map(|file| relative(&file.path, cwd))
                 .collect(),
             created: files
@@ -1110,12 +1111,11 @@ impl AgentHub {
         let files = self.live(id, cx).and_then(|session| {
             let model = session.read(cx).model();
             let end = turn_end(model, turn)?;
-            Ok((
-                session.clone(),
-                crate::turns::to_restore(model.turn_restores(end)),
-            ))
+            let guard = crate::turns::guard_root(&model.info);
+            let files = crate::turns::to_restore(model.turn_restores(end), guard.as_deref());
+            Ok((session.clone(), files, guard))
         });
-        let (session, files) = match files {
+        let (session, files, guard) = match files {
             Ok(found) => found,
             Err(error) => {
                 let _ = reply.send(RemoteReply::Failed(error));
@@ -1126,16 +1126,14 @@ impl AgentHub {
             let _ = reply.send(RemoteReply::Done);
             return;
         }
-        let jobs = crate::turns::restore_jobs(&files);
-        let paths: Vec<PathBuf> = files.into_iter().map(|file| file.path).collect();
+        let paths = files.iter().map(|file| file.path.clone()).collect();
         cx.spawn(async move |_, cx| {
-            let errors = cx
-                .background_spawn(async move { hub::restore_originals(&jobs) })
-                .await;
-            session
-                .update(cx, |session, cx| session.files_restored(paths, cx))
-                .ok();
+            let restore = async move { crate::turns::restore_files(&files, guard.as_deref()) };
+            let errors = cx.background_spawn(restore).await;
             let _ = reply.send(if errors.is_empty() {
+                session
+                    .update(cx, |session, cx| session.files_restored(paths, cx))
+                    .ok();
                 RemoteReply::Done
             } else {
                 RemoteReply::Failed(errors.join("\n"))

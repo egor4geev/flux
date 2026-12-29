@@ -213,7 +213,7 @@ pub(crate) fn tool_summary(
 
 /// The files of a step that edits several at once: `Edit` with `{"paths": [...]}` (ChatGPT's
 /// `fileChange` of more than one file, `flux_codex::translate`).
-fn edited_paths(tool: &ToolEntry) -> Option<Vec<&str>> {
+pub(super) fn edited_paths(tool: &ToolEntry) -> Option<Vec<&str>> {
     if tool.name != "Edit" {
         return None;
     }

@@ -137,6 +137,7 @@ impl DialogLayer {
             }
             if !animate {
                 LAYERS.with_borrow_mut(|layers| layers.remove(&window_id));
+                window.refresh();
                 return;
             }
             // Back into the slot for the exit, the focus staying where it is.
@@ -166,6 +167,7 @@ impl DialogLayer {
             return;
         }
         LAYERS.with_borrow_mut(|layers| layers.remove(&window.window_handle().window_id()));
+        window.refresh();
         // gpui focuses what was focused when the ticket came; the user may have moved on since.
         let focused = window
             .focused(cx)

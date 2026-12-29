@@ -1,3 +1,5 @@
+use super::command_writes::pending_write;
+use super::file_cards::{command_cards, complete_patch};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -9,18 +11,14 @@ use flux_agent::{
 };
 use serde_json::{Map, Value, json};
 
-use crate::diff::{
-    FileChangeKind, build_edit_proposal, parse_file_changes, reconstruct_file_diffs,
-    snapshot_before, structured_patch,
-};
+use crate::diff::{FileChangeKind, build_edit_proposal, project_changes, snapshot_before};
 use crate::model::translate::{
     CodexTranslator, PendingCodexRequest, RequestAction, TrackedFileChange, append_capped,
     build_command_options, build_image_generation_call, command_activity_label,
     describe_file_changes, describe_requested_permissions, display_command,
     extract_dynamic_content, extract_generated_images, extract_mcp_content, extract_reasoning_text,
     format_inline_questions, parse_retry_counts, parse_user_message_content, pick_accept_decision,
-    qualified_mcp_name, reads_imagegen_skill, summarize_file_changes, truncate_chars,
-    turn_finished,
+    qualified_mcp_name, reads_imagegen_skill, truncate_chars, turn_finished,
 };
 use crate::protocol::{parse_rate_limits, unix_ms_to_system_time};
 
@@ -48,31 +46,6 @@ impl CodexTranslator {
     /// Codex's home folder, as `initialize` reported it.
     pub fn set_codex_home(&mut self, home: Option<PathBuf>) {
         self.codex_home = home;
-    }
-
-    /// Commands are approved without asking (Flux's «Bypass» mode): nothing waits for the user.
-    pub fn auto_approves_commands(&self) -> bool {
-        self.bypass_permissions
-    }
-
-    /// Keeps the project's state taken before the command `item_id` may run outside the sandbox.
-    pub fn keep_command_snapshot(&mut self, item_id: String, snapshot: crate::worktree::Snapshot) {
-        self.command_snapshots.insert(item_id, snapshot);
-    }
-
-    /// The snapshot of the command an `item/completed` notification ends, if one was kept.
-    pub fn take_command_snapshot(
-        &mut self,
-        params: &Value,
-    ) -> Option<(String, crate::worktree::Snapshot)> {
-        let item = &params["item"];
-        if item["type"].as_str() != Some("commandExecution") {
-            return None;
-        }
-        let id = item["id"].as_str()?;
-        let snapshot = self.command_snapshots.remove(id)?;
-        // A declined command changed nothing.
-        (item["status"].as_str() != Some("declined")).then(|| (id.to_string(), snapshot))
     }
 
     /// What the command `item_id` changed: its result reports them like an edit's.
@@ -203,10 +176,7 @@ impl CodexTranslator {
             // Ignore aggregate turn diffs: per-item `fileChange` is the single source of truth
             // (`PROTOCOL.md`).
             "turn/diff/updated" => Vec::new(),
-            "item/started" => {
-                let thread_id = params["threadId"].as_str();
-                self.translate_item_started(&params["item"], thread_id)
-            }
+            "item/started" => self.start_notification(params),
             "item/completed" => {
                 let thread_id = params["threadId"].as_str();
                 self.translate_item_completed(&params["item"], thread_id)
@@ -286,7 +256,7 @@ impl CodexTranslator {
 
     /// Translates one paginated history item (from `thread/items/list`) into [`AgentEvent`]s.
     pub fn translate_history_item(&mut self, item: &Value) -> Vec<AgentEvent> {
-        self.translate_item_completed(item, self.main_thread_id.clone().as_deref())
+        self.translate_item_completed(item, item["threadId"].as_str())
     }
 
     /// Translates one server -> client JSON-RPC request into either an automatic reply or a
@@ -434,6 +404,28 @@ impl CodexTranslator {
         format!("codex-{prefix}-{}", self.next_req)
     }
 
+    fn start_notification(&mut self, params: &Value) -> Vec<AgentEvent> {
+        let item = &params["item"];
+        if let Some(id) = item["id"].as_str()
+            && (self.started_items.contains(id) || self.completed_items.contains(id))
+        {
+            return Vec::new();
+        }
+        let events = self.translate_item_started(item, params["threadId"].as_str());
+        if !self.replaying
+            && !events.is_empty()
+            && item["type"] == "commandExecution"
+            && let Some(id) = item["id"].as_str()
+            && let Some(diff) = self
+                .cwd
+                .as_deref()
+                .and_then(|root| pending_write(root, item))
+        {
+            self.put_command_changes(id.to_string(), vec![diff]);
+        }
+        events
+    }
+
     fn translate_item_started(&mut self, item: &Value, thread_id: Option<&str>) -> Vec<AgentEvent> {
         let kind = item["type"].as_str().unwrap_or_default();
         let id = item["id"].as_str().unwrap_or_default();
@@ -520,20 +512,10 @@ impl CodexTranslator {
                 }]
             }
             "fileChange" => {
-                let changes = parse_file_changes(&item["changes"]);
-                let pre_snapshots = if self.replaying {
-                    HashMap::new()
-                } else {
-                    snapshot_before(&changes)
-                };
-                let (name, call, input, label) = describe_file_changes(&changes);
-                self.file_changes.insert(
-                    id.to_string(),
-                    TrackedFileChange {
-                        changes,
-                        pre_snapshots,
-                    },
-                );
+                let changes = project_changes(&item["changes"], self.cwd.as_deref());
+                let (name, call, input, label) =
+                    describe_file_changes(changes.get(..1).unwrap_or_default());
+                self.track_patch(id, changes);
                 self.started_items.insert(id.to_string());
                 vec![AgentEvent::ToolStart {
                     tool_use_id: id.to_string(),
@@ -651,13 +633,9 @@ impl CodexTranslator {
         if kind.is_empty() || id.is_empty() {
             return Vec::new();
         }
-        if !self.completed_items.insert(id.to_string()) {
-            return Vec::new();
-        }
-
         let parent = self.parent_for_thread(thread_id);
         let is_child = thread_id.is_some() && !self.is_main_thread(thread_id);
-        if is_child && parent.is_none() {
+        if (is_child && parent.is_none()) || !self.completed_items.insert(id.to_string()) {
             return Vec::new();
         }
 
@@ -743,68 +721,22 @@ impl CodexTranslator {
                         text: output,
                         is_error,
                         images: Vec::new(),
-                        // An approved command's file changes (`put_command_changes`): the turn's
-                        // «Done» card lists them and its rollback restores them.
-                        diffs: self.command_changes.remove(id).unwrap_or_default(),
+                        diffs: Vec::new(),
                         structured: exit_code.map(|code| json!({ "exitCode": code })),
                     }),
                     task: None,
                 });
-                events
-            }
-            "fileChange" => {
-                let mut events = Vec::new();
-                if !self.started_items.contains(id) {
-                    events.extend(self.translate_item_started(item, thread_id));
-                }
-                let tracked = self.file_changes.remove(id);
-                let mut changes = parse_file_changes(&item["changes"]);
-                if changes.is_empty()
-                    && let Some(ref prev) = tracked
+                if let Some(diffs) = self.command_changes.remove(id)
+                    && state == ToolState::Done
+                    && status_str == "completed"
+                    && exit_code == Some(0)
+                    && let Some(root) = self.cwd.as_deref()
                 {
-                    changes = prev.changes.clone();
+                    events.extend(command_cards(id, parent, diffs, root));
                 }
-                let pre_snapshots = tracked.map(|t| t.pre_snapshots).unwrap_or_default();
-
-                let status_str = item["status"].as_str().unwrap_or("completed");
-                let state = match status_str {
-                    "completed" => ToolState::Done,
-                    "declined" => ToolState::Denied,
-                    "interrupted" | "cancelled" => ToolState::Interrupted,
-                    _ => ToolState::Failed,
-                };
-                // Record FileDiffs ONLY for completed success (`PROTOCOL.md`): declined items
-                // still carry their proposed patches.
-                let diffs = if self.replaying {
-                    self.history_diffs.remove(id).unwrap_or_default()
-                } else if state == ToolState::Done {
-                    reconstruct_file_diffs(&changes, &pre_snapshots)
-                } else {
-                    Vec::new()
-                };
-                let (_, call, _, _) = describe_file_changes(&changes);
-                let summary_text = summarize_file_changes(&changes, state, self.cwd.as_deref());
-                // One file's patch draws as the edit card's diff, as Claude's edits do.
-                let structured = match changes.as_slice() {
-                    [single] if state == ToolState::Done => structured_patch(single),
-                    _ => None,
-                };
-                events.push(AgentEvent::ToolUpdate {
-                    tool_use_id: id.to_string(),
-                    state: Some(state),
-                    input: None,
-                    call: Some(call),
-                    result: Some(ToolResult {
-                        text: summary_text,
-                        is_error: matches!(state, ToolState::Failed),
-                        images: Vec::new(),
-                        diffs,
-                        structured,
-                    }),
-                    task: None,
-                });
                 events
             }
+            "fileChange" => complete_patch(self, item, id, parent),
             "mcpToolCall" => {
                 let mut events = Vec::new();
                 if !self.started_items.contains(id) {
@@ -1169,6 +1101,18 @@ impl CodexTranslator {
             "interrupted" | "cancelled" => ToolState::Interrupted,
             _ => ToolState::Done,
         };
+        if item["tool"] == "spawnAgent" && state == ToolState::Done {
+            for child in item["receiverThreadIds"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+            {
+                self.subagent_tools
+                    .entry(child.to_string())
+                    .or_insert_with(|| id.to_string());
+            }
+        }
         let summary = item["agentsStates"]
             .as_object()
             .map(|states| {
@@ -1196,16 +1140,7 @@ impl CodexTranslator {
         events
     }
 
-    fn translate_patch_updated(&mut self, params: &Value) -> Vec<AgentEvent> {
-        let item_id = params["itemId"].as_str().unwrap_or_default();
-        if item_id.is_empty() {
-            return Vec::new();
-        }
-        let changes = parse_file_changes(&params["changes"]);
-        if changes.is_empty() {
-            return Vec::new();
-        }
-        let (_, call, input, _) = describe_file_changes(&changes);
+    fn track_patch(&mut self, item_id: &str, changes: Vec<crate::diff::FileChangeEntry>) {
         if let Some(tracked) = self.file_changes.get_mut(item_id) {
             if !self.replaying {
                 for (path, text) in snapshot_before(&changes) {
@@ -1227,6 +1162,24 @@ impl CodexTranslator {
                 },
             );
         }
+    }
+
+    fn translate_patch_updated(&mut self, params: &Value) -> Vec<AgentEvent> {
+        let item_id = params["itemId"].as_str().unwrap_or_default();
+        let thread_id = params["threadId"].as_str();
+        if item_id.is_empty()
+            || self.completed_items.contains(item_id)
+            || (!self.is_main_thread(thread_id) && self.parent_for_thread(thread_id).is_none())
+        {
+            return Vec::new();
+        }
+        let changes = project_changes(&params["changes"], self.cwd.as_deref());
+        if changes.is_empty() {
+            self.file_changes.remove(item_id);
+            return Vec::new();
+        }
+        let (_, call, input, _) = describe_file_changes(changes.get(..1).unwrap_or_default());
+        self.track_patch(item_id, changes);
         vec![AgentEvent::ToolUpdate {
             tool_use_id: item_id.to_string(),
             state: None,
@@ -1365,9 +1318,6 @@ impl CodexTranslator {
 
     fn translate_turn_completed(&mut self, params: &Value) -> Vec<AgentEvent> {
         let thread_id = params["threadId"].as_str();
-        if !self.is_main_thread(thread_id) {
-            return Vec::new();
-        }
         let turn = &params["turn"];
         let mut events = Vec::new();
 
@@ -1377,6 +1327,9 @@ impl CodexTranslator {
             events.extend(self.translate_item_completed(item, thread_id));
         }
 
+        if !self.is_main_thread(thread_id) {
+            return events;
+        }
         let status = turn["status"].as_str().unwrap_or("completed");
         let duration = turn["durationMs"]
             .as_u64()
@@ -1419,11 +1372,10 @@ impl CodexTranslator {
         let changes = self
             .file_changes
             .get(&item_id)
-            .map(|t| t.changes.clone())
+            .map(|t| t.changes.as_slice())
             .unwrap_or_default();
-
-        let (tool, display_name, kind, description, input) = match changes.as_slice() {
-            [single] => {
+        let (tool, display_name, kind, description, input) = match changes {
+            [single] if super::file_cards::in_project(self.cwd.as_deref(), single) => {
                 let proposal = build_edit_proposal(single);
                 let tool = if matches!(single.kind, FileChangeKind::Add) {
                     "Write"
@@ -1515,6 +1467,14 @@ impl CodexTranslator {
     }
 
     fn translate_command_approval(&mut self, id: Value, params: &Value) -> RequestAction {
+        if let Some(id) = params["itemId"].as_str()
+            && let Some(diff) = self
+                .cwd
+                .as_deref()
+                .and_then(|root| pending_write(root, params))
+        {
+            self.put_command_changes(id.to_string(), vec![diff]);
+        }
         let available = params["availableDecisions"].as_array();
         if self.bypass_permissions {
             let decision = pick_accept_decision(available);
@@ -1759,7 +1719,8 @@ mod tests {
         let thread = "00000000-0000-4000-8000-000000000002";
         let mut tr = CodexTranslator::new();
         tr.set_main_thread_id(thread);
-        tr.set_cwd("/p");
+        let dir = tempfile::tempdir().unwrap();
+        tr.set_cwd(dir.path());
         let completed = |id: &str, changes: Value| {
             json!({
                 "threadId": thread,
@@ -1780,15 +1741,15 @@ mod tests {
                 .expect("a result")
         };
 
-        // A moved file with a changed line: the card's diff, not «~ /p/…».
+        // A moved file with a changed line: the card's diff, not «~ …».
         let moved = result(tr.translate_notification(
             "item/completed",
             &completed(
                 "fc1",
                 json!([{
-                    "path": "/p/notes/todo.txt",
-                    "kind": { "type": "update", "move_path": "/p/notes/tasks.txt" },
-                    "diff": "@@ -1,2 +1,2 @@\n-a\n+b\n c\n\n\nMoved to: /p/notes/tasks.txt",
+                    "path": "notes/todo.txt",
+                    "kind": { "type": "update", "move_path": "notes/tasks.txt" },
+                    "diff": "@@ -1,2 +1,2 @@\n-a\n+b\n c\n\n\nMoved to: notes/tasks.txt",
                 }]),
             ),
         ));
@@ -1801,19 +1762,19 @@ mod tests {
             }] }))
         );
 
-        // Several files: names for the step's body, no single diff.
+        // The first card of a multi-file edit is a normal creation.
         let many = result(tr.translate_notification(
             "item/completed",
             &completed(
                 "fc2",
                 json!([
-                    { "path": "/p/hello.txt", "kind": { "type": "add" }, "diff": "hi\n" },
-                    { "path": "/p/old.txt", "kind": { "type": "delete" }, "diff": "x\n" },
+                    { "path": "hello.txt", "kind": { "type": "add" }, "diff": "hi\n" },
+                    { "path": "old.txt", "kind": { "type": "delete" }, "diff": "x\n" },
                 ]),
             ),
         ));
-        assert_eq!(many.text, "+ hello.txt\n- old.txt");
-        assert_eq!(many.structured, None);
+        assert_eq!(many.text, "+ hello.txt");
+        assert_eq!(many.structured, Some(json!({"type": "create"})));
     }
 
     #[test]

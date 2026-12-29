@@ -36,11 +36,13 @@ pub fn has_focus(state: &CardsState, window: &Window) -> bool {
         .is_some_and(|focus| focus.is_focused(window))
 }
 
-/// The pending questions and the task list; `None` when there is nothing.
+/// The pending questions and the task list; `None` when there is nothing. The question `in_strip`
+/// is drawn by the progress strip, with its state and keys kept here as any other's.
 pub fn render(
     state: &mut CardsState,
     session: &Entity<AgentSession>,
     model: &Session,
+    in_strip: Option<&str>,
     window: &mut Window,
     cx: &mut Context<AgentChat>,
 ) -> Option<AnyElement> {
@@ -51,6 +53,7 @@ pub fn render(
     let cards: Vec<AnyElement> = model
         .pending
         .iter()
+        .filter(|pending| in_strip != Some(pending.id.as_str()))
         .map(|pending| {
             let keyboard = state.keyboard.as_deref() == Some(pending.id.as_str());
             let plugin_card = session

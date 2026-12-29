@@ -40,9 +40,13 @@ impl TranscriptState {
             entry_count: 0,
             item_of: HashMap::new(),
             toggled: HashSet::new(),
-            opened: HashMap::new(),
+            opened: HashSet::new(),
             decisions: HashMap::new(),
             unclipped: HashSet::new(),
+            mail_expanded: HashSet::new(),
+            mail_search_collapsed: None,
+            mail_measure: Rc::default(),
+            mail_remeasured: Rc::default(),
             texts: HashMap::new(),
             typing: Default::default(),
             images: HashMap::new(),
@@ -70,7 +74,6 @@ impl TranscriptState {
             arrived: HashMap::new(),
             folds: HashMap::new(),
             fold_heights: Rc::default(),
-            live_group: None,
             tick_pending: Rc::default(),
             glide,
             jump_shown: Cell::new(false),
@@ -310,6 +313,36 @@ impl TranscriptState {
         (default || expand_all()) != self.toggled.contains(&id)
     }
 
+    /// Whether a long inter-agent mailbox message is currently expanded (by user click or active
+    /// search match).
+    pub(in crate::ui::transcript) fn mail_is_expanded(&self, id: EntryId) -> bool {
+        self.mail_expanded.contains(&id)
+            || (self.search_current() == Some(id) && self.mail_search_collapsed != Some(id))
+    }
+
+    /// Flips a mailbox message between collapsed (10-line preview) and expanded (full body).
+    pub(in crate::ui::transcript) fn toggle_mail_expanded(&mut self, id: EntryId) {
+        if self.mail_is_expanded(id) {
+            self.mail_expanded.remove(&id);
+            if self.search_current() == Some(id) {
+                self.mail_search_collapsed = Some(id);
+            }
+            if self
+                .selection
+                .as_ref()
+                .is_some_and(|selection| selection.entry == id)
+            {
+                self.selection = None;
+            }
+        } else {
+            self.mail_expanded.insert(id);
+            if self.mail_search_collapsed == Some(id) {
+                self.mail_search_collapsed = None;
+            }
+        }
+        self.invalidate();
+    }
+
     /// Flips the expansion of `id`, which was `expanded`: its body unfolds or folds away.
     pub(in crate::ui::transcript) fn toggle(&mut self, id: EntryId, expanded: bool) {
         if !self.toggled.remove(&id) {
@@ -361,13 +394,61 @@ impl TranscriptState {
             .filter(|since| motion::running(*since, curve))
     }
 
-    /// A run of steps or a line of several is open: as the user left it, else by `default`.
-    pub(in crate::ui::transcript) fn group_open(&self, id: FoldKey, default: bool) -> bool {
-        expand_all() || self.opened.get(&id).copied().unwrap_or(default)
+    /// Action groups and their shared rows start closed, including while streaming.
+    pub(in crate::ui::transcript) fn group_open(&self, id: FoldKey) -> bool {
+        expand_all() || self.opened.contains(&id)
     }
 
     pub(in crate::ui::transcript) fn just_copied(&self, id: EntryId) -> bool {
         self.copied
             .is_some_and(|(copied, at)| copied == id && at.showing())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::search::SearchMarks;
+    use flux_base::markdown::Needle;
+    use flux_base::selection::{Point, Selection};
+
+    #[test]
+    fn mail_fold_state_is_independent_and_respects_search_and_selection() {
+        let mut state = TranscriptState::new(WeakEntity::new_invalid());
+        assert!(!state.mail_is_expanded(1));
+        assert!(!state.mail_is_expanded(2));
+
+        // Expanding entry 1 leaves entry 2 collapsed.
+        state.toggle_mail_expanded(1);
+        assert!(state.mail_is_expanded(1));
+        assert!(!state.mail_is_expanded(2));
+
+        // Collapsing clears any active selection on that entry without touching others.
+        state.selection = Some(Selection {
+            entry: 1,
+            anchor: Point { text: 0, byte: 0 },
+            head: Point { text: 0, byte: 5 },
+            dragging: false,
+        });
+        state.toggle_mail_expanded(1);
+        assert!(!state.mail_is_expanded(1));
+        assert!(state.selection.is_none());
+
+        // Active search match auto-expands entry 2 temporarily.
+        state.search = Some(SearchMarks {
+            needle: Needle::new("hidden", false),
+            current: Some((2, 0)),
+        });
+        assert!(state.mail_is_expanded(2));
+        assert!(!state.mail_is_expanded(1));
+
+        // Explicit collapse while search is active still collapses entry 2.
+        state.toggle_mail_expanded(2);
+        assert!(!state.mail_is_expanded(2));
+
+        // Clearing search returns to default collapsed state.
+        state.search = None;
+        state.mail_search_collapsed = None;
+        assert!(!state.mail_is_expanded(2));
     }
 }

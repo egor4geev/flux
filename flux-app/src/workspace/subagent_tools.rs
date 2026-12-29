@@ -28,6 +28,18 @@ fn number(input: &Value, key: &str, default: usize) -> Result<usize, String> {
     })
 }
 
+fn page_bounds(input: &Value) -> Result<(usize, usize, usize), String> {
+    let limit = number(input, "limit", 20)?;
+    if !(1..=100).contains(&limit) {
+        return Err("Expected limit from 1 to 100.".into());
+    }
+    Ok((
+        number(input, "offset", 0)?,
+        number(input, "char_offset", 0)?,
+        limit,
+    ))
+}
+
 fn status(store: &AgentStore, child: &Entity<AgentSession>, cx: &App) -> Value {
     let s = child.read(cx);
     let id = AgentStore::mailbox_address(child, cx);
@@ -36,6 +48,11 @@ fn status(store: &AgentStore, child: &Entity<AgentSession>, cx: &App) -> Value {
         store.mailbox_queue_len(&id),
         s.subagent_policy().and_then(|p| p.worktree_path.as_deref()),
     );
+    if result["status"] == "interrupted"
+        && let Some(tool) = s.refused_child_tool()
+    {
+        result["last_error"] = json!(format!("Read-only tool denied: {tool}"));
+    }
     if let Some((state, error)) = s.launch_status() {
         result["status"] = json!(state);
         result["last_error"] = json!(error);
@@ -95,20 +112,18 @@ pub(super) fn call(
             match tool {
                 "get_agent_status" => status(store, &child, cx),
                 "read_agent_messages" => {
-                    let limit = number(input, "limit", 20)?;
-                    if !(1..=100).contains(&limit) {
-                        return Err("Expected limit from 1 to 100.".into());
-                    }
-                    let offset = number(input, "offset", 0)?;
-                    let messages = tools::messages(child.read(cx).model(), offset, limit);
-                    let texts: Vec<String> = messages
-                        .iter()
-                        .filter_map(|message| message["text"].as_str().map(str::to_owned))
-                        .collect();
+                    let (offset, start, limit) = page_bounds(input)?;
+                    let (messages, next) =
+                        tools::messages(child.read(cx).model(), offset, limit, start)?;
+                    let mut result = status(store, &child, cx);
                     workspace.claude.update(cx, |store, cx| {
-                        store.answer_read(&id, &key, &texts, cx);
+                        store.answer_read(&id, &key, &child, &messages, cx);
                     });
-                    json!(messages)
+                    result["messages"] = Value::Array(messages);
+                    if let Some(next) = next {
+                        result["next"] = next;
+                    }
+                    result
                 }
                 "interrupt_agent" => {
                     if pending(&workspace.claude, &child, cx) {

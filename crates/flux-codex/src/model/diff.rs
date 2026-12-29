@@ -35,6 +35,7 @@ mod implementations {
 }
 
 pub use enums::file_change_kind::FileChangeKind;
+pub(crate) use implementations::change_parsing::{history_item, project_changes};
 pub use implementations::change_parsing::{parse_file_changes, strip_move_suffix};
 pub(crate) use implementations::diff_reconstruction::history_file_diffs;
 pub use implementations::diff_reconstruction::{reconstruct_file_diffs, snapshot_before};

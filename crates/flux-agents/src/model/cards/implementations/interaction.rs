@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use flux_agent::session::{Pending, PendingKind};
 use gpui::{ClickEvent, Keystroke};
 
-use crate::model::cards::{CardState, first_highlight, recommended_options, rows};
+use crate::model::cards::{CardState, first_highlight, rows};
 use flux_base::markdown;
 
 /// How long a card ignores picks (clicks on its rows and buttons, ↵, the number keys, space, Esc)
@@ -17,13 +17,7 @@ const SETTLE: Duration = Duration::from_millis(400);
 pub(crate) fn new_card(pending: &Pending) -> CardState {
     let rows = rows(pending, Path::new(""));
     let chosen = match &pending.kind {
-        PendingKind::Questions(questions) => questions
-            .iter()
-            .map(|question| match question.multi_select {
-                true => recommended_options(question),
-                false => Vec::new(),
-            })
-            .collect(),
+        PendingKind::Questions(questions) => vec![Vec::new(); questions.len()],
         _ => Vec::new(),
     };
     CardState {
@@ -41,8 +35,13 @@ pub(crate) fn settled(shown: Option<Instant>, now: Instant) -> bool {
 }
 
 /// The click that brings an inactive window forward (macOS hands it to the view under the
-/// mouse): it only activates the window, never answers.
+/// mouse): it only activates the window, never answers. In background UI scenarios the window is
+/// a non-activating panel so AppKit marks every click as `first_mouse`.
 pub(crate) fn activating(event: &ClickEvent) -> bool {
+    #[cfg(feature = "scenario")]
+    if flux_base::scenario::background() {
+        return false;
+    }
     event.first_focus()
 }
 
@@ -86,7 +85,10 @@ mod tests {
         let blocks = highlighted_blocks("# Plan\n\n```\nstep\n```".into(), Vec::new());
         assert!(matches!(
             blocks.as_slice(),
-            [markdown::Block::Heading(_), markdown::Block::Code(_)]
+            [
+                markdown::Block::Heading { level: 1, .. },
+                markdown::Block::Code(_)
+            ]
         ));
     }
 

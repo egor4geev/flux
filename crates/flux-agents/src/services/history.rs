@@ -19,7 +19,7 @@ use crate::model::history::{
     ConsoleState, OpenSessions, TitlesByAgent, key, parse, parse_console, parse_titles, serialize,
     serialize_console, serialize_titles,
 };
-use crate::services::drafts;
+use crate::services::{chat_boards, drafts};
 
 /// Deletes a saved session with its own agent's factory, then forgets its custom title (the history
 /// popup runs it in the background).
@@ -33,6 +33,13 @@ pub(crate) fn delete_session(
     let result = factory.delete_session(&agent_settings, &cwd, &id);
     if result.is_ok() {
         forget_session_title(agent_id.as_str(), &id);
+        super::chat_progress::forget(&cwd, agent_id.as_str(), &id);
+        chat_boards::forget(&cwd, agent_id.as_str(), &id);
+        flux_board::BoardPermissionsStore::open_default().forget_chat_session(
+            &key(&cwd),
+            agent_id.as_str(),
+            &id,
+        );
         drafts::change(|book| book.forget(&DraftKey::Chat(id)));
     }
     result
@@ -88,6 +95,20 @@ pub(in crate::services) fn drafts_path() -> Option<PathBuf> {
         return None;
     }
     store_path().map(|file| file.with_file_name("agent-drafts.json"))
+}
+
+/// Where per-chat persisted board decks live: sibling `chat-boards/` next to `agent-sessions.json`.
+pub(in crate::services) fn chat_boards_dir() -> Option<PathBuf> {
+    let explicit = std::env::var_os("FLUX_CHAT_BOARDS_DIR");
+    let sessions_file = std::env::var_os("FLUX_AGENT_SESSIONS_FILE")
+        .or_else(|| std::env::var_os("FLUX_CLAUDE_SESSIONS_FILE"));
+    chat_boards::dir_for(
+        explicit,
+        sessions_file,
+        cfg!(test),
+        std::env::var_os("FLUX_SCENARIO").is_some(),
+        flux_platform::paths::home().map(std::ffi::OsString::from),
+    )
 }
 
 /// Legacy path for plugin steps (`claude-plugin-steps.json`), read once if the new file is absent.

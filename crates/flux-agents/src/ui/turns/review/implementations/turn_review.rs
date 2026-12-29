@@ -1,6 +1,5 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use flux_agent::EntryId;
 use gpui::prelude::*;
@@ -63,17 +62,19 @@ impl TurnReview {
         let Some(chat) = self.chat.upgrade() else {
             return;
         };
-        let restores = chat
-            .read(cx)
-            .session()
-            .read(cx)
-            .model()
-            .turn_restores(self.turn);
+        let model = chat.read(cx).session().read(cx).model();
+        let guard = crate::turns::guard_root(&model.info);
+        let restores = model.turn_restores(self.turn);
         cx.spawn(async move |review, cx| {
             let files = cx
                 .background_spawn(async move {
                     let files = restores.into_iter().map(|file| {
-                        let now = std::fs::read_to_string(&file.path).ok();
+                        // Only the recorded change can be rejected, never later edits.
+                        let now = if guard.is_some() {
+                            file.after
+                        } else {
+                            std::fs::read_to_string(&file.path).ok()
+                        };
                         ReviewFile::new(file.path, file.before, now)
                     });
                     files.collect::<Vec<_>>()
@@ -143,14 +144,25 @@ impl TurnReview {
         let Some(file) = self.shown().cloned() else {
             return;
         };
+        let Some(chat) = self.chat.upgrade() else {
+            return;
+        };
+        let guard = crate::turns::guard_root(&chat.read(cx).session().read(cx).model().info);
         cx.spawn(async move |review, cx| {
             let errors = cx
                 .background_spawn(async move {
-                    if std::fs::read_to_string(&file.path).ok() != file.now {
+                    let before = file.without(index);
+                    let restore = flux_agent::FileRestore {
+                        path: file.path,
+                        before,
+                        after: file.now,
+                    };
+                    if guard.is_none()
+                        && crate::turns::current(None, &restore.path) != Ok(restore.after.clone())
+                    {
                         return Vec::new();
                     }
-                    let text = file.without(index).map(Arc::from);
-                    flux_git_ui::commit_panel::restore_originals(&[(file.path, text)])
+                    crate::turns::restore_files(&[restore], guard.as_deref())
                 })
                 .await;
             review

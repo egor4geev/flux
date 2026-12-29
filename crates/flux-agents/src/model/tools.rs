@@ -9,6 +9,7 @@ mod enums {
 }
 /// Methods, trait implementations and free functions.
 mod implementations {
+    pub(super) mod board_specs;
     pub(super) mod diagnostics;
     pub(super) mod dispatch;
     pub(super) mod edit_checks;
@@ -16,6 +17,7 @@ mod implementations {
     pub(super) mod navigation;
     pub(super) mod open_files;
     pub(super) mod problem_line;
+    pub(super) mod remote_photo;
     mod step_output;
     pub(super) mod subagent_tools;
     pub(super) mod symbols;
@@ -23,6 +25,8 @@ mod implementations {
 
 pub use enums::query::Query;
 pub use flux_editor::diagnostics::{Problem, document_problems};
+pub(crate) use implementations::board_specs::BOARD_NETWORK;
+pub use implementations::board_specs::is_board_tool;
 pub use implementations::diagnostics::{diagnostics_text, one_file, sort_problems};
 pub use implementations::dispatch::specs;
 pub use implementations::edit_checks::new_errors_note;
@@ -35,6 +39,7 @@ pub use implementations::navigation::{
 };
 pub use implementations::open_files::{open_request, write_open_file};
 use implementations::problem_line::problem_line;
+pub(crate) use implementations::remote_photo::NAME as REMOTE_PHOTO;
 pub(crate) use implementations::subagent_tools::{NAMES as SUBAGENT_NAMES, specs_for};
 pub use implementations::subagent_tools::{
     agent_status, delegation, is_subagent_tool, messages, owns_child,

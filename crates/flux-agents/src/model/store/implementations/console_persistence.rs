@@ -44,6 +44,7 @@ impl AgentStore {
         self.console_ids = state.now.clone();
         self.archived = state.archived.clone();
         self.console_agents = state.agents.clone();
+        self.mailboxes.receipts.clone_from(&state.receipts);
         self.folders.load_from(&state);
         self.saved_console = Some(state);
     }
@@ -96,6 +97,13 @@ impl AgentStore {
             ..ConsoleState::default()
         };
         self.folders.write_to(&mut state);
+        state.receipts = self
+            .mailboxes
+            .receipts
+            .iter()
+            .filter(|(id, _)| state.session_parents.contains_key(*id))
+            .map(|(id, r)| (id.clone(), r.clone()))
+            .collect();
         if self.saved_console.as_ref() == Some(&state) {
             return;
         }

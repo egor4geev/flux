@@ -81,6 +81,17 @@ pub fn set_notification_display(key: &str, display: Display, cx: &mut App) {
     save(settings);
 }
 
+pub fn share_usage(cx: &App) -> bool {
+    cx.try_global::<Settings>()
+        .is_some_and(|settings| settings.share_usage)
+}
+
+pub fn set_share_usage(on: bool, cx: &mut App) {
+    let settings = cx.default_global::<Settings>();
+    settings.share_usage = on;
+    save(settings);
+}
+
 pub fn confirm_terminate(cx: &App) -> bool {
     cx.try_global::<Settings>()
         .is_none_or(|settings| settings.confirm_terminate)

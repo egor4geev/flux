@@ -227,7 +227,7 @@ fn row_title(item: &SessionRef, cx: &App) -> String {
     match item {
         SessionRef::Live(session) if session.read(cx).is_draft() => tr("New chat").to_string(),
         SessionRef::Live(session) => session.read(cx).title().to_string(),
-        SessionRef::Saved(saved) => saved.title.clone(),
+        SessionRef::Saved(saved) => flux_base::markdown::plain_title(&saved.title),
     }
 }
 

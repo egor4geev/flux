@@ -44,6 +44,10 @@ fn params(cx: &App) -> Vec<Param> {
         .hint(tr("Once, after a new version is installed."))
         .words(tr("news release version")),
     );
+    params.push(Param::switch("privacy.share_usage", tr("Share data with Flux"), settings::share_usage(cx), false,
+        |on, _, cx| settings::set_share_usage(on, cx))
+        .heading(tr("Usage statistics"))
+        .hint(tr("Local testing only. Counts feature use and errors without code, messages or file paths.")));
     params
 }
 

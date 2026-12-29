@@ -4,9 +4,9 @@ use gpui::{AnyWindowHandle, App, AsyncApp, Keystroke, Modifiers};
 
 use crate::app::services::scenario::{
     ANSWERS, SHOT_PAUSE, TARGET, auto_prompt, background, capture_later, drag_files, drop_files,
-    flows_step, frame_log, headless, hub_step, let_the_mouse_through, memory_report_step, pinch_at,
-    pointer_step, post_click, post_mouse, pump_frames, request_terminate, scroll_at, shift_drag,
-    target,
+    flows_step, frame_log, gallery_step, headless, hub_step, let_the_mouse_through,
+    memory_report_step, pinch_at, pointer_step, post_click, post_mouse, pump_frames,
+    request_terminate, scroll_at, shift_drag, target,
 };
 use crate::base::region_guard;
 
@@ -44,7 +44,8 @@ pub fn run(window: AnyWindowHandle, cx: &mut App) {
         cx.background_executor().timer(START_DELAY).await;
         for step in scenario.split_whitespace() {
             let target = current_target(window, cx);
-            let pause = run_step(step, target, cx);
+            let pause =
+                gallery_step(step, target, cx).unwrap_or_else(|| run_step(step, target, cx));
             cx.background_executor().timer(pause).await;
         }
         println!("END");
@@ -116,6 +117,10 @@ fn run_step(step: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration 
         );
         return STEP_PAUSE;
     }
+    if step == "native-k" {
+        crate::app::services::scenario::native_k();
+        return STEP_PAUSE;
+    }
     if let Some(pause) = pointer_step(step, window, cx) {
         return pause;
     }
@@ -123,14 +128,7 @@ fn run_step(step: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration 
         return shift_drag(points, window, cx);
     }
     if let Some(point) = step.strip_prefix("click:") {
-        let point = point
-            .split_once(',')
-            .and_then(|(x, y)| Some((x.parse::<f64>().ok()?, y.parse::<f64>().ok()?)));
-        let clicked = point.is_some_and(|(x, y)| post_click(x, y));
-        println!(
-            "CLICK {point:?} -> {}",
-            if clicked { "posted" } else { "no window" }
-        );
+        click_at(point);
         return STEP_PAUSE;
     }
     if let Some(drag) = step.strip_prefix("drag-files:") {
@@ -327,4 +325,15 @@ fn typed(c: char) -> Keystroke {
         key: c.to_lowercase().to_string(),
         key_char: Some(c.to_string()),
     }
+}
+
+fn click_at(point: &str) {
+    let point = point
+        .split_once(',')
+        .and_then(|(x, y)| Some((x.parse::<f64>().ok()?, y.parse::<f64>().ok()?)));
+    let clicked = point.is_some_and(|(x, y)| post_click(x, y));
+    println!(
+        "CLICK {point:?} -> {}",
+        if clicked { "posted" } else { "no window" }
+    );
 }

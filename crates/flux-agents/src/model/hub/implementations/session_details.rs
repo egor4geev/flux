@@ -82,7 +82,7 @@ pub(in crate::model::hub) fn unloaded_session(
         project: root
             .map(|root| root.to_string_lossy().into_owned())
             .unwrap_or_default(),
-        title: saved.title.clone(),
+        title: flux_base::markdown::plain_title(&saved.title),
         state: SessionState::Unloaded,
         activity: String::new(),
         mode: RemoteMode::Ask,

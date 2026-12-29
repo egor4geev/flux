@@ -147,7 +147,7 @@ mod tests {
 
     fn html_syntax(lang_name: &str) -> Syntax {
         flux_syntax::register(
-            "test.tag_close",
+            &format!("test.tag_close.{lang_name}"),
             vec![LanguageConfig {
                 name: lang_name.into(),
                 display_name: lang_name.into(),

@@ -21,6 +21,7 @@ mod model {
     pub mod history;
     pub mod hub;
     pub mod mailbox;
+    pub mod progress;
     pub mod session;
     pub mod status;
     pub mod store;
@@ -39,6 +40,7 @@ mod ui {
     pub mod console;
     pub mod history;
     pub mod hub;
+    pub mod progress;
     pub mod proposal_diff;
     pub mod region_status;
     pub mod search;
@@ -52,12 +54,15 @@ mod ui {
 /// stand-in for scenarios), the system's notifications, composer files and scenario inputs, transcript
 /// scenario settings and generated image files.
 mod services {
+    pub mod chat_boards;
+    pub(crate) mod chat_progress;
     pub mod composer;
     pub mod drafts;
     pub mod history;
     pub mod hub;
     #[cfg(feature = "scenario")]
     pub mod hub_fake;
+    pub(crate) mod remote_photo;
     pub mod session;
     pub mod store;
     pub mod system_notify;
@@ -72,6 +77,19 @@ pub mod cards {
         deny, keep_planning, question_answers, request_title_for, suggestion_label, tool_details,
     };
     pub use super::ui::cards::{CardsState, has_focus, init, render, take_focus};
+}
+
+/// Progress strip docked above the composer (part 2.1): steps, active question, board attention.
+pub mod progress {
+    pub use super::model::progress::{
+        BoardHint, ProgressAction, ProgressActionKind, ProgressOption, ProgressOverride,
+        ProgressQuestion, ProgressSnapshot, ProgressState, ProgressStep, StepState, StripKind,
+        StripLayout, derive_snapshot,
+    };
+    pub use super::ui::progress::{
+        ActionCallback, AnswerCallback, BoardCallback, ProgressBarState, StepCallback,
+        question_fits, render,
+    };
 }
 
 /// The message field at its old path `agents::composer`.
@@ -122,10 +140,10 @@ pub mod session {
 pub mod tools {
     pub use super::model::tools::{
         Problem, Query, agent_status, delegation, diagnostics_text, document_problems,
-        format_symbols, hover_text, is_subagent_tool, line_col, messages, new_errors_note,
-        normalized, one_file, open_request, owns_child, places_heading, requested_path,
-        resolve_position, shown, sort_problems, sorted_places, specs, symbol_query, word_at,
-        write_open_file, write_place,
+        format_symbols, hover_text, is_board_tool, is_subagent_tool, line_col, messages,
+        new_errors_note, normalized, one_file, open_request, owns_child, places_heading,
+        requested_path, resolve_position, shown, sort_problems, sorted_places, specs, symbol_query,
+        word_at, write_open_file, write_place,
     };
 }
 
@@ -140,6 +158,7 @@ pub mod status {
 pub mod history {
     pub use super::model::history::{ChatFolder, OpenSessions, SessionPlace};
     pub(crate) use super::model::history::{ConsoleState, now_seconds, seconds, when};
+    pub use super::services::chat_boards::flush_chat_boards;
     pub(crate) use super::services::history::{
         apply_custom_titles, load_console, load_open, load_session_title, save_console, save_open,
         save_session_title,

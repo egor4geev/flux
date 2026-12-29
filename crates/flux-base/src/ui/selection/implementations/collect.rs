@@ -45,6 +45,7 @@ impl Collect {
             if texts.frame != self.frame {
                 texts.frame = self.frame;
                 texts.texts.clear();
+                texts.clip_bottom = None;
             }
             let slot = Text {
                 text: SharedString::from(text.to_string()),

@@ -201,6 +201,7 @@ impl AgentChat {
             let wanted = if index == shown { marks.clone() } else { None };
             if transcript.search != wanted {
                 transcript.search = wanted;
+                transcript.mail_search_collapsed = None;
                 transcript.invalidate();
             }
         }

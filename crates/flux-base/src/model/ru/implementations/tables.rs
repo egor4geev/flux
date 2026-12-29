@@ -3,6 +3,10 @@ use super::*;
 pub(in crate::model) const STRINGS: &[&[(&str, &str)]] = &[
     common::STRINGS,
     agents::STRINGS,
+    board_progress::STRINGS,
+    board_notes::STRINGS,
+    board_gallery::STRINGS,
+    board::STRINGS,
     workspace::STRINGS,
     start::STRINGS,
     tree::STRINGS,
@@ -137,6 +141,7 @@ pub(in crate::model) const STRINGS: &[&[(&str, &str)]] = &[
 pub(in crate::model) const PLURALS: &[&[(&str, [&str; 3])]] = &[
     common::PLURALS,
     agents::PLURALS,
+    board_gallery::PLURALS,
     git::PLURALS,
     diff::PLURALS,
     branches::PLURALS,

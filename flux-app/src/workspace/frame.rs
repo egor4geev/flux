@@ -9,16 +9,17 @@ use crate::frame::launchpad::{self, RestorePanelLayout, StripViews, ToggleSideba
 
 /// The actions of the strips and the status bar, registered on the window's root.
 pub(super) fn frame_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
-    root.on_action(|_: &RestorePanelLayout, _, cx| launchpad::restore_layout(cx))
-        .on_action(
-            cx.listener(|this, _: &ToggleSidebar, window, cx| this.toggle_sidebar(window, cx)),
-        )
-        // With no project's window in front, the welcome guide shows them (`welcome::init`).
-        .on_action(
-            cx.listener(|this, _: &crate::welcome::ShowShortcuts, window, cx| {
-                crate::welcome::open_keys(this, window, cx)
-            }),
-        )
+    root.on_action(
+        cx.listener(|this, _: &launchpad::ToggleBoards, w, cx| this.toggle_library(w, cx)),
+    )
+    .on_action(|_: &RestorePanelLayout, _, cx| launchpad::restore_layout(cx))
+    .on_action(cx.listener(|this, _: &ToggleSidebar, window, cx| this.toggle_sidebar(window, cx)))
+    // With no project's window in front, the welcome guide shows them (`welcome::init`).
+    .on_action(
+        cx.listener(|this, _: &crate::welcome::ShowShortcuts, window, cx| {
+            crate::welcome::open_keys(this, window, cx)
+        }),
+    )
 }
 
 impl Workspace {
@@ -63,6 +64,13 @@ impl Workspace {
         } = launchpad::render(self, cx);
         let edge = |taken: bool| if taken || flat { 0. } else { gap };
         let status = settings::panels(cx).status_bar;
+        #[cfg(feature = "scenario")]
+        let standalone =
+            crate::app::scenario::active_standalone(cx).map(IntoElement::into_any_element);
+        #[cfg(not(feature = "scenario"))]
+        let standalone: Option<gpui::AnyElement> = None;
+        let standalone = standalone.or_else(|| self.library.standalone());
+        let gallery = self.library.gallery();
         div()
             .relative()
             .size_full()
@@ -83,17 +91,16 @@ impl Workspace {
                     .gap(px(gap))
                     .when(flat, |row| row.border_y_1().border_color(line))
                     .children(left)
-                    .child(
-                        div()
-                            .relative()
-                            .flex_1()
-                            .min_w_0()
-                            .min_h_0()
-                            .children(workspace_islands)
-                            .children(flows_island),
-                    )
+                    .child(div().relative().flex_1().min_w_0().min_h_0().when_else(
+                        gallery.is_some(),
+                        |area| area.children(gallery),
+                        |area| area.children(workspace_islands).children(flows_island),
+                    ))
                     .children(right_strip)
-                    .children(vacant),
+                    .children(vacant)
+                    .when_some(standalone, |area, solo| {
+                        area.child(div().absolute().inset_0().child(solo))
+                    }),
             )
             .when(status, |frame| {
                 frame.child(self.render_status_row(window, cx))

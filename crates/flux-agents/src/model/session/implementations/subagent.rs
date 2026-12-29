@@ -238,12 +238,15 @@ impl AgentSession {
             .is_some_and(|p| p.mode_role == ModeRole::Plan)
     }
 
-    pub(in crate::model::session) fn deny_child_write(&self, p: &Pending) -> bool {
+    pub(in crate::model::session) fn deny_child_write(&mut self, p: &Pending) -> bool {
         if !self.read_only_child()
             || matches!(p.kind, PendingKind::Questions(_))
             || super::permissions::is_pure_read_builtin_tool(&p.tool)
         {
             return false;
+        }
+        if self.pending_parent_reply {
+            self.denied_child_tool = Some(p.tool.clone());
         }
         if let Some(conn) = &self.connection {
             let _ = conn.answer(

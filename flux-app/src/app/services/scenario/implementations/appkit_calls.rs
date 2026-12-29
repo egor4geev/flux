@@ -112,20 +112,7 @@ pub(in crate::app::services::scenario) fn post_mouse(events: &[(usize, f64, f64)
     // SAFETY: AppKit's own windows and events, on the main thread.
     unsafe {
         let app: *mut Object = msg_send![class!(NSApplication), sharedApplication];
-        let windows: *mut Object = msg_send![app, windows];
-        let count: usize = msg_send![windows, count];
-        // The window opened last: the one the steps go to. Not the one in front by `orderedIndex`
-        // — in the background the panels don't come in front, and a window opened over another
-        // (the welcome guide over the project, part 10.7) would lose its clicks to it.
-        let mut front: Option<(isize, *mut Object)> = None;
-        for index in 0..count {
-            let window: *mut Object = msg_send![windows, objectAtIndex: index];
-            let visible: objc::runtime::BOOL = msg_send![window, isVisible];
-            let number: isize = msg_send![window, windowNumber];
-            if visible != NO && front.is_none_or(|(best, _)| number > best) {
-                front = Some((number, window));
-            }
-        }
+        let front = scenario_window();
         let Some((_, window)) = front else {
             return false;
         };
@@ -170,4 +157,64 @@ pub(in crate::app::services::scenario) fn post_mouse(events: &[(usize, f64, f64)
         }
     }
     true
+}
+
+#[allow(unexpected_cfgs)]
+fn scenario_window() -> Option<(isize, *mut objc::runtime::Object)> {
+    use objc::runtime::{NO, Object};
+    use objc::{class, msg_send, sel, sel_impl};
+
+    // SAFETY: this is called only by the macOS scenario runner on the main thread.
+    unsafe {
+        let app: *mut Object = msg_send![class!(NSApplication), sharedApplication];
+        let windows: *mut Object = msg_send![app, windows];
+        let count: usize = msg_send![windows, count];
+        // The window opened last: the one the steps go to. Not the one in front by `orderedIndex`
+        // — in the background the panels don't come in front, and a window opened over another
+        // (the welcome guide over the project, part 10.7) would lose its clicks to it.
+        let mut front: Option<(isize, *mut Object)> = None;
+        for index in 0..count {
+            let window: *mut Object = msg_send![windows, objectAtIndex: index];
+            let visible: objc::runtime::BOOL = msg_send![window, isVisible];
+            let number: isize = msg_send![window, windowNumber];
+            if visible != NO && front.is_none_or(|(best, _)| number > best) {
+                front = Some((number, window));
+            }
+        }
+        front
+    }
+}
+
+/// Exercise AppKit's responder chain. The ordinary scenario typing path bypasses WebKit.
+#[allow(unexpected_cfgs)]
+pub(in crate::app::services::scenario) fn native_k() {
+    use objc::runtime::{NO, Object};
+    use objc::{class, msg_send, sel, sel_impl};
+    let Some((number, window)) = scenario_window() else {
+        return;
+    };
+    // SAFETY: events target this process's own window. Never activate it or type globally.
+    unsafe {
+        let target: *mut Object = msg_send![window, firstResponder];
+        if let Some(target) = target.as_ref() {
+            println!("NATIVE K -> {}", target.class().name());
+        }
+        let text: *mut Object = msg_send![class!(NSString), stringWithUTF8String:c"k".as_ptr()];
+        let nil: *mut Object = std::ptr::null_mut();
+        for kind in [10usize, 11] {
+            let origin = Point { x: 0., y: 0. };
+            let event: *mut Object = msg_send![class!(NSEvent),
+                keyEventWithType: kind
+                location: origin
+                modifierFlags: 0usize
+                timestamp: 0.0f64
+                windowNumber: number
+                context: nil
+                characters: text
+                charactersIgnoringModifiers: text
+                isARepeat: NO
+                keyCode: 40u16];
+            let _: () = msg_send![window, sendEvent: event];
+        }
+    }
 }

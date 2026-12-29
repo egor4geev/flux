@@ -60,7 +60,7 @@ pub fn extract_turn_reply(
         agent_name.trim()
     };
     let turn = recent_turn_entries(&model.entries);
-    let assistant_text = collect_assistant_text(turn);
+    let assistant_text = last_text(turn).unwrap_or_default().to_owned();
     let (turn_end_error, errors) = collect_turn_errors(turn);
 
     if interrupted || turn_was_interrupted(model) {
@@ -111,15 +111,24 @@ pub(crate) fn user_turn_follows(model: &Session, by_hand: bool) -> bool {
 
 /// The last message of the most recent turn, when `reply` is the turn's own text: a note about an
 /// error, a stop or a crash in front of it must reach the parent in any case.
-pub(crate) fn plain_answer(model: &Session, reply: &str) -> Option<String> {
+pub(crate) fn plain_answer(model: &Session, reply: &str) -> Option<usize> {
     let turn = recent_turn_entries(&model.entries);
-    if reply != collect_assistant_text(turn) {
+    let last = last_text(turn)?;
+    if last != reply {
         return None;
     }
-    turn.iter().rev().find_map(|entry| match &entry.kind {
-        EntryKind::Text { text, .. } => Some(text.trim())
-            .filter(|text| !text.is_empty())
-            .map(str::to_owned),
+    messages(&model.entries)
+        .enumerate()
+        .filter(|(_, (role, text, _))| *role == "assistant" && !text.trim().is_empty())
+        .last()
+        .map(|(index, _)| index)
+}
+
+/// One numbering scheme for the tool and the mailbox, including user messages.
+pub(crate) fn messages(entries: &[Entry]) -> impl Iterator<Item = (&'static str, &str, bool)> {
+    entries.iter().filter_map(|entry| match &entry.kind {
+        EntryKind::User(u) if !u.cancelled => Some(("user", u.text.as_str(), false)),
+        EntryKind::Text { text, streaming } => Some(("assistant", text.as_str(), *streaming)),
         _ => None,
     })
 }
@@ -152,17 +161,11 @@ fn recent_turn_entries(entries: &[Entry]) -> &[Entry] {
     &entries[start..]
 }
 
-fn collect_assistant_text(turn: &[Entry]) -> String {
-    let mut parts = Vec::new();
-    for entry in turn {
-        if let EntryKind::Text { text, .. } = &entry.kind {
-            let trimmed = text.trim();
-            if !trimmed.is_empty() {
-                parts.push(trimmed);
-            }
-        }
-    }
-    parts.join("\n\n")
+fn last_text(turn: &[Entry]) -> Option<&str> {
+    turn.iter().rev().find_map(|entry| match &entry.kind {
+        EntryKind::Text { text, .. } if !text.trim().is_empty() => Some(text.trim()),
+        _ => None,
+    })
 }
 
 fn collect_turn_errors(turn: &[Entry]) -> (bool, String) {
@@ -349,7 +352,7 @@ mod tests {
     }
 
     #[test]
-    fn extracts_multi_block_reply_from_only_the_most_recent_turn() {
+    fn extracts_only_the_final_block_of_the_most_recent_turn() {
         let mut session = new_session();
         // Turn 1 (should be ignored).
         session.push_user(
@@ -399,7 +402,7 @@ mod tests {
 
         assert_eq!(
             extract_turn_reply(&session, false, false, "Claude"),
-            "Part one.\n\nPart two."
+            "Part two."
         );
     }
 
@@ -455,7 +458,7 @@ mod tests {
         assert!(!user_turn_follows(&session, false));
         assert_eq!(
             extract_turn_reply(&session, false, false, "Gemini"),
-            "The parser is fine.\n\nSo are the tables."
+            "So are the tables."
         );
     }
 
@@ -467,10 +470,7 @@ mod tests {
         assert!(user_turn_follows(&session, false));
         let reply = extract_turn_reply(&session, false, false, "Claude");
         assert_eq!(reply, "The parser is fine.");
-        assert_eq!(
-            plain_answer(&session, &reply).as_deref(),
-            Some("The parser is fine.")
-        );
+        assert_eq!(plain_answer(&session, &reply), Some(1));
         note_starts(&mut session);
         assert!(!user_turn_follows(&session, false));
     }
@@ -596,10 +596,7 @@ mod tests {
         }
         let reply = extract_turn_reply(&session, false, false, "Claude");
         assert!(!turn_was_interrupted(&session));
-        assert_eq!(
-            plain_answer(&session, &reply).as_deref(),
-            Some("All 42 tests passed.")
-        );
+        assert_eq!(plain_answer(&session, &reply), Some(2));
 
         // The parent has to learn about a stop, whatever it has read before.
         session.apply_event(AgentEvent::Interrupted);

@@ -6,6 +6,7 @@
 //!
 //! - `FLUX_SCENARIO` — steps separated by spaces:
 //!   - `cmd-s`, `enter`, `space`, `left` — a keystroke in gpui keymap syntax;
+//!   - `native-k` — type k through the AppKit responder of the scenario window;
 //!   - `type:text` — type the text character by character (a space is a separate `space` step);
 //!   - `wait:500` — a pause in ms;
 //!   - `move:x,y` — the mouse moves to a point of the Flux window opened last (points from its top
@@ -114,6 +115,7 @@
 
 /// The structs, one per file.
 mod structs {
+    pub(super) mod gallery_preview;
     pub(super) mod point;
     pub(super) mod rect;
 }
@@ -124,6 +126,7 @@ mod implementations {
     pub(super) mod appkit_calls;
     pub(super) mod dialog_answers;
     pub(super) mod flows_steps;
+    pub(super) mod gallery_step;
     pub(super) mod headless;
     pub(super) mod hub_steps;
     pub(super) mod memory_report_step;
@@ -135,10 +138,13 @@ mod implementations {
 }
 
 use implementations::appkit_calls::{
-    keep_panels_off_the_keyboard, let_the_mouse_through, post_click, post_mouse, request_terminate,
+    keep_panels_off_the_keyboard, let_the_mouse_through, native_k, post_click, post_mouse,
+    request_terminate,
 };
 use implementations::dialog_answers::{ANSWERS, SHOT_PAUSE, auto_prompt};
 use implementations::flows_steps::flows_step;
+use implementations::gallery_step::gallery_step;
+pub(crate) use implementations::gallery_step::{active_gallery, active_standalone};
 pub use implementations::headless::headless;
 use implementations::headless::pump_frames;
 use implementations::headless::{HEADLESS_FRAME, capture_later, frame_log};

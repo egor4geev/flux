@@ -20,10 +20,35 @@ pub fn detached() -> Vec<Leftover> {
         .into_iter()
         .filter(|&pid| pid != me && pid > 1)
         .filter(|&pid| coalition_of(pid) == Some(coalition))
+        // WebKit's XPC helpers are adopted by launchd too. Their lifecycle
+        // belongs to the system and they exit when the web views go away.
+        .filter(|&pid| !webkit_helper(pid))
         .filter_map(info)
         .filter(|(_, parent)| *parent == 1)
         .map(|(leftover, _)| leftover)
         .collect()
+}
+
+#[cfg(target_os = "macos")]
+fn webkit_helper(pid: i32) -> bool {
+    let mut buffer = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    // SAFETY: proc_pidpath writes at most the length of this local buffer.
+    let len = unsafe { libc::proc_pidpath(pid, buffer.as_mut_ptr().cast(), buffer.len() as u32) };
+    len > 0
+        && std::str::from_utf8(&buffer[..len as usize])
+            .is_ok_and(|s| is_webkit_service(s.trim_end_matches('\0')))
+}
+
+#[cfg(target_os = "macos")]
+fn is_webkit_service(path: &str) -> bool {
+    const ROOT: &str = "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/";
+    let Some((bundle, executable)) = path
+        .strip_prefix(ROOT)
+        .and_then(|path| path.split_once(".xpc/Contents/MacOS/"))
+    else {
+        return false;
+    };
+    bundle == executable && bundle.starts_with("com.apple.WebKit.") && !bundle.contains('/')
 }
 
 #[cfg(target_os = "macos")]
@@ -81,6 +106,24 @@ pub fn terminate(_leftovers: &[Leftover]) {}
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_system_webkit_services_are_excluded() {
+        let root = "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices";
+        for suffix in [
+            "GPU",
+            "Networking",
+            "WebContent",
+            "WebContent.EnhancedSecurity",
+        ] {
+            let name = format!("com.apple.WebKit.{suffix}");
+            let path = format!("{root}/{name}.xpc/Contents/MacOS/{name}");
+            assert!(is_webkit_service(&path));
+            assert!(!is_webkit_service(&format!("/tmp{path}")));
+            assert!(!is_webkit_service(&format!("{path}-copy")));
+        }
+        assert!(!webkit_helper(std::process::id() as i32));
+    }
 
     #[test]
     fn terminate_kills_a_process_that_ignores_sigterm() {

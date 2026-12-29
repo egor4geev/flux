@@ -16,8 +16,8 @@ use crate::ui::blocks::{AnswerLook, answer_button, answer_row};
 use crate::ui::cards::{
     CardsState, Confirm, Dismiss, NOTE_MAX_HEIGHT, TakeRecommended, answer_key, answer_keys,
     render_answered, render_buttons, render_edit_preview, render_header, render_hints,
-    render_options, render_plan, render_question_text, render_strip, render_tool_details,
-    takes_picks, type_into_message,
+    render_options, render_plan, render_question_footer, render_question_text, render_strip,
+    render_tool_details, takes_picks, type_into_message,
 };
 use flux_base::components as ui;
 use flux_base::icons::{IconName, IconSource, icon, source_icon};
@@ -65,26 +65,7 @@ pub(in crate::ui::cards) fn render_card(
     let answers = answer_keys(id, keyboard, focus, cx);
     let answers = match &pending.kind {
         PendingKind::Questions(questions) => {
-            let done = render_answered(id, questions, card, ui, cx);
-            let question = questions.get(card.step).map(|question| {
-                let options = match question.multi_select {
-                    true => render_strip(id, questions, question, card, focused, ui, cx),
-                    false => render_options(id, question, card, focused, ui, cx),
-                };
-                answers
-                    .child(render_question_text(question, ui))
-                    .child(options)
-                    .child(render_hints(id, question, card, ui))
-            });
-            div()
-                .w_full()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap(px(8.))
-                .children(done)
-                .children(question)
-                .into_any_element()
+            render_questions_section(id, questions, card, focused, answers, ui, window, cx)
         }
         _ => {
             let rows = rows(pending, &cwd);
@@ -94,6 +75,7 @@ pub(in crate::ui::cards) fn render_card(
         }
     };
     let shown = SharedString::from(format!("claude-card-{id}"));
+    let is_question = matches!(pending.kind, PendingKind::Questions(_));
     let id = id.to_string();
     div()
         .id(shown)
@@ -102,7 +84,15 @@ pub(in crate::ui::cards) fn render_card(
         .min_w_0()
         .flex()
         .flex_col()
-        .gap(px(8.))
+        .gap(px(if is_question { 10. } else { 8. }))
+        .when(is_question, |card| {
+            card.px(px(14.))
+                .py(px(12.))
+                .rounded(px(12.))
+                .bg(ui.editor.blend(UiColors::tint(ui.accent, 0.04)))
+                .border_1()
+                .border_color(ui.island_border.blend(UiColors::tint(ui.accent, 0.22)))
+        })
         .on_mouse_down(
             gpui::MouseButton::Left,
             cx.listener(move |chat, _, window, cx| {
@@ -116,6 +106,53 @@ pub(in crate::ui::cards) fn render_card(
         .child(header)
         .children(body)
         .child(answers)
+        .into_any_element()
+}
+
+/// Scrollable question body (answered steps, current prompt, options, preview) paired with a
+/// pinned footer so short/scaled windows always keep the composer and action buttons reachable.
+#[allow(clippy::too_many_arguments)]
+fn render_questions_section(
+    id: &str,
+    questions: &[flux_agent::session::Question],
+    card: &crate::model::cards::CardState,
+    focused: bool,
+    answers: Stateful<Div>,
+    ui: UiColors,
+    window: &Window,
+    cx: &mut Context<AgentChat>,
+) -> AnyElement {
+    let done = render_answered(id, questions, card, ui, cx);
+    let body_max_h = (f32::from(window.viewport_size().height) - 375.).clamp(84., 460.);
+    let scroll_id = SharedString::from(format!("claude-q-body-{id}-{}", card.step));
+    let question_el = questions.get(card.step).map(|question| {
+        let options = match question.multi_select {
+            true => render_strip(id, question, card, focused, ui, cx),
+            false => render_options(id, question, card, focused, ui, cx),
+        };
+        let footer = render_question_footer(id, questions, question, card, focused, ui, cx);
+        let scroll_body = div()
+            .id(scroll_id)
+            .w_full()
+            .min_w_0()
+            .max_h(px(body_max_h))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .children(done)
+            .child(render_question_text(question, ui))
+            .child(options)
+            .children(render_hints(id, question, card, ui));
+        answers.child(scroll_body).child(footer)
+    });
+    div()
+        .w_full()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .children(question_el)
         .into_any_element()
 }
 
