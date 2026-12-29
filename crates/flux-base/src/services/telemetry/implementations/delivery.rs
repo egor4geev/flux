@@ -74,6 +74,10 @@ mod wire_tests {
             events: vec![Event {
                 at: 123,
                 kind: Metric::TimeBoard,
+                value: None,
+                provider: None,
+                reason: None,
+                adapter: None,
             }],
         };
         let id = Uuid::new_v4();

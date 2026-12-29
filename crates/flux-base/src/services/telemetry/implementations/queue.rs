@@ -92,6 +92,10 @@ mod tests {
             events: vec![Event {
                 at: 1,
                 kind: Metric::TimeBoard,
+                value: None,
+                provider: None,
+                reason: None,
+                adapter: None,
             }],
         }];
         flush(
@@ -107,7 +111,11 @@ mod tests {
         let mut events = vec![
             Event {
                 at: now(),
-                kind: Metric::AgentChatgpt
+                kind: Metric::AgentChatgpt,
+                value: None,
+                provider: None,
+                reason: None,
+                adapter: None,
             };
             128 * 110
         ];

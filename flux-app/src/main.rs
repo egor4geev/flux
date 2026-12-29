@@ -13,6 +13,7 @@ use flux_git_ui as git;
 use flux_media_ui as media;
 use flux_plugins as plugins;
 mod project;
+mod run;
 mod search;
 use flux_terminal as terminal;
 mod welcome;
@@ -172,8 +173,7 @@ fn main() {
         plugins::plugin_services::init(cx);
         plugins::view::init(cx);
         plugins::dialog::init(cx);
-        init_agents(cx);
-        init_flows(cx);
+        init_subsystems(cx);
         app::system_shortcuts::init(cx);
         media::image_view::init(cx);
         frame::editor_menu::init(cx);
@@ -266,6 +266,12 @@ fn init_flows(cx: &mut App) {
     workspace::init_flow_workspace_host();
     flows::service::init(cx);
     flows::view::init(cx);
+}
+
+fn init_subsystems(cx: &mut App) {
+    init_agents(cx);
+    init_flows(cx);
+    run::actions::init(cx);
 }
 
 /// Windows: Flux's AppUserModelID, the one its Start menu shortcut carries (the installer,

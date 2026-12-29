@@ -11,6 +11,7 @@ pub const DOMAINS: &[(&str, u8)] = &[
     ("editor", 3),
     ("media", 3),
     ("git", 4),
+    ("run", 4),
     ("web", 5),
     ("board", 6),
     ("agents", 7),
