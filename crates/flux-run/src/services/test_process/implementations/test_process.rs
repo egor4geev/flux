@@ -7,6 +7,7 @@ use std::sync::mpsc::{RecvTimeoutError, SyncSender, sync_channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use flux_platform::path_style::file_url;
 use flux_platform::process::{
     Background, interrupt_process_group, kill_group_of, kill_process_group, spawn_process_group,
 };
@@ -163,7 +164,8 @@ fn execute(
         file.write_all(include_bytes!("node.cjs"))?;
         for arg in &mut spec.args {
             if arg == "--test-reporter=flux-reporter.cjs" {
-                *arg = format!("--test-reporter={}", file.path().display());
+                // Node loads it as a module: in a bare path `C:` would be the scheme of a URL.
+                *arg = format!("--test-reporter={}", file_url(file.path()));
             }
         }
         temporary = Some(file);

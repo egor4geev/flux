@@ -4,6 +4,7 @@ use super::{
 };
 use crate::model::manifests::{read, relative};
 use crate::{FailureSnapshot, TestId, TestRun};
+use flux_platform::path_style::file_url;
 use std::path::Path;
 
 const LIMIT: usize = 8192;
@@ -20,12 +21,6 @@ fn clipped(text: &str, limit: usize) -> String {
     )
 }
 
-/// The address of a file as a trace writes it: `file:///home/…`, `file:///C:/…`.
-fn file_url(path: &str) -> String {
-    let root = if path.starts_with('/') { "" } else { "/" };
-    format!("file://{root}{path}")
-}
-
 /// Build the agent's context off the UI thread. Only read source files inside this project.
 pub fn failure_snapshot(run: &TestRun, test: &TestId, root: &Path) -> FailureSnapshot {
     let clean = |text: &str| {
@@ -38,7 +33,7 @@ pub fn failure_snapshot(run: &TestRun, test: &TestId, root: &Path) -> FailureSna
             let prefix = path.to_string_lossy();
             let slashes = prefix.replace('\\', "/");
             text = text
-                .replace(&format!("{}/", file_url(&slashes)), "")
+                .replace(&format!("{}/", file_url(path)), "")
                 .replace(&format!("{prefix}{}", std::path::MAIN_SEPARATOR), "")
                 .replace(&format!("{slashes}/"), "");
         }
@@ -188,7 +183,7 @@ mod tests {
         let text = format!(
             "-----BEGIN PRIVATE KEY-----\n{}-----END PRIVATE KEY-----\nassert 1 == 2 xyz long-value\nat {}/test_x.py:1:2\n",
             "sensitive\n".repeat(30000),
-            file_url(&root.to_string_lossy().replace('\\', "/"))
+            file_url(root)
         );
         run.apply(TestEvent::TestOutput {
             test: id.clone(),

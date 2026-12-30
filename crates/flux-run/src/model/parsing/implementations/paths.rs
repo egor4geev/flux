@@ -1,7 +1,9 @@
 use crate::model::manifests::relative;
 use crate::model::parsing::Paths;
 use crate::{SourcePlace, TestLaunch};
-use flux_platform::path_style::canonicalize;
+use flux_platform::path_style::{canonicalize, file_url};
+use percent_encoding::percent_decode_str;
+use std::borrow::Cow;
 use std::path::{Component, Path, PathBuf};
 
 impl Paths {
@@ -93,19 +95,10 @@ impl Paths {
             else {
                 continue;
             };
-            let path = path.to_string_lossy().replace('\\', "/");
-            if path.chars().any(char::is_control) {
-                continue;
-            }
-            let path = path.replace('%', "%25").replace(' ', "%20");
-            let path = if path.starts_with('/') {
-                path
-            } else {
-                format!("/{path}")
-            };
             out.push_str(&text[from..start]);
             out.push_str(&format!(
-                "\x1b]8;;file://{path}:{n}:{}\x1b\\{}\x1b]8;;\x1b\\",
+                "\x1b]8;;{}:{n}:{}\x1b\\{}\x1b]8;;\x1b\\",
+                file_url(&path),
                 c.unwrap_or(1),
                 &text[start..end]
             ));
@@ -158,7 +151,11 @@ fn locations<'a>(
                     n
                 });
             let field = &text[start..at];
-            let file = field.strip_prefix("file://").unwrap_or(field);
+            // A URL writes most signs as `%XX`; any other path is as it is.
+            let file = match field.strip_prefix("file://") {
+                Some(url) => percent_decode_str(url).decode_utf8_lossy(),
+                None => Cow::Borrowed(field),
+            };
             if file.rsplit(['/', '\\']).next()?.contains(':') && !file.contains(":/") {
                 return None;
             }
@@ -171,15 +168,9 @@ fn locations<'a>(
             {
                 &file[1..]
             } else {
-                file
+                &file[..]
             };
-            Some((
-                start,
-                end,
-                file.replace("%20", " ").replace('\\', "/"),
-                line,
-                column,
-            ))
+            Some((start, end, file.replace('\\', "/"), line, column))
         })
 }
 

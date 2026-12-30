@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 flux-platform.workspace = true
 futures = "0.3.34"
+percent-encoding = "2.3.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 shlex = "1.3"
