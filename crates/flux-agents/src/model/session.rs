@@ -55,6 +55,7 @@ mod implementations {
     pub(super) mod attachments;
     mod board;
     mod connection;
+    mod editing;
     mod flow_session_policy;
     mod limits;
     mod mailbox;
