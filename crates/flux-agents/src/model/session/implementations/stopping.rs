@@ -145,12 +145,17 @@ impl AgentSession {
             self.region_wait.start = false;
         }
         let edited = self.take_edited();
-        if waiting.is_empty() && edited.is_none() {
+        // An edited message taken back already: the ones written after it are next.
+        let held = match (&edited, &self.restart) {
+            (None, Some(_)) => self.take_held(),
+            _ => Vec::new(),
+        };
+        if waiting.is_empty() && edited.is_none() && held.is_empty() {
             return (Vec::new(), None);
         }
         let mut changes = Vec::new();
-        if edited.is_some() {
-            changes.push(Change::Entries);
+        if edited.is_some() || !held.is_empty() {
+            changes.extend([Change::Entries, Change::Queue, Change::Status]);
             if self.model.is_working() {
                 // The old process's own events are ignored while it ends: idle comes from here.
                 changes.extend(self.model.apply_event(AgentEvent::Idle));
@@ -160,6 +165,7 @@ impl AgentSession {
             // The tool that stopped the child has answered its parent already.
             self.pending_parent_reply = false;
         }
+        waiting.extend(held.into_iter().map(|it| (it.input, it.prompt)));
         let mut unsent = of_the_user(waiting);
         unsent.extend(edited);
         (changes, Some(unsent))
@@ -247,7 +253,7 @@ impl AgentSession {
     }
 
     /// The user's messages that waited in the agent's own queue: they go back to the field.
-    fn queued_in_process(&self) -> Vec<UserInput> {
+    pub(in crate::model::session) fn queued_in_process(&self) -> Vec<UserInput> {
         let held = |uuid: &Option<String>| {
             self.stopping
                 .held
@@ -804,9 +810,15 @@ mod tests {
         let mut session = session();
         session.model.push_user(Some("1".into()), &input("go"));
         edit(&mut session);
-        let (changes, unsent) = session.cancel_waiting(InterruptedBy::User);
-        assert_eq!(unsent, Some(vec![input("edited")]));
-        assert!(changes.contains(&Change::Idle));
+        let stop = |session: &mut AgentSession, text: &str| {
+            let (changes, unsent) = session.cancel_waiting(InterruptedBy::User);
+            assert_eq!(unsent, Some(vec![input(text)]));
+            // No turn is left to be asked to end: nothing would answer.
+            assert!(changes.contains(&Change::Status) && !session.model.is_working());
+        };
+        stop(&mut session, "edited");
+        session.hold(input("written since"), None);
+        stop(&mut session, "written since");
         assert_eq!(session.model.entries.len(), 1);
         // The cut of the conversation stays, and a message written now waits for it.
         assert!(session.restart.as_ref().unwrap().resume_at.is_some());

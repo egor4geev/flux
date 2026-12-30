@@ -528,7 +528,7 @@ impl AgentSession {
         may_unload(UnloadFacts {
             in_memory: self.history.state == HistoryState::InMemory,
             read_failed: self.history_failed,
-            saved: self.cli_id().is_some() && !self.is_draft(),
+            saved: self.session_id().is_some() && !self.is_draft(),
             special: self.is_flow() || self.builder || self.history_only,
             idle: !failed_exit && matches!(self.model.status, Status::Idle | Status::Exited { .. }),
             pending: !self.model.pending.is_empty(),
@@ -536,6 +536,7 @@ impl AgentSession {
             busy: !self.shells.is_empty()
                 || !self.held.is_empty()
                 || self.restart.is_some()
+                || self.options.resume_at.is_some()
                 || self.region_wait.waiting
                 || !self.region_wait.inputs.is_empty()
                 || self.history.has_waiting(),
@@ -612,10 +613,7 @@ impl AgentSession {
     /// Starts the backend of a session that has none (a resumed one coming into sight).
     pub fn ensure_started(&mut self, cx: &mut Context<Self>) {
         if self.connection.is_none() {
-            if let Some(id) = self.model.info.session_id.clone() {
-                self.options.session_id = Some(id);
-                self.options.resume = true;
-            }
+            self.resume_saved();
             self.start(cx);
         }
     }
@@ -826,11 +824,9 @@ impl AgentSession {
                 return;
             }
         }
+        let shown = self.model.entries.len();
         if self.connection.is_none() {
-            if let Some(id) = self.model.info.session_id.clone() {
-                self.options.session_id = Some(id);
-                self.options.resume = true;
-            }
+            self.resume_saved();
             self.start(cx);
         }
         self.deliver_held(false, cx);
@@ -839,6 +835,10 @@ impl AgentSession {
             sent.text = format!("{context}\n\n{}", sent.text);
         }
         let Some(conn) = &self.connection else {
+            // The chat says why the agent didn't start; a field that sees nothing keeps the text.
+            if self.model.entries.len() != shown {
+                self.return_failed_send(input, sender.is_none(), cx);
+            }
             return;
         };
         self.stopping.ended = None;
@@ -1054,10 +1054,7 @@ impl AgentSession {
         }
         let held = std::mem::take(&mut self.held);
         if self.connection.is_none() {
-            if let Some(id) = self.model.info.session_id.clone() {
-                self.options.session_id = Some(id);
-                self.options.resume = true;
-            }
+            self.resume_saved();
             self.start(cx);
         }
         if self.connection.is_none() {
@@ -1303,6 +1300,7 @@ impl AgentSession {
         let Some(event) = self.stopped_by(Self::worded(event), cx) else {
             return;
         };
+        self.note_cut(&event);
         match &event {
             AgentEvent::PendingRequest(pending) if self.answer_restricted_request(pending) => {
                 return;
@@ -1468,6 +1466,8 @@ impl AgentSession {
     }
 
     fn stop_for_region(&mut self, refusal: &Refusal, cx: &mut Context<Self>) {
+        // Without a process too: a message that waits for the old one's end looks like work.
+        let ends = self.connection.is_some() || self.model.is_working();
         let mut unsent = AgentPrompt::unsent(std::mem::take(&mut self.region_wait.inputs));
         self.region_wait.start = false;
         unsent.extend(self.drop_edit());
@@ -1475,28 +1475,17 @@ impl AgentSession {
         if let Some(conn) = self.connection.take() {
             conn.kill();
             self._pump = None;
-            let queued: Vec<UserInput> = self
-                .model
-                .entries
-                .iter()
-                .filter_map(|entry| match &entry.kind {
-                    EntryKind::User(user) if user.queued => Some(UserInput {
-                        text: user.text.clone(),
-                        images: user.images.clone(),
-                        priority: None,
-                    }),
-                    _ => None,
-                })
-                .collect();
-            unsent.splice(0..0, queued);
+            unsent.splice(0..0, self.queued_in_process());
+        }
+        if ends || !unsent.is_empty() {
             self.refused(refusal, cx);
+        }
+        if ends {
             let changes = self.model.apply_event(AgentEvent::Exited {
                 code: Some(0),
                 stderr: Vec::new(),
             });
             self.emit(changes, cx);
-        } else if !unsent.is_empty() {
-            self.refused(refusal, cx);
         }
         if !unsent.is_empty() {
             cx.emit(SessionEvent::Unsent(unsent));

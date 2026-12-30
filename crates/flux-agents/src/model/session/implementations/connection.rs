@@ -4,6 +4,14 @@ use flux_base::telemetry::{AgentProvider, ErrorReason, Metric, record, record_cl
 use futures::StreamExt;
 use gpui::{AsyncApp, Context, WeakEntity};
 impl AgentSession {
+    /// The next process goes on with the saved conversation, if there is one.
+    pub(in crate::model::session) fn resume_saved(&mut self) {
+        if let Some(id) = self.model.info.session_id.clone() {
+            self.options.session_id = Some(id);
+            self.options.resume = true;
+        }
+    }
+
     pub(in crate::model::session) fn connect_backend(&mut self, cx: &mut Context<Self>) {
         let options = self.start_options(cx);
         let provider = match self.agent_id().as_str() {

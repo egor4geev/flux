@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use flux_agent::{EntryId, EntryKind, Status, UserInput};
+use flux_agent::{AgentEvent, Change, EntryId, EntryKind, Status, UserInput};
 use gpui::{AppContext, AsyncApp, Context, Task, WeakEntity};
 
 use crate::api::{CallEnd, SessionEvent};
@@ -141,23 +141,35 @@ impl AgentSession {
         };
         // Taken before anything is sent: what is sent while they are held goes behind them.
         let held = self.take_held();
-        if self.model.is_working() {
-            // Only the messages made it look so: the edited one opens a turn, it doesn't queue.
-            self.model.status = Status::Starting;
-        }
-        let resume_id = restart
-            .resume_at
-            .as_ref()
-            .and_then(|_| self.model.info.session_id.clone());
-        self.options.resume = resume_id.is_some();
-        self.options.session_id = resume_id.or_else(|| self.factory.new_session_id());
-        self.options.resume_at = restart.resume_at;
-        self.start(cx);
-        self.options.resume_at = None;
-        if let Some(edited) = edited {
-            self.send(edited, cx);
+        // Only the messages made it look at work, and the start may be put off or refused.
+        self.model.status = Status::Exited { code: Some(0) };
+        self.emit(vec![Change::Entries, Change::Queue, Change::Status], cx);
+        self.cut(restart.resume_at);
+        match edited {
+            Some(edited) => self.send(edited, cx),
+            None => self.start(cx),
         }
         self.send_taken(held, cx);
+    }
+
+    /// The agent goes on from `resume_at`, or from nothing: what came after it has left the chat.
+    /// Whichever start succeeds later, it isn't to remember more.
+    fn cut(&mut self, resume_at: Option<String>) {
+        if resume_at.is_none() {
+            self.model.info.session_id = None;
+            self.options.resume = false;
+            self.options.session_id = self.factory.new_session_id();
+        }
+        self.options.resume_at = resume_at;
+        self.resume_saved();
+    }
+
+    /// A turn begins, and the agent has saved its message: from now on the conversation goes on
+    /// from there by itself.
+    pub(in crate::model::session) fn note_cut(&mut self, event: &AgentEvent) {
+        if matches!(event, AgentEvent::SessionInit { .. }) {
+            self.options.resume_at = None;
+        }
     }
 }
 
@@ -209,5 +221,35 @@ mod tests {
         assert_eq!(held[0].input, input("after it"));
         assert!(shown(&session).is_empty() && session.drop_edit().is_none());
         assert!(!session.holds_sends());
+    }
+
+    #[test]
+    fn the_cut_waits_for_the_start_that_succeeds() {
+        let factory = Arc::new(flux_codex::CodexFactory::new());
+        let mut session = AgentSession::idle(factory, Default::default(), None, true);
+        session.model.info.session_id = Some("whole".into());
+        session.cut(Some("cut".into()));
+        // The start was put off, refused or failed: the next one is told the same.
+        session.resume_saved();
+        assert_eq!(session.options.session_id.as_deref(), Some("whole"));
+        assert_eq!(session.options.resume_at.as_deref(), Some("cut"));
+        // A turn on the cut conversation: the next process goes on from its end.
+        session.note_cut(&AgentEvent::Idle);
+        assert!(session.options.resume && session.options.resume_at.is_some());
+        session.note_cut(&AgentEvent::SessionInit {
+            session_id: Some("whole".into()),
+            model: None,
+            mode: None,
+            effort: None,
+            version: None,
+            tools: Vec::new(),
+            terminal_commands: Vec::new(),
+            mcp_servers: Vec::new(),
+        });
+        assert!(session.options.resume_at.is_none());
+        // The first message edited: no start goes back to the old conversation.
+        session.cut(None);
+        session.resume_saved();
+        assert!(!session.options.resume && session.cli_id().is_none());
     }
 }
