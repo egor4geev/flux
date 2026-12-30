@@ -1,4 +1,4 @@
-use crate::model::parsing::{RunParser, clean, parser};
+use crate::model::parsing::{Paths, RunParser, clean, parser};
 use crate::{RunConfig, RunState, TestEvent, TestId, TestRun, TestStatus, test_launch};
 use std::time::Instant;
 
@@ -194,6 +194,34 @@ fn cargo_and_project_links() {
         clean(run.test_output(&test).unwrap().text(), false),
         "thread 'a' panicked at a.rs:1:2:\n"
     );
+}
+
+#[test]
+fn a_project_in_a_folder_with_spaces() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("my project (1)");
+    std::fs::create_dir_all(root.join("api")).unwrap();
+    std::fs::write(root.join("api/a.test.js"), "").unwrap();
+    let mut config = RunConfig::new_project("test", "test");
+    config.command = "npx jest".into();
+    config.cwd = Some("api".into());
+    let launch = test_launch(&config, &root).unwrap().unwrap();
+    let paths = Paths::new(&launch);
+    let file = root.join("api").join("a.test.js");
+    // As the system writes it, with `/` on Windows too, and as a URL.
+    for spelling in [
+        file.display().to_string(),
+        file.to_string_lossy().replace('\\', "/"),
+        flux_platform::path_style::file_url(&file),
+    ] {
+        let trace = format!("    at Object.toEqual ({spelling}:9:29)");
+        let place = paths.place(&trace, &paths.cwd).unwrap();
+        assert_eq!(place.path, file);
+        assert_eq!((place.line, place.column), (Some(9), Some(29)));
+        let shown = parser(&launch).output(&trace);
+        assert!(shown.contains("a.test.js:9:29\x1b\\"), "{shown:?}");
+        assert_eq!(clean(&shown, false), trace);
+    }
 }
 
 #[test]

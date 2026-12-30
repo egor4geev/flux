@@ -6,15 +6,32 @@ use percent_encoding::percent_decode_str;
 use std::borrow::Cow;
 use std::path::{Component, Path, PathBuf};
 
+/// What a path in the output stands between.
+const BOUNDS: &[char] = &['\n', '\r', '\t', '(', ')', '\'', '"', '<', '>', ' '];
+
 impl Paths {
     pub(in crate::model::parsing) fn new(launch: &TestLaunch) -> Self {
         let root = launch.root.clone();
         let canonical = canonicalize(&root).unwrap_or_else(|_| root.clone());
         let cwd = canonicalize(&launch.spec.cwd).unwrap_or_else(|_| launch.spec.cwd.clone());
+        let mut spaced = Vec::new();
+        for folder in [&root, &canonical] {
+            let native = folder.to_string_lossy();
+            for spelling in [
+                native.replace('\\', "/"),
+                native.into_owned(),
+                file_url(folder),
+            ] {
+                if spelling.contains(BOUNDS) && !spaced.contains(&spelling) {
+                    spaced.push(spelling);
+                }
+            }
+        }
         Self {
             root,
             canonical,
             cwd,
+            spaced: spaced.into(),
             stop: None,
             checked: Default::default(),
         }
@@ -60,7 +77,7 @@ impl Paths {
         folder: &Path,
     ) -> Option<SourcePlace> {
         text.lines().find_map(|line| {
-            let (_, _, file, n, c) = locations(line, self.stop.as_deref()).next()?;
+            let (_, _, file, n, c) = locations(line, &self.spaced, self.stop.as_deref()).next()?;
             let path = folder.join(file);
             let scope = self.scope(path.to_str()?);
             if Path::new(&scope).is_absolute() {
@@ -82,8 +99,8 @@ impl Paths {
         let mut from = 0;
         // A reporter can color even the colon between a file and its line.
         let (plain, offsets) = visible(text);
-        let stop = self.stop.clone();
-        for (start, end, file, n, c) in locations(&plain, stop.as_deref()) {
+        let (stop, spaced) = (self.stop.clone(), self.spaced.clone());
+        for (start, end, file, n, c) in locations(&plain, &spaced, stop.as_deref()) {
             let start = offsets.get(start).copied().unwrap_or(start);
             let end = offsets.get(end - 1).map_or(end, |i| i + 1);
             if start < from {
@@ -117,10 +134,19 @@ fn digits(text: &str) -> Option<(u32, usize)> {
 
 /// Visit a field once. A colon in a drive or URL may precede the line number.
 /// Check cancellation while scanning and before doing any filesystem work.
+/// `spaced` folders are parts of a field with all the signs in their names.
 fn locations<'a>(
     text: &'a str,
+    spaced: &[String],
     stop: Option<&'a std::sync::atomic::AtomicBool>,
 ) -> impl Iterator<Item = (usize, usize, String, u32, Option<u32>)> + 'a {
+    let mut whole: Vec<_> = spaced
+        .iter()
+        .flat_map(|folder| text.match_indices(folder.as_str()))
+        .map(|(at, folder)| at..at + folder.len())
+        .collect();
+    whole.sort_by_key(|folder| folder.start);
+    let mut whole = whole.into_iter().peekable();
     let mut start = 0;
     let mut done = false;
     text.char_indices()
@@ -129,10 +155,11 @@ fn locations<'a>(
                 || !stop.is_some_and(|s| s.load(std::sync::atomic::Ordering::Relaxed))
         })
         .filter_map(move |(at, c)| {
-            if matches!(
-                c,
-                '\n' | '\r' | '\t' | '(' | ')' | '\'' | '"' | '<' | '>' | ' '
-            ) {
+            if BOUNDS.contains(&c) {
+                while whole.next_if(|folder| folder.end <= at).is_some() {}
+                if whole.peek().is_some_and(|folder| folder.contains(&at)) {
+                    return None;
+                }
                 start = at + 1;
                 done = false;
                 return None;
@@ -199,11 +226,29 @@ fn visible(text: &str) -> (std::borrow::Cow<'_, str>, Vec<usize>) {
 mod tests {
     use super::*;
     #[test]
+    fn a_folder_with_spaces_stays_whole() {
+        let found = |text: &str| -> Vec<(String, u32)> {
+            let spaced = ["/w/my project (1)".to_string()];
+            locations(text, &spaced, None)
+                .map(|(start, end, file, line, _)| {
+                    assert_eq!(text[start..end].split(':').next_back(), Some("7"));
+                    (file, line)
+                })
+                .collect()
+        };
+        assert_eq!(
+            found("at f (/w/my project (1)/a.js:3:7) and /w/my project (1)/b c.js:7"),
+            [("/w/my project (1)/a.js".into(), 3), ("c.js".into(), 7)]
+        );
+        assert_eq!(found("(/w/my project (1)):7"), []);
+    }
+
+    #[test]
     fn one_candidate_per_field_and_cancel() {
         let text = "a.b:1".repeat(110000);
-        assert_eq!(locations(&text, None).count(), 1);
+        assert_eq!(locations(&text, &[], None).count(), 1);
         let stop = std::sync::atomic::AtomicBool::new(false);
-        let mut input = locations("a.b:1 a.b:2", Some(&stop));
+        let mut input = locations("a.b:1 a.b:2", &[], Some(&stop));
         assert!(input.next().is_some());
         stop.store(true, std::sync::atomic::Ordering::Release);
         assert!(input.next().is_none());
