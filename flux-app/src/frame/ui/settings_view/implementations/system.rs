@@ -1,4 +1,4 @@
-//! Settings → System: how projects open, the language, What's New, and transparent telemetry.
+//! Settings → System: the status in Flux, how projects open, the language, What's New, and transparent telemetry.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -20,6 +20,7 @@ use crate::base::theme::{self, Theme, UiColors};
 use crate::frame::appearance_settings::set_language;
 use crate::frame::model::settings_view::{Group, Section};
 use crate::frame::telemetry_json::{effective_status, open_telemetry_json};
+use crate::frame::ui::membership;
 use crate::frame::ui::settings_view::{Body, Page, PageIcon, SettingsView};
 use crate::i18n::{self, Lang, file_size, tr, trf};
 
@@ -41,6 +42,7 @@ pub(super) fn page() -> Page {
     .params(|_, _, cx| params(cx))
     .extras(|_, _, _| {
         vec![
+            membership::extra(),
             Extra::new(TELEMETRY_ID_PLACE, tr("Installation ID"))
                 .hint(tr("Anonymous random profile ID"))
                 .words(tr("telemetry id exclude analytics")),
@@ -187,6 +189,7 @@ impl SettingsView {
             None => list,
         };
         column()
+            .child(self.membership.clone())
             .child(list)
             .child(self.render_telemetry_section(ui, cx))
             .into_any_element()

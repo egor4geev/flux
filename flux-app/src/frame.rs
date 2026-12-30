@@ -8,12 +8,14 @@ pub(crate) mod api;
 /// The items of the editor's context menu, settings sections and language server labels and operations.
 mod model {
     pub(crate) mod editor_menu;
+    pub(crate) mod membership;
     pub(crate) mod settings_view;
 }
 /// The title bar, launchpad, start screen, notifications and settings.
 mod ui {
     pub(crate) mod appearance_settings;
     pub(crate) mod launchpad;
+    pub(crate) mod membership;
     pub(crate) mod notifications_panel;
     pub(crate) mod settings_look;
     pub(crate) mod settings_view;
@@ -38,6 +40,12 @@ pub(crate) mod settings_look {
         SchemeCards, appearance_params, interface_params, landscape_param, opening_params,
         small_scene_cards,
     };
+}
+
+/// The status in Flux: its block in Settings, its sign and name for the status bar.
+pub(crate) mod membership {
+    pub(crate) use super::model::membership::role_name;
+    pub(crate) use super::ui::membership::{PLACE, role_sign};
 }
 
 /// Settings sections, overlay, actions and key bindings.

@@ -10,6 +10,7 @@ use super::ending::end_at_quit;
 use crate::base::components as ui;
 use crate::run::api::RunPanelEvent;
 use crate::run::model::tabs::RunTabs;
+use crate::run::model::toolbar::MovedConfig;
 use crate::run::ui::panel::RunPanel;
 use crate::terminal::confirm_terminate;
 
@@ -49,6 +50,13 @@ impl RunPanel {
         self.root = root;
         self.let_all_go(cx);
         self.results = Default::default();
+        cx.emit(RunPanelEvent::TestsChanged);
+        cx.notify();
+    }
+
+    /// The file with the configurations was written: the tabs run what they have become.
+    pub(crate) fn configs_saved(&mut self, moved: &[MovedConfig], cx: &mut Context<Self>) {
+        self.tabs.move_configs(moved);
         cx.emit(RunPanelEvent::TestsChanged);
         cx.notify();
     }

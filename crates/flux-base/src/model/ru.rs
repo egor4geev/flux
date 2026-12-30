@@ -58,6 +58,7 @@ mod implementations {
     pub(super) mod lsp_settings;
     pub(super) mod lsp_status;
     pub(super) mod markdown_preview;
+    pub(super) mod membership_ui;
     pub(super) mod memory_report;
     pub(super) mod menu;
     pub(super) mod messages;

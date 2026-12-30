@@ -31,6 +31,16 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Не удалось разобрать команду: проверьте кавычки",
     ),
     (
+        "A variable needs a name without “=”",
+        "Переменной нужно имя без знака «=»",
+    ),
+    ("Save the changes?", "Сохранить изменения?"),
+    ("Not saved: {0}.", "Не сохранено: {0}."),
+    (
+        "Two variables have the same name",
+        "У двух переменных одно имя",
+    ),
+    (
         "No such working folder: {0}",
         "Нет такой рабочей папки: {0}",
     ),

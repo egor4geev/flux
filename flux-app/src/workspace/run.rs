@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use flux_run::RunConfig;
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, Window};
+use gpui::{AnyElement, App, Context, Div, Entity, Window};
 
 use super::Workspace;
 use crate::i18n::tr;
@@ -218,7 +218,7 @@ impl Workspace {
     }
 
     /// Opens the `.flux/run.toml` configuration editor modal (reads directly from disk) with
-    /// `edited`, or the configuration in the toolbar.
+    /// `edited`, or the configuration in the toolbar. Asked for once more, it closes.
     pub(super) fn open_run_config_modal(
         &mut self,
         edited: Option<RunConfig>,
@@ -232,21 +232,39 @@ impl Workspace {
             );
             return;
         };
+        if self.configs_stay(window, cx) {
+            return;
+        }
         let edited = edited.or_else(|| self.run.toolbar.active_config().cloned());
         self.toggle_dialog(window, cx, move |_, cx| {
             RunConfigModal::new(root, edited, cx)
         });
         if let Some(modal) = self.modal_view::<RunConfigModal>() {
-            cx.subscribe(
-                &modal,
-                |this, _, event: &RunConfigModalEvent, cx| match event {
-                    RunConfigModalEvent::Saved {
-                        configs,
-                        selected_id,
-                    } => this.set_run_configs(configs.clone(), selected_id.clone(), cx),
-                },
-            )
+            cx.subscribe(&modal, |this, _, event: &RunConfigModalEvent, cx| {
+                let RunConfigModalEvent::Saved(saved) = event;
+                // What the tabs ran is what the file says now, before the capsule looks for its run.
+                this.run
+                    .panel
+                    .update(cx, |panel, cx| panel.configs_saved(&saved.moved, cx));
+                this.set_run_configs(saved.configs.clone(), saved.selected_id.clone(), cx)
+            })
             .detach();
         }
+    }
+
+    /// The window with the configurations, with changes nobody has saved.
+    pub(super) fn unsaved_configs(&self, cx: &App) -> Option<Entity<RunConfigModal>> {
+        let modal = self.modal_view::<RunConfigModal>()?;
+        modal.read(cx).has_unsaved().then_some(modal)
+    }
+
+    /// The open window with the configurations has changes: it asks, and what was to come instead of
+    /// it doesn't.
+    pub(super) fn configs_stay(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(modal) = self.unsaved_configs(cx) else {
+            return false;
+        };
+        modal.update(cx, |modal, cx| modal.close(window, cx));
+        true
     }
 }

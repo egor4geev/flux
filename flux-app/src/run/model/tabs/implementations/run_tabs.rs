@@ -1,9 +1,10 @@
 use std::time::Instant;
 
-use flux_run::{RunConfig, RunState, TestId};
+use flux_run::{ConfigSource, RunConfig, RunState, TestId};
 
 use crate::run::api::RunRequest;
 use crate::run::model::tabs::{RunTab, RunTabs};
+use crate::run::model::toolbar::MovedConfig;
 
 /// More runs than this aren't kept: the oldest of those that have ended goes.
 const MAX_TABS: usize = 8;
@@ -141,6 +142,32 @@ impl RunTabs {
         let tab = self.get_mut(id).filter(|tab| tab.is_active())?;
         tab.end(state);
         tab.again.take()
+    }
+
+    /// The file with the configurations was written from their window: each tab, and what waits in
+    /// it, goes on with what its configuration `was` made into. What a mark in the code ran is a
+    /// configuration once it is saved as one.
+    ///
+    /// The tab of a deleted configuration keeps what it ran, and leaves its place in the file to the
+    /// one that has it now, maybe under the same name.
+    pub(in crate::run) fn move_configs(&mut self, moved: &[MovedConfig]) {
+        // One made in the window had no id, and ran nowhere.
+        let same =
+            |a: &RunConfig, b: &RunConfig| !a.id.is_empty() && a.id == b.id && a.name == b.name;
+        for tab in &mut self.list {
+            for request in [Some(&mut tab.request), tab.again.as_mut()] {
+                let Some(request) = request else {
+                    continue;
+                };
+                if let Some(it) = moved.iter().find(|it| same(&it.was, &request.config)) {
+                    request.config = it.now.clone();
+                    request.from_mark = false;
+                } else if moved.iter().any(|it| same(&it.now, &request.config)) {
+                    request.config.id = String::new();
+                    request.config.source = ConfigSource::Auto;
+                }
+            }
+        }
     }
 }
 
@@ -281,5 +308,82 @@ mod tests {
         tabs.open(group.with_only(vec![trims.clone()]));
         assert!(tabs.is_running(&trims));
         assert!(!tabs.is_running(&TestId::new("src/lib.rs", ["parser", "reads"])));
+    }
+
+    fn moved(was: &RunRequest, id: &str, name: &str, command: &str) -> MovedConfig {
+        let mut now = RunConfig::new_project(id, name);
+        now.command = command.into();
+        MovedConfig {
+            was: was.config.clone(),
+            now,
+        }
+    }
+
+    #[test]
+    fn a_tab_follows_its_configuration_into_the_file() {
+        let mut tabs = RunTabs::default();
+        let server = configuration("proj-1", "Server");
+        let (id, _) = tabs.open(server.clone());
+        let (test, _) = tabs.open(mark("reads"));
+        tabs.ask_to_stop(id, Some(server.clone()));
+        tabs.move_configs(&[
+            moved(&server, "proj-1", "Client", "npm start"),
+            moved(&mark("reads"), "proj-2", "reads", "cargo test reads"),
+        ]);
+        assert_eq!(names(&tabs), ["Client", "reads"]);
+        // What waited for the end starts as it is now, in the same tab.
+        let again = tabs.end(id, RunState::Exited { code: None }).unwrap();
+        assert_eq!(again.config.command, "npm start");
+        assert_eq!(tabs.open(again).0, id);
+        // The mark's test is the configuration's now, and still shows as running at the mark.
+        assert!(tabs.is_running(&TestId::new("src/lib.rs", ["reads"])));
+        assert_eq!(tabs.open(configuration("proj-2", "reads")).0, test);
+    }
+
+    #[test]
+    fn of_two_with_one_name_each_tab_keeps_its_own() {
+        let mut tabs = RunTabs::default();
+        let (first, second) = (
+            configuration("proj-1", "Run"),
+            configuration("proj-2", "Run"),
+        );
+        let (one, _) = tabs.open(first.clone());
+        let (two, _) = tabs.open(second.clone());
+        tabs.move_configs(&[
+            moved(&first, "proj-1", "Run", "one"),
+            moved(&second, "proj-2", "Run", "two"),
+        ]);
+        let command = |tabs: &RunTabs, id| tabs.get(id).unwrap().request.config.command.clone();
+        assert_eq!(command(&tabs, one), "one");
+        assert_eq!(command(&tabs, two), "two");
+
+        // The first is deleted: the second takes its place in the file, and only its own tab.
+        tabs.move_configs(&[moved(&second, "proj-1", "Run", "two")]);
+        assert_eq!(command(&tabs, one), "one");
+        let now = configuration("proj-1", "Run");
+        assert_eq!(tabs.of(&now.config).map(|tab| tab.id), Some(two));
+        // Its tab still runs what it did, and isn't read from the file any more.
+        assert_eq!(
+            tabs.get(one).unwrap().request.config.source,
+            ConfigSource::Auto
+        );
+    }
+
+    #[test]
+    fn a_tab_of_a_deleted_configuration_stays_as_it_was() {
+        let mut tabs = RunTabs::default();
+        let (server, client) = (
+            configuration("proj-1", "Server"),
+            configuration("proj-2", "Client"),
+        );
+        let (deleted, _) = tabs.open(server);
+        let (kept, _) = tabs.open(client.clone());
+        tabs.move_configs(&[moved(&client, "proj-1", "Client", "npm start")]);
+        assert_eq!(names(&tabs), ["Server", "Client"]);
+        assert_eq!(
+            tabs.get(deleted).unwrap().request.config.command,
+            "cargo run"
+        );
+        assert_eq!(tabs.get(kept).unwrap().request.config.id, "proj-1");
     }
 }

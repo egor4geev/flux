@@ -7,6 +7,7 @@ mod enums {
 }
 
 mod structs {
+    pub(super) mod config_fields;
     pub(super) mod env_row_inputs;
     pub(super) mod run_capsule_callbacks;
     pub(super) mod run_config_modal;
@@ -15,9 +16,11 @@ mod structs {
 
 mod implementations {
     pub(super) mod capsule;
+    mod config_fields;
     pub(super) mod language_icon;
     pub(super) mod run_config_modal;
-    pub(super) mod run_config_modal_render;
+    mod run_config_modal_render;
+    mod run_config_sidebar;
     pub(super) mod run_popover;
 }
 

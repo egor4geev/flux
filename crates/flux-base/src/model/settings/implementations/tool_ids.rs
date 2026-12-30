@@ -35,6 +35,8 @@ const STATUS_ITEMS: &[StatusItem] = &[
     item("encoding", true),
     item("line_ending", false),
     item("language", true),
+    // The status in Flux of whoever has confirmed one.
+    item("membership", true),
     item("notifications", true),
 ];
 

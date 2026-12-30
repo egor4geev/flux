@@ -38,10 +38,6 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ),
     ("Enter a command to run", "Введите команду для запуска"),
     (
-        "Invalid command syntax: {0}",
-        "Некорректный синтаксис команды: {0}",
-    ),
-    (
         "Cannot read .flux/run.toml: {0}",
         "Не удалось прочитать .flux/run.toml: {0}",
     ),

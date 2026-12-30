@@ -24,6 +24,7 @@ actions!(
         PopoverQuickRun,
         PopoverDismiss,
         ModalDismiss,
+        ModalSave,
     ]
 );
 
@@ -61,6 +62,7 @@ pub(crate) fn init(cx: &mut App) {
             KeyBinding::new("ctrl-r", PopoverQuickRun, popover),
             KeyBinding::new("escape", PopoverDismiss, popover),
             KeyBinding::new("escape", ModalDismiss, modal),
+            KeyBinding::new("enter", ModalSave, modal),
         ],
     );
 }

@@ -176,6 +176,7 @@ pub fn indicator_name(id: &str) -> &'static str {
         "encoding" => tr("Encoding"),
         "line_ending" => tr("Line Endings"),
         "language" => tr("File Language"),
+        "membership" => tr("Status in Flux"),
         _ => tr("Notifications"),
     }
 }

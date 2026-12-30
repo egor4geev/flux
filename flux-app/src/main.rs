@@ -240,6 +240,7 @@ fn main() {
 /// Registers coding agents, system power hooks, and the agent views/hub.
 fn init_profile(cx: &mut App) {
     base::settings::init(cx);
+    flux_base::membership::init(cx);
     base::telemetry::init(cx);
     base::theme::apply_fonts(cx);
 }

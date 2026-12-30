@@ -1,21 +1,23 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use flux_run::{ConfigSource, RunConfig, RunKind};
+use flux_run::{RunConfig, RunKind};
 use gpui::prelude::*;
 use gpui::{
-    App, Context, DismissEvent, EventEmitter, FocusHandle, Focusable, ScrollHandle, Window,
+    App, Context, DismissEvent, EventEmitter, FocusHandle, Focusable, ScrollHandle, SharedString,
+    Task, Window,
 };
 
 use crate::base::components::Segments;
-use crate::base::input::{InputEvent, TextInput};
+use crate::base::dialog::Dialog;
+use crate::base::icons::IconName;
 use crate::i18n::{tr, trf};
 use crate::run::model::toolbar::{
-    EditingTarget, delete_project_entry, format_command_for_input, load_editor_snapshot,
-    resolve_edited_command, resolve_edited_env_value, save_project_entry,
+    ConfigBook, ConfigFault, ConfigWrite, ConfigsWritten, EditingTarget, EditorSnapshot, EnvField,
+    load_editor_snapshot, write_configs,
 };
 use crate::run::ui::toolbar::enums::run_config_modal_event::RunConfigModalEvent;
-use crate::run::ui::toolbar::structs::env_row_inputs::EnvRowInputs;
+use crate::run::ui::toolbar::structs::config_fields::ConfigFields;
 use crate::run::ui::toolbar::structs::run_config_modal::RunConfigModal;
 
 impl EventEmitter<DismissEvent> for RunConfigModal {}
@@ -27,189 +29,128 @@ impl Focusable for RunConfigModal {
     }
 }
 
+// --- The configurations and the form ---
+
 impl RunConfigModal {
-    /// `edited` — the configuration to start with ([`pick_initial_target`]).
+    /// `edited` — the configuration to start with ([`ConfigBook::new`]).
     pub(crate) fn new(
         project_root: PathBuf,
         edited: Option<RunConfig>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let snapshot = load_editor_snapshot(&project_root);
-        let blocked = snapshot.load_error.is_some();
-        let error_message = snapshot
-            .load_error
-            .as_ref()
-            .map(|err| trf("Cannot read .flux/run.toml: {0}", &[err]).into());
-        let (editing, initial_cfg) =
-            pick_initial_target(&snapshot.saved_project, &snapshot.auto_configs, edited);
-        let name_input = cx.new(|cx| TextInput::new(tr("Configuration name"), cx).in_dialog());
-        let command_input = cx.new(|cx| TextInput::new("cargo run", cx).code().in_dialog());
-        let cwd_input = cx.new(|cx| TextInput::new("${projectRoot}", cx).code().in_dialog());
-        let pre_launch_input = cx.new(|cx| {
-            TextInput::new(tr("Optional build command"), cx)
-                .code()
-                .in_dialog()
-        });
-        let subs = [
-            cx.subscribe(&name_input, |this, _, _: &InputEvent, cx| {
-                if !this.blocked {
-                    this.error_message = None;
-                }
-                cx.notify();
-            }),
-            cx.subscribe(&command_input, |this, _, _: &InputEvent, cx| {
-                if !this.blocked {
-                    this.error_message = None;
-                }
-                cx.notify();
-            }),
-            cx.subscribe(&cwd_input, |_, _, _: &InputEvent, cx| cx.notify()),
-            cx.subscribe(&pre_launch_input, |_, _, _: &InputEvent, cx| cx.notify()),
-        ];
-        let mut modal = Self {
+        let root = project_root.clone();
+        let reading = cx.background_spawn(async move { load_editor_snapshot(&root) });
+        cx.spawn(async move |this, cx| {
+            let snapshot = reading.await;
+            this.update(cx, |this, cx| this.show(snapshot, edited, cx))
+                .ok();
+        })
+        .detach();
+        Self {
             project_root,
-            baseline_raw: snapshot.baseline_raw,
-            saved_project: snapshot.saved_project,
-            auto_configs: snapshot.auto_configs,
-            editing,
-            blocked,
-            editing_kind: initial_cfg.kind,
-            editing_language: initial_cfg.language,
-            orig_cmd_input: String::new(),
-            orig_command: String::new(),
-            orig_args: Vec::new(),
-            name_input,
-            command_input,
-            cwd_input,
-            pre_launch_input,
-            env_rows: Vec::new(),
+            book: None,
+            fields: None,
+            blocked: false,
+            writing: false,
+            asking: false,
+            fault: None,
+            error_message: None,
             kind_segments: Rc::new(Segments::default()),
-            error_message,
             sidebar_scroll: ScrollHandle::new(),
             form_scroll: ScrollHandle::new(),
             focus_handle: cx.focus_handle(),
-            _subscriptions: subs.into_iter().collect(),
-        };
-        modal.load_into_inputs(editing, &initial_cfg, cx);
-        modal
+        }
     }
 
-    pub(in crate::run::ui::toolbar) fn load_into_inputs(
+    /// The files are read.
+    fn show(
         &mut self,
-        target: EditingTarget,
-        cfg: &RunConfig,
+        snapshot: EditorSnapshot,
+        edited: Option<RunConfig>,
         cx: &mut Context<Self>,
     ) {
-        self.editing = target;
-        self.editing_kind = cfg.kind;
-        self.editing_language = cfg.language;
-        if !self.blocked {
-            self.error_message = None;
-        }
-        let name = cfg.name.clone();
-        let cmd_input = format_command_for_input(&cfg.command, &cfg.args);
-        self.orig_command = cfg.command.clone();
-        self.orig_args = cfg.args.clone();
-        let cwd = cfg.cwd.clone().unwrap_or_else(|| "${projectRoot}".into());
-        let pre = cfg.pre_launch.clone().unwrap_or_default();
-        self.name_input
-            .update(cx, |input, cx| input.set_text(&name, cx));
-        self.command_input
-            .update(cx, |input, cx| input.set_text(&cmd_input, cx));
-        // Capture the normalized single-line text after `set_text` so untouched commands with
-        // `\t` or `\n` still compare equal and keep `(orig_command, orig_args)` intact.
-        self.orig_cmd_input = self.command_input.read(cx).text();
-        self.cwd_input
-            .update(cx, |input, cx| input.set_text(&cwd, cx));
-        self.pre_launch_input
-            .update(cx, |input, cx| input.set_text(&pre, cx));
-        self.env_rows = cfg
-            .env
-            .iter()
-            .map(|(k, v)| self.make_env_row(k, v, cx))
-            .collect();
+        self.blocked = snapshot.load_error.is_some();
+        self.error_message = snapshot
+            .load_error
+            .as_ref()
+            .map(|err| trf("Cannot read .flux/run.toml: {0}", &[err]).into());
+        self.book = Some(ConfigBook::new(snapshot, edited, blank));
+        self.fill(cx);
+    }
+
+    /// The form of the configuration chosen in the list.
+    fn fill(&mut self, cx: &mut Context<Self>) {
+        self.fault = None;
+        let form = self.book.as_ref().and_then(ConfigBook::form);
+        self.fields = form.map(|form| ConfigFields::new(&form, cx));
+        self.lock(cx);
+        self.sidebar_scroll.scroll_to_item(self.row_in_list());
         cx.notify();
     }
 
-    fn make_env_row(&mut self, k: &str, v: &str, cx: &mut Context<Self>) -> EnvRowInputs {
-        let key_text = k.to_string();
-        let val_text = v.to_string();
-        let key = cx.new(|cx| {
-            let mut input = TextInput::new(tr("Key"), cx).code().in_dialog();
-            input.set_text(&key_text, cx);
-            input
-        });
-        let value = cx.new(|cx| {
-            let mut input = TextInput::new(tr("Value"), cx).code().in_dialog();
-            input.set_text(&val_text, cx);
-            input
-        });
-        let orig_value_shown = value.read(cx).text();
-        self._subscriptions
-            .push(cx.subscribe(&key, |_, _, _: &InputEvent, cx| cx.notify()));
-        self._subscriptions
-            .push(cx.subscribe(&value, |_, _, _: &InputEvent, cx| cx.notify()));
-        EnvRowInputs {
-            key,
-            value,
-            orig_value_raw: val_text,
-            orig_value_shown,
+    fn lock(&self, cx: &mut Context<Self>) {
+        if let Some(fields) = &self.fields {
+            fields.lock(self.blocked || self.writing, cx);
         }
     }
 
-    pub(in crate::run::ui::toolbar) fn draft_config(&self, cx: &App) -> RunConfig {
-        let raw_cmd = self.command_input.read(cx).text();
-        let (command, args) = resolve_edited_command(
-            &raw_cmd,
-            &self.orig_cmd_input,
-            &self.orig_command,
-            &self.orig_args,
-        )
-        .unwrap_or_else(|_| (raw_cmd.trim().to_string(), Vec::new()));
-        let cwd = self.cwd_input.read(cx).text();
-        let pre = self.pre_launch_input.read(cx).text();
-        let env = self
-            .env_rows
-            .iter()
-            .filter_map(|row| {
-                let k = row.key.read(cx).text().trim().to_string();
-                let shown = row.value.read(cx).text();
-                let v =
-                    resolve_edited_env_value(&shown, &row.orig_value_shown, &row.orig_value_raw);
-                (!k.is_empty()).then_some((k, v))
-            })
-            .collect();
-        RunConfig {
-            id: String::new(),
-            name: self.name_input.read(cx).text().trim().to_string(),
-            kind: self.editing_kind,
-            language: self.editing_language,
-            source: ConfigSource::Project,
-            source_label: flux_run::RUN_CONFIG_REL_PATH.into(),
-            command,
-            args,
-            cwd: (!cwd.trim().is_empty()).then(|| cwd.trim().to_string()),
-            pre_launch: (!pre.trim().is_empty()).then(|| pre.trim().to_string()),
-            env,
+    /// Which child of the list the chosen one is: the groups begin with their names.
+    fn row_in_list(&self) -> usize {
+        let Some(book) = &self.book else {
+            return 0;
+        };
+        let new = book.drafts().count();
+        let saved = match book.saved().count() {
+            0 => 0,
+            count => count + 1,
+        };
+        match book.current() {
+            EditingTarget::NewDraft(index) => index,
+            EditingTarget::SavedProject(index) => new + 1 + index,
+            EditingTarget::AutoCopy(index) => new + saved + 1 + index,
         }
     }
 
-    pub(in crate::run::ui::toolbar) fn can_delete(&self) -> bool {
-        !self.blocked && matches!(self.editing, EditingTarget::SavedProject(_))
+    /// Something was typed or chosen in the form.
+    pub(in crate::run::ui::toolbar) fn edited(&mut self, cx: &mut Context<Self>) {
+        let (Some(book), Some(fields)) = (&mut self.book, &self.fields) else {
+            return;
+        };
+        if book.keep(fields.form(cx)) {
+            self.fault = None;
+            if !self.blocked {
+                self.error_message = None;
+            }
+        }
+        cx.notify();
+    }
+
+    /// The form waits: there is nothing to change yet, or nothing can be changed now.
+    pub(in crate::run::ui::toolbar) fn is_locked(&self) -> bool {
+        self.book.is_none() || self.blocked || self.writing
+    }
+
+    /// The fields give way to those of another configuration, and the keyboard stays in the window.
+    fn change_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.fill(cx);
+        self.form_scroll.set_offset(gpui::Point::default());
+        window.focus(&self.focus_handle);
     }
 
     pub(in crate::run::ui::toolbar) fn select_target(
         &mut self,
         target: EditingTarget,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let cfg = match target {
-            EditingTarget::SavedProject(i) => self.saved_project.get(i).cloned(),
-            EditingTarget::AutoCopy(i) => self.auto_configs.get(i).cloned(),
-            EditingTarget::NewDraft => Some(RunConfig::new_project("", tr("New Run Target"))),
-        };
-        if let Some(cfg) = cfg {
-            self.load_into_inputs(target, &cfg, cx);
+        if self.writing {
+            return;
+        }
+        if let Some(book) = &mut self.book
+            && book.current() != target
+        {
+            book.select(target);
+            self.change_form(window, cx);
         }
     }
 
@@ -218,186 +159,287 @@ impl RunConfigModal {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let fresh = RunConfig::new_project("", tr("New Run Target"));
-        self.load_into_inputs(EditingTarget::NewDraft, &fresh, cx);
-        // Its row is the first of the list, which may be scrolled.
-        self.sidebar_scroll.set_offset(gpui::Point::default());
-        window.focus(&self.name_input.focus_handle(cx));
+        if self.is_locked() {
+            return;
+        }
+        if let Some(book) = &mut self.book {
+            book.start_draft(blank());
+        }
+        self.change_form(window, cx);
+        if let Some(fields) = &self.fields {
+            // What is typed takes the place of “New Run Target”.
+            fields.name.update(cx, |name, cx| name.select_all(cx));
+            window.focus(&fields.name.focus_handle(cx));
+        }
     }
 
     pub(in crate::run::ui::toolbar) fn set_kind(&mut self, kind: RunKind, cx: &mut Context<Self>) {
-        self.editing_kind = kind;
-        cx.notify();
+        if self.is_locked() {
+            return;
+        }
+        if let Some(fields) = &mut self.fields {
+            fields.kind = kind;
+        }
+        self.edited(cx);
     }
 
-    pub(in crate::run::ui::toolbar) fn add_env_row(&mut self, cx: &mut Context<Self>) {
-        let row = self.make_env_row("", "", cx);
-        self.env_rows.push(row);
+    pub(in crate::run::ui::toolbar) fn add_env_row(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_locked() {
+            return;
+        }
+        if let Some(fields) = &mut self.fields {
+            fields.add_variable(&EnvField::default(), cx);
+            if let Some(row) = fields.env.last() {
+                window.focus(&row.key.focus_handle(cx));
+            }
+        }
         cx.notify();
     }
 
     pub(in crate::run::ui::toolbar) fn remove_env_row(
         &mut self,
         index: usize,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if index < self.env_rows.len() {
-            self.env_rows.remove(index);
-            cx.notify();
-        }
-    }
-
-    pub(in crate::run::ui::toolbar) fn save(&mut self, cx: &mut Context<Self>) {
-        if self.blocked {
+        if self.is_locked() {
             return;
         }
-        let raw_cmd = self.command_input.read(cx).text();
-        let (command, args) = match resolve_edited_command(
-            &raw_cmd,
-            &self.orig_cmd_input,
-            &self.orig_command,
-            &self.orig_args,
-        ) {
-            Ok(pair) => pair,
-            Err(err) => {
-                self.error_message = Some(if raw_cmd.trim().is_empty() {
-                    tr("Enter a command to run").into()
-                } else {
-                    trf("Invalid command syntax: {0}", &[&err]).into()
-                });
-                return cx.notify();
-            }
-        };
-        let mut draft = self.draft_config(cx);
-        draft.command = command;
-        draft.args = args;
-        if draft.name.is_empty() {
-            self.error_message = Some(tr("Enter a configuration name").into());
-            return cx.notify();
+        if let Some(fields) = &mut self.fields
+            && index < fields.env.len()
+        {
+            fields.env.remove(index);
+            window.focus(&self.focus_handle);
         }
-        match save_project_entry(
-            &self.project_root,
-            self.baseline_raw.as_deref(),
-            &self.saved_project,
-            self.editing,
-            draft,
-        ) {
-            Ok((configs, selected_id)) => {
-                cx.emit(RunConfigModalEvent::Saved {
-                    configs,
-                    selected_id,
-                });
-                cx.emit(DismissEvent);
-            }
-            Err(err) => {
-                self.error_message = Some(format_persist_error(&err));
-                cx.notify();
-            }
-        }
-    }
-
-    pub(in crate::run::ui::toolbar) fn delete_current(&mut self, cx: &mut Context<Self>) {
-        let EditingTarget::SavedProject(index) = self.editing else {
-            return;
-        };
-        if self.blocked {
-            return;
-        }
-        match delete_project_entry(
-            &self.project_root,
-            self.baseline_raw.as_deref(),
-            &self.saved_project,
-            index,
-        ) {
-            Ok((configs, selected_id)) => {
-                cx.emit(RunConfigModalEvent::Saved {
-                    configs,
-                    selected_id,
-                });
-                cx.emit(DismissEvent);
-            }
-            Err(err) => {
-                self.error_message = Some(format_persist_error(&err));
-                cx.notify();
-            }
-        }
+        self.edited(cx);
     }
 }
 
-/// What the form starts with: `edited`, or the first there is. What a mark in the code runs is in
-/// no list: it starts with the one saved under its name before, else with a new one made of it.
-fn pick_initial_target(
-    saved: &[RunConfig],
-    auto: &[RunConfig],
-    edited: Option<RunConfig>,
-) -> (EditingTarget, RunConfig) {
-    if let Some(edited) = edited {
-        let saved_as = |same: fn(&RunConfig, &RunConfig) -> bool| {
-            saved.iter().position(|config| same(config, &edited))
+// --- Saving, deleting, closing ---
+
+impl RunConfigModal {
+    /// All the changes go to the file at once; `true` — they are there, or there were none. The one
+    /// that can't be saved comes into the form with what is wrong under its field.
+    fn save_all(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Task<bool> {
+        if self.is_locked() {
+            return Task::ready(false);
+        }
+        let write = self.book.as_ref().map(ConfigBook::write);
+        match write {
+            None | Some(Ok(None)) => Task::ready(true),
+            Some(Ok(Some(write))) => self.write(write, ConfigBook::written, cx),
+            Some(Err((target, fault))) => {
+                self.select_target(target, window, cx);
+                self.fault = Some(fault);
+                self.focus_fault(fault, window, cx);
+                cx.notify();
+                Task::ready(false)
+            }
+        }
+    }
+
+    fn focus_fault(&self, fault: ConfigFault, window: &mut Window, cx: &App) {
+        let Some(fields) = &self.fields else {
+            return;
         };
-        if let Some(index) = saved_as(|config, edited| config.id == edited.id) {
-            return (EditingTarget::SavedProject(index), saved[index].clone());
-        }
-        if let Some(index) = auto.iter().position(|config| config.id == edited.id) {
-            return (EditingTarget::AutoCopy(index), auto[index].clone());
-        }
-        if let Some(index) = saved_as(|config, edited| config.name == edited.name) {
-            return (EditingTarget::SavedProject(index), saved[index].clone());
-        }
-        return (EditingTarget::NewDraft, edited);
+        let variable = |row: usize| match fields.env.get(row) {
+            Some(row) => &row.key,
+            None => &fields.command,
+        };
+        let input = match fault {
+            ConfigFault::NoName => &fields.name,
+            ConfigFault::NoCommand | ConfigFault::BadCommand => &fields.command,
+            ConfigFault::BadPreLaunch => &fields.pre_launch,
+            ConfigFault::BadVariable(row) | ConfigFault::SameVariable(row) => variable(row),
+        };
+        window.focus(&input.focus_handle(cx));
     }
-    if let Some(cfg) = saved.first() {
-        return (EditingTarget::SavedProject(0), cfg.clone());
+
+    /// Writes the file away from the UI thread; `then` tells the configurations of the window.
+    fn write(
+        &mut self,
+        write: ConfigWrite,
+        then: impl FnOnce(&mut ConfigBook, &ConfigsWritten) + 'static,
+        cx: &mut Context<Self>,
+    ) -> Task<bool> {
+        self.writing = true;
+        self.error_message = None;
+        self.lock(cx);
+        cx.notify();
+        let root = self.project_root.clone();
+        let writing = cx.background_spawn(async move { write_configs(&root, write) });
+        cx.spawn(async move |this, cx| {
+            let result = writing.await;
+            let written = this.update(cx, |this, cx| {
+                this.writing = false;
+                match result {
+                    Ok(written) => {
+                        if let Some(book) = &mut this.book {
+                            then(book, &written);
+                        }
+                        this.fill(cx);
+                        cx.emit(RunConfigModalEvent::Saved(Box::new(written)));
+                        true
+                    }
+                    Err(err) => {
+                        this.error_message = Some(format_persist_error(&err));
+                        this.lock(cx);
+                        cx.notify();
+                        false
+                    }
+                }
+            });
+            written.unwrap_or(false)
+        })
     }
-    if let Some(cfg) = auto.first() {
-        return (EditingTarget::AutoCopy(0), cfg.clone());
+
+    pub(in crate::run::ui::toolbar) fn save(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.asking {
+            return;
+        }
+        let saved = self.save_all(window, cx);
+        self.close_after(saved, cx);
     }
-    (
-        EditingTarget::NewDraft,
-        RunConfig::new_project("", tr("New Run Target")),
-    )
+
+    /// The window closes once `done` says so.
+    fn close_after(&self, done: Task<bool>, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            if done.await {
+                this.update(cx, |_, cx| cx.emit(DismissEvent)).ok();
+            }
+        })
+        .detach();
+    }
+
+    pub(in crate::run::ui::toolbar) fn can_delete(&self) -> bool {
+        !self.is_locked() && self.book.as_ref().is_some_and(ConfigBook::can_delete)
+    }
+
+    /// The one in the form goes. The window stays while the others have changes to save.
+    pub(in crate::run::ui::toolbar) fn delete_current(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.can_delete() {
+            return;
+        }
+        let Some(book) = &mut self.book else {
+            return;
+        };
+        window.focus(&self.focus_handle);
+        match book.current() {
+            EditingTarget::NewDraft(index) => {
+                book.drop_draft(index, blank);
+                self.change_form(window, cx);
+            }
+            EditingTarget::SavedProject(index) => {
+                let write = book.write_without(index);
+                let deleted = self.write(write, move |book, it| book.deleted(index, it, blank), cx);
+                cx.spawn(async move |this, cx| {
+                    let deleted = deleted.await;
+                    this.update(cx, |this, cx| {
+                        if deleted && !this.has_unsaved() && !this.has_drafts() {
+                            cx.emit(DismissEvent);
+                        }
+                    })
+                    .ok();
+                })
+                .detach();
+            }
+            EditingTarget::AutoCopy(_) => {}
+        }
+    }
+
+    /// What came from a mark in the code still waits for Save.
+    fn has_drafts(&self) -> bool {
+        let book = self.book.as_ref();
+        book.is_some_and(|book| !book.unsaved_names().is_empty())
+    }
+
+    /// Closing the window would lose something.
+    pub(crate) fn has_unsaved(&self) -> bool {
+        self.writing || self.book.as_ref().is_some_and(ConfigBook::has_changes)
+    }
+
+    /// Esc, × and “Cancel”: with changes, asks first.
+    pub(crate) fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.has_unsaved() {
+            return cx.emit(DismissEvent);
+        }
+        let confirmed = self.confirm_close(window, cx);
+        self.close_after(confirmed, cx);
+    }
+
+    /// Before the window closes: one question about all the changes; `true` — they are saved, or
+    /// may go.
+    pub(crate) fn confirm_close(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Task<bool> {
+        if self.asking || self.writing {
+            return Task::ready(false);
+        }
+        let names = match &self.book {
+            Some(book) if book.has_changes() => book.unsaved_names().join(", "),
+            _ => return Task::ready(true),
+        };
+        self.asking = true;
+        let answer = Dialog::info(tr("Save the changes?"))
+            .icon(IconName::Play)
+            .message(trf("Not saved: {0}.", &[&names]))
+            .primary(tr("Save"))
+            .danger(tr("Don’t Save"))
+            .cancel(tr("Cancel"))
+            .show(window, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let answer = answer.await;
+            let saved = this.update_in(cx, |this, window, cx| {
+                this.asking = false;
+                match answer {
+                    Some(0) => this.save_all(window, cx),
+                    Some(1) => Task::ready(true),
+                    _ => Task::ready(false),
+                }
+            });
+            match saved {
+                Ok(saved) => saved.await,
+                Err(_) => false,
+            }
+        })
+    }
 }
 
-fn format_persist_error(err: &str) -> gpui::SharedString {
+fn blank() -> RunConfig {
+    RunConfig::new_project("", tr("New Run Target"))
+}
+
+/// What to say under the field that keeps a configuration from being saved.
+pub(in crate::run::ui::toolbar) fn explain_fault(fault: ConfigFault) -> &'static str {
+    match fault {
+        ConfigFault::NoName => tr("Enter a configuration name"),
+        ConfigFault::NoCommand => tr("Enter a command to run"),
+        ConfigFault::BadCommand | ConfigFault::BadPreLaunch => {
+            tr("The command can’t be read: check its quotes")
+        }
+        ConfigFault::BadVariable(_) => tr("A variable needs a name without “=”"),
+        ConfigFault::SameVariable(_) => tr("Two variables have the same name"),
+    }
+}
+
+fn format_persist_error(err: &str) -> SharedString {
     if err == "conflict" {
         tr(".flux/run.toml was modified outside Flux. Close and reopen to reload.").into()
     } else {
         trf("Could not save .flux/run.toml: {0}", &[&err]).into()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn config(id: &str, name: &str) -> RunConfig {
-        RunConfig::new_project(id, name)
-    }
-
-    #[test]
-    fn a_mark_starts_with_what_was_saved_under_its_name_or_a_new_one() {
-        let saved = [config("proj-1", "Server"), config("proj-2", "reads")];
-        let auto = [config("auto-1", "cargo run")];
-        let start = |edited: Option<RunConfig>| {
-            let (target, config) = pick_initial_target(&saved, &auto, edited);
-            (target, config.name)
-        };
-        let expected = |target, name: &str| (target, name.to_string());
-        assert_eq!(
-            start(Some(config("mark-lib-reads", "reads"))),
-            expected(EditingTarget::SavedProject(1), "reads")
-        );
-        assert_eq!(
-            start(Some(config("mark-lib-writes", "writes"))),
-            expected(EditingTarget::NewDraft, "writes")
-        );
-        assert_eq!(
-            start(Some(config("auto-1", "cargo run"))),
-            expected(EditingTarget::AutoCopy(0), "cargo run")
-        );
-        assert_eq!(
-            start(None),
-            expected(EditingTarget::SavedProject(0), "Server")
-        );
     }
 }

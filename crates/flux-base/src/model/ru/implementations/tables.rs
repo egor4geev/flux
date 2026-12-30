@@ -69,6 +69,7 @@ pub(in crate::model) const STRINGS: &[&[(&str, &str)]] = &[
     telemetry_ui::STRINGS,
     beta2_tails::STRINGS,
     run_panel::STRINGS,
+    membership_ui::STRINGS,
     run_toolbar::STRINGS,
     appearance_common::STRINGS,
     languages::STRINGS,

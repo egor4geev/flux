@@ -3,7 +3,7 @@ use gpui::{AnyElement, Div, FontWeight, SharedString, Stateful, div, px};
 
 use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
-use crate::base::params::by_keys;
+use crate::base::params::by_tab;
 use crate::base::theme::{self, UiColors};
 
 /// The sentences under a title wrap at this width.
@@ -138,11 +138,4 @@ pub fn bar_button(
         .children(icon_name.map(|name| icon(name, ui.text_soft).size(px(14.))))
         .child(label.into());
     by_tab(button, ui)
-}
-
-/// Tab stops at the button and shows it, once the keyboard is what leads.
-pub fn by_tab(button: Stateful<Div>, ui: UiColors) -> Stateful<Div> {
-    button.focusable().tab_index(0).when(by_keys(), |button| {
-        button.focus(move |style| style.shadow(ui::focus_ring_at(ui, 1., false)))
-    })
 }

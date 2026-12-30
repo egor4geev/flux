@@ -15,6 +15,7 @@ use crate::base::params::{self, Query};
 use crate::base::region_guard;
 use crate::base::settings;
 use crate::frame::model::settings_view::Section;
+use crate::frame::ui::membership::MembershipCard;
 use crate::frame::ui::settings_view::{Handles, SettingsView, server_rows};
 use crate::i18n::tr;
 
@@ -91,6 +92,7 @@ impl SettingsView {
             claude: handles.claude,
             custom_proxy_for: None,
             about_copied: ui::Copied::default(),
+            membership: cx.new(|cx| MembershipCard::new(window, cx)),
             telemetry_copied: ui::Copied::default(),
             telemetry_status: None,
             #[cfg(feature = "scenario")]

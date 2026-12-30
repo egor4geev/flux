@@ -666,6 +666,8 @@ impl Workspace {
                     this.save_state(cx);
                 }
             }),
+            // The status in Flux came or went: its item of the status bar with it, in every window.
+            cx.observe_global::<flux_base::membership::Membership>(|_, cx| cx.notify()),
             cx.on_focus_lost(window, |this, window, cx| this.keep_keyboard(window, cx)),
             cx.observe_window_bounds(window, |this, window, cx| {
                 this.window_bounds = Some(window.window_bounds());

@@ -42,7 +42,7 @@ pub use enums::sheet_tone::SheetTone;
 pub use implementations::controls::{check, option};
 pub use implementations::parts::{field, list, list_row, note, pair, text};
 pub use implementations::sheet::{MARK, MIDDLE, WIDE, WIDTH, head};
-pub use implementations::walking::{FocusNext, FocusPrevious, init};
+pub use implementations::walking::{FocusNext, FocusPrevious, SHEET, init, stop, walked};
 pub use structs::sheet::Sheet;
 use structs::sheet_button::OnClick;
 pub use structs::sheet_button::SheetButton;
