@@ -116,7 +116,7 @@ pub mod hub {
     pub use super::ui::hub::handle_agents;
 }
 
-/// Inter-agent mailbox queues, loop protection, and reactive wakeup routing (`agents::mailbox`).
+/// Inter-agent mailbox queues and reactive wakeup routing (`agents::mailbox`).
 pub mod mailbox {
     pub use super::model::mailbox::{
         EnqueueOutcome, Envelope, EnvelopeKind, MailboxAction, MailboxBook, MailboxState,

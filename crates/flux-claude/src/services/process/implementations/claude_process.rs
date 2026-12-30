@@ -48,7 +48,7 @@ impl Process {
                 options.args().join(" ")
             );
         }
-        let mut child = command.spawn()?;
+        let mut child = flux_platform::process::spawn_process_group(&mut command)?;
         let pid = child.id();
         let stdin = child.stdin.take().expect("stdin is piped");
         let stdout = child.stdout.take().expect("stdout is piped");
@@ -87,8 +87,12 @@ impl Process {
     /// Sends the user's message and returns its uuid (the CLI's lifecycle frames refer to it).
     pub fn send_user(&self, input: &UserInput) -> String {
         let uuid = new_uuid();
-        self.write(&protocol::user_message(&uuid, input));
+        self.send_user_with_id(&uuid, input);
         uuid
+    }
+
+    pub(crate) fn send_user_with_id(&self, uuid: &str, input: &UserInput) {
+        self.write(&protocol::user_message(uuid, input));
     }
 
     /// A message of the host's own text ([`protocol::context_message`]: a `!` command's records);
@@ -135,7 +139,7 @@ impl Process {
                     }
                     thread::sleep(Duration::from_millis(50));
                 }
-                let _ = flux_platform::process::kill_tree(&mut lock(&child));
+                let _ = flux_platform::process::kill_process_group(&mut lock(&child));
             })
             .ok();
     }
@@ -143,7 +147,7 @@ impl Process {
     /// Kills the process at once.
     pub fn kill(&self) {
         lock(&self.stdin).take();
-        let _ = flux_platform::process::kill_tree(&mut lock(&self.child));
+        let _ = flux_platform::process::kill_process_group(&mut lock(&self.child));
     }
 
     fn write(&self, frame: &Value) {

@@ -1,3 +1,4 @@
+use std::thread;
 use std::time::Duration;
 
 use flux_agent::factory::{AgentConnection, AgentError, AgentEvent};
@@ -58,12 +59,14 @@ impl AgentConnection for AcpConnection {
     }
 
     fn interrupt(&self) -> Result<(), AgentError> {
-        let session_id = {
+        let running = {
             let mut guard = lock(&self.state);
+            let mut cancelled = false;
             let mut remaining = Vec::with_capacity(guard.queued.len());
             for cmd in guard.queued.drain(..) {
                 match cmd {
                     QueuedCommand::Send { uuid, .. } => {
+                        cancelled = true;
                         let _ = self.events_tx.unbounded_send(AgentEvent::UserLifecycle {
                             uuid,
                             state: MessageLifecycle::Cancelled,
@@ -76,11 +79,40 @@ impl AgentConnection for AcpConnection {
             for ev in guard.translator.clear_pending_on_cancel() {
                 let _ = self.events_tx.unbounded_send(ev);
             }
-            guard.session_id.clone()
+            let prompts = guard.translator.active_prompt_ids();
+            if guard.session_id.is_none() {
+                // The handshake is sending what waited for it: it cancels after the prompt is out.
+                if guard.writing_prompt || !prompts.is_empty() {
+                    guard.cancel_after_write = true;
+                } else if cancelled {
+                    let _ = self.events_tx.unbounded_send(AgentEvent::Interrupted);
+                    let _ = self.events_tx.unbounded_send(AgentEvent::Idle);
+                }
+            }
+            guard
+                .session_id
+                .clone()
+                .filter(|_| !prompts.is_empty())
+                .map(|id| (id, prompts))
         };
-        if let Some(session_id) = session_id {
-            self.process
-                .notify("session/cancel", session_cancel_params(&session_id))?;
+        if let Some((session_id, prompts)) = running {
+            // Off the UI thread: an agent that hangs may not read its pipe. The prompts are checked
+            // again there, so that a late cancel never reaches the next turn.
+            let process = self.process.clone();
+            let state = self.state.clone();
+            thread::Builder::new()
+                .name("acp-cancel".into())
+                .spawn(move || {
+                    let active = lock(&state).translator.active_prompt_ids();
+                    if active.iter().any(|id| prompts.contains(id))
+                        && process
+                            .notify("session/cancel", session_cancel_params(&session_id))
+                            .is_err()
+                    {
+                        eprintln!("flux: couldn't send session/cancel");
+                    }
+                })
+                .map_err(AgentError::Io)?;
         }
         Ok(())
     }

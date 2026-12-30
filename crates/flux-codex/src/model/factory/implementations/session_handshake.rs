@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use flux_agent::Notice;
 use flux_agent::factory::{AgentError, AgentEvent};
 use flux_agent::mcp_bridge::McpServerEntry;
 use flux_agent::types::{MessageLifecycle, ModelOption, SlashCommand};
@@ -139,17 +140,31 @@ pub(in crate::model::factory) fn run_handshake(
             guard.policy.clone(),
         )
     };
-    let thread_res = start_or_resume_thread(
-        process,
-        resume_id,
-        cwd,
-        desired_model.as_deref(),
-        &active_mode,
-        &policy,
-        developer_instructions,
-        mcp_server,
-        private.is_some(),
-    );
+    let open_thread = |resume_id| {
+        start_or_resume_thread(
+            process,
+            resume_id,
+            cwd,
+            desired_model.as_deref(),
+            &active_mode,
+            &policy,
+            developer_instructions,
+            mcp_server,
+            private.is_some(),
+        )
+    };
+    let mut thread_res = open_thread(resume_id);
+    // Codex ended in its first turn may not have saved the conversation: a message that waits for
+    // it goes to a new one.
+    if let Ok(Err(rpc)) = &thread_res
+        && resume_id.is_some()
+        && !rpc.is_auth_required()
+        && message_waits(state)
+    {
+        eprintln!("flux: Codex can't continue the conversation: {rpc}");
+        let _ = events_tx.unbounded_send(conversation_lost());
+        thread_res = open_thread(None);
+    }
 
     let meta = match thread_res {
         Ok(Ok(val)) => parse_thread_metadata(&val),
@@ -199,42 +214,54 @@ pub(in crate::model::factory) fn run_handshake(
 
     // Drain commands queued while handshaking, then publish `thread_id` under the same lock so
     // concurrent sends cannot overtake queued ones.
-    loop {
-        let queued = {
-            let mut guard = lock(state);
-            if guard.queued.is_empty() {
-                guard.thread_id = Some(thread_id.clone());
-                break;
+    while let Some((command, stops)) = next_queued(state, &thread_id) {
+        match command {
+            QueuedCommand::Rename(title) => {
+                dispatch_rename(process, events_tx, thread_id.clone(), title);
             }
-            std::mem::take(&mut guard.queued)
-        };
-        for cmd in queued {
-            match cmd {
-                QueuedCommand::Rename(title) => {
-                    dispatch_rename(process, events_tx, thread_id.clone(), title);
-                }
-                QueuedCommand::Send { uuid, input } => {
-                    if dispatch_send(
-                        process,
-                        state,
-                        events_tx,
-                        thread_id.clone(),
-                        uuid.clone(),
-                        input,
-                    )
-                    .is_err()
-                    {
-                        let _ = events_tx.unbounded_send(AgentEvent::UserLifecycle {
-                            uuid,
-                            state: MessageLifecycle::Cancelled,
-                        });
-                    }
+            QueuedCommand::Send { uuid, input } => {
+                let (id, message) = (thread_id.clone(), uuid.clone());
+                if dispatch_send(process, state, events_tx, id, message, input, stops).is_err() {
+                    let _ = events_tx.unbounded_send(AgentEvent::UserLifecycle {
+                        uuid,
+                        state: MessageLifecycle::Cancelled,
+                    });
                 }
             }
         }
     }
 
     spawn_limits_fetch(process.clone(), state.clone(), events_tx.clone(), false);
+}
+
+/// The conversation can't be continued, a new one was started for the message that waits. Flux
+/// words it by its level.
+fn conversation_lost() -> AgentEvent {
+    AgentEvent::Notice(Notice::Info {
+        level: "conversation_lost".into(),
+        text: "The saved conversation couldn't be continued. A new one was started.".into(),
+    })
+}
+
+fn message_waits(state: &Mutex<ConnectionState>) -> bool {
+    let send = |command: &QueuedCommand| matches!(command, QueuedCommand::Send { .. });
+    lock(state).queued.iter().any(send)
+}
+
+/// The next command that waited for the handshake, with the count of Stops it leaves under. The
+/// queue empty, the session becomes ready.
+fn next_queued(state: &Mutex<ConnectionState>, thread_id: &str) -> Option<(QueuedCommand, u64)> {
+    let mut guard = lock(state);
+    if guard.queued.is_empty() {
+        guard.thread_id = Some(thread_id.to_string());
+        return None;
+    }
+    let command = guard.queued.remove(0);
+    let stops = match &command {
+        QueuedCommand::Send { .. } => guard.translator.begin_send(),
+        QueuedCommand::Rename(_) => 0,
+    };
+    Some((command, stops))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -293,7 +320,7 @@ fn fail_handshake(
             });
         }
     }
-    let _ = events_tx.unbounded_send(AgentEvent::Notice(flux_agent::Notice::Error {
+    let _ = events_tx.unbounded_send(AgentEvent::Notice(Notice::Error {
         kind: "codex_init_failed".into(),
         text: message,
     }));

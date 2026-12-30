@@ -105,16 +105,8 @@ impl AgentStore {
         outcome
     }
 
-    /// Manually resumes a paused mailbox, resetting its exchange counter and delivering the next
-    /// queued envelope if the session can accept it.
+    /// Resumes delivery and pumps the next envelope if the session can accept it.
     pub fn resume_mailbox(&mut self, session_id: &str, cx: &mut Context<Self>) -> bool {
-        // The child's eleventh task and its parent's eleventh reply share a single
-        // human decision. Do not spend a second click or override an explicit Stop.
-        if self.mailbox_pause_reason(session_id) == Some(PauseReason::ExchangeLimitReached)
-            && let Some(parent) = self.folders.parent_of_session(session_id)
-        {
-            self.mailboxes.reset_reply_budget(parent);
-        }
         let resumed = self.mailboxes.resume_manual(session_id);
         let pumped = self.deliver_mailbox_for(session_id, cx);
         if resumed && !pumped {
@@ -263,14 +255,10 @@ impl AgentStore {
         }
         match event {
             SessionEvent::UserSent => {
-                if let Some(sid) = session_id {
-                    let children = self.folders.children_of(&sid);
-                    if self.mailboxes.on_user_message(&sid, &children) {
-                        cx.emit(AgentStoreEvent::Changed);
-                        for child in children {
-                            self.deliver_mailbox_for(&child, cx);
-                        }
-                    }
+                if let Some(sid) = session_id
+                    && self.mailboxes.resume_manual(&sid)
+                {
+                    cx.emit(AgentStoreEvent::Changed);
                 }
             }
             SessionEvent::Interrupted { by_user: true } => {
@@ -286,24 +274,22 @@ impl AgentStore {
                 Self::reply_to_parent(session, false, cx)
             }
             SessionEvent::Idle => {
-                let should_reply = was_busy && session.read(cx).has_pending_parent_reply();
+                let owed = session.read(cx).owed_parent_reply().filter(|_| was_busy);
                 let has_queued = session_id
                     .as_deref()
                     .is_some_and(|sid| self.mailboxes.queue_len(sid) > 0);
-                if !should_reply && !has_queued {
+                if owed.is_none() && !has_queued {
                     return;
                 }
                 let store = cx.entity().downgrade();
                 let session = session.downgrade();
                 cx.defer(move |cx| {
-                    let reply = if should_reply {
+                    let reply = owed.and_then(|task| {
                         session
-                            .update(cx, |s, cx| s.reply_after_idle(cx))
+                            .update(cx, |s, cx| s.reply_after_idle(task, cx))
                             .ok()
                             .flatten()
-                    } else {
-                        None
-                    };
+                    });
                     let _ = store.update(cx, |store, cx| {
                         if let Some((parent_id, envelope)) = reply {
                             store.send_reply(&parent_id, envelope, cx);
@@ -314,22 +300,24 @@ impl AgentStore {
                     });
                 });
             }
-            SessionEvent::Exited | SessionEvent::Unsent(_)
-                if session.read(cx).has_pending_parent_reply() =>
-            {
+            SessionEvent::Exited | SessionEvent::Unsent(_) => {
                 Self::reply_to_parent(session, true, cx)
             }
             _ => {}
         }
     }
 
-    /// Sends `session`'s answer to its parent once the event at hand is over.
+    /// Sends `session`'s answer to the task it works on, if it owes one, once the event at hand is
+    /// over.
     fn reply_to_parent(session: &Entity<AgentSession>, is_error: bool, cx: &mut Context<Self>) {
+        let Some(task) = session.read(cx).owed_parent_reply() else {
+            return;
+        };
         let store = cx.entity().downgrade();
         let session = session.downgrade();
         cx.defer(move |cx| {
             let reply = session
-                .update(cx, |s, _| s.take_parent_reply(is_error))
+                .update(cx, |s, _| s.take_parent_reply(task, is_error))
                 .ok()
                 .flatten();
             if let Some((parent_id, envelope)) = reply {

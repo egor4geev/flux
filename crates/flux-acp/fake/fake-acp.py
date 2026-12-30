@@ -307,6 +307,16 @@ class AcpServer:
             return None
         return json.loads(line)
 
+    def stuck_turn(self):
+        """A command in a session of its own, as the real CLI runs them, and no reaction to Stop."""
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"],
+                                 start_new_session=not os.environ.get("FLUX_FAKE_CHILD_IN_GROUP"))
+        path = os.environ.get("FLUX_FAKE_CHILD_PID")
+        if path:
+            with open(path, "w") as file:
+                file.write(str(child.pid))
+        time.sleep(30)
+
     def handle_prompt(self, req_id, params: dict) -> None:
         sid = params["sessionId"]
         sess = self.sessions.get(sid)
@@ -352,6 +362,12 @@ class AcpServer:
                 sess["title"] = text[:40] or "Fake Session"
                 self.send_update(sid, {"sessionUpdate": "session_info_update", "title": sess["title"]})
 
+            if "ignore-stop" in text:
+                save_session(sess)
+                self.send_update(sid, {"sessionUpdate": "tool_call", "toolCallId": "stuck",
+                                       "title": "sleep 30", "kind": "execute", "status": "in_progress"})
+                self.stuck_turn()
+                return
             if sess["effort"] != "low":
                 self.send_update(sid, {
                     "sessionUpdate": "agent_thought_chunk",
@@ -750,6 +766,7 @@ class AcpServer:
             params = msg.get("params") or {}
 
             if method == "initialize":
+                time.sleep(float(os.environ.get("FLUX_FAKE_INIT_DELAY", "0")))
                 self.send_result(req_id, {
                     "protocolVersion": 1,
                     "agentInfo": {"name": "Antigravity ACP Server", "version": "1.5.20"},

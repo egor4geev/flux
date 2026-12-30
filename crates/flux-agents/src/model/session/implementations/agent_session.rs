@@ -231,7 +231,7 @@ impl AgentSession {
         session
     }
 
-    fn idle(
+    pub(in crate::model::session) fn idle(
         factory: Arc<dyn AgentFactory>,
         options: SessionStartOptions,
         plugins: Option<Rc<dyn AgentPluginHost>>,
@@ -262,7 +262,9 @@ impl AgentSession {
             remote_photo: None,
             turn_initiator: TurnInitiator::User,
             interrupted_by: None,
+            stopping: Default::default(),
             pending_parent_reply: false,
+            mail_number: 0,
             denied_child_tool: None,
             retried_child: false,
             model,
@@ -812,6 +814,10 @@ impl AgentSession {
             self.region_wait.inputs.push((input, agent_text));
             return;
         }
+        if self.holds_sends() {
+            let changes = self.hold(input, agent_text);
+            return self.emit(changes, cx);
+        }
         let fresh = self.connection.is_none() || !self.model.is_working();
         let agent_id = self.agent_id().clone();
         match region_guard::gate_for(agent_id.as_str(), fresh, cx) {
@@ -842,6 +848,7 @@ impl AgentSession {
         let Some(conn) = &self.connection else {
             return;
         };
+        self.stopping.ended = None;
         match conn.send(sent) {
             Ok(uuid) => {
                 let changes = self.model.push_user_from(uuid, &input, sender);
@@ -853,6 +860,7 @@ impl AgentSession {
                     text: err.to_string(),
                 });
                 self.emit(changes, cx);
+                self.return_failed_send(input, sender.is_none(), cx);
             }
         }
     }
@@ -917,14 +925,22 @@ impl AgentSession {
                 process.stop();
             }
         }
+        let unsent = self.drop_held();
+        if !unsent.is_empty() {
+            cx.emit(SessionEvent::Unsent(unsent));
+        }
         let working = self.model.is_working();
         let changes = self.model.truncate_from(point.from);
         self.emit(changes, cx);
         self.restart = Some(Restart {
             resume_at: point.resume_at,
-            input,
+            input: Some(input),
         });
         let Some(conn) = &self.connection else {
+            if self.stopping.killing {
+                // The old process is on its way out: its end starts the new one.
+                return;
+            }
             return self.restart_now(cx);
         };
         if working {
@@ -933,7 +949,7 @@ impl AgentSession {
         conn.close();
     }
 
-    fn restart_now(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::model::session) fn restart_now(&mut self, cx: &mut Context<Self>) {
         let Some(restart) = self.restart.take() else {
             return;
         };
@@ -946,7 +962,10 @@ impl AgentSession {
         self.options.resume_at = restart.resume_at;
         self.start(cx);
         self.options.resume_at = None;
-        self.send(restart.input, cx);
+        if let Some(input) = restart.input {
+            self.send(input, cx);
+        }
+        self.send_held(cx);
     }
 
     /// Flux put files back as they were before the agent's edits.
@@ -1218,13 +1237,6 @@ impl AgentSession {
         }));
     }
 
-    /// Takes back a message queued while a turn runs.
-    pub fn cancel_queued(&mut self, uuid: &str, _cx: &mut Context<Self>) {
-        if let Some(conn) = &self.connection {
-            let _ = conn.cancel_queued(uuid);
-        }
-    }
-
     /// `None` — the account's default model.
     pub fn set_model(&mut self, model: Option<String>, cx: &mut Context<Self>) {
         self.options.model = model.clone();
@@ -1353,26 +1365,6 @@ impl AgentSession {
         }
     }
 
-    /// Ends the backend process (the window closes, the session closes).
-    pub fn shutdown(&mut self) {
-        for run in self.shells.values() {
-            if let Some(process) = &run.process {
-                process.stop();
-            }
-        }
-        self.shells.clear();
-        self.held.clear();
-        self.shell_ticker = None;
-        if let Some(conn) = self.connection.take() {
-            conn.close();
-            self.model.apply_event(AgentEvent::Exited {
-                code: Some(0),
-                stderr: Vec::new(),
-            });
-        }
-        self._pump = None;
-    }
-
     fn start(&mut self, cx: &mut Context<Self>) {
         // A flow step's history is only read: no backend, no resume.
         if self.history_only || self.cannot_start_subagent(cx) {
@@ -1418,6 +1410,9 @@ impl AgentSession {
             }
             return;
         }
+        let Some(event) = self.stopped_by(Self::worded(event), cx) else {
+            return;
+        };
         match &event {
             AgentEvent::PendingRequest(pending) if self.answer_restricted_request(pending) => {
                 return;
@@ -1496,6 +1491,9 @@ impl AgentSession {
             changes.push(Change::Status);
         }
         self.emit(changes, cx);
+        if self.model.status == Status::Idle {
+            self.send_held(cx);
+        }
     }
 
     fn handle_edit_hook(&mut self, request_id: &str, path: &Path, cx: &mut Context<Self>) {
@@ -1582,9 +1580,8 @@ impl AgentSession {
     fn stop_for_region(&mut self, refusal: &Refusal, cx: &mut Context<Self>) {
         let mut unsent = AgentPrompt::unsent(std::mem::take(&mut self.region_wait.inputs));
         self.region_wait.start = false;
-        if let Some(restart) = self.restart.take() {
-            unsent.push(restart.input);
-        }
+        unsent.extend(self.restart.take().and_then(|restart| restart.input));
+        unsent.extend(self.drop_held());
         if let Some(conn) = self.connection.take() {
             conn.kill();
             self._pump = None;

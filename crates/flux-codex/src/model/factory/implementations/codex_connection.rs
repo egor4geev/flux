@@ -8,10 +8,10 @@ use flux_agent::types::{AgentId, MessageLifecycle, ModeRole, UserInput};
 
 use crate::model::factory::{
     CodexConnection, QueuedCommand, apply_mode_to_translator, dispatch_rename, dispatch_send,
-    prompt_title, spawn_limits_fetch,
+    interrupt_turn, prompt_title, report_stopped, spawn_limits_fetch,
 };
 use crate::process::lock;
-use crate::protocol::{mode_role_from_id, thread_unsubscribe_params, turn_interrupt_params};
+use crate::protocol::{mode_role_from_id, thread_unsubscribe_params};
 
 impl AgentConnection for CodexConnection {
     fn agent_id(&self) -> &AgentId {
@@ -23,7 +23,7 @@ impl AgentConnection for CodexConnection {
     }
 
     fn send(&self, input: UserInput) -> Result<Option<String>, AgentError> {
-        let (thread_id, uuid) = {
+        let (thread_id, uuid, stops) = {
             let mut guard = lock(&self.state);
             if guard.init_failed {
                 return Err(AgentError::Protocol(
@@ -44,7 +44,7 @@ impl AgentConnection for CodexConnection {
                     .unbounded_send(AgentEvent::TitleUpdated(title));
             }
             match guard.thread_id.clone() {
-                Some(id) => (id, uuid),
+                Some(id) => (id, uuid, guard.translator.begin_send()),
                 None => {
                     guard.queued.push(QueuedCommand::Send {
                         uuid: uuid.clone(),
@@ -61,17 +61,21 @@ impl AgentConnection for CodexConnection {
             thread_id,
             uuid.clone(),
             input,
+            stops,
         )?;
         Ok(Some(uuid))
     }
 
     fn interrupt(&self) -> Result<(), AgentError> {
-        let (thread_id, active_turn_id) = {
+        let turn = {
             let mut guard = lock(&self.state);
+            let on_the_way = guard.translator.note_stop();
+            let mut cancelled = false;
             let mut remaining = Vec::with_capacity(guard.queued.len());
             for cmd in guard.queued.drain(..) {
                 match cmd {
                     QueuedCommand::Send { uuid, .. } => {
+                        cancelled = true;
                         let _ = self.events_tx.unbounded_send(AgentEvent::UserLifecycle {
                             uuid,
                             state: MessageLifecycle::Cancelled,
@@ -84,22 +88,20 @@ impl AgentConnection for CodexConnection {
             for ev in guard.translator.clear_pending(true) {
                 let _ = self.events_tx.unbounded_send(ev);
             }
-            (
-                guard.thread_id.clone(),
-                guard.translator.active_turn_id().map(str::to_string),
-            )
+            let thread_id = guard.translator.main_thread_id().map(str::to_string);
+            let turn_id = guard.translator.active_turn_id().map(str::to_string);
+            // Nothing had left yet. A message on its way is ended by its own thread.
+            if cancelled && turn_id.is_none() && !on_the_way {
+                report_stopped(&self.events_tx);
+            }
+            thread_id.zip(turn_id)
         };
-        if let (Some(thread_id), Some(turn_id)) = (thread_id, active_turn_id) {
-            let process = self.process.clone();
-            let _ = thread::Builder::new()
+        if let Some((thread_id, turn_id)) = turn {
+            let (process, state) = (self.process.clone(), self.state.clone());
+            thread::Builder::new()
                 .name("codex-interrupt".into())
-                .spawn(move || {
-                    let _ = process.request_sync(
-                        "turn/interrupt",
-                        turn_interrupt_params(&thread_id, &turn_id),
-                        Duration::from_secs(5),
-                    );
-                });
+                .spawn(move || interrupt_turn(&process, &state, &thread_id, &turn_id))
+                .map_err(AgentError::Io)?;
         }
         Ok(())
     }

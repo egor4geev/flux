@@ -19,6 +19,7 @@ mod enums {
 mod structs {
     pub(super) mod codex_translator;
     pub(super) mod tracked_file_change;
+    pub(super) mod turn_tracker;
 }
 /// The code: the methods of the types above (named as their files), the end of a turn, the
 /// approval options, the file change cards, the generated images, the content of items, the
@@ -35,6 +36,7 @@ mod implementations {
     pub(super) mod output_text;
     mod pending_codex_request;
     pub(super) mod turn_endings;
+    mod turn_tracker;
 }
 
 use enums::pending_codex_request::PendingCodexRequest;
@@ -58,3 +60,4 @@ pub(crate) use implementations::turn_endings::history_turn_end;
 use implementations::turn_endings::turn_finished;
 pub use structs::codex_translator::CodexTranslator;
 use structs::tracked_file_change::TrackedFileChange;
+use structs::turn_tracker::TurnTracker;

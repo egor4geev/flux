@@ -7,6 +7,13 @@ use crate::translate::ClaudeTranslator;
 
 #[derive(Default)]
 pub(in crate::model::factory) struct ConnectionState {
+    /// The CLI answered `initialize`: messages go to it at once.
+    pub(in crate::model::factory) initialized: bool,
+    /// Stop was pressed before that: the turn is over once the answer comes. Without one the
+    /// process is as stuck as in any other turn, and the session ends it.
+    pub(in crate::model::factory) stopped: bool,
+    /// Messages written before that, with their ids. A Stop drops them.
+    pub(in crate::model::factory) waiting: Vec<(String, flux_agent::UserInput)>,
     pub(in crate::model::factory) translator: ClaudeTranslator,
     /// CLI request ID -> JSON-RPC call ID for pending Flux/plugin MCP tool calls.
     pub(in crate::model::factory) tool_calls: HashMap<String, Value>,

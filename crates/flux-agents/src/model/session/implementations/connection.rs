@@ -35,7 +35,9 @@ impl AgentSession {
                 while let Some(event) = events.next().await {
                     if this
                         .update(cx, |this, cx| {
-                            observe(provider, &event, this.restart.is_some(), record, |reason| {
+                            let expected = this.restart.is_some();
+                            let stopping = this.stops_or_stopped();
+                            observe(provider, &event, expected, stopping, record, |reason| {
                                 record_cli_error(provider, reason)
                             });
                             this.handle(event, cx)
@@ -50,10 +52,13 @@ impl AgentSession {
     }
 }
 
+/// `stopping` — the user pressed Stop: a turn that fails or a process that exits because of it is
+/// no fault of the agent.
 fn observe(
     provider: AgentProvider,
     event: &AgentEvent,
     restarting: bool,
+    stopping: bool,
     mut record: impl FnMut(Metric),
     mut error: impl FnMut(ErrorReason),
 ) {
@@ -65,7 +70,8 @@ fn observe(
             if turn
                 .reason
                 .as_deref()
-                .is_some_and(|r| r.starts_with("aborted")) => {}
+                .is_some_and(|r| r.starts_with("aborted"))
+                || stopping && turn.is_error => {}
         AgentEvent::Ready { .. } => record(Metric::FirstAgentConnected),
         AgentEvent::TurnFinished(turn) => {
             record(match provider {
@@ -80,7 +86,7 @@ fn observe(
                 record(Metric::FirstAgentTurnCompleted)
             }
         }
-        AgentEvent::Exited { code, stderr } if code.is_some_and(|code| code != 0) => {
+        AgentEvent::Exited { code, stderr } if !stopping && code.is_some_and(|code| code != 0) => {
             error(classify(stderr.iter()))
         }
         _ => {}
@@ -130,12 +136,22 @@ mod tests {
         event: &AgentEvent,
         restarting: bool,
     ) -> (Vec<Metric>, Vec<ErrorReason>) {
+        observed_while(provider, event, restarting, false)
+    }
+
+    fn observed_while(
+        provider: AgentProvider,
+        event: &AgentEvent,
+        restarting: bool,
+        stopping: bool,
+    ) -> (Vec<Metric>, Vec<ErrorReason>) {
         let mut metrics = vec![];
         let mut errors = vec![];
         observe(
             provider,
             event,
             restarting,
+            stopping,
             |m| metrics.push(m),
             |e| errors.push(e),
         );
@@ -212,6 +228,32 @@ mod tests {
             observed(AgentProvider::Claude, &e, true),
             Default::default()
         );
+    }
+
+    #[test]
+    fn a_failure_after_stop_is_silent() {
+        let turn = |is_error| {
+            AgentEvent::TurnFinished(flux_agent::TurnSummary {
+                duration: Default::default(),
+                cost_usd: 0.,
+                is_error,
+                reason: Some("error".into()),
+                errors: vec!["ACP process closed before finishing the turn".into()],
+                new_lsp_errors: None,
+            })
+        };
+        let exit = AgentEvent::Exited {
+            code: Some(137),
+            stderr: vec!["killed".into()],
+        };
+        for event in [turn(true), exit] {
+            let silent = observed_while(AgentProvider::Gemini, &event, false, true);
+            assert_eq!(silent, Default::default());
+            assert_eq!(observed(AgentProvider::Gemini, &event, false).1.len(), 1);
+        }
+        // A turn that ended well in spite of Stop is a turn like any other.
+        let (metrics, errors) = observed_while(AgentProvider::Gemini, &turn(false), false, true);
+        assert_eq!((metrics.len(), errors.len()), (2, 0));
     }
 
     #[test]

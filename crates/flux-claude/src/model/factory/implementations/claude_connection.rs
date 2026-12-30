@@ -1,9 +1,9 @@
 use std::thread;
 
-use flux_agent::factory::{AgentConnection, AgentError};
+use flux_agent::factory::{AgentConnection, AgentError, AgentEvent};
 use flux_agent::mcp::{McpServer, ToolOutput};
 use flux_agent::session::Answer;
-use flux_agent::types::{AgentId, Priority, UserInput};
+use flux_agent::types::{AgentId, MessageLifecycle, Priority, UserInput};
 use futures::executor::block_on;
 use serde_json::json;
 
@@ -22,10 +22,16 @@ impl AgentConnection for ClaudeConnection {
     }
 
     fn send(&self, input: UserInput) -> Result<Option<String>, AgentError> {
-        let uuid = self.process.send_user(&input);
-        lock(&self.state)
-            .translator
-            .note_user_sent(&uuid, input.priority == Some(Priority::Now));
+        let uuid = crate::process::new_uuid();
+        let mut state = lock(&self.state);
+        if state.initialized {
+            state
+                .translator
+                .note_user_sent(&uuid, input.priority == Some(Priority::Now));
+            self.process.send_user_with_id(&uuid, &input);
+        } else {
+            state.waiting.push((uuid.clone(), input));
+        }
         Ok(Some(uuid))
     }
 
@@ -50,12 +56,37 @@ impl AgentConnection for ClaudeConnection {
     }
 
     fn interrupt(&self) -> Result<(), AgentError> {
-        send_fire_and_forget(&self.process, HostRequest::Interrupt);
+        let mut state = lock(&self.state);
+        if state.waiting.is_empty() {
+            if state.stopped {
+                return Ok(());
+            }
+            drop(state);
+            send_fire_and_forget(&self.process, HostRequest::Interrupt);
+        } else {
+            for (uuid, _) in state.waiting.drain(..) {
+                let _ = self.events.unbounded_send(AgentEvent::UserLifecycle {
+                    uuid,
+                    state: MessageLifecycle::Cancelled,
+                });
+            }
+            state.stopped = true;
+        }
         Ok(())
     }
 
     fn cancel_queued(&self, uuid: &str) -> Result<(), AgentError> {
-        send_fire_and_forget(&self.process, HostRequest::CancelQueued(uuid.to_string()));
+        let mut state = lock(&self.state);
+        if let Some(i) = state.waiting.iter().position(|(id, _)| id == uuid) {
+            state.waiting.remove(i);
+            let _ = self.events.unbounded_send(AgentEvent::UserLifecycle {
+                uuid: uuid.to_owned(),
+                state: MessageLifecycle::Cancelled,
+            });
+        } else {
+            drop(state);
+            send_fire_and_forget(&self.process, HostRequest::CancelQueued(uuid.to_string()));
+        }
         Ok(())
     }
 

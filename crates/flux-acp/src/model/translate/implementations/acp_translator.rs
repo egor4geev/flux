@@ -67,8 +67,8 @@ impl AcpTranslator {
         self.active_prompts.retain(|(id, _)| *id != request_id);
     }
 
-    pub fn has_active_prompts(&self) -> bool {
-        !self.active_prompts.is_empty()
+    pub fn active_prompt_ids(&self) -> Vec<u64> {
+        self.active_prompts.iter().map(|(id, _)| *id).collect()
     }
 
     /// Translates the completion of a `session/prompt` request.

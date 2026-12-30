@@ -17,7 +17,7 @@ use flux_base::theme::{self, Theme, UiColors};
 impl AgentChat {
     /// Interactive chats share a store. Embedded automation builders do not.
     pub fn with_mailbox(mut self, store: &Entity<AgentStore>, cx: &mut Context<Self>) -> Self {
-        let mut pause = mailbox_pause(self.session.read(cx), store.read(cx), cx);
+        let mut pause = mailbox_pause(self.session.read(cx), store.read(cx));
         self._subscriptions.push(cx.subscribe(
             store,
             move |this, store, event: &AgentStoreEvent, cx| {
@@ -25,7 +25,7 @@ impl AgentChat {
                     return;
                 }
                 let session = this.session.read(cx);
-                let current = mailbox_pause(session, store.read(cx), cx);
+                let current = mailbox_pause(session, store.read(cx));
                 // Changes to the parent title or its availability can update a visible link.
                 if current != pause || (session.is_subagent() && cx.entity_drawn(cx.entity_id())) {
                     pause = current;
@@ -45,7 +45,7 @@ impl AgentChat {
         let session = self.session.read(cx);
         let ui = Theme::ui(cx);
         let parent = self.parent_link(store.read(cx), ui, cx);
-        let banner = mailbox_pause(session, store.read(cx), cx)
+        let banner = mailbox_pause(session, store.read(cx))
             .map(|(id, reason, count)| self.pause_banner(id, reason, count, ui, cx));
         if parent.is_none() && banner.is_none() {
             return None;
@@ -194,9 +194,6 @@ impl AgentChat {
             PauseReason::StoppedByUser => {
                 trf("Agent queue paused after Stop · {0} queued", &[&count])
             }
-            PauseReason::ExchangeLimitReached => {
-                trf("Agent exchange limit reached · {0} queued", &[&count])
-            }
         };
         let title = self.store.as_ref().and_then(|store| {
             if self.session.read(cx).cli_id() == Some(id.as_str()) {
@@ -254,21 +251,16 @@ impl AgentChat {
     }
 }
 
-/// A Stop on a standalone conversation has no automatic messages to pause.
+/// A silent pause on the parent must not hide a child's waiting task.
 fn mailbox_pause(
     session: &AgentSession,
     store: &AgentStore,
-    cx: &App,
 ) -> Option<(String, PauseReason, usize)> {
     let own = session.cli_id()?;
-    let id = if store.mailbox_pause_reason(own).is_some()
-        && (store.mailbox_queue_len(own) > 0
-            || !store.children_of_session(own).is_empty()
-            || store
-                .sessions()
-                .iter()
-                .any(|child| child.read(cx).parent_session_id() == Some(own)))
-    {
+    let id = if show_pause(
+        store.mailbox_pause_reason(own),
+        store.mailbox_queue_len(own),
+    ) {
         own
     } else {
         store.paused_child(own)?
@@ -278,4 +270,21 @@ fn mailbox_pause(
         store.mailbox_pause_reason(id)?,
         store.mailbox_queue_len(id),
     ))
+}
+
+fn show_pause(reason: Option<PauseReason>, count: usize) -> bool {
+    reason.is_some() && count > 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_paused_queue_with_children_stays_silent() {
+        let paused = Some(PauseReason::StoppedByUser);
+        assert!(!show_pause(paused, 0));
+        assert!(show_pause(paused, 1));
+        assert!(!show_pause(None, 1));
+    }
 }

@@ -601,7 +601,8 @@ impl Composer {
     /// stop.
     pub(in crate::ui::composer) fn stop_work(&mut self, cx: &mut Context<Self>) -> bool {
         let session = self.session.read(cx);
-        let (working, shell) = (session.model().is_working(), session.running_shell());
+        let working = session.can_be_stopped();
+        let shell = session.running_shell();
         self.session.update(cx, |session, cx| match shell {
             _ if working => session.interrupt(cx),
             Some(id) => session.stop_shell(id, cx),

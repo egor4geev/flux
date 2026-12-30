@@ -40,8 +40,7 @@ impl AcpProcess {
         }
         flux_platform::process::Background::background(&mut command);
 
-        let mut child = command
-            .spawn()
+        let mut child = flux_platform::process::spawn_process_group(&mut command)
             .map_err(|err| AgentError::Other(format!("{}: {err}", options.program.display())))?;
         let pid = child.id();
         let stdin = child
@@ -271,7 +270,7 @@ impl AcpProcess {
                         thread::sleep(Duration::from_millis(20));
                     }
                     _ => {
-                        let _ = child.kill();
+                        let _ = flux_platform::process::kill_process_group(child);
                         let _ = child.wait();
                         *guard = None;
                         break;
@@ -288,7 +287,7 @@ impl AcpProcess {
     pub fn kill(&self) {
         self.closed.store(true, Ordering::SeqCst);
         if let Some(mut child) = lock(&self.child).take() {
-            let _ = child.kill();
+            let _ = flux_platform::process::kill_process_group(&mut child);
             let _ = child.wait();
         }
         lock(&self.stdin).take();

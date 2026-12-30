@@ -327,15 +327,7 @@ impl AgentFactory for ClaudeFactory {
             let events_tx = events_tx.clone();
             thread::Builder::new()
                 .name("claude-init".into())
-                .spawn(move || {
-                    if let Ok(Ok(response)) = block_on(init_rx) {
-                        let ready = lock(&state).translator.translate_initialized(&response);
-                        if events_tx.unbounded_send(ready).is_err() {
-                            return;
-                        }
-                        fetch_initial_usage(&process, &state, &events_tx);
-                    }
-                })?;
+                .spawn(move || finish_initialize(init_rx, &process, &state, &events_tx))?;
         }
 
         // Pump `ProcessEvent`s into `AgentEvent`s while handling host-side hooks and MCP.
@@ -535,5 +527,51 @@ impl AgentFactory for ClaudeFactory {
         }
         process.close();
         Ok(found)
+    }
+}
+
+/// Waits for the answer to `initialize`, then sends the messages written meanwhile: until here a
+/// Stop cancels them for good, and the turn it stopped ends here. A refused `initialize` doesn't hold them back.
+fn finish_initialize(
+    answer: futures::channel::oneshot::Receiver<Result<serde_json::Value, String>>,
+    process: &Arc<Process>,
+    state: &Arc<Mutex<ConnectionState>>,
+    events: &async_mpsc::UnboundedSender<AgentEvent>,
+) {
+    // Canceled: the process is gone, its exit ends the turn.
+    let Ok(answer) = block_on(answer) else {
+        return;
+    };
+    let (ready, stopped) = {
+        let mut state = lock(state);
+        let ready = answer
+            .as_ref()
+            .ok()
+            .map(|answer| state.translator.translate_initialized(answer));
+        state.initialized = true;
+        // Under the lock: a message written now goes after these. The process writes from a queue
+        // of its own, so nothing here waits for the pipe.
+        for (uuid, input) in std::mem::take(&mut state.waiting) {
+            let now = input.priority == Some(flux_agent::Priority::Now);
+            state.translator.note_user_sent(&uuid, now);
+            process.send_user_with_id(&uuid, &input);
+        }
+        (ready, std::mem::take(&mut state.stopped))
+    };
+    if let Err(error) = answer {
+        eprintln!("flux: claude refused initialize: {error}");
+    }
+    let has_catalog = ready.is_some();
+    let after = [AgentEvent::Interrupted, AgentEvent::Idle];
+    let after = after.into_iter().filter(|_| stopped);
+    if ready
+        .into_iter()
+        .chain(after)
+        .any(|event| events.unbounded_send(event).is_err())
+    {
+        return;
+    }
+    if has_catalog {
+        fetch_initial_usage(process, state, events);
     }
 }

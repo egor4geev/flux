@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 use flux_acp::AcpFactory;
 use flux_agent::{
     AgentError, AgentEvent, AgentFactory, AgentSettings, AgentStatus, Answer, EntryKind,
-    ImageAttachment, PendingKind, ProxyConfig, Session, SessionStartOptions, Status, TaskStatus,
-    ToolOutput, ToolSpec, UserInput,
+    ImageAttachment, Notice, PendingKind, ProxyConfig, Session, SessionStartOptions, Status,
+    TaskStatus, ToolOutput, ToolSpec, UserInput,
 };
 use flux_platform::process::test_wait;
 use futures::channel::mpsc::UnboundedReceiver;
@@ -800,4 +800,125 @@ fn queued_messages_during_handshake_and_turn_clear_when_handled() {
         session.entries
     );
     conn.close();
+}
+
+#[test]
+fn kill_reaps_the_child_of_an_agent_ignoring_stop() {
+    use std::time::{Duration, Instant};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("child.pid");
+    let settings = settings_for(dir.path()).0;
+    let factory = factory_with_fake_bridge();
+    let (conn, _events) = factory
+        .start_session(SessionStartOptions {
+            settings,
+            cwd: dir.path().to_owned(),
+            extra_env: vec![
+                (
+                    "FLUX_FAKE_CHILD_PID".into(),
+                    path.to_string_lossy().into_owned(),
+                ),
+                ("FLUX_FAKE_CHILD_IN_GROUP".into(), "1".into()),
+            ],
+            ..Default::default()
+        })
+        .unwrap();
+    conn.send(UserInput {
+        text: "ignore-stop".into(),
+        ..Default::default()
+    })
+    .unwrap();
+    let deadline = Instant::now() + flux_platform::process::test_wait(Duration::from_secs(5));
+    let pid = loop {
+        if let Some(pid) = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|s| s.parse().ok())
+        {
+            break pid;
+        }
+        assert!(Instant::now() < deadline, "fake did not start its child");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    conn.interrupt().unwrap();
+    assert!(flux_platform::process::alive(pid));
+    conn.kill();
+    let deadline = Instant::now() + flux_platform::process::test_wait(Duration::from_secs(2));
+    while flux_platform::process::alive(pid) {
+        assert!(Instant::now() < deadline, "child survived kill");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn stop_before_handshake_cancels_and_returns_to_idle() {
+    let dir = tempfile::tempdir().unwrap();
+    let (settings, mut extra_env) = settings_for(dir.path());
+    extra_env.push(("FLUX_FAKE_INIT_DELAY".into(), "0.35".into()));
+    let (conn, mut rx) = factory_with_fake_bridge()
+        .start_session(SessionStartOptions {
+            cwd: dir.path().to_owned(),
+            settings,
+            extra_env,
+            ..Default::default()
+        })
+        .unwrap();
+    let input = UserInput {
+        text: "must never run".into(),
+        ..Default::default()
+    };
+    let mut session = Session::new(conn.agent_id().clone(), dir.path().to_owned());
+    session.push_user(conn.send(input.clone()).unwrap(), &input);
+    conn.interrupt().unwrap();
+    let mut ready = false;
+    let mut idle = false;
+    drain_until(&mut rx, &mut session, Duration::from_secs(2), |_, ev| {
+        ready |= matches!(ev, AgentEvent::Ready { .. });
+        idle |= matches!(ev, AgentEvent::Idle);
+        assert!(!matches!(ev, AgentEvent::Working(_)));
+        ready && idle
+    });
+    conn.close();
+    assert!(!session.is_working());
+}
+
+#[test]
+fn a_message_for_a_lost_conversation_starts_a_new_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let (settings, mut extra_env) = settings_for(dir.path());
+    extra_env.push(("FLUX_FAKE_INIT_DELAY".into(), "0.3".into()));
+    let (conn, mut rx) = factory_with_fake_bridge()
+        .start_session(SessionStartOptions {
+            cwd: dir.path().to_owned(),
+            settings,
+            extra_env,
+            session_id: Some("gone".into()),
+            resume: true,
+            ..Default::default()
+        })
+        .unwrap();
+    let input = UserInput {
+        text: "still here".into(),
+        ..Default::default()
+    };
+    let mut session = Session::new(conn.agent_id().clone(), dir.path().to_owned());
+    session.push_user(conn.send(input.clone()).unwrap(), &input);
+    let mut told = false;
+    drain_until(&mut rx, &mut session, Duration::from_secs(10), |_, ev| {
+        told |= matches!(ev, AgentEvent::Notice(Notice::Info { level, .. })
+            if level == "conversation_lost");
+        matches!(ev, AgentEvent::TurnFinished(_))
+    });
+    conn.close();
+    assert!(told);
+    assert!(
+        last_text(&session).contains("still here"),
+        "the message was lost"
+    );
+    assert!(
+        session
+            .info
+            .session_id
+            .as_deref()
+            .is_some_and(|id| id != "gone")
+    );
 }

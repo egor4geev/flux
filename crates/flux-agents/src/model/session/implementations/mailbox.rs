@@ -3,7 +3,7 @@ use std::time::SystemTime;
 use flux_agent::Status;
 use gpui::Context;
 
-use crate::api::{CallEnd, SessionEvent};
+use crate::api::SessionEvent;
 use crate::model::mailbox::{
     Envelope, EnvelopeKind, TurnInitiator, extract_turn_reply, plain_answer,
     should_reply_to_parent, turn_was_interrupted, user_turn_follows,
@@ -36,9 +36,10 @@ impl AgentSession {
         self.history.state != HistoryState::InMemory && !self.history_failed && !self.history_only
     }
 
-    /// True while a parent-initiated turn still owes an automatic reply on completion or exit.
-    pub(crate) fn has_pending_parent_reply(&self) -> bool {
-        self.pending_parent_reply
+    /// The number of the parent's task that is still owed an automatic answer. Whoever puts the
+    /// answer off passes it to [`Self::take_parent_reply`]: by then another task may have come.
+    pub(crate) fn owed_parent_reply(&self) -> Option<u64> {
+        self.pending_parent_reply.then_some(self.mail_number)
     }
 
     /// The parent's turn is over, and what the user wrote during it waits for a turn of its own: no
@@ -64,6 +65,7 @@ impl AgentSession {
         self.denied_child_tool = None;
         self.retried_child = false;
         self.interrupted_by = None;
+        self.mail_number += 1;
         match envelope.kind {
             EnvelopeKind::ParentTask | EnvelopeKind::ParentFollowUp => {
                 self.turn_initiator = TurnInitiator::Parent {
@@ -84,37 +86,23 @@ impl AgentSession {
 
     /// Stops the running turn (Esc), pausing automatic mailbox delivery for this session.
     pub fn interrupt(&mut self, cx: &mut Context<Self>) {
-        self.interrupt_inner(InterruptedBy::User, cx);
+        self.interrupt_by(InterruptedBy::User, cx);
     }
 
     /// Interrupts the running turn on behalf of a parent agent without pausing this session's
     /// mailbox with `PauseReason::StoppedByUser`.
     pub fn interrupt_from_parent(&mut self, cx: &mut Context<Self>) {
-        self.interrupt_inner(InterruptedBy::Parent, cx);
-    }
-
-    fn interrupt_inner(&mut self, by: InterruptedBy, cx: &mut Context<Self>) {
-        if let Some(conn) = &self.connection
-            && conn.interrupt().is_ok()
-        {
-            flux_base::telemetry::record(flux_base::telemetry::Metric::AgentInterrupt);
-        }
-        self.clear_board_question_silent();
-        self.end_plugin_calls(None, CallEnd::Interrupted, cx);
-        self.interrupted_by = Some(by);
-        cx.emit(SessionEvent::Interrupted {
-            by_user: by == InterruptedBy::User,
-        });
-        cx.notify();
+        self.interrupt_by(InterruptedBy::Parent, cx);
     }
 
     /// Some providers cancel the whole turn when one tool is refused. Keep the read-only
     /// restriction intact and give the child one chance to finish without the refused tool.
     pub(crate) fn reply_after_idle(
         &mut self,
+        task: u64,
         cx: &mut Context<Self>,
     ) -> Option<(String, Envelope)> {
-        if self.pending_parent_reply
+        if self.owed_parent_reply() == Some(task)
             && self.interrupted_by.is_none()
             && self.denied_child_tool.is_some()
             && !self.retried_child
@@ -136,12 +124,13 @@ impl AgentSession {
                 kind: EnvelopeKind::ParentFollowUp,
             };
             self.retried_child = true;
+            self.mail_number += 1;
             self.denied_child_tool = None;
             let (input, prompt) = AgentPrompt::mailbox(envelope);
             self.send_inner_as(input, Some(prompt), cx);
             return None;
         }
-        self.take_parent_reply(false)
+        self.take_parent_reply(task, false)
     }
 
     pub fn refused_child_tool(&self) -> Option<&str> {
@@ -151,12 +140,18 @@ impl AgentSession {
     }
 
     /// Consumes the pending parent reply (if any) when a parent-initiated turn finishes or exits.
-    /// A turn the parent stopped by itself owes nothing: the tool has already answered it.
-    pub(crate) fn take_parent_reply(&mut self, is_error: bool) -> Option<(String, Envelope)> {
-        let by = self.interrupted_by.take();
-        if !std::mem::take(&mut self.pending_parent_reply) {
+    /// A turn the parent stopped by itself owes nothing: the tool has already answered it. Nor does
+    /// one whose `task` was answered before: what is owed now belongs to a later one.
+    pub(crate) fn take_parent_reply(
+        &mut self,
+        task: u64,
+        is_error: bool,
+    ) -> Option<(String, Envelope)> {
+        if self.owed_parent_reply() != Some(task) {
             return None;
         }
+        self.pending_parent_reply = false;
+        let by = self.interrupted_by.take();
         let parent_id = should_reply_to_parent(&self.turn_initiator)?.to_string();
         if by == Some(InterruptedBy::Parent) && turn_was_interrupted(&self.model) {
             return None;
