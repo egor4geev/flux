@@ -29,3 +29,28 @@ pub(in crate::model) fn dirs(root: &Path) -> Vec<PathBuf> {
 pub(in crate::model) fn manifest(root: &Path, name: &str) -> Option<toml::Table> {
     toml::from_str(&read(root, name)?).ok()
 }
+
+pub(in crate::model) fn json(root: &Path, name: &str) -> Option<serde_json::Value> {
+    serde_json::from_str(&read(root, name)?).ok()
+}
+
+/// The folders `path` is in, from the nearest to `root`.
+pub(in crate::model) fn folders<'a>(
+    root: &'a Path,
+    path: &'a Path,
+) -> impl Iterator<Item = &'a Path> {
+    path.ancestors()
+        .skip(1)
+        .take_while(move |folder| folder.starts_with(root))
+}
+
+/// `path` from `root`, with `/` between the names; empty — `root` itself.
+pub(in crate::model) fn relative(root: &Path, path: &Path) -> Option<String> {
+    let names: Vec<_> = path
+        .strip_prefix(root)
+        .ok()?
+        .iter()
+        .map(|name| name.to_string_lossy())
+        .collect();
+    Some(names.join("/"))
+}

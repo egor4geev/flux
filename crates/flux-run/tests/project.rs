@@ -119,6 +119,47 @@ fn cargo() {
 }
 
 #[test]
+fn cargo_offers_what_it_runs_by_default_first() {
+    let dir = project(&[
+        (
+            "Cargo.toml",
+            "[package]\nname='app'\ndefault-run='serve'\n[workspace]\nmembers=['crates/*']\n\
+             default-members=['crates/z']\nexclude=['crates/old']",
+        ),
+        ("src/main.rs", ""),
+        ("src/bin/serve.rs", ""),
+        ("src/bin/admin/main.rs", ""),
+        ("crates/a/Cargo.toml", "[package]\nname='a'"),
+        ("crates/a/src/main.rs", ""),
+        ("crates/old/Cargo.toml", "[package]\nname='old'"),
+        ("crates/old/src/main.rs", ""),
+        (
+            "crates/z/Cargo.toml",
+            "[package]\nname='z'\nautobins=false\n[[bin]]\nname='tool'\npath='tool.rs'",
+        ),
+        ("crates/z/src/main.rs", ""),
+    ]);
+    let programs = ["serve", "admin", "app", "tool", "a"];
+    let mut expected: Vec<_> = programs
+        .map(|name| format!("cargo run --bin {name}"))
+        .to_vec();
+    expected.push("cargo test --workspace".into());
+    assert_eq!(commands(&dir), expected);
+}
+
+#[test]
+fn the_package_manager_is_the_one_the_project_names() {
+    let dir = project(&[
+        (
+            "package.json",
+            r#"{"packageManager":"yarn@4.1.0","scripts":{"dev":"x"}}"#,
+        ),
+        ("package-lock.json", ""),
+    ]);
+    assert_eq!(commands(&dir), ["yarn run dev"]);
+}
+
+#[test]
 fn node() {
     for (lock, pm) in [
         ("package-lock.json", "npm"),
@@ -143,6 +184,8 @@ fn node() {
     }
 }
 
+const PYTHON: &str = if cfg!(windows) { "python" } else { "python3" };
+
 #[test]
 fn python() {
     let dir = project(&[
@@ -150,23 +193,33 @@ fn python() {
         ("main.py", ""),
         ("pytest.ini", ""),
     ]);
-    assert_eq!(commands(&dir), ["cli", "python main.py", "pytest"]);
+    assert_eq!(
+        commands(&dir),
+        [
+            "cli".to_string(),
+            format!("{PYTHON} main.py"),
+            format!("{PYTHON} -m pytest")
+        ]
+    );
     for source in [
         "setup.cfg",
         "requirements.txt",
         "test_unit.py",
-        "tests/unit.py",
+        "tests/test_unit.py",
     ] {
-        let dir = project(&[(source, "pytest"), (".venv/marker", "")]);
-        assert_eq!(
-            commands(&dir),
-            [if cfg!(windows) {
-                ".venv/Scripts/pytest.exe"
-            } else {
-                ".venv/bin/pytest"
-            }]
-        );
+        let python = if cfg!(windows) {
+            ".venv/Scripts/python.exe"
+        } else {
+            ".venv/bin/python"
+        };
+        let dir = project(&[(source, "pytest"), (python, "")]);
+        assert_eq!(commands(&dir), [format!("{python} -m pytest")]);
     }
+    // The tests of another language.
+    let dir = project(&[("tests/api.rs", ""), ("tests/data/x.py", "")]);
+    assert!(commands(&dir).is_empty());
+    let dir = project(&[("tests/unit/x_test.py", "")]);
+    assert_eq!(commands(&dir), [format!("{PYTHON} -m pytest")]);
 }
 
 #[test]
@@ -275,10 +328,10 @@ fn glob_and_limits() {
     .unwrap();
     fs::write(dir.path().join("go.mod"), "").unwrap();
     let cmds = commands(&dir);
-    assert_eq!(cmds.len(), 7 + 10 + 7);
+    assert_eq!(cmds.len(), 16 + 10 + 7);
     assert_eq!(cmds[0], "cargo run --bin app-0");
-    assert_eq!(cmds[7], "npm run test");
-    assert_eq!(cmds[17], "go run ./cmd/app-0");
+    assert_eq!(cmds[16], "npm run test");
+    assert_eq!(cmds[26], "go run ./cmd/app-0");
 }
 
 #[test]
@@ -287,5 +340,6 @@ fn pytest_script_has_distinct_id() {
         ("pyproject.toml", "[project.scripts]\npytest='pkg:run'"),
         ("pytest.ini", ""),
     ]);
-    assert_eq!(commands(&dir), ["pytest", "pytest"]);
+    let tests = format!("{PYTHON} -m pytest");
+    assert_eq!(commands(&dir), ["pytest", tests.as_str()]);
 }

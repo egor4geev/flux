@@ -22,6 +22,7 @@ mod model {
     pub mod launch;
     pub(crate) mod manifests;
     pub(crate) mod parsing;
+    mod source;
     pub mod targets;
     pub mod test_run;
 }

@@ -1,6 +1,8 @@
 use super::super::structs::{document::Document, entry::Entry};
+use super::editing::edit;
 use crate::{ConfigSource, RunConfig, RunError, RunFile, RunLanguage, split_command_line};
 use std::{
+    collections::BTreeMap,
     fs,
     io::{self, Read, Write},
     path::Path,
@@ -8,13 +10,12 @@ use std::{
 
 pub const RUN_CONFIG_REL_PATH: &str = ".flux/run.toml";
 
-fn infer(entry: &Entry) -> RunLanguage {
-    let program = if entry.args.is_empty() {
-        split_command_line(&entry.command)
-            .map(|p| p.0)
-            .unwrap_or_default()
+/// The language of a command that doesn't say its own.
+pub(super) fn infer(command: &str, args: &[String]) -> RunLanguage {
+    let program = if args.is_empty() {
+        split_command_line(command).map(|p| p.0).unwrap_or_default()
     } else {
-        entry.command.clone()
+        command.to_string()
     };
     let name = program
         .rsplit(['/', '\\'])
@@ -23,7 +24,7 @@ fn infer(entry: &Entry) -> RunLanguage {
         .to_ascii_lowercase();
     match name.trim_end_matches(".exe").trim_end_matches(".cmd") {
         "cargo" | "rustc" => RunLanguage::Rust,
-        "npm" | "pnpm" | "yarn" | "bun" | "node" => RunLanguage::JavaScript,
+        "npm" | "npx" | "pnpm" | "yarn" | "bun" | "bunx" | "node" => RunLanguage::JavaScript,
         "python" | "python3" | "pytest" | "uv" => RunLanguage::Python,
         "go" => RunLanguage::Go,
         "cmake" | "ctest" => RunLanguage::Cpp,
@@ -46,7 +47,7 @@ pub fn parse_toml(source: &str) -> Result<RunFile, RunError> {
         }
         file.configs.push(RunConfig {
             id: format!("proj-{n}"),
-            language: e.language.unwrap_or_else(|| infer(&e)),
+            language: e.language.unwrap_or_else(|| infer(&e.command, &e.args)),
             name: e.name,
             kind: e.kind,
             command: e.command,
@@ -81,7 +82,7 @@ pub fn render_single_toml_preview(c: &RunConfig) -> String {
         env: c.env.iter().cloned().collect(),
     };
     // A one-element array lets the serializer qualify nested tables as run.env.
-    toml::to_string(&std::collections::BTreeMap::from([("run", [entry])])).unwrap_or_default()
+    toml::to_string(&BTreeMap::from([("run", [entry])])).unwrap_or_default()
 }
 
 fn io_error(e: io::Error) -> RunError {
@@ -157,15 +158,23 @@ pub fn load_project_file(root: &Path) -> Result<RunFile, RunError> {
         .map(Option::unwrap_or_default)
 }
 
+/// Writes the project's configurations among `configs`. What a person has added to the file by hand
+/// stays: comments, other fields and tables, the order.
 pub fn save_project_file(root: &Path, configs: &[RunConfig]) -> Result<(), RunError> {
     let project: Vec<_> = configs
         .iter()
         .filter(|c| c.source == ConfigSource::Project)
         .cloned()
         .collect();
-    let text = serialize_toml(&project);
+    let text = match read_project_raw(root)? {
+        Some(raw) => edit(&raw, &project)?,
+        None => serialize_toml(&project),
+    };
     check_size(text.len() as u64)?;
-    if parse_toml(&text)?.configs.len() != project.len() {
+    let written = parse_toml(&text)?.configs;
+    if written.len() != project.len()
+        || !(written.iter().zip(&project)).all(|(written, asked)| is_same(written, asked))
+    {
         return Err(RunError::InvalidToml("Cannot serialize run entries".into()));
     }
     let dir = root.join(".flux");
@@ -180,6 +189,23 @@ pub fn save_project_file(root: &Path, configs: &[RunConfig]) -> Result<(), RunEr
     tmp.persist(root.join(RUN_CONFIG_REL_PATH))
         .map_err(|e| io_error(e.error))?;
     Ok(())
+}
+
+/// The same configuration, wherever it stands in the file.
+fn is_same(written: &RunConfig, asked: &RunConfig) -> bool {
+    let env = |config: &RunConfig| config.env.iter().cloned().collect::<BTreeMap<_, _>>();
+    let text = |config: &RunConfig| {
+        (
+            config.name.clone(),
+            config.command.clone(),
+            config.args.clone(),
+            config.cwd.clone(),
+            config.pre_launch.clone(),
+        )
+    };
+    text(written) == text(asked)
+        && (written.kind, written.language) == (asked.kind, asked.language)
+        && env(written) == env(asked)
 }
 
 #[cfg(test)]

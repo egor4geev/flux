@@ -29,6 +29,7 @@ mod structs {
 
 mod implementations {
     mod file_targets;
+    pub(super) mod name_template;
     mod run_config;
     mod run_error;
     mod run_kind;
@@ -47,6 +48,7 @@ pub use enums::test_event::TestEvent;
 pub use enums::test_filter::TestFilter;
 pub use enums::test_runner::TestRunner;
 pub use enums::test_status::TestStatus;
+pub(crate) use implementations::name_template::fixed_parts;
 pub use structs::file_targets::FileTargets;
 pub use structs::run_config::RunConfig;
 pub use structs::run_file::RunFile;

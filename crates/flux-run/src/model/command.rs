@@ -55,8 +55,14 @@ pub fn resolve_spec(config: &RunConfig, project_root: &Path) -> Result<RunSpec, 
         Some(raw) => Some(split_command_line(raw)?),
         None => None,
     };
+    // Windows looks for a program by a relative path from the folder of Flux, not from `cwd`.
+    let local = |program: String| match cfg!(windows) {
+        true => windows_program_path(&program, &cwd),
+        false => program,
+    };
+    let pre_launch = pre_launch.map(|(program, args)| (local(program), args));
     Ok(RunSpec {
-        program,
+        program: local(program),
         args,
         cwd,
         env: config.env.clone(),
@@ -133,7 +139,6 @@ pub fn terminal_command(
     }
 }
 
-#[cfg(any(windows, test))]
 fn windows_program_path(program: &str, cwd: &Path) -> String {
     let program = program.trim_matches('"');
     if program.contains(['/', '\\']) && Path::new(program).is_relative() {
@@ -163,25 +168,26 @@ fn format_windows_pty_command(
         };
         return Ok((program, args.to_vec()));
     }
-    if args.iter().any(|arg| {
-        arg.contains([
-            '&', '|', '<', '>', '^', '(', ')', '%', '!', '"', '\r', '\n', '\0',
-        ])
-    }) {
+    if args.iter().any(|arg| arg.contains(['\r', '\n', '\0'])) {
         return Err(RunError::InvalidCommandSyntax(
-            "Batch file (.cmd/.bat) arguments cannot contain cmd.exe metacharacters (& | < > ^ ( ) % !), double quotes, line breaks or NUL".into(),
+            "A batch file takes no arguments with line breaks or NUL".into(),
         ));
     }
-    if exe.contains(['%', '"', '\r', '\n', '\0']) {
+    if exe.contains(['"', '\r', '\n', '\0']) {
         return Err(RunError::InvalidCommandSyntax(
             "Invalid batch file path".into(),
         ));
     }
     // Windows PowerShell drops empty native arguments. Supply cmd's exact command
     // line, including outer /s quotes, and keep all target data out of PS syntax.
-    let mut line = format!(r#"/d /v:off /s /c ""{exe}""#);
+    // The `%` of the arguments needs the extensions (/e:on), see `push_batch_argument`.
+    let mut line = String::from(r#"/d /e:on /v:off /s /c ""#);
+    line.push('"');
+    line.push_str(&exe.replace('%', LONE_PERCENT));
+    line.push('"');
     for arg in args {
-        line.push_str(&format!(r#" "{arg}""#));
+        line.push(' ');
+        push_batch_argument(&mut line, arg);
     }
     line.push('"');
     let data = base64(
@@ -209,6 +215,46 @@ fn format_windows_pty_command(
             base64(&bytes),
         ],
     ))
+}
+
+/// A `%` that begins no variable. `%cd:~,%` is a part of the current folder, an empty one: what
+/// follows the first `%` is taken for it and no longer for a name from the argument.
+#[cfg(any(windows, test))]
+const LONE_PERCENT: &str = "%%cd:~,%";
+
+/// Adds an argument to the line `cmd.exe` gives a batch file, the way the standard library does.
+/// `cmd.exe` reads the line twice, for itself and where the file passes `%*` on: quotes keep
+/// `& | < > ^ ( )` plain both times. What needs no quotes goes without them, for files that compare
+/// `"%1"` with a word.
+#[cfg(any(windows, test))]
+fn push_batch_argument(line: &mut String, arg: &str) {
+    let is_plain = |char: char| {
+        char.is_ascii_alphanumeric()
+            || r"#$*+-./:?@\_".contains(char)
+            || (!char.is_ascii() && !char.is_control())
+    };
+    // A `\` at the end would take in the quote of `"%1"`.
+    let quoted = arg.is_empty() || arg.ends_with('\\') || !arg.chars().all(is_plain);
+    if quoted {
+        line.push('"');
+    }
+    let mut slashes = 0;
+    for char in arg.chars() {
+        match char {
+            '"' => {
+                // The program at the end reads `\"` as a quote and `\\` before it as one `\`.
+                line.push_str(&"\\".repeat(slashes));
+                line.push_str("\"\"");
+            }
+            '%' => line.push_str(LONE_PERCENT),
+            _ => line.push(char),
+        }
+        slashes = if char == '\\' { slashes + 1 } else { 0 };
+    }
+    if quoted {
+        line.push_str(&"\\".repeat(slashes));
+        line.push('"');
+    }
 }
 
 #[cfg(any(windows, test))]
@@ -296,14 +342,38 @@ mod tests {
             .0;
         assert_eq!(
             decode(data),
-            r#"/d /v:off /s /c ""C:\Мой путь\npm.cmd" "" "a b" "--flag=val" "$'"""#
+            r#"/d /e:on /v:off /s /c ""C:\Мой путь\npm.cmd" "" "a b" "--flag=val" "$'"""#
         );
     }
 
     #[test]
-    fn windows_batch_rejects_cmd_syntax_only_for_batch() {
-        for ch in "&|<>^()%!\"\r\n\0".chars() {
-            let args = [format!("before{ch}after")];
+    fn windows_batch_arguments_are_escaped() {
+        for (arg, escaped) in [
+            ("release", "release"),
+            ("--port", "--port"),
+            ("http://localhost:3000/", "http://localhost:3000/"),
+            (r"C:\путь\a", r"C:\путь\a"),
+            ("", r#""""#),
+            ("a b", r#""a b""#),
+            (r"C:\out\", r#""C:\out\\""#),
+            (r"a b\\", r#""a b\\\\""#),
+            ("?a=1&b=2", r#""?a=1&b=2""#),
+            ("a|b<c>d^e(f)!", r#""a|b<c>d^e(f)!""#),
+            ("100%", r#""100%%cd:~,%""#),
+            ("%PATH%", r#""%%cd:~,%PATH%%cd:~,%""#),
+            (r#"say "hi" & go"#, r#""say ""hi"" & go""#),
+            (r#"a\"b"#, r#""a\\""b""#),
+        ] {
+            let mut line = String::new();
+            push_batch_argument(&mut line, arg);
+            assert_eq!(line, escaped, "{arg}");
+        }
+    }
+
+    #[test]
+    fn windows_batch_takes_no_line_breaks() {
+        for char in ["\r", "\n", "\0"] {
+            let args = [format!("before{char}after")];
             for program in ["a.BAT", "b.CmD"] {
                 assert!(matches!(
                     format_windows_pty_command(program, &args),

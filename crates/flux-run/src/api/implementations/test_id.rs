@@ -1,4 +1,5 @@
 use super::super::structs::test_id::TestId;
+use super::name_template::may_be_named;
 
 impl TestId {
     pub fn new<S: Into<String>>(
@@ -22,9 +23,16 @@ impl TestId {
         Some(Self::new(self.scope.clone(), path.iter().cloned()))
     }
 
-    /// `other` is this test, one of its cases, or a test of this group.
+    /// `other` is this test, one of its cases, or a test of this group. A name with places for the
+    /// values of a case (`adds %i + %i`, `of $name`) is the name of every such case.
     pub fn contains(&self, other: &Self) -> bool {
-        self.scope == other.scope && other.path.starts_with(&self.path)
+        self.scope == other.scope
+            && self.path.len() <= other.path.len()
+            && self
+                .path
+                .iter()
+                .zip(&other.path)
+                .all(|(own, name)| may_be_named(own, name))
     }
 }
 
@@ -41,6 +49,10 @@ mod tests {
         assert!(!test.contains(&group));
         assert!(!TestId::new("src/main.rs", ["parser"]).contains(&test));
         assert!(!TestId::new("src/lib.rs", ["parse"]).contains(&test));
+        let cases = TestId::new("a.test.ts", ["sum of %s", "adds %i"]);
+        assert!(cases.contains(&TestId::new("a.test.ts", ["sum of ints", "adds 1"])));
+        assert!(!cases.contains(&TestId::new("a.test.ts", ["sum of ints"])));
+        assert!(!cases.contains(&TestId::new("a.test.ts", ["sum of ints", "takes 1"])));
         assert_eq!(test.parent().unwrap(), group);
         assert_eq!(test.name(), "reads");
         let scope = TestId::new("src/lib.rs", [""; 0]);
