@@ -9,8 +9,8 @@ use flux_web::{Command, NativePage};
 use gpui::{App, Context, Entity};
 use std::time::{Duration, Instant};
 
-/// A question that has just come by itself takes no answer for this long: the click was meant for
-/// what was there before, the question about another site too.
+/// A question that has just come by itself or changed its words takes no answer for this long: the
+/// click was meant for what was there before, the question about another site too.
 const ALLOW_COOLDOWN: Duration = Duration::from_millis(450);
 
 fn reply(page: &NativePage, id: u32, body: Option<&str>) {
@@ -44,6 +44,13 @@ impl PageAccess {
         if !self.panel_open {
             self.last_issue = None;
         }
+    }
+
+    /// The question has its answer: its window goes.
+    fn question_is_over(&mut self) {
+        self.panel_open = false;
+        self.shown = None;
+        self.allow_timer = None;
     }
 
     /// Projects current network access state into the secret-safe UI view rendered inside the board.
@@ -131,15 +138,29 @@ impl Workspace {
 
     /// The common list changed, or the user turned it on or off: a page on screen follows at once.
     pub(in crate::workspace) fn refresh_shared_sites(&mut self, cx: &mut Context<Self>) {
+        let shared = SharedSites::in_force(cx);
         let solo = self.library.page.as_mut().map(|page| &mut page.access);
         let live = self.live_board.as_mut().map(|live| &mut live.access);
-        let mut changed = false;
+        let (mut changed, mut reads_anew) = (false, false);
         for state in solo.into_iter().chain(live) {
-            changed |= state.access.set_shared(SharedSites::in_force(cx));
+            let turned = state.access.shared_sites().is_some() != shared.is_some();
+            if !state.access.set_shared(shared.clone()) {
+                continue;
+            }
+            changed = true;
+            if state.queue.reconsider(&state.access) {
+                state.question_is_over();
+            } else if turned && state.shown.is_some() {
+                // «Always» means something else now: a click meant for the old text doesn't count.
+                state.shown = Some(Instant::now());
+                reads_anew = true;
+            }
+        }
+        if reads_anew {
+            self.arm_allow_timer(cx);
         }
         if changed {
-            self.sync_network_views(cx);
-            cx.notify();
+            self.advance_network(cx);
         }
     }
 
@@ -309,9 +330,7 @@ impl Workspace {
         let Some(answer) = state.queue.answer(token, choice, &mut state.access) else {
             return;
         };
-        state.panel_open = false;
-        state.shown = None;
-        state.allow_timer = None;
+        state.question_is_over();
         if let Some(site) = &answer.new_site {
             if state.access.shared_sites().is_some() {
                 SharedSites::allow(site, cx);
