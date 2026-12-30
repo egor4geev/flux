@@ -144,10 +144,12 @@ impl Process {
             .ok();
     }
 
-    /// Kills the process at once.
+    /// Kills the process at once, with what it started. Its input closes after that: an agent that
+    /// ends by itself at the end of the input leaves its commands without a parent, and Windows
+    /// finds them only by it.
     pub fn kill(&self) {
-        lock(&self.stdin).take();
         let _ = flux_platform::process::kill_process_group(&mut lock(&self.child));
+        lock(&self.stdin).take();
     }
 
     fn write(&self, frame: &Value) {

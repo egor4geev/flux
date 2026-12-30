@@ -20,6 +20,12 @@ fn clipped(text: &str, limit: usize) -> String {
     )
 }
 
+/// The address of a file as a trace writes it: `file:///home/…`, `file:///C:/…`.
+fn file_url(path: &str) -> String {
+    let root = if path.starts_with('/') { "" } else { "/" };
+    format!("file://{root}{path}")
+}
+
 /// Build the agent's context off the UI thread. Only read source files inside this project.
 pub fn failure_snapshot(run: &TestRun, test: &TestId, root: &Path) -> FailureSnapshot {
     let clean = |text: &str| {
@@ -30,10 +36,11 @@ pub fn failure_snapshot(run: &TestRun, test: &TestId, root: &Path) -> FailureSna
             .chain([root])
         {
             let prefix = path.to_string_lossy();
+            let slashes = prefix.replace('\\', "/");
             text = text
-                .replace(&format!("file://{}/", prefix.replace('\\', "/")), "")
+                .replace(&format!("{}/", file_url(&slashes)), "")
                 .replace(&format!("{prefix}{}", std::path::MAIN_SEPARATOR), "")
-                .replace(&format!("{}/", prefix.replace('\\', "/")), "");
+                .replace(&format!("{slashes}/"), "");
         }
         text
     };
@@ -179,9 +186,9 @@ mod tests {
         let mut run = TestRun::new(&test_launch(&cfg, root).unwrap().unwrap());
         let id = TestId::new("test_x.py", ["test_x"]);
         let text = format!(
-            "-----BEGIN PRIVATE KEY-----\n{}-----END PRIVATE KEY-----\nassert 1 == 2 xyz long-value\nat file://{}/test_x.py:1:2\n",
+            "-----BEGIN PRIVATE KEY-----\n{}-----END PRIVATE KEY-----\nassert 1 == 2 xyz long-value\nat {}/test_x.py:1:2\n",
             "sensitive\n".repeat(30000),
-            root.display()
+            file_url(&root.to_string_lossy().replace('\\', "/"))
         );
         run.apply(TestEvent::TestOutput {
             test: id.clone(),
