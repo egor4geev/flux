@@ -88,7 +88,7 @@ impl JsParser {
         }
         if let Some(test) = &self.error {
             if !self.located
-                && let Some(place) = self.paths.place(line, &self.paths.cwd)
+                && let Some(place) = self.paths.place(line, &self.paths.cwd, &test.scope)
                 && self.paths.existing(&place.path).is_some()
             {
                 self.located = true;
@@ -199,7 +199,10 @@ impl JsParser {
             .flatten()
             .filter_map(Value::as_str)
         {
-            place = place.or_else(|| self.paths.place(&clean(text, false), &self.paths.cwd));
+            place = place.or_else(|| {
+                self.paths
+                    .place(&clean(text, false), &self.paths.cwd, scope)
+            });
             events.push(TestEvent::TestOutput {
                 test: test.clone(),
                 text: format!("{text}\n"),
@@ -273,7 +276,9 @@ impl RunParser for JsParser {
             if suite_failure && !self.broken.contains(&scope) {
                 let test = TestId::new(&scope, [""; 0]);
                 let message = suite["message"].as_str().unwrap_or_default();
-                let place = self.paths.place(&clean(message, false), &self.paths.cwd);
+                let place = self
+                    .paths
+                    .place(&clean(message, false), &self.paths.cwd, &scope);
                 events.push(TestEvent::TestOutput {
                     test: test.clone(),
                     text: format!("{message}\n"),

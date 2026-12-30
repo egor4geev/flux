@@ -215,13 +215,61 @@ fn a_project_in_a_folder_with_spaces() {
         flux_platform::path_style::file_url(&file),
     ] {
         let trace = format!("    at Object.toEqual ({spelling}:9:29)");
-        let place = paths.place(&trace, &paths.cwd).unwrap();
+        let place = paths.place(&trace, &paths.cwd, "").unwrap();
         assert_eq!(place.path, file);
         assert_eq!((place.line, place.column), (Some(9), Some(29)));
         let shown = parser(&launch).output(&trace);
         assert!(shown.contains("a.test.js:9:29\x1b\\"), "{shown:?}");
         assert_eq!(clean(&shown, false), trace);
     }
+}
+
+/// A library's assertion throws from its own folder, above the test's line in the trace.
+#[test]
+fn a_failure_is_in_the_project_and_not_in_a_library() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("my project (1)");
+    std::fs::create_dir_all(root.join("api")).unwrap();
+    let mut config = RunConfig::new_project("test", "test");
+    config.command = "npx jest".into();
+    config.cwd = Some("api".into());
+    let paths = Paths::new(&test_launch(&config, &root).unwrap().unwrap());
+    let place = |text: &str, test: &str| paths.place(text, &paths.cwd, test);
+    let library = root.join("api/node_modules/@testing-library/dom/dist/config.js");
+    for test in [
+        "api/src/a.test.js",
+        "api/app/(auth)/(.)photo/[id]/a.test.js",
+        "api/my tests/it's a (copy).test.js",
+    ] {
+        let file = root.join(test);
+        let relative = test.strip_prefix("api/").unwrap();
+        for (library, file) in [
+            (library.display().to_string(), file.display().to_string()),
+            (
+                library.to_string_lossy().replace('\\', "/"),
+                file.to_string_lossy().replace('\\', "/"),
+            ),
+            ("node_modules/expect/index.js".into(), relative.into()),
+            (
+                r"node_modules\expect\index.js".into(),
+                relative.replace('/', r"\"),
+            ),
+        ] {
+            let trace = format!(
+                "Error: Unable to find\n    at getError ({library}:37:19)\n    at {library}:76:38\n    \
+                 at Object.getByText ({file}:6:10)\n    at run ({library}:9:1)"
+            );
+            let found = place(&trace, test).unwrap();
+            assert_eq!(found.path, root.join(test), "{trace}");
+            assert_eq!((found.line, found.column), (Some(6), Some(10)));
+        }
+        let trace = format!("    at getError ({}:37:19)", library.display());
+        assert_eq!(place(&trace, test), None);
+    }
+    // The database isn't running: only the library's lines are in the text.
+    let text =
+        "E   connection refused\n\n.venv/lib/python3.12/site-packages/django/db/base.py:279: ";
+    assert_eq!(place(text, "api/test_a.py"), None);
 }
 
 #[test]

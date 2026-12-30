@@ -168,7 +168,7 @@ impl PytestParser {
             };
             if matches!(tag, "failure" | "error") {
                 status = TestStatus::Failed;
-                place = self.paths.place(&text, &self.paths.cwd);
+                place = self.paths.place(&text, &self.paths.cwd, &test.scope);
             }
             if !text.trim().is_empty() {
                 events.push(TestEvent::TestOutput {

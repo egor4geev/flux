@@ -1,4 +1,4 @@
-use crate::model::manifests::relative;
+use crate::model::manifests::{in_library, relative};
 use crate::model::parsing::Paths;
 use crate::{SourcePlace, TestLaunch};
 use flux_platform::path_style::{canonicalize, file_url};
@@ -71,16 +71,25 @@ impl Paths {
         result
     }
 
+    /// Where a failure is: the first place in the project's own code that its text names. An
+    /// assertion library stands above the test in a trace, and nobody wants its insides. `test`
+    /// is the file of the test: its name is read whole, whatever signs it has.
     pub(in crate::model::parsing) fn place(
         &self,
         text: &str,
         folder: &Path,
+        test: &str,
     ) -> Option<SourcePlace> {
+        let mut whole = self.spaced.to_vec();
+        if let Some(sign) = test.find(BOUNDS) {
+            let name = test[..sign].rfind('/').map_or(0, |slash| slash + 1);
+            whole.extend([test[name..].into(), test[name..].replace('/', "\\")]);
+        }
         text.lines().find_map(|line| {
-            let (_, _, file, n, c) = locations(line, &self.spaced, self.stop.as_deref()).next()?;
+            let (_, _, file, n, c) = locations(line, &whole, self.stop.as_deref()).next()?;
             let path = folder.join(file);
             let scope = self.scope(path.to_str()?);
-            if Path::new(&scope).is_absolute() {
+            if Path::new(&scope).is_absolute() || in_library(&scope) {
                 return None;
             }
             Some(SourcePlace {
@@ -147,6 +156,7 @@ fn locations<'a>(
         .collect();
     whole.sort_by_key(|folder| folder.start);
     let mut whole = whole.into_iter().peekable();
+    let mut brackets = 0;
     let mut start = 0;
     let mut done = false;
     text.char_indices()
@@ -160,6 +170,16 @@ fn locations<'a>(
                 if whole.peek().is_some_and(|folder| folder.contains(&at)) {
                     return None;
                 }
+                // `app/(shop)/cart.ts`: after a slash a bracket opens a folder's name.
+                if c == '(' && text[..at].ends_with(['/', '\\']) {
+                    brackets += 1;
+                    return None;
+                }
+                if c == ')' && brackets > 0 {
+                    brackets -= 1;
+                    return None;
+                }
+                brackets = 0;
                 start = at + 1;
                 done = false;
                 return None;
@@ -241,6 +261,28 @@ mod tests {
             [("/w/my project (1)/a.js".into(), 3), ("c.js".into(), 7)]
         );
         assert_eq!(found("(/w/my project (1)):7"), []);
+    }
+
+    #[test]
+    fn a_bracket_after_a_slash_opens_a_folders_name() {
+        let found = |text: &str| -> Vec<(String, u32)> {
+            locations(text, &[], None)
+                .map(|(_, _, file, line, _)| (file, line))
+                .collect()
+        };
+        for (text, file) in [
+            ("at f (/w/app/(shop)/a.js:3:7)", "/w/app/(shop)/a.js"),
+            ("(app/(shop)/(.)photo/a.js:3)", "app/(shop)/(.)photo/a.js"),
+            (r"at C:\w\app\(shop)\a.js:3:7", "C:/w/app/(shop)/a.js"),
+            ("app/(shop/a.js:3 b", "app/(shop/a.js"),
+            ("see docs/(shop) and a.js:3", "a.js"),
+        ] {
+            assert_eq!(found(text), [(file.to_string(), 3)], "{text}");
+        }
+        assert_eq!(
+            found("(a.js:3)(b.js:4) c.js:5)"),
+            [("a.js".into(), 3), ("b.js".into(), 4), ("c.js".into(), 5)]
+        );
     }
 
     #[test]

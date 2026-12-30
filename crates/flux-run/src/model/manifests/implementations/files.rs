@@ -46,7 +46,8 @@ pub(in crate::model) fn folders<'a>(
 
 /// Whether `file`, a path with `/` between the names, belongs to an installed package.
 pub(in crate::model) fn in_library(file: &str) -> bool {
-    file.split('/').any(|folder| folder == "node_modules")
+    file.split('/')
+        .any(|folder| matches!(folder, "node_modules" | "site-packages"))
 }
 
 /// `path` from `root`, with `/` between the names; empty — `root` itself.

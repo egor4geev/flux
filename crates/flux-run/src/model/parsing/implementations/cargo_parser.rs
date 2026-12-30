@@ -140,7 +140,7 @@ impl CargoParser {
         } else if let Some(test) = &self.section {
             if let Some(paths) = &self.paths
                 && line.contains("panicked at ")
-                && let Some(place) = paths.place(line, &paths.cwd)
+                && let Some(place) = paths.place(line, &paths.cwd, &test.scope)
                 && let Some(result) = self.failed.get_mut(test)
             {
                 result.place = Some(place);

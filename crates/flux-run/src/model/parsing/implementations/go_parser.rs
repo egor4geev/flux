@@ -154,7 +154,7 @@ impl RunParser for GoParser {
                 && !plain.trim_start().starts_with("=== ")
                 && !plain.trim_start().starts_with("--- ")
             {
-                if let Some(place) = self.paths.place(&plain, &folder) {
+                if let Some(place) = self.paths.place(&plain, &folder, "") {
                     self.places.insert(test.clone(), place);
                 }
                 events.push(TestEvent::TestOutput { test, text });

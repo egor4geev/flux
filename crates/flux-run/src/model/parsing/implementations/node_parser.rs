@@ -90,7 +90,9 @@ impl NodeParser {
             test.path.join(" › ")
         )));
         if let Some(text) = data["error"].as_str() {
-            place = self.paths.place(&clean(text, false), &self.paths.cwd);
+            place = self
+                .paths
+                .place(&clean(text, false), &self.paths.cwd, &scope);
             events.push(TestEvent::Output(format!("{text}\n")));
             events.push(TestEvent::TestOutput {
                 test: test.clone(),
