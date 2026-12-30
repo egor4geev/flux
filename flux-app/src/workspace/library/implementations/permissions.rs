@@ -9,7 +9,8 @@ use flux_web::{Command, NativePage};
 use gpui::{App, Context, Entity};
 use std::time::{Duration, Instant};
 
-/// Short anti-clickjacking guard before Allow buttons accept a click after auto-opening.
+/// A question that has just come by itself takes no answer for this long: the click was meant for
+/// what was there before, the question about another site too.
 const ALLOW_COOLDOWN: Duration = Duration::from_millis(450);
 
 fn reply(page: &NativePage, id: u32, body: Option<&str>) {
@@ -34,6 +35,14 @@ impl PageAccess {
     /// True while a request is awaiting user decision or running on the background thread.
     pub(in crate::workspace) fn is_busy(&self) -> bool {
         self.queue.question().is_some() || self.queue.is_loading()
+    }
+
+    /// A load went well: what failed before it is no news. While the list of sites is open the reason
+    /// stays, else it would come and go and move the buttons under the pointer.
+    fn went_well(&mut self) {
+        if !self.panel_open {
+            self.last_issue = None;
+        }
     }
 
     /// Projects current network access state into the secret-safe UI view rendered inside the board.
@@ -162,12 +171,9 @@ impl Workspace {
         let Some((state, page)) = self.network_mut() else {
             return;
         };
-        match state.queue.push(id, &url) {
-            Ok(()) => state.last_issue = None,
-            Err(issue) => {
-                state.last_issue = Some(issue);
-                reply(page, id, None);
-            }
+        if let Err(issue) = state.queue.push(id, &url) {
+            state.last_issue = Some(issue);
+            reply(page, id, None);
         }
         self.advance_network(cx);
     }
@@ -277,9 +283,7 @@ impl Workspace {
         let Some((state, page)) = self.network_mut() else {
             return;
         };
-        if choice != AccessDecision::Deny
-            && state.shown.is_none_or(|t| t.elapsed() < ALLOW_COOLDOWN)
-        {
+        if state.shown.is_none_or(|t| t.elapsed() < ALLOW_COOLDOWN) {
             return;
         }
         let Some(answer) = state.queue.answer(token, choice, &mut state.access) else {
@@ -309,8 +313,9 @@ impl Workspace {
                 if let Some((state, page)) = ws.network_mut()
                     && let Some(id) = state.queue.finish(token)
                 {
-                    if result.is_none() {
-                        state.last_issue = Some(NetworkIssue::FetchFailed);
+                    match result.is_some() {
+                        true => state.went_well(),
+                        false => state.last_issue = Some(NetworkIssue::FetchFailed),
                     }
                     reply(page, id, result.as_deref());
                     ws.refresh_network_snapshot(cx);

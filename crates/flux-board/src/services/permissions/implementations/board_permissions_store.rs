@@ -10,7 +10,8 @@ use crate::services::permissions::structs::board_permissions_store::BoardPermiss
 use crate::services::permissions::structs::permissions_file::PermissionsFile;
 use crate::services::permissions::structs::stored_grant::StoredGrant;
 
-/// Version 1 held consents to exact addresses. They are not read as consents to whole sites.
+/// Version 1 held consents to exact addresses. They are not read as consents to whole sites, and
+/// the file goes: nothing would delete the addresses in it with their chats any more.
 const FORMAT_VERSION: u64 = 2;
 const MAX_GRANTS: usize = 512;
 
@@ -146,11 +147,21 @@ fn read_file(path: &Path) -> PermissionsFile {
     };
     match serde_json::from_str::<PermissionsFile>(&text) {
         Ok(file) if file.version == FORMAT_VERSION => file,
-        _ => PermissionsFile {
-            version: FORMAT_VERSION,
-            grants: Vec::new(),
-        },
+        _ => {
+            if version(&text).is_some_and(|version| version < FORMAT_VERSION) {
+                let _ = fs::remove_file(path);
+            }
+            PermissionsFile {
+                version: FORMAT_VERSION,
+                grants: Vec::new(),
+            }
+        }
     }
+}
+
+fn version(text: &str) -> Option<u64> {
+    let file: serde_json::Value = serde_json::from_str(text).ok()?;
+    file.get("version")?.as_u64()
 }
 
 fn write_file(path: &Path, file: &PermissionsFile) -> io::Result<()> {
@@ -280,7 +291,7 @@ mod tests {
     }
 
     #[test]
-    fn a_version_1_file_gives_no_access_and_is_replaced_by_the_next_write() {
+    fn a_version_1_file_gives_no_access_and_goes() {
         let dir = test_dir("version-1");
         let file = dir.join("board-permissions.json");
         let store = BoardPermissionsStore::at(file.clone());
@@ -295,6 +306,11 @@ mod tests {
         }]});
         fs::write(&file, old.to_string()).unwrap();
         assert!(store.load_for(&scope).is_empty());
+        assert!(!file.exists());
+        // One from a later Flux stays: that Flux may come back.
+        fs::write(&file, r#"{"version": 3, "grants": []}"#).unwrap();
+        assert!(store.load_for(&scope).is_empty());
+        assert!(file.exists());
 
         // Even with today's fields a version 1 entry is not a consent to the site.
         let mixed = serde_json::json!({"version": 1, "grants": [{

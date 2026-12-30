@@ -592,11 +592,11 @@ impl Workspace {
                 })
                 .detach();
             }
-            PageNotice::Fetch { id, url } => {
-                if live.document.preview().is_none() {
-                    self.request_network(id, url, cx);
-                }
-            }
+            PageNotice::Fetch { id, url } => match live.document.preview() {
+                None => self.request_network(id, url, cx),
+                // The page asks its own server; without an answer it would wait for ever.
+                Some(_) => drop(live.page.send(Command::FetchResult { id, body: None })),
+            },
             PageNotice::FetchBlocked(reason) => {
                 if live.document.preview().is_none() {
                     self.record_network_blocked(&reason, cx);
