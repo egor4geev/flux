@@ -328,22 +328,25 @@ fn render_pending_actions(
 ) -> AnyElement {
     let compact = width < 484.;
     let stacked = width < 284.;
+    // No answer is taken until the question has been on screen for a moment, a refusal too: a click
+    // meant for something else must not answer it.
     let button = |id, label, decision| {
         let id = SharedString::from(format!("{scope}-net-{id}"));
-        let enabled = ready || decision == AccessDecision::Deny;
         let action = on_action.clone();
         let btn = match decision {
-            AccessDecision::Once => ui::primary_button(id, label, enabled, ui),
+            AccessDecision::Once => ui::primary_button(id, label, ready, ui),
             AccessDecision::Always => {
-                ui::text_button(id, label, false, ui).when(!enabled, |btn| btn.opacity(0.5))
+                ui::text_button(id, label, false, ui).when(!ready, |btn| btn.opacity(0.5))
             }
-            AccessDecision::Deny => ui::quiet_button(id, label, ui),
+            AccessDecision::Deny => {
+                ui::quiet_button(id, label, ui).when(!ready, |btn| btn.opacity(0.5))
+            }
         };
         btn.h(px(30.))
             .rounded(px(ui::RADIUS_SM))
             .when(compact, |btn| btn.px(px(8.)))
             .when(stacked, |btn| btn.w_full().justify_center())
-            .when(enabled, |btn| {
+            .when(ready, |btn| {
                 btn.on_click(move |_, window, cx| {
                     cx.stop_propagation();
                     action(BoardNetworkAction::Decide { token, decision }, window, cx);

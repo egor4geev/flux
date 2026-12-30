@@ -1470,7 +1470,7 @@ impl AgentSession {
     fn stop_for_region(&mut self, refusal: &Refusal, cx: &mut Context<Self>) {
         let mut unsent = AgentPrompt::unsent(std::mem::take(&mut self.region_wait.inputs));
         self.region_wait.start = false;
-        unsent.extend(self.restart.take().and_then(|restart| restart.input));
+        unsent.extend(self.drop_edit());
         unsent.extend(self.drop_held());
         if let Some(conn) = self.connection.take() {
             conn.kill();

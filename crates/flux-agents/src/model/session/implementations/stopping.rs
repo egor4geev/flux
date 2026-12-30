@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 
 use flux_agent::session::AgentSender;
 use flux_agent::{
-    AgentEvent, Change, Entry, EntryKind, MessageLifecycle, Notice, Status, ToolState, TurnSummary,
-    UserInput,
+    AgentConnection, AgentEvent, Change, Entry, EntryKind, MessageLifecycle, Notice, Status,
+    ToolState, TurnSummary, UserInput,
 };
 use futures::future::{Either, select};
 use gpui::{AppContext, AsyncApp, Context, WeakEntity};
@@ -144,15 +144,18 @@ impl AgentSession {
             self.history.start = false;
             self.region_wait.start = false;
         }
-        let edited = self.restart.as_mut().and_then(|it| it.input.take());
+        let edited = self.take_edited();
         if waiting.is_empty() && edited.is_none() {
             return (Vec::new(), None);
         }
-        // The old process's own events are ignored while it ends: idle comes from here.
-        let changes = match edited.is_some() && self.model.is_working() {
-            true => self.model.apply_event(AgentEvent::Idle),
-            false => Vec::new(),
-        };
+        let mut changes = Vec::new();
+        if edited.is_some() {
+            changes.push(Change::Entries);
+            if self.model.is_working() {
+                // The old process's own events are ignored while it ends: idle comes from here.
+                changes.extend(self.model.apply_event(AgentEvent::Idle));
+            }
+        }
         if by == InterruptedBy::Parent {
             // The tool that stopped the child has answered its parent already.
             self.pending_parent_reply = false;
@@ -170,7 +173,24 @@ impl AgentSession {
         let Some(conn) = self.connection.take() else {
             return self.stopping.over();
         };
-        // Its last events don't matter: the turn ends here.
+        // What is held waits for the process to be gone.
+        self.stopping.killing = true;
+        self.end_stopped(
+            Some(tr(
+                "The agent did not respond to Stop. Its process was terminated. Your next message will continue the conversation.",
+            )),
+            cx,
+        );
+        self.end_process(conn, cx);
+    }
+
+    /// Ends the process with what it started, then sends what waited for that. Its last events don't
+    /// matter: the turn is over for the chat.
+    pub(in crate::model::session) fn end_process(
+        &mut self,
+        conn: Box<dyn AgentConnection>,
+        cx: &mut Context<Self>,
+    ) {
         self._pump = None;
         let look_up = self.unconfirmed_session();
         let (done, killed) = futures::channel::oneshot::channel();
@@ -180,12 +200,6 @@ impl AgentSession {
         })
         .detach();
         self.stopping.killing = true;
-        self.end_stopped(
-            Some(tr(
-                "The agent did not respond to Stop. Its process was terminated. Your next message will continue the conversation.",
-            )),
-            cx,
-        );
         self.stopping.wait = Some(cx.spawn(async move |this, cx| {
             let timeout = cx.background_executor().timer(KILL_WAIT);
             let saved = match select(killed, timeout).await {
@@ -390,6 +404,17 @@ impl AgentSession {
         input: UserInput,
         prompt: Option<AgentPrompt>,
     ) -> Vec<Change> {
+        let (send, changes) = self.show_waiting(input, prompt);
+        self.stopping.held.push(send);
+        changes
+    }
+
+    /// Puts a message that can't go yet into the chat.
+    pub(in crate::model::session) fn show_waiting(
+        &mut self,
+        input: UserInput,
+        prompt: Option<AgentPrompt>,
+    ) -> (HeldSend, Vec<Change>) {
         self.stopping.last_held += 1;
         let uuid = format!("flux-held-{}", self.stopping.last_held);
         // There will be no turn left to cut into.
@@ -401,12 +426,12 @@ impl AgentSession {
         let changes = self
             .model
             .push_user_from(Some(uuid.clone()), &input, sender);
-        self.stopping.held.push(HeldSend {
+        let send = HeldSend {
             uuid,
             input,
             prompt,
-        });
-        changes
+        };
+        (send, changes)
     }
 
     /// Sends the messages that waited for the stopped turn, once nothing is in their way.
@@ -414,30 +439,26 @@ impl AgentSession {
         if self.stopping.asked.is_some() || self.stopping.killing || self.restart.is_some() {
             return;
         }
-        self.send_with_held(None, cx);
-    }
-
-    /// Sends the message `edited` meanwhile, if any, and after it those written later.
-    pub(in crate::model::session) fn send_with_held(
-        &mut self,
-        edited: Option<UserInput>,
-        cx: &mut Context<Self>,
-    ) {
-        // Taken first: what is sent while they are held goes behind them.
         let held = self.take_held();
         if !held.is_empty() {
             self.emit(vec![Change::Queue, Change::Status], cx);
         }
-        if let Some(input) = edited {
-            self.send(input, cx);
-        }
+        self.send_taken(held, cx);
+    }
+
+    /// Sends messages that aren't held any more.
+    pub(in crate::model::session) fn send_taken(
+        &mut self,
+        held: Vec<HeldSend>,
+        cx: &mut Context<Self>,
+    ) {
         for HeldSend { input, prompt, .. } in held {
             self.send_inner_as(input, prompt, cx);
         }
     }
 
     /// Takes the held messages out of the chat too: each comes back as it is sent.
-    fn take_held(&mut self) -> Vec<HeldSend> {
+    pub(in crate::model::session) fn take_held(&mut self) -> Vec<HeldSend> {
         let held = std::mem::take(&mut self.stopping.held);
         if held.is_empty() {
             return held;
@@ -445,15 +466,20 @@ impl AgentSession {
         if !self.stopping.killing {
             self.stopping.wait = None;
         }
-        self.model.entries.retain(|entry| {
-            !matches!(&entry.kind, EntryKind::User(user)
-                if held.iter().any(|send| Some(&send.uuid) == user.uuid.as_ref()))
-        });
+        self.take_out(&held);
         if self.connection.is_none() && self.model.is_working() {
             // Only the messages made it look so.
             self.model.status = Status::Exited { code: Some(0) };
         }
         held
+    }
+
+    /// Takes messages that haven't gone out of the chat.
+    pub(in crate::model::session) fn take_out(&mut self, sends: &[HeldSend]) {
+        self.model.entries.retain(|entry| {
+            !matches!(&entry.kind, EntryKind::User(user)
+                if sends.iter().any(|send| Some(&send.uuid) == user.uuid.as_ref()))
+        });
     }
 
     /// Forgets the Stop under way (the session closes, is blocked or restarts) and returns the
@@ -526,8 +552,9 @@ impl AgentSession {
 
     /// Ends the backend process (the window closes, the session closes).
     pub fn shutdown(&mut self) {
-        let held = self.drop_held();
-        self.keep_as_draft(held);
+        let mut waiting: Vec<UserInput> = self.drop_edit().into_iter().collect();
+        waiting.extend(self.drop_held());
+        self.keep_as_draft(waiting);
         for run in self.shells.values() {
             if let Some(process) = &run.process {
                 process.stop();
@@ -630,6 +657,16 @@ mod tests {
             text: text.into(),
             ..Default::default()
         }
+    }
+
+    /// An edited message waits for the old process to end.
+    fn edit(session: &mut AgentSession) {
+        let (edited, _) = session.show_waiting(input("edited"), None);
+        session.restart = Some(Restart {
+            resume_at: Some("cut".into()),
+            input: Some(edited),
+            wait: None,
+        });
     }
 
     fn start_tool(session: &mut AgentSession, id: &str) {
@@ -766,13 +803,11 @@ mod tests {
     fn stop_takes_back_an_edited_message_waiting_for_the_old_process() {
         let mut session = session();
         session.model.push_user(Some("1".into()), &input("go"));
-        session.restart = Some(Restart {
-            resume_at: Some("cut".into()),
-            input: Some(input("edited")),
-        });
+        edit(&mut session);
         let (changes, unsent) = session.cancel_waiting(InterruptedBy::User);
         assert_eq!(unsent, Some(vec![input("edited")]));
         assert!(changes.contains(&Change::Idle));
+        assert_eq!(session.model.entries.len(), 1);
         // The cut of the conversation stays, and a message written now waits for it.
         assert!(session.restart.as_ref().unwrap().resume_at.is_some());
         assert!(session.holds_sends());
@@ -782,10 +817,7 @@ mod tests {
     fn a_conversation_going_to_the_terminal_leaves_nothing_behind() {
         let mut session = session();
         session.model.push_user(Some("1".into()), &input("go"));
-        session.restart = Some(Restart {
-            resume_at: Some("cut".into()),
-            input: Some(input("edited")),
-        });
+        edit(&mut session);
         session.hold(input("after it"), None);
         let (_, unsent) = session.take_unsent();
         assert_eq!(unsent, [input("edited"), input("after it")]);

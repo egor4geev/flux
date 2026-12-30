@@ -1,12 +1,17 @@
 //! A message edited and sent again: the conversation goes on from just before it, in a new process.
 
-use flux_agent::{EntryId, EntryKind, UserInput};
-use gpui::{AppContext, Context, Task};
+use std::time::Duration;
 
-use crate::api::SessionEvent;
+use flux_agent::{EntryId, EntryKind, Status, UserInput};
+use gpui::{AppContext, AsyncApp, Context, Task, WeakEntity};
+
+use crate::api::{CallEnd, SessionEvent};
 use crate::model::session::{AgentSession, EditPoint, Restart};
 use crate::services::session::find_edit_point;
 use flux_base::i18n::tr;
+
+/// How long the old process has to go by itself: its turn is cut away, there is nothing to finish.
+const EXIT_WAIT: Duration = Duration::from_secs(3);
 
 impl AgentSession {
     /// Where the message `id` can be edited from (its parent in the saved conversation).
@@ -76,27 +81,70 @@ impl AgentSession {
         let working = self.model.is_working();
         let changes = self.model.truncate_from(point.from);
         self.emit(changes, cx);
+        // In the chat at once, however long the old process takes.
+        let (edited, changes) = self.show_waiting(input, None);
+        self.emit(changes, cx);
         self.restart = Some(Restart {
             resume_at: point.resume_at,
-            input: Some(input),
+            input: Some(edited),
+            wait: None,
         });
-        let Some(conn) = &self.connection else {
-            if self.stopping.killing {
-                // The old process is on its way out: its end starts the new one.
-                return;
+        if let Some(conn) = &self.connection {
+            if working {
+                let _ = conn.interrupt();
             }
-            return self.restart_now(cx);
-        };
-        if working {
-            let _ = conn.interrupt();
+            conn.close();
+            self.limit_old_process(cx);
+        } else if !self.stopping.killing {
+            self.restart_now(cx);
         }
-        conn.close();
+        // Otherwise the old process is on its way out: its end starts the new one.
+    }
+
+    /// Ends the old process, with everything it started, once its time is up.
+    fn limit_old_process(&mut self, cx: &mut Context<Self>) {
+        let wait = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            cx.background_executor().timer(EXIT_WAIT).await;
+            this.update(cx, |this, cx| {
+                if this.restart.is_some()
+                    && let Some(conn) = this.connection.take()
+                {
+                    this.end_plugin_calls(None, CallEnd::Withdrawn, cx);
+                    this.end_process(conn, cx);
+                }
+            })
+            .ok();
+        });
+        if let Some(restart) = &mut self.restart {
+            restart.wait = Some(wait);
+        }
+    }
+
+    /// The edited message, if it still waits for the old process to end: out of the chat too.
+    pub(in crate::model::session) fn take_edited(&mut self) -> Option<UserInput> {
+        let edited = self.restart.as_mut()?.input.take()?;
+        self.take_out(std::slice::from_ref(&edited));
+        Some(edited.input)
+    }
+
+    /// Nothing starts after the old process any more; the edited message comes back.
+    pub(in crate::model::session) fn drop_edit(&mut self) -> Option<UserInput> {
+        let edited = self.take_edited();
+        self.restart = None;
+        edited
     }
 
     pub(in crate::model::session) fn restart_now(&mut self, cx: &mut Context<Self>) {
+        let edited = self.take_edited();
         let Some(restart) = self.restart.take() else {
             return;
         };
+        // Taken before anything is sent: what is sent while they are held goes behind them.
+        let held = self.take_held();
+        if self.model.is_working() {
+            // Only the messages made it look so: the edited one opens a turn, it doesn't queue.
+            self.model.status = Status::Starting;
+        }
         let resume_id = restart
             .resume_at
             .as_ref()
@@ -106,6 +154,60 @@ impl AgentSession {
         self.options.resume_at = restart.resume_at;
         self.start(cx);
         self.options.resume_at = None;
-        self.send_with_held(restart.input, cx);
+        if let Some(edited) = edited {
+            self.send(edited, cx);
+        }
+        self.send_taken(held, cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+
+    fn input(text: &str) -> UserInput {
+        UserInput {
+            text: text.into(),
+            ..Default::default()
+        }
+    }
+
+    /// The user's messages in the chat, and whether each waits in the queue.
+    fn shown(session: &AgentSession) -> Vec<(&str, bool)> {
+        let of_user = |entry| match entry {
+            &flux_agent::Entry {
+                kind: EntryKind::User(ref user),
+                ..
+            } => Some((user.text.as_str(), user.queued)),
+            _ => None,
+        };
+        session.model.entries.iter().filter_map(of_user).collect()
+    }
+
+    #[test]
+    fn an_edited_message_is_in_the_chat_while_the_old_process_ends() {
+        let factory = Arc::new(flux_codex::CodexFactory::new());
+        let mut session = AgentSession::idle(factory, Default::default(), None, true);
+        session.model.status = Status::Starting;
+        let (edited, _) = session.show_waiting(input("edited"), None);
+        session.restart = Some(Restart {
+            resume_at: Some("cut".into()),
+            input: Some(edited),
+            wait: None,
+        });
+        // What is written next goes behind it, not into its place.
+        assert!(session.holds_sends());
+        session.hold(input("after it"), None);
+        assert_eq!(shown(&session), [("edited", false), ("after it", true)]);
+        // Both leave the chat to be sent, in this order.
+        assert_eq!(session.take_edited(), Some(input("edited")));
+        assert_eq!(shown(&session), [("after it", true)]);
+        let held = session.take_held();
+        assert_eq!(held.len(), 1);
+        assert_eq!(held[0].input, input("after it"));
+        assert!(shown(&session).is_empty() && session.drop_edit().is_none());
+        assert!(!session.holds_sends());
     }
 }
