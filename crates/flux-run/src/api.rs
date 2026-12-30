@@ -3,7 +3,6 @@
 mod enums {
     pub(super) mod config_source;
     pub(super) mod run_error;
-    pub(super) mod run_event;
     pub(super) mod run_kind;
     pub(super) mod run_language;
     pub(super) mod run_state;
@@ -40,7 +39,6 @@ mod implementations {
 
 pub use enums::config_source::ConfigSource;
 pub use enums::run_error::RunError;
-pub use enums::run_event::RunEvent;
 pub use enums::run_kind::RunKind;
 pub use enums::run_language::RunLanguage;
 pub use enums::run_state::RunState;
