@@ -199,6 +199,7 @@ impl AgentSession {
     ) {
         self._pump = None;
         let look_up = self.unconfirmed_session();
+        let looked_up = self.options.session_id.clone();
         let (done, killed) = futures::channel::oneshot::channel();
         cx.background_spawn(async move {
             kill_with_children(conn);
@@ -213,7 +214,8 @@ impl AgentSession {
                 Either::Right(_) => false,
             };
             this.update(cx, |this, cx| {
-                this.options.resume |= saved;
+                // An edit of the first message may have started a new conversation meanwhile.
+                this.options.resume |= saved && this.options.session_id == looked_up;
                 this.stopping.killing = false;
                 match this.restart.is_some() {
                     // A message edited meanwhile: it goes first, the held ones after it.
