@@ -59,7 +59,7 @@ pub(crate) fn entry_texts(entry: &Entry, root: &Path, tasks: &[TaskItem]) -> Vec
                     if text.trim().is_empty() {
                         Vec::new()
                     } else {
-                        vec![text.to_string()]
+                        vec![crate::model::transcript::bubble_shown(text)]
                     }
                 }
                 crate::model::transcript::MessageTone::SubagentReply
@@ -172,6 +172,13 @@ mod tests {
             vec!["explain the config".to_string()]
         );
         assert_eq!(find(&entries, &needle("config")), vec![(1, 1)]);
+    }
+
+    #[test]
+    fn code_in_a_message_is_searched_without_its_fence() {
+        let entries = vec![entry(1, user("so:\n```rust\nlet rust = 1;\n```"))];
+        assert_eq!(find(&entries, &needle("rust")), vec![(1, 1)]);
+        assert!(find(&entries, &needle("```")).is_empty());
     }
 
     #[test]

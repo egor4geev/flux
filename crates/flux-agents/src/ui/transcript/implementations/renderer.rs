@@ -13,7 +13,7 @@ use crate::chat::AgentChatEvent;
 use crate::model::transcript::{
     AttachmentBlock, FoldKey, Mention, MessageTone, Segment, classify_user_message, clip_chars,
     clip_lines, command_output, edge_mentions, first_line, format_duration, format_elapsed,
-    format_tokens, is_step, leading_attachments, preview_dimensions, split_mentions, stopped,
+    format_tokens, is_step, leading_attachments, message_segments, preview_dimensions, stopped,
     turn_cost, turn_label,
 };
 use crate::services::transcript::existing_image_file;
@@ -575,11 +575,9 @@ impl Renderer<'_> {
         cancelled: bool,
     ) -> AnyElement {
         let ui = self.ui;
-        let segments = split_mentions(text);
         let mut display = String::new();
         let mut runs = Vec::new();
-        let mut ranges = Vec::new();
-        let mut targets = Vec::new();
+        let (mut ranges, mut targets) = (Vec::new(), Vec::new());
         let base = TextRun {
             len: 0,
             font: font(theme::ui_font()),
@@ -591,13 +589,15 @@ impl Renderer<'_> {
                 color: Some(ui.dim),
             }),
         };
-        for segment in &segments {
+        for segment in message_segments(text) {
             match segment {
-                Segment::Text(text) => {
-                    runs.push(TextRun {
-                        len: text.len(),
-                        ..base.clone()
-                    });
+                Segment::Text(text) | Segment::Code(text) => {
+                    let mut run = base.clone();
+                    run.len = text.len();
+                    if matches!(segment, Segment::Code(_)) {
+                        run.font = font(theme::code_font());
+                    }
+                    runs.push(run);
                     display.push_str(text);
                 }
                 Segment::Mention { raw, path, lines } => {
