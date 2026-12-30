@@ -36,6 +36,7 @@ impl AgentChat {
                 review.reload(cx);
             }
         });
+        flux_base::telemetry::record(flux_base::telemetry::Metric::FirstDiffReviewed);
         let session = chat.read(cx).session().read(cx);
         let mut review = TurnReview {
             chat: chat.downgrade(),
@@ -47,6 +48,7 @@ impl AgentChat {
             selected: path,
             side_by_side: false,
             accepted: HashSet::new(),
+            recorded_accepts: HashSet::new(),
             focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
             _subscriptions: vec![rolled_back],
@@ -126,8 +128,10 @@ impl TurnReview {
             return;
         };
         if !self.accepted.remove(&key) {
+            if self.recorded_accepts.insert(key.clone()) {
+                flux_base::telemetry::record(flux_base::telemetry::Metric::EditAccept);
+            }
             self.accepted.insert(key);
-            flux_base::telemetry::record(flux_base::telemetry::Metric::EditAccept);
         }
         cx.notify();
     }
@@ -150,7 +154,7 @@ impl TurnReview {
         };
         let guard = crate::turns::guard_root(&chat.read(cx).session().read(cx).model().info);
         cx.spawn(async move |review, cx| {
-            let errors = cx
+            let (applied, errors) = cx
                 .background_spawn(async move {
                     let before = file.without(index);
                     let restore = flux_agent::FileRestore {
@@ -161,9 +165,12 @@ impl TurnReview {
                     if guard.is_none()
                         && crate::turns::current(None, &restore.path) != Ok(restore.after.clone())
                     {
-                        return Vec::new();
+                        return (false, Vec::new());
                     }
-                    crate::turns::restore_files(&[restore], guard.as_deref())
+                    (
+                        true,
+                        crate::turns::restore_files(&[restore], guard.as_deref()),
+                    )
                 })
                 .await;
             review
@@ -172,6 +179,8 @@ impl TurnReview {
                         let failed = Notification::error(tr("Couldn't roll back Claude's changes"))
                             .body(errors.join("\n"));
                         review.tell(AgentChatEvent::Notify(failed), cx);
+                    } else if applied {
+                        flux_base::telemetry::record(flux_base::telemetry::Metric::EditRollback);
                     }
                     review.reload(cx);
                 })

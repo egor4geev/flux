@@ -1,8 +1,12 @@
 //! Settings → System: how projects open, the language, What's New, and transparent telemetry.
 
-use flux_base::telemetry::{self, Channel, TelemetryMode, TelemetryStatus};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use flux_base::telemetry::{self, BlockReason, Channel, TelemetryMode, TelemetryStatus};
 use gpui::prelude::*;
 use gpui::{AnyElement, App, ClickEvent, ClipboardItem, Context, Div, Window, div, px};
+
+use crate::app::updates;
 
 use crate::base::components::{self as ui, NoticeKind};
 use crate::base::icons::{IconName, icon};
@@ -221,7 +225,7 @@ impl SettingsView {
                 .opacity(ui::UNAVAILABLE_OPACITY)
                 .cursor_default()
                 .tooltip(ui::tooltip(
-                    tr("Disabled in local, CI, and test builds — nothing is sent."),
+                    blocked_toggle_tooltip(status.block_reason),
                     None,
                 ))
                 .into_any_element()
@@ -242,9 +246,11 @@ impl SettingsView {
                 "Only anonymous counters and coarse system specs — no code, prompts, paths or IP.",
             ))
             .when(blocked, |box_| {
-                box_.child(div().text_color(ui.warning).child(tr(
-                    "Outbound delivery is disabled in local, CI, and scenario builds.",
-                )))
+                box_.child(
+                    div()
+                        .text_color(ui.warning)
+                        .child(blocked_toggle_hint(status.block_reason)),
+                )
             })
             .child(privacy_tags(ui));
         Line::new(tr("Share data with Flux"))
@@ -377,7 +383,74 @@ fn status_badge(status: &TelemetryStatus, ui: UiColors) -> Div {
         }
         TelemetryMode::Disabled => ui::badge(tr("Disabled"), ui.text_muted),
         TelemetryMode::DevBlocked | TelemetryMode::SandboxBlocked => {
-            ui::badge(tr("Dev / Anti-Junk"), ui.warning)
+            ui::badge(blocked_badge_label(status.block_reason), ui.warning)
+        }
+    }
+}
+
+fn blocked_badge_label(reason: Option<BlockReason>) -> &'static str {
+    match reason {
+        Some(BlockReason::DoNotTrack) => "DO_NOT_TRACK",
+        Some(BlockReason::NoTelemetryEnv) => "FLUX_NO_TELEMETRY",
+        Some(BlockReason::CustomProfile) => tr("Custom profile"),
+        Some(BlockReason::CiEnv) => "CI",
+        Some(BlockReason::ScenarioMode) => tr("Scenario"),
+        Some(BlockReason::TempOrPlaygroundPath) => tr("Temporary path"),
+        Some(BlockReason::DebugBuild | BlockReason::NoReleaseUrl) | None => tr("Dev / Anti-Junk"),
+    }
+}
+
+fn blocked_toggle_tooltip(reason: Option<BlockReason>) -> &'static str {
+    match reason {
+        Some(BlockReason::DoNotTrack) => {
+            tr("Blocked by DO_NOT_TRACK=1 in the environment — nothing is sent.")
+        }
+        Some(BlockReason::NoTelemetryEnv) => {
+            tr("Blocked by FLUX_NO_TELEMETRY=1 in the environment — nothing is sent.")
+        }
+        Some(BlockReason::CustomProfile) => tr(
+            "Disabled for custom profiles (FLUX_PROFILE, FLUX_CONFIG_DIR, FLUX_SETTINGS_FILE, or --profile) — nothing is sent.",
+        ),
+        Some(BlockReason::CiEnv) => tr("Disabled in CI environments — nothing is sent."),
+        Some(BlockReason::ScenarioMode) => {
+            tr("Disabled in automated scenario mode — nothing is sent.")
+        }
+        Some(BlockReason::TempOrPlaygroundPath) => {
+            tr("Disabled when running from a temporary or playground folder — nothing is sent.")
+        }
+        Some(BlockReason::DebugBuild | BlockReason::NoReleaseUrl) | None => {
+            tr("Disabled in local, CI, and test builds — nothing is sent.")
+        }
+    }
+}
+
+fn blocked_toggle_hint(reason: Option<BlockReason>) -> &'static str {
+    match reason {
+        Some(BlockReason::DebugBuild | BlockReason::NoReleaseUrl) | None => {
+            tr("Outbound delivery is disabled in local, CI, and scenario builds.")
+        }
+        _ => blocked_toggle_tooltip(reason),
+    }
+}
+
+fn blocked_last_sent_hint(reason: Option<BlockReason>) -> &'static str {
+    match reason {
+        Some(BlockReason::DoNotTrack) => {
+            tr("Blocked by DO_NOT_TRACK=1 — outbound delivery is disabled.")
+        }
+        Some(BlockReason::NoTelemetryEnv) => {
+            tr("Blocked by FLUX_NO_TELEMETRY=1 — outbound delivery is disabled.")
+        }
+        Some(BlockReason::CustomProfile) => tr("Custom profile — outbound delivery is blocked."),
+        Some(BlockReason::CiEnv) => tr("CI environment — outbound delivery is blocked."),
+        Some(BlockReason::ScenarioMode) => {
+            tr("Automated scenario mode — outbound delivery is blocked.")
+        }
+        Some(BlockReason::TempOrPlaygroundPath) => {
+            tr("Temporary or playground path — outbound delivery is blocked.")
+        }
+        Some(BlockReason::DebugBuild | BlockReason::NoReleaseUrl) | None => {
+            tr("Local or test build — outbound delivery is blocked.")
         }
     }
 }
@@ -410,9 +483,16 @@ fn privacy_tags(ui: UiColors) -> Div {
 }
 
 fn last_sent_hint(status: &TelemetryStatus) -> gpui::SharedString {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    last_sent_hint_at(status, now)
+}
+
+fn last_sent_hint_at(status: &TelemetryStatus, now_secs: u64) -> gpui::SharedString {
     match status.mode {
         TelemetryMode::DevBlocked | TelemetryMode::SandboxBlocked => {
-            tr("Local or test build — outbound delivery is blocked.").into()
+            blocked_last_sent_hint(status.block_reason).into()
         }
         TelemetryMode::Disabled => {
             tr("Usage sharing is turned off — nothing is queued or sent.").into()
@@ -422,10 +502,7 @@ fn last_sent_hint(status: &TelemetryStatus) -> gpui::SharedString {
                 let bytes = status.last_sent_bytes.unwrap_or(raw.len());
                 let size = file_size(bytes as u64);
                 match status.last_sent_at {
-                    Some(ts) => {
-                        let time = local_clock_hhmm(ts);
-                        trf("Sent at {0} · {1}", &[&time, &size]).into()
-                    }
+                    Some(ts) => format_sent_at(ts, now_secs, &size).into(),
                     None => trf("Last payload saved · {0}", &[&size]).into(),
                 }
             }
@@ -434,9 +511,57 @@ fn last_sent_hint(status: &TelemetryStatus) -> gpui::SharedString {
     }
 }
 
-fn local_clock_hhmm(unix_secs: u64) -> String {
-    let seconds = unix_secs as i64;
-    let local = seconds + i64::from(flux_platform::time::local_utc_offset(seconds));
-    let (_, _, _, hour, minute, _) = flux_platform::time::civil(local);
-    format!("{hour:02}:{minute:02}")
+fn format_sent_at(unix_secs: u64, now_secs: u64, size: &str) -> String {
+    let local_civil = |secs: u64| {
+        let s = secs as i64;
+        let local = s + i64::from(flux_platform::time::local_utc_offset(s));
+        flux_platform::time::civil(local)
+    };
+    let (year, month, day, hour, minute, _) = local_civil(unix_secs);
+    let (now_year, now_month, now_day, ..) = local_civil(now_secs);
+    let time = format!("{hour:02}:{minute:02}");
+    if (year, month, day) == (now_year, now_month, now_day) {
+        trf("Sent at {0} · {1}", &[&time, &size])
+    } else {
+        let date = updates::release_date(&format!("{year}-{month}-{day}"));
+        trf("Sent on {0} at {1} · {2}", &[&date, &time, &size])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sent_timestamp_includes_date_when_not_today() {
+        let now = 1_798_555_425;
+        let today = format_sent_at(now - 60, now, "1.4 KB");
+        assert!(today.contains("1.4 KB"), "{today}");
+        assert!(!today.contains("2026"), "{today}");
+
+        let yesterday = format_sent_at(now - 86_400, now, "1.4 KB");
+        assert!(yesterday.contains("2026"), "{yesterday}");
+        assert!(yesterday.contains("1.4 KB"), "{yesterday}");
+    }
+
+    #[test]
+    fn block_reason_labels_name_real_cause() {
+        assert_eq!(
+            blocked_badge_label(Some(BlockReason::DoNotTrack)),
+            "DO_NOT_TRACK"
+        );
+        assert_eq!(
+            blocked_badge_label(Some(BlockReason::NoTelemetryEnv)),
+            "FLUX_NO_TELEMETRY"
+        );
+        assert!(blocked_last_sent_hint(Some(BlockReason::DoNotTrack)).contains("DO_NOT_TRACK=1"));
+        assert!(
+            blocked_last_sent_hint(Some(BlockReason::NoTelemetryEnv))
+                .contains("FLUX_NO_TELEMETRY=1")
+        );
+        assert!(blocked_toggle_tooltip(Some(BlockReason::CustomProfile)).contains("FLUX_PROFILE"));
+        assert!(
+            !blocked_toggle_tooltip(Some(BlockReason::CustomProfile)).contains("FLUX_STATE_DIR")
+        );
+    }
 }

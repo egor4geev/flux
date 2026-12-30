@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use flux_run::{RunConfig, RunKind, RunLanguage};
-use gpui::{Entity, FocusHandle, SharedString, Subscription};
+use gpui::{Entity, FocusHandle, ScrollHandle, SharedString, Subscription};
 
 use crate::base::components::Segments;
 use crate::base::input::TextInput;
@@ -29,6 +29,8 @@ pub(crate) struct RunConfigModal {
     pub(in crate::run::ui::toolbar) env_rows: Vec<EnvRowInputs>,
     pub(in crate::run::ui::toolbar) kind_segments: Rc<Segments>,
     pub(in crate::run::ui::toolbar) error_message: Option<SharedString>,
+    pub(in crate::run::ui::toolbar) sidebar_scroll: ScrollHandle,
+    pub(in crate::run::ui::toolbar) form_scroll: ScrollHandle,
     pub(in crate::run::ui::toolbar) focus_handle: FocusHandle,
     pub(in crate::run::ui::toolbar) _subscriptions: Vec<Subscription>,
 }

@@ -4,6 +4,7 @@ mod implementations {
     pub(super) mod app_log;
     pub(super) mod appearance;
     pub(super) mod appearance_common;
+    pub(super) mod beta2_tails;
     pub(super) mod blame;
     pub(super) mod board;
     pub(super) mod board_gallery;

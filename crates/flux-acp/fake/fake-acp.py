@@ -374,6 +374,30 @@ class AcpServer:
                     "content": {"type": "text", "text": "Thinking through the request."},
                 })
 
+            if "stall-stream" in text:
+                head = "Checking the build, found **impor"
+                tail = "tant** details in the output."
+                self.send_update(sid, {
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": {"type": "text", "text": head},
+                })
+                if cancel_ev.wait(timeout=3.2):
+                    self.send_result(req_id, {"stopReason": "cancelled"})
+                    return
+                self.send_update(sid, {
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": {"type": "text", "text": tail},
+                })
+                reply_text = head + tail
+                sess["history"].append({"kind": "assistant", "text": reply_text})
+                sess["updatedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                save_session(sess)
+                self.send_result(req_id, {
+                    "stopReason": "end_turn",
+                    "usage": {"inputTokens": 100, "outputTokens": 20, "totalTokens": 120},
+                })
+                return
+
             if "steer-start" in text:
                 for i in range(1, 30):
                     if steer_ev.is_set():

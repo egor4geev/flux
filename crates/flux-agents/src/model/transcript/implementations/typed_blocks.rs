@@ -24,6 +24,36 @@ pub(crate) fn typed_end(blocks: &[Block]) -> TypedPoint {
     }
 }
 
+/// How many characters `blocks` hold, then how many blocks: what of an answer is there already.
+/// Characters rather than bytes: raw markup takes one byte a character, Cyrillic two.
+pub(crate) fn blocks_extent(blocks: &[Block]) -> (usize, usize) {
+    let letters = blocks.iter().map(|block| block_text(block).chars().count());
+    (letters.sum(), blocks.len())
+}
+
+/// How many characters of `blocks` are before `point`.
+pub(crate) fn typed_letters(blocks: &[Block], point: TypedPoint) -> usize {
+    let whole = &blocks[..point.block.min(blocks.len())];
+    let last = blocks.get(point.block).map_or(0, |block| {
+        let text = block_text(block);
+        text.get(..point.byte).unwrap_or(&text).chars().count()
+    });
+    blocks_extent(whole).0 + last
+}
+
+/// The point `letters` characters into `blocks`, or their end.
+pub(crate) fn point_at_letters(blocks: &[Block], letters: usize) -> TypedPoint {
+    let mut left = letters;
+    for (block, item) in blocks.iter().enumerate() {
+        let text = block_text(item);
+        if let Some((byte, _)) = text.char_indices().nth(left) {
+            return TypedPoint { block, byte };
+        }
+        left -= text.chars().count();
+    }
+    typed_end(blocks)
+}
+
 /// The blocks up to `point`. The rest of the word there keeps its room without being drawn, and so
 /// does the rest of a table's row: nothing typed moves once it is there.
 #[cfg(test)]

@@ -28,6 +28,9 @@ const CAPSULE_HEIGHT: f32 = 28.;
 const ACTION_WIDTH: f32 = 24.;
 const ACTION_HEIGHT: f32 = 22.;
 
+/// Below this width budget the target name is omitted so the action button (`▶`) stays visible.
+const MIN_VISIBLE_NAME_WIDTH: f32 = 24.;
+
 thread_local! {
     static CAPSULES: RefCell<HashMap<WindowId, Bounds<Pixels>>> = RefCell::new(HashMap::new());
 }
@@ -54,7 +57,7 @@ pub(crate) fn render_run_capsule(
 ) -> AnyElement {
     let ui = Theme::ui(cx);
     let inner = match state.displayed_config() {
-        None => render_empty_capsule(callbacks.on_open_modal, ui),
+        None => render_empty_capsule(name_max, callbacks.on_open_modal, ui),
         Some(config) => render_configured_capsule(state, config, name_max, callbacks, ui, cx),
     };
     div()
@@ -69,12 +72,18 @@ pub(crate) fn render_run_capsule(
         .into_any_element()
 }
 
-fn render_empty_capsule(on_open_modal: RunActionCallback, ui: UiColors) -> Stateful<gpui::Div> {
+fn render_empty_capsule(
+    name_max: f32,
+    on_open_modal: RunActionCallback,
+    ui: UiColors,
+) -> Stateful<gpui::Div> {
+    let show_label = name_max >= MIN_VISIBLE_NAME_WIDTH;
     div()
         .id("run-capsule-empty")
         .flex_none()
         .h(px(CAPSULE_HEIGHT))
-        .px_2()
+        .when(show_label, |el| el.px_2())
+        .when(!show_label, |el| el.px_1p5())
         .flex()
         .items_center()
         .gap_1p5()
@@ -94,7 +103,7 @@ fn render_empty_capsule(on_open_modal: RunActionCallback, ui: UiColors) -> State
         .tooltip(ui::tooltip(tr("Add run configuration"), None))
         .on_click(move |_, window, cx| on_open_modal(window, cx))
         .child(icon(IconName::Plus, ui.text_muted).size(px(13.)))
-        .child(tr("Add run config"))
+        .when(show_label, |el| el.child(tr("Add run config")))
 }
 
 fn render_configured_capsule(
@@ -112,7 +121,8 @@ fn render_configured_capsule(
         callbacks.on_toggle_popover,
         ui,
     );
-    let status = render_status_pill(state, callbacks.on_open_output, ui);
+    let tight = name_max < MIN_VISIBLE_NAME_WIDTH;
+    let status = render_status_pill(state, tight, callbacks.on_open_output, ui);
     let actions = render_action_buttons(
         &state.state,
         callbacks.on_run,
@@ -156,13 +166,14 @@ fn render_selector(
     let (glyph, color) = language_icon(config.language, ui);
     let was_open = Rc::new(Cell::new(false));
     let tip = format!("{} — {}", config.name, config.display_command());
+    let show_name = name_max >= MIN_VISIBLE_NAME_WIDTH;
     div()
         .id("run-capsule-selector")
         .h(px(ACTION_HEIGHT))
-        .px_1p5()
+        .when(show_name, |el| el.px_1p5().gap_1p5())
+        .when(!show_name, |el| el.px_1().gap_1())
         .flex()
         .items_center()
-        .gap_1p5()
         .rounded(px(RADIUS_XS))
         .cursor_pointer()
         .text_size(px(theme::TEXT_SM))
@@ -182,18 +193,23 @@ fn render_selector(
             on_toggle_popover(window, cx);
         })
         .child(icon(glyph, color).size(px(13.)))
-        .child(
-            div()
-                .max_w(px(name_max))
-                .truncate()
-                .font_weight(FontWeight::MEDIUM)
-                .child(config.name.clone()),
-        )
+        .when(show_name, |el| {
+            el.child(
+                div()
+                    .max_w(px(name_max))
+                    .truncate()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(config.name.clone()),
+            )
+        })
         .child(icon(IconName::ChevronDown, ui.dim).size(px(10.)))
 }
 
+/// What the run is doing. In a `tight` header the dot alone says it is building or running, its
+/// words in the tooltip: the buttons must fit.
 fn render_status_pill(
     state: &RunToolbarState,
+    tight: bool,
     on_open_output: RunActionCallback,
     ui: UiColors,
 ) -> Option<AnyElement> {
@@ -201,14 +217,20 @@ fn render_status_pill(
         RunState::Building => Some(
             status_pill_frame("run-pill-building", ui.info, ui)
                 .child(ui::pulse_dot("run-build-dot", 6., ui.info))
-                .child(tr("Building…"))
+                .when(!tight, |pill| pill.child(tr("Building…")))
+                .when(tight, |pill| {
+                    pill.tooltip(ui::tooltip(tr("Building…"), None))
+                })
                 .into_any_element(),
         ),
         RunState::Running => Some(
             status_pill_frame("run-pill-running", ui.success, ui)
                 .font_family(theme::code_font())
                 .child(ui::pulse_dot("run-live-dot", 6., ui.success))
-                .child(state.elapsed_label())
+                .when(!tight, |pill| pill.child(state.elapsed_label()))
+                .when(tight, |pill| {
+                    pill.tooltip(ui::tooltip(state.elapsed_label(), None))
+                })
                 .into_any_element(),
         ),
         RunState::Exited { code } if *code != Some(0) => {

@@ -90,6 +90,12 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.areas.touch();
+        // A new tab in front comes here too; one opened behind the file being typed in waits for
+        // its click.
+        let tab = self.tabs.get(index);
+        if tab.is_some_and(|tab| tab.item.diff().is_some()) {
+            flux_base::telemetry::record(flux_base::telemetry::Metric::FirstDiffReviewed);
+        }
         self.bring_forward(index, window, cx);
     }
 

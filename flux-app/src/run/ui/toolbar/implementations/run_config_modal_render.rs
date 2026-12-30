@@ -37,6 +37,12 @@ impl RunConfigModal {
             .text_size(px(theme::TEXT_XS))
             .text_color(ui.text_muted)
             .child(flux_run::RUN_CONFIG_REL_PATH);
+        let add_compact = compact.then(|| {
+            ui::icon_button("run-modal-add", IconName::Plus, ui)
+                .flex_none()
+                .tooltip(ui::tooltip(tr("New configuration"), None))
+                .on_click(cx.listener(|this, _, window, cx| this.start_new_draft(window, cx)))
+        });
         let close = ui::icon_button("run-modal-close", IconName::Close, ui)
             .flex_none()
             .tooltip(ui::tooltip(tr("Close"), Some("⎋".into())))
@@ -63,79 +69,122 @@ impl RunConfigModal {
                     .child(tr("Run Configurations")),
             )
             .when(!compact, |header| header.child(badge))
+            .children(add_compact)
             .child(close)
     }
 
-    fn render_sidebar(&self, compact: bool, ui: UiColors, cx: &Context<Self>) -> Stateful<Div> {
-        let add_btn = div()
-            .id("run-modal-add")
-            .w_full()
-            .flex_none()
-            .h(px(28.))
-            .px_2p5()
-            .flex()
-            .items_center()
-            .justify_center()
-            .gap_1p5()
-            .rounded(px(RADIUS_SM))
-            .bg(ui.accent_soft)
-            .text_size(px(theme::TEXT_SM))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(ui.accent_text)
-            .cursor_pointer()
-            .hover(move |style| style.bg(ui.list_selected))
-            .active(motion::press)
-            .on_click(cx.listener(|this, _, window, cx| this.start_new_draft(window, cx)))
-            .child(icon(IconName::Plus, ui.accent_text).size(px(13.)))
-            .child(tr("New configuration"));
+    fn render_sidebar(&self, compact: bool, ui: UiColors, cx: &Context<Self>) -> Div {
+        let row_height = if compact { 24. } else { 28. };
+        let add_btn = (!compact).then(|| {
+            div()
+                .id("run-modal-add")
+                .w_full()
+                .flex_none()
+                .h(px(row_height))
+                .px_2p5()
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap_1p5()
+                .rounded(px(RADIUS_SM))
+                .bg(ui.accent_soft)
+                .text_size(px(theme::TEXT_SM))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(ui.accent_text)
+                .cursor_pointer()
+                .hover(move |style| style.bg(ui.list_selected))
+                .active(motion::press)
+                .on_click(cx.listener(|this, _, window, cx| this.start_new_draft(window, cx)))
+                .child(icon(IconName::Plus, ui.accent_text).size(px(13.)))
+                .child(tr("New configuration"))
+        });
+        let list = self.render_sidebar_list(compact, row_height, ui, cx);
         div()
-            .id("run-modal-sidebar")
             .flex_none()
             .when(compact, |side| {
-                side.w_full().max_h(px(72.)).h(px(38.)).p_1().border_b_1()
+                side.w_full().h(px(108.)).p_1().gap(px(2.)).border_b_1()
             })
             .when(!compact, |side| {
-                side.w(px(SIDEBAR_WIDTH)).h_full().p_3().border_r_1()
+                side.w(px(SIDEBAR_WIDTH))
+                    .h_full()
+                    .p_3()
+                    .gap_1p5()
+                    .border_r_1()
             })
-            .overflow_y_scroll()
             .flex()
             .flex_col()
-            .gap_1p5()
             .border_color(ui.divider)
-            .child(add_btn)
+            .children(add_btn)
+            .child(list)
+    }
+
+    fn render_sidebar_list(
+        &self,
+        compact: bool,
+        row_height: f32,
+        ui: UiColors,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let label_pt = if compact { px(2.) } else { px(8.) };
+        div()
+            .id("run-modal-sidebar-list")
+            .w_full()
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.sidebar_scroll)
+            .flex()
+            .flex_col()
+            .gap(px(if compact { 2. } else { 6. }))
             .when(matches!(self.editing, EditingTarget::NewDraft), |side| {
-                side.child(self.render_draft_item(ui))
+                side.child(self.render_draft_item(row_height, ui))
             })
             .when(!self.saved_project.is_empty(), |side| {
                 side.child(
                     div()
-                        .pt_2()
+                        .pt(label_pt)
                         .px_1()
                         .child(ui::section_label(tr("Project"), ui)),
                 )
                 .children(self.saved_project.iter().enumerate().map(|(i, cfg)| {
-                    self.render_sidebar_item("proj", i, EditingTarget::SavedProject(i), cfg, ui, cx)
+                    self.render_sidebar_item(
+                        "proj",
+                        i,
+                        EditingTarget::SavedProject(i),
+                        cfg,
+                        row_height,
+                        ui,
+                        cx,
+                    )
                 }))
             })
             .when(!self.auto_configs.is_empty(), |side| {
                 side.child(
                     div()
-                        .pt_2()
+                        .pt(label_pt)
                         .px_1()
                         .child(ui::section_label(tr("Auto-detected"), ui)),
                 )
                 .children(self.auto_configs.iter().enumerate().map(|(i, cfg)| {
-                    self.render_sidebar_item("auto", i, EditingTarget::AutoCopy(i), cfg, ui, cx)
+                    self.render_sidebar_item(
+                        "auto",
+                        i,
+                        EditingTarget::AutoCopy(i),
+                        cfg,
+                        row_height,
+                        ui,
+                        cx,
+                    )
                 }))
             })
     }
 
-    fn render_draft_item(&self, ui: UiColors) -> AnyElement {
+    fn render_draft_item(&self, row_height: f32, ui: UiColors) -> AnyElement {
         div()
             .id("run-modal-draft")
             .w_full()
             .flex_none()
-            .h(px(28.))
+            .h(px(row_height))
             .px_2()
             .flex()
             .items_center()
@@ -155,12 +204,14 @@ impl RunConfigModal {
             .into_any_element()
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn render_sidebar_item(
         &self,
         group: &'static str,
         index: usize,
         target: EditingTarget,
         cfg: &RunConfig,
+        row_height: f32,
         ui: UiColors,
         cx: &Context<Self>,
     ) -> AnyElement {
@@ -170,7 +221,7 @@ impl RunConfigModal {
             .id((group, index))
             .w_full()
             .flex_none()
-            .h(px(28.))
+            .h(px(row_height))
             .px_2()
             .flex()
             .items_center()
@@ -206,6 +257,7 @@ impl RunConfigModal {
             .when(compact, |form| form.w_full().px_2().py_1())
             .when(!compact, |form| form.h_full().p_4())
             .overflow_y_scroll()
+            .track_scroll(&self.form_scroll)
             .flex()
             .flex_col()
             .gap_3()

@@ -53,7 +53,7 @@ fn block_reason_detail(reason: Option<BlockReason>) -> &'static str {
             tr("Detected FLUX_NO_TELEMETRY in the environment. Outbound telemetry is disabled.")
         }
         Some(BlockReason::CustomProfile) => tr(
-            "Running with a custom profile path (FLUX_STATE_DIR). Outbound telemetry is blocked for isolated profiles.",
+            "Running with a custom profile (FLUX_PROFILE, FLUX_CONFIG_DIR, FLUX_SETTINGS_FILE, or --profile). Outbound telemetry is blocked for isolated profiles.",
         ),
         Some(BlockReason::TempOrPlaygroundPath) => tr(
             "Running from a temporary or playground path. Outbound telemetry is blocked outside standard installs.",
@@ -205,6 +205,7 @@ impl TelemetryJsonDialog {
                 .into_any_element();
         }
         let Some(json) = &self.pretty_json else {
+            let (title, body) = empty_state_copy(self.status.mode);
             return div()
                 .id("telemetry-json-empty-scroll")
                 .flex_1()
@@ -222,16 +223,9 @@ impl TelemetryJsonDialog {
                         .items_center()
                         .justify_center()
                         .child(
-                            ui::empty_state(
-                                IconName::Shield,
-                                tr("Nothing has been sent yet"),
-                                tr(
-                                    "Batches are flushed every 15 minutes during active use. Once the first anonymous payload is sent, its full JSON appears here.",
-                                ),
-                                ui,
-                            )
-                            .w_full()
-                            .min_w_0(),
+                            ui::empty_state(IconName::Shield, title, body, ui)
+                                .w_full()
+                                .min_w_0(),
                         ),
                 )
                 .into_any_element();
@@ -303,6 +297,23 @@ impl TelemetryJsonDialog {
                 ui::primary_button("telemetry-json-close", tr("Close"), true, ui)
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(DismissEvent))),
             )
+    }
+}
+
+fn empty_state_copy(mode: TelemetryMode) -> (&'static str, &'static str) {
+    match mode {
+        TelemetryMode::Disabled => (
+            tr("Usage sharing is turned off"),
+            tr(
+                "Nothing is queued or sent while usage sharing is disabled. Turn on “Share data with Flux” in Settings to send anonymous counters.",
+            ),
+        ),
+        _ => (
+            tr("Nothing has been sent yet"),
+            tr(
+                "Batches are flushed every 2 minutes during active use. Once the first anonymous payload is sent, its full JSON appears here.",
+            ),
+        ),
     }
 }
 
@@ -414,6 +425,40 @@ fn scenario_status() -> Option<TelemetryStatus> {
             last_sent_json: None,
             block_reason: Some(BlockReason::DebugBuild),
         }),
+        "dnt" => Some(TelemetryStatus {
+            mode: TelemetryMode::SandboxBlocked,
+            channel: Some(Channel::Beta),
+            install_id: Some("9a4e7c21-6f8a-4d19-9e3c-11048b9f2a01".into()),
+            short_install_id: Some("flx-9a4e-7c21".into()),
+            last_sent_at: None,
+            last_sent_bytes: None,
+            last_sent_json: None,
+            block_reason: Some(BlockReason::DoNotTrack),
+        }),
+        "custom_profile" => Some(TelemetryStatus {
+            mode: TelemetryMode::SandboxBlocked,
+            channel: Some(Channel::Beta),
+            install_id: Some("9a4e7c21-6f8a-4d19-9e3c-11048b9f2a01".into()),
+            short_install_id: Some("flx-9a4e-7c21".into()),
+            last_sent_at: None,
+            last_sent_bytes: None,
+            last_sent_json: None,
+            block_reason: Some(BlockReason::CustomProfile),
+        }),
+        "yesterday" => Some(TelemetryStatus {
+            mode: TelemetryMode::Active,
+            channel: Some(Channel::Beta),
+            install_id: Some("9a4e7c21-6f8a-4d19-9e3c-11048b9f2a01".into()),
+            short_install_id: Some("flx-9a4e-7c21".into()),
+            last_sent_at: Some(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs().saturating_sub(86_400)),
+            ),
+            last_sent_bytes: Some(1428),
+            last_sent_json: Some(SCENARIO_SAMPLE_JSON.into()),
+            block_reason: None,
+        }),
         _ => None,
     }
 }
@@ -449,5 +494,24 @@ mod tests {
             header_badge_text(ver, ch.as_deref(), Some(Channel::Stable), 512),
             format!("stable · {}", file_size(512))
         );
+    }
+
+    #[test]
+    fn custom_profile_and_empty_copy_match_actual_behavior() {
+        let custom = block_reason_detail(Some(BlockReason::CustomProfile));
+        assert!(!custom.contains("FLUX_STATE_DIR"), "{custom}");
+        for expected in [
+            "FLUX_PROFILE",
+            "FLUX_CONFIG_DIR",
+            "FLUX_SETTINGS_FILE",
+            "--profile",
+        ] {
+            assert!(custom.contains(expected), "missing {expected} in {custom}");
+        }
+        let (_, active_body) = empty_state_copy(TelemetryMode::Active);
+        assert!(active_body.contains("2 minutes") || active_body.contains("2 минуты"));
+        assert!(!active_body.contains("15"));
+        let (_, disabled_body) = empty_state_copy(TelemetryMode::Disabled);
+        assert!(!disabled_body.contains("2 minutes") && !disabled_body.contains("2 минуты"));
     }
 }

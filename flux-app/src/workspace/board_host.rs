@@ -478,7 +478,6 @@ impl Workspace {
             colors: &page_colors(palette),
         });
         let scope = if doc.preview().is_some() {
-            flux_base::telemetry::record(flux_base::telemetry::Metric::BoardLivePreview);
             None
         } else {
             self.chat_board_scope(&session, &id, cx)
@@ -628,17 +627,33 @@ impl Workspace {
                 s.apply_board_event(&id, revision, Event::Error { message }, cx)
             }),
             PageNotice::Terminated => {
-                flux_base::telemetry::record_crash(flux_base::telemetry::ErrorReason::WebviewCrash);
                 let retry = !live.retried;
-                self.close_board(cx);
-                if retry {
-                    self.mount_board(&chat, win, true, cx);
-                } else {
-                    session.update(cx, |s, cx| s.fail_board_page(&id, revision, cx));
-                }
-                cx.notify();
+                self.handle_board_terminated(&chat, &session, &id, revision, retry, win, cx);
             }
         }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn handle_board_terminated(
+        &mut self,
+        chat: &Entity<AgentChat>,
+        session: &Entity<AgentSession>,
+        id: &str,
+        revision: u64,
+        retry: bool,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if retry {
+            flux_base::telemetry::record_crash(flux_base::telemetry::ErrorReason::WebviewCrash);
+        }
+        self.close_board(cx);
+        if retry {
+            self.mount_board(chat, win, true, cx);
+        } else {
+            session.update(cx, |s, cx| s.fail_board_page(id, revision, cx));
+        }
+        cx.notify();
     }
 
     fn schedule_capture(&mut self, window: &mut Window, cx: &mut Context<Self>) {

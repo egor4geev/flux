@@ -3,7 +3,9 @@ use std::rc::Rc;
 
 use flux_run::{ConfigSource, RunConfig, RunKind};
 use gpui::prelude::*;
-use gpui::{App, Context, DismissEvent, EventEmitter, FocusHandle, Focusable, Window};
+use gpui::{
+    App, Context, DismissEvent, EventEmitter, FocusHandle, Focusable, ScrollHandle, Window,
+};
 
 use crate::base::components::Segments;
 use crate::base::input::{InputEvent, TextInput};
@@ -83,6 +85,8 @@ impl RunConfigModal {
             env_rows: Vec::new(),
             kind_segments: Rc::new(Segments::default()),
             error_message,
+            sidebar_scroll: ScrollHandle::new(),
+            form_scroll: ScrollHandle::new(),
             focus_handle: cx.focus_handle(),
             _subscriptions: subs.into_iter().collect(),
         };
@@ -216,6 +220,8 @@ impl RunConfigModal {
     ) {
         let fresh = RunConfig::new_project("", tr("New Run Target"));
         self.load_into_inputs(EditingTarget::NewDraft, &fresh, cx);
+        // Its row is the first of the list, which may be scrolled.
+        self.sidebar_scroll.set_offset(gpui::Point::default());
         window.focus(&self.name_input.focus_handle(cx));
     }
 
