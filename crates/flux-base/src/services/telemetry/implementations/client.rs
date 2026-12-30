@@ -1,3 +1,4 @@
+use super::super::enums::command::Command;
 use super::super::{
     AgentProvider, BlockReason, Client, ErrorReason, Event, EventValue, Metric, TelemetryMode,
     TelemetrySink, TelemetryStatus,
@@ -18,7 +19,6 @@ use std::{
 
 static CLIENT: OnceLock<Client> = OnceLock::new();
 static EPOCH: AtomicU64 = AtomicU64::new(0);
-use super::super::enums::command::Command;
 static LAST: AtomicU64 = AtomicU64::new(0);
 
 impl TelemetrySink for Client {
@@ -45,7 +45,10 @@ impl Client {
 
 pub fn record(kind: Metric) {
     if kind == Metric::UpdateApplied {
-        profile::UPDATED.store(true, Ordering::Relaxed);
+        profile::UPDATED.store(true, Ordering::Release);
+        if let Some(client) = CLIENT.get() {
+            let _ = client.tx.try_send(Command::Wake);
+        }
     }
     if let Some(c) = CLIENT.get() {
         c.record(kind)
@@ -190,38 +193,50 @@ pub fn activity(kind: Metric) {
     }
 }
 
+fn start_session(started: &mut bool, record: impl Fn(Metric)) {
+    if std::mem::replace(started, true) {
+        return;
+    }
+    record(Metric::AppFirstLaunch);
+    record(Metric::SessionStart);
+}
+fn init_blocked(cx: &mut App, path: PathBuf, first_run: bool) {
+    let off = !settings::share_usage(cx);
+    let file = path.clone();
+    cx.background_executor()
+        .spawn(async move {
+            let _disk = storage::DISK.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(id) = storage::startup_identity(&file, first_run) {
+                storage::load_cache(&file, id);
+                if off {
+                    let _ = std::fs::remove_file(file);
+                }
+            }
+        })
+        .detach();
+    let mut previous = !off;
+    cx.observe_global::<Settings>(move |cx| {
+        let on = settings::share_usage(cx);
+        if previous && !on {
+            let file = path.clone();
+            cx.background_executor()
+                .spawn(async move {
+                    let _ = std::fs::remove_file(file);
+                })
+                .detach();
+        }
+        previous = on;
+    })
+    .detach();
+}
+
 pub fn init(cx: &mut App) {
     let Some(path) = settings::file_path(cx).map(|p| p.with_file_name("usage-buffer.json")) else {
         return;
     };
+    let first_run = settings::first_run();
     let Ok(url) = guard::target(Some(&path)) else {
-        let off = !settings::share_usage(cx);
-        let file = path.clone();
-        cx.background_executor()
-            .spawn(async move {
-                let _disk = storage::DISK.lock().unwrap_or_else(|e| e.into_inner());
-                if let Some(id) = storage::identity(&file) {
-                    storage::load_cache(&file, id);
-                    if off {
-                        let _ = std::fs::remove_file(file);
-                    }
-                }
-            })
-            .detach();
-        let mut previous = !off;
-        cx.observe_global::<Settings>(move |cx| {
-            let on = settings::share_usage(cx);
-            if previous && !on {
-                let file = path.clone();
-                cx.background_executor()
-                    .spawn(async move {
-                        let _ = std::fs::remove_file(file);
-                    })
-                    .detach();
-            }
-            previous = on;
-        })
-        .detach();
+        init_blocked(cx, path, first_run);
         return;
     };
     let start = Instant::now();
@@ -240,22 +255,25 @@ pub fn init(cx: &mut App) {
     let _ = std::thread::Builder::new()
         .name("usage-counters".into())
         .spawn(move || {
-            worker(path, url, enabled, rx);
+            worker(path, url, enabled, rx, first_run);
             let _ = quit.send(());
         });
-    record(Metric::AppFirstLaunch);
-    record(Metric::SessionStart);
-    cx.observe_global::<Settings>(|cx| {
+    profile::sync_proxy(cx.global::<Settings>());
+    let mut started = false;
+    if settings::share_usage(cx) {
+        start_session(&mut started, record);
+    }
+    cx.observe_global::<Settings>(move |cx| {
+        profile::sync_proxy(cx.global::<Settings>());
         if let Some(client) = CLIENT.get() {
             let on = settings::share_usage(cx);
             if client.enabled.swap(on, Ordering::AcqRel) != on {
                 if on {
-                    record(Metric::AppFirstLaunch);
-                    record(Metric::SessionStart);
+                    start_session(&mut started, record);
                 } else {
                     EPOCH.fetch_add(1, Ordering::AcqRel);
-                    let _ = client.tx.try_send(Command::Wake);
                 }
+                let _ = client.tx.try_send(Command::Wake);
             }
         }
     })
@@ -292,15 +310,12 @@ pub fn init(cx: &mut App) {
 pub(super) fn current(epoch: u64) -> bool {
     epoch == EPOCH.load(Ordering::Acquire)
 }
-fn worker(path: PathBuf, url: String, enabled: Arc<AtomicBool>, rx: Receiver<Command>) {
-    let Some(mut id) = storage::identity(&path) else {
-        return;
-    };
-    storage::load_cache(&path, id);
-    let mut epoch = 0;
-    let mut events = Vec::new();
-    let mut batches = queue::load(&path, id, &url);
-    let mut seen = storage::milestones(&path, id);
+fn queued_milestones(
+    path: &std::path::Path,
+    id: uuid::Uuid,
+    batches: &[super::super::Batch],
+) -> std::collections::HashSet<Metric> {
+    let mut seen = storage::milestones(path, id);
     seen.extend(
         batches
             .iter()
@@ -308,8 +323,65 @@ fn worker(path: PathBuf, url: String, enabled: Arc<AtomicBool>, rx: Receiver<Com
             .map(|event| event.kind)
             .filter(|kind| storage::milestone(*kind)),
     );
+    seen
+}
+
+fn append_events(
+    events: &mut Vec<Event>,
+    pending: &mut Vec<Metric>,
+    seen: &mut std::collections::HashSet<Metric>,
+    incoming: Option<Event>,
+) -> bool {
+    let mut checkpoint = false;
+    for kind in pending.drain(..) {
+        if seen.insert(kind) {
+            events.push(Event {
+                kind,
+                at: queue::now(),
+                value: None,
+                reason: None,
+                adapter: None,
+                provider: None,
+            });
+            checkpoint = true;
+        }
+    }
+    if let Some(event) = incoming {
+        if !storage::milestone(event.kind) {
+            events.push(event)
+        } else if seen.insert(event.kind) {
+            events.push(event);
+            checkpoint = true;
+        }
+    }
+    checkpoint
+}
+
+fn worker(
+    path: PathBuf,
+    url: String,
+    enabled: Arc<AtomicBool>,
+    rx: Receiver<Command>,
+    first_run: bool,
+) {
+    let Some(mut id) = storage::startup_identity(&path, first_run) else {
+        return;
+    };
+    storage::load_cache(&path, id);
+    let mut epoch = 0;
+    let mut identity_epoch = 0;
+    let mut events = Vec::new();
+    let mut batches = queue::load(&path, id, &url);
+    let mut seen = queued_milestones(&path, id, &batches);
+    let version = env!("CARGO_PKG_VERSION");
+    let mut updated = profile::updated(&path, version, profile::UPDATED.load(Ordering::Acquire));
+    if updated {
+        profile::UPDATED.store(true, Ordering::Release);
+    }
+    let mut pending = Vec::new();
     if !enabled.load(Ordering::Acquire) {
         batches.clear();
+        seen = storage::milestones(&path, id);
         let _ = std::fs::remove_file(&path);
     }
     let interval = Duration::from_secs(120);
@@ -317,8 +389,16 @@ fn worker(path: PathBuf, url: String, enabled: Arc<AtomicBool>, rx: Receiver<Com
     loop {
         let msg = rx.recv_timeout(next.saturating_duration_since(Instant::now()));
         let closing = matches!(msg, Err(RecvTimeoutError::Disconnected) | Ok(Command::Quit));
+        if !updated && profile::UPDATED.load(Ordering::Acquire) {
+            updated = profile::updated(&path, version, true);
+        }
         if !current(epoch) {
             epoch = EPOCH.load(Ordering::Acquire);
+            // Erase the buffer on opt-out. Only remember which one-time milestones
+            // were reached while enabled, in memory, until re-enabled or quit.
+            let delivered = storage::milestones(&path, id);
+            pending.extend(seen.difference(&delivered).copied());
+            seen = delivered;
             events.clear();
             batches.clear();
             let _ = std::fs::remove_file(&path);
@@ -329,35 +409,38 @@ fn worker(path: PathBuf, url: String, enabled: Arc<AtomicBool>, rx: Receiver<Com
                     return;
                 }
                 id = new;
+                identity_epoch = epoch;
                 seen.clear();
+                pending.clear();
             }
         }
-        if !enabled.load(Ordering::Acquire) {
+        let on = enabled.load(Ordering::Acquire);
+        let incoming = match msg {
+            Ok(Command::Event(g, event)) if g == epoch && on => Some(event),
+            Ok(Command::Event(g, event))
+                if g >= identity_epoch && storage::milestone(event.kind) =>
+            {
+                pending.push(event.kind);
+                None
+            }
+            _ => None,
+        };
+        if !on {
             if closing {
                 break;
             }
             next = Instant::now() + interval;
             continue;
         }
-        if let Ok(Command::Event(generation, event)) = msg
-            && generation == epoch
-        {
-            if !storage::milestone(event.kind) {
-                events.push(event)
-            } else if seen.insert(event.kind) {
-                events.push(event);
-                // Checkpoint pending events without splitting every milestone into a separate POST.
-                queue::store(&path, id, &url, &mut batches.clone(), &mut events.clone());
-                if let Ok(data) = serde_json::to_vec(&(id, &seen)) {
-                    storage::write(&path.with_file_name("telemetry-milestones.json"), &data);
-                }
-            }
+        if append_events(&mut events, &mut pending, &mut seen, incoming) {
+            queue::store(&path, id, &url, &mut batches.clone(), &mut events.clone());
         }
         if !closing && Instant::now() < next && events.len() < 128 {
             continue;
         }
         queue::store(&path, id, &url, &mut batches, &mut events);
         queue::deliver(&path, id, &url, &mut batches, &enabled, epoch, closing);
+        seen = queued_milestones(&path, id, &batches);
         next = Instant::now() + interval;
         if closing {
             break;
@@ -374,7 +457,7 @@ mod tests {
         net::TcpListener,
     };
     use uuid::Uuid;
-    fn receive(listener: TcpListener, redirect: bool) -> anyhow::Result<String> {
+    fn receive(listener: TcpListener, status: &str) -> anyhow::Result<String> {
         let (mut socket, _) = listener.accept()?;
         socket.set_read_timeout(Some(Duration::from_secs(5)))?;
         let mut reader = BufReader::new(&socket);
@@ -396,11 +479,6 @@ mod tests {
         reader.read_exact(&mut body)?;
         let mut json = String::new();
         flate2::read::GzDecoder::new(body.as_slice()).read_to_string(&mut json)?;
-        let status = if redirect {
-            "302 Found\r\nLocation: /other"
-        } else {
-            "204 No Content"
-        };
         write!(
             socket,
             "HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
@@ -410,12 +488,14 @@ mod tests {
 
     #[test]
     fn loopback_milestones_cache_and_redirects() -> anyhow::Result<()> {
+        let _lock = WORKER_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        *storage::CACHE.lock().unwrap_or_else(|e| e.into_inner()) = (None, None, None);
         let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
         let path = dir.join("usage-buffer.json");
         let id = storage::identity(&path).ok_or_else(|| anyhow::anyhow!("id"))?;
         let listener = TcpListener::bind("127.0.0.1:0")?;
         let url = format!("http://{}/v1/events", listener.local_addr()?);
-        let server = std::thread::spawn(move || receive(listener, false));
+        let server = std::thread::spawn(move || receive(listener, "204 No Content"));
         let (tx, rx) = mpsc::sync_channel(4);
         let enabled = Arc::new(AtomicBool::new(true));
         let c = Client {
@@ -425,7 +505,7 @@ mod tests {
         c.record(Metric::FirstBoardShown);
         c.record(Metric::FirstBoardShown);
         drop(c);
-        worker(path.clone(), url.clone(), enabled.clone(), rx);
+        worker(path.clone(), url.clone(), enabled.clone(), rx, true);
         let json = server.join().map_err(|_| anyhow::anyhow!("server"))??;
         let value: serde_json::Value = serde_json::from_str(&json)?;
         assert_eq!(value.as_object().map(|m| m.len()), Some(10));
@@ -443,7 +523,7 @@ mod tests {
                 || (system.os_major.len() <= 4
                     && system.os_major.bytes().all(|c| c.is_ascii_digit()))
         );
-        assert_eq!(value["environment"]["project_files_bucket"], "<100");
+        assert!(value["environment"].get("project_files_bucket").is_none());
         assert_eq!(value["environment"]["concurrent_agents_max"], "1");
         let _: crate::telemetry::EnvironmentProfile =
             serde_json::from_value(value["environment"].clone())?;
@@ -460,7 +540,7 @@ mod tests {
         assert!(storage::milestones(&path, id).contains(&Metric::FirstBoardShown));
         let listener = TcpListener::bind("127.0.0.1:0")?;
         let url = format!("http://{}/v1/events", listener.local_addr()?);
-        let server = std::thread::spawn(move || receive(listener, true));
+        let server = std::thread::spawn(move || receive(listener, "302 Found\r\nLocation: /other"));
         let (tx, rx) = mpsc::sync_channel(4);
         let c = Client {
             tx,
@@ -469,7 +549,7 @@ mod tests {
         c.record(Metric::FirstBoardShown);
         c.record(Metric::TimeBoard);
         drop(c);
-        worker(path.clone(), url.clone(), enabled, rx);
+        worker(path.clone(), url.clone(), enabled, rx, true);
         let redirected = server.join().map_err(|_| anyhow::anyhow!("server"))??;
         assert!(!redirected.contains("first_board_shown"));
         assert_eq!(queue::load(&path, id, &url).len(), 1);
@@ -481,6 +561,335 @@ mod tests {
         assert!(!dir.join("telemetry-last-sent.json").exists());
         assert!(!dir.join("telemetry-milestones.json").exists());
         fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn reenable_does_not_repeat_start() {
+        let (tx, rx) = mpsc::sync_channel(10);
+        let c = Client {
+            tx,
+            enabled: Arc::new(AtomicBool::new(true)),
+        };
+        let mut started = false;
+        start_session(&mut started, |m| c.record(m));
+        c.enabled.store(false, Ordering::Release);
+        c.enabled.store(true, Ordering::Release);
+        start_session(&mut started, |m| c.record(m));
+        assert_eq!(rx.try_iter().count(), 2);
+    }
+
+    static WORKER_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    #[test]
+    fn failed_delivery_leaves_milestone_pending() -> anyhow::Result<()> {
+        let _lock = WORKER_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        let path = dir.join("usage-buffer.json");
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let url = format!("http://{}/v1/events", listener.local_addr()?);
+        let server = std::thread::spawn(move || receive(listener, "503 Unavailable"));
+        let (tx, rx) = mpsc::sync_channel(4);
+        let enabled = Arc::new(AtomicBool::new(true));
+        let c = Client {
+            tx,
+            enabled: enabled.clone(),
+        };
+        c.record(Metric::FirstBoardShown);
+        drop(c);
+        worker(path.clone(), url.clone(), enabled, rx, true);
+        server.join().map_err(|_| anyhow::anyhow!("server"))??;
+        let id = storage::identity(&path).ok_or_else(|| anyhow::anyhow!("id"))?;
+        assert_eq!(queue::load(&path, id, &url).len(), 1);
+        let seen = storage::milestones(&path, id);
+        fs::remove_dir_all(dir)?;
+        assert!(seen.is_empty());
+        Ok(())
+    }
+
+    fn record_and_quit(path: &std::path::Path, url: &str, kind: Metric) {
+        let (tx, rx) = mpsc::sync_channel(4);
+        let enabled = Arc::new(AtomicBool::new(true));
+        let c = Client {
+            tx,
+            enabled: enabled.clone(),
+        };
+        c.record(kind);
+        drop(c);
+        worker(path.to_owned(), url.to_owned(), enabled, rx, true);
+    }
+
+    #[test]
+    fn milestone_outlives_97_undelivered_batches() -> anyhow::Result<()> {
+        let _lock = WORKER_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        let path = dir.join("usage-buffer.json");
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let offline = format!("http://{}/v1/events", listener.local_addr()?);
+        drop(listener);
+        record_and_quit(&path, &offline, Metric::OnboardingCompleted);
+        for _ in 0..96 {
+            record_and_quit(&path, &offline, Metric::TimeChat);
+        }
+        let id = storage::identity(&path).ok_or_else(|| anyhow::anyhow!("id"))?;
+        assert!(storage::milestones(&path, id).is_empty());
+        let mut batches = queue::load(&path, id, &offline);
+        assert_eq!(batches.len(), 96);
+
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let url = format!("http://{}/v1/events", listener.local_addr()?);
+        let server = std::thread::spawn(move || -> anyhow::Result<Vec<String>> {
+            (0..97)
+                .map(|_| receive(listener.try_clone()?, "204 No Content"))
+                .collect()
+        });
+        let on = AtomicBool::new(true);
+        for _ in 0..12 {
+            queue::deliver(&path, id, &url, &mut batches, &on, 0, false);
+        }
+        assert!(batches.is_empty());
+        assert!(storage::milestones(&path, id).contains(&Metric::OnboardingCompleted));
+        // Reached once more after the delivery: it doesn't go again.
+        let (tx, rx) = mpsc::sync_channel(4);
+        let enabled = Arc::new(AtomicBool::new(true));
+        let c = Client {
+            tx,
+            enabled: enabled.clone(),
+        };
+        c.record(Metric::OnboardingCompleted);
+        c.record(Metric::TimeEditor);
+        drop(c);
+        worker(path.clone(), url, enabled, rx, true);
+        let sent = server.join().map_err(|_| anyhow::anyhow!("server"))??;
+        assert_eq!(sent.concat().matches("onboarding_completed").count(), 1);
+        assert_eq!(sent.concat().matches("time_chat").count(), 96);
+        fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn milestone_outlives_a_week_offline() -> anyhow::Result<()> {
+        let _lock = WORKER_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        let path = dir.join("usage-buffer.json");
+        let id = storage::identity(&path).ok_or_else(|| anyhow::anyhow!("id"))?;
+        let old = queue::now() - 8 * 86400;
+        let batch = |kind: &str| {
+            serde_json::json!({
+                "batch_id":Uuid::new_v4(),"channel":"beta","local":true,
+                "events":[{"kind":kind,"at":old}]
+            })
+        };
+        let queued = [batch("onboarding_completed"), batch("time_chat")];
+        fs::write(&path, serde_json::to_vec(&(id, queued))?)?;
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let url = format!("http://{}/v1/events", listener.local_addr()?);
+        let server = std::thread::spawn(move || receive(listener, "204 No Content"));
+        record_and_quit(&path, &url, Metric::TimeEditor);
+        let json = server.join().map_err(|_| anyhow::anyhow!("server"))??;
+        let sent: serde_json::Value = serde_json::from_str(&json)?;
+        let events: Vec<Event> = serde_json::from_value(sent["events"].clone())?;
+        assert_eq!(
+            events.iter().map(|e| e.kind).collect::<Vec<_>>(),
+            [Metric::OnboardingCompleted, Metric::TimeEditor]
+        );
+        assert!(events.iter().all(|e| queue::now() - e.at < 60));
+        assert!(queue::load(&path, id, &url).is_empty());
+        assert!(storage::milestones(&path, id).contains(&Metric::OnboardingCompleted));
+        fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn rejected_batches_do_not_block_following_events() -> anyhow::Result<()> {
+        let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        fs::create_dir(&dir)?;
+        let path = dir.join("usage-buffer.json");
+        let id = Uuid::new_v4();
+        let event = Event {
+            at: queue::now(),
+            kind: Metric::TimeChat,
+            value: None,
+            reason: None,
+            provider: None,
+            adapter: None,
+        };
+        for status in [
+            "408 Timeout",
+            "429 Too Many Requests",
+            "500 Error",
+            "400 Bad Request",
+            "422 Invalid",
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0")?;
+            let url = format!("http://{}/v1/events", listener.local_addr()?);
+            let retry =
+                status.starts_with("408") || status.starts_with("429") || status.starts_with("500");
+            let server = std::thread::spawn(move || -> anyhow::Result<()> {
+                receive(listener.try_clone()?, status)?;
+                if !retry {
+                    receive(listener, "204 No Content")?;
+                }
+                Ok(())
+            });
+            let mut batches = vec![];
+            let mut events = vec![event; 129];
+            events[0].kind = Metric::FirstBoardShown;
+            queue::store(&path, id, &url, &mut batches, &mut events);
+            queue::deliver(
+                &path,
+                id,
+                &url,
+                &mut batches,
+                &AtomicBool::new(true),
+                0,
+                false,
+            );
+            // The milestone of a rejected batch isn't sent again: it would be rejected forever.
+            queue::store(&path, id, &url, &mut batches, &mut vec![]);
+            assert_eq!(batches.len(), if retry { 2 } else { 0 }, "{status}");
+            assert!(storage::milestones(&path, id).is_empty());
+            server.join().map_err(|_| anyhow::anyhow!("server"))??;
+        }
+        fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn rapid_opt_out_preserves_only_pending_milestones() -> anyhow::Result<()> {
+        // Isolate the global generation from the other worker tests.
+        if std::env::var_os("FLUX_TEST_TOGGLE_CHILD").is_none() {
+            let child = std::process::Command::new(std::env::current_exe()?)
+                .args([
+                    "rapid_opt_out_preserves_only_pending_milestones",
+                    "--nocapture",
+                ])
+                .env("FLUX_TEST_TOGGLE_CHILD", "1")
+                .output()?;
+            anyhow::ensure!(
+                child.status.success(),
+                "{}",
+                String::from_utf8_lossy(&child.stderr)
+            );
+            return Ok(());
+        }
+        let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        let path = dir.join("usage-buffer.json");
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let url = format!("http://{}/v1/events", listener.local_addr()?);
+        let server = std::thread::spawn(move || receive(listener, "204 No Content"));
+        let (tx, rx) = mpsc::sync_channel(32);
+        let enabled = Arc::new(AtomicBool::new(true));
+        let c = Client {
+            tx,
+            enabled: enabled.clone(),
+        };
+        let mut started = false;
+        start_session(&mut started, |m| c.record(m));
+        c.record(Metric::TimeBoard);
+        c.record(Metric::FirstProjectOpened);
+        c.enabled.store(false, Ordering::Release);
+        EPOCH.fetch_add(1, Ordering::AcqRel);
+        c.record(Metric::FirstCommitMade);
+        c.enabled.store(true, Ordering::Release);
+        start_session(&mut started, |m| c.record(m));
+        c.record(Metric::TimeEditor);
+        drop(c);
+        worker(path.clone(), url, enabled, rx, true);
+        let json = server.join().map_err(|_| anyhow::anyhow!("server"))??;
+        let batch: serde_json::Value = serde_json::from_str(&json)?;
+        let events: Vec<Event> = serde_json::from_value(batch["events"].clone())?;
+        let kinds: Vec<_> = events.into_iter().map(|e| e.kind).collect();
+        fs::remove_dir_all(dir)?;
+        assert_eq!(
+            kinds,
+            [
+                Metric::AppFirstLaunch,
+                Metric::FirstProjectOpened,
+                Metric::TimeEditor
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires a local telemetry receiver via FLUX_TELEMETRY_URL"]
+    fn upgrade_loopback_receiver() -> anyhow::Result<()> {
+        let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        fs::create_dir(&dir)?;
+        fs::write(dir.join("settings.json"), r#"{"share_usage":true}"#)?;
+        let path = dir.join("usage-buffer.json");
+        let url = guard::target(Some(&path)).map_err(|_| anyhow::anyhow!("missing receiver"))?;
+        anyhow::ensure!(url.starts_with("http://127.0.0.1:"));
+        let (tx, rx) = mpsc::sync_channel(10);
+        let enabled = Arc::new(AtomicBool::new(true));
+        let c = Client {
+            tx,
+            enabled: enabled.clone(),
+        };
+        let mut started = false;
+        start_session(&mut started, |m| c.record(m));
+        c.record(Metric::FirstProjectOpened);
+        c.record(Metric::TimeEditor);
+        drop(c);
+        worker(path.clone(), url, enabled, rx, false);
+        let batch: serde_json::Value =
+            serde_json::from_slice(&fs::read(dir.join("telemetry-last-sent.json"))?)?;
+        let events: Vec<Event> = serde_json::from_value(batch["events"].clone())?;
+        assert_eq!(
+            events.iter().map(|e| e.kind).collect::<Vec<_>>(),
+            [Metric::SessionStart, Metric::TimeEditor]
+        );
+        fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn new_install_sends_each_milestone_once() -> anyhow::Result<()> {
+        let _lock = WORKER_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        let path = dir.join("usage-buffer.json");
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let url = format!("http://{}/v1/events", listener.local_addr()?);
+        let server = std::thread::spawn(move || receive(listener, "204 No Content"));
+        let (tx, rx) = mpsc::sync_channel(32);
+        let enabled = Arc::new(AtomicBool::new(true));
+        let c = Client {
+            tx,
+            enabled: enabled.clone(),
+        };
+        for kind in storage::MILESTONES {
+            c.record(kind);
+            c.record(kind);
+        }
+        drop(c);
+        worker(path.clone(), url, enabled, rx, true);
+        let json = server.join().map_err(|_| anyhow::anyhow!("server"))??;
+        let batch: serde_json::Value = serde_json::from_str(&json)?;
+        let events: Vec<Event> = serde_json::from_value(batch["events"].clone())?;
+        assert_eq!(
+            events.iter().map(|e| e.kind).collect::<Vec<_>>(),
+            storage::MILESTONES
+        );
+        let id = storage::startup_identity(&path, false).ok_or_else(|| anyhow::anyhow!("id"))?;
+        assert_eq!(storage::milestones(&path, id).len(), 10);
+        fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn old_version_and_channel_reach_receiver() -> anyhow::Result<()> {
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let url = format!("http://{}/v1/events", listener.local_addr()?);
+        let server = std::thread::spawn(move || receive(listener, "204 No Content"));
+        let batch: crate::services::telemetry::Batch = serde_json::from_value(serde_json::json!({
+            "batch_id":Uuid::new_v4(),"channel":"beta","app_version":"0.11.0-beta.4","local":true,
+            "events":[{"kind":"session_start","at":queue::now()}]
+        }))?;
+        assert!(super::super::delivery::send(&url, Uuid::new_v4(), &batch).is_ok());
+        let json = server.join().map_err(|_| anyhow::anyhow!("server"))??;
+        let sent: serde_json::Value = serde_json::from_str(&json)?;
+        assert_eq!(sent["channel"], "beta");
+        assert_eq!(sent["app_version"], "0.11.0-beta.4");
         Ok(())
     }
 }

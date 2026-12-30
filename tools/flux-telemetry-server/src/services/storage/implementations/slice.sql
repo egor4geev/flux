@@ -38,5 +38,15 @@ AND (NOT s.hide OR NOT EXISTS(SELECT 1 FROM exclusions) OR
  (m.install_id<>'' AND m.install_id NOT IN exclusions AND
  'flx-'||substr(m.install_id,1,4)||'-'||substr(m.install_id,5,4) NOT IN exclusions));
 
+CREATE TEMP VIEW funnel_steps AS
+SELECT DISTINCT m.install_id,m.kind,m.day FROM install_milestones m
+JOIN selected USING(install_id,channel),selection s WHERE m.day<=s.finish;
+
+-- Beta 1 also sent the first launch of upgraded installs. Any channel seen before that day gives them away.
+CREATE TEMP VIEW launches AS
+SELECT p.install_id,p.is_engaged FROM people p JOIN funnel_steps f USING(install_id),selection s
+WHERE f.kind='app_first_launch' GROUP BY p.install_id HAVING min(f.day)>=s.start
+AND min(f.day)<=(SELECT min(i.first_seen_day) FROM installs i WHERE i.install_id=p.install_id);
+
 CREATE TEMP VIEW minutes_by_bucket AS
 SELECT day,kind bucket,sum(n) minutes FROM metrics WHERE kind GLOB 'time_*' GROUP BY day,kind;

@@ -98,10 +98,11 @@ pub(in crate::services::storage) fn initialize_connection(
     conn.execute_batch(include_str!("slice.sql"))?;
     if let Ok(ids) = std::env::var("FLUX_TELEMETRY_EXCLUDED_INSTALLS") {
         for id in ids.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-            conn.execute(
-                "INSERT OR IGNORE INTO env_exclusions VALUES (?)",
-                [super::exclusions::normalize(id)?],
-            )?;
+            let Ok(pattern) = super::exclusions::normalize(id) else {
+                eprintln!("warning: skipping invalid ID in FLUX_TELEMETRY_EXCLUDED_INSTALLS");
+                continue;
+            };
+            conn.execute("INSERT OR IGNORE INTO env_exclusions VALUES (?)", [pattern])?;
         }
     }
     Ok(())

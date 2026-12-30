@@ -121,10 +121,19 @@ fn update_install(
     let Some(env) = &b.environment else {
         return Ok(());
     };
+    let profile = serde_json::to_string(env)?;
+    // Bucket labels are ordered by their leading digit (1, 2, 3-4, 5+).
+    // Merge the peak even for late packets without rolling back the rest of the profile.
+    tx.execute(
+        "UPDATE installs SET environment=json_set(environment,'$.concurrent_agents_max',?1->>'concurrent_agents_max')
+         WHERE install_id=?2 AND channel=?3 AND environment_at>?4 AND environment->>'concurrent_agents_max' < ?1->>'concurrent_agents_max'",
+        params![profile, b.install_id, channel, at],
+    )?;
     let updated = tx.execute(
-        "UPDATE installs SET environment=?1,environment_at=?2
+        "UPDATE installs SET environment=json_set(?1,'$.concurrent_agents_max',
+           max(coalesce(environment->>'concurrent_agents_max','1'), ?1->>'concurrent_agents_max')),environment_at=?2
          WHERE install_id=?3 AND channel=?4 AND coalesce(environment_at,0)<=?2",
-        params![serde_json::to_string(env)?, at, b.install_id, channel],
+        params![profile, at, b.install_id, channel],
     )?;
     if updated > 0 {
         tx.execute(

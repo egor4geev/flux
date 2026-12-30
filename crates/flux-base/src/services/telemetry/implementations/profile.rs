@@ -16,8 +16,12 @@ fn apply(env: &mut EnvironmentProfile, u: EnvironmentUpdate) {
     env.has_claude_cli = u.has_claude_cli.unwrap_or(env.has_claude_cli);
     env.has_codex_cli = u.has_codex_cli.unwrap_or(env.has_codex_cli);
     env.has_agy_cli = u.has_agy_cli.unwrap_or(env.has_agy_cli);
-    env.uses_proxy = u.uses_proxy.unwrap_or(env.uses_proxy);
-    env.project_files_bucket = u.project_files_bucket.unwrap_or(env.project_files_bucket);
+    // Individual CLI probes can finish after a settings change and only report positives.
+    // The Settings observer supplies the current value across all agents.
+    if u.has_claude_cli.is_none() && u.has_codex_cli.is_none() && u.has_agy_cli.is_none() {
+        env.uses_proxy = u.uses_proxy.unwrap_or(env.uses_proxy);
+    }
+    env.project_files_bucket = u.project_files_bucket.or(env.project_files_bucket);
     if let Some(count) = u.concurrent_agents_max
         && (env.concurrent_agents_max as u8) < count as u8
     {
@@ -236,6 +240,30 @@ pub(super) fn peak() -> Option<EventValue> {
     })
 }
 
+pub(super) fn updated(path: &std::path::Path, version: &str, applied: bool) -> bool {
+    let file = path.with_file_name("telemetry-updater-version");
+    if applied {
+        super::storage::write(&file, version.as_bytes());
+        return true;
+    }
+    super::storage::read(&file, 64).as_deref() == Some(version.as_bytes())
+}
+
+pub(super) fn sync_proxy(settings: &crate::settings::Settings) {
+    update_environment(EnvironmentUpdate {
+        uses_proxy: Some(configured_proxy(settings)),
+        ..Default::default()
+    });
+}
+
+fn configured_proxy(settings: &crate::settings::Settings) -> bool {
+    settings
+        .agents
+        .overrides
+        .values()
+        .any(|a| matches!(a.proxy, flux_agent::ProxyConfig::Custom(_)))
+}
+
 #[test]
 fn filters_plugins_and_keeps_high_water_mark() {
     let mut p = EnvironmentProfile::default();
@@ -258,4 +286,65 @@ fn filters_plugins_and_keeps_high_water_mark() {
     assert_eq!(p.official_plugins, ["flux.rust", "flux.vue"]);
     assert_eq!(p.custom_plugins_bucket, CustomPluginsBucket::OneToTwo);
     assert_eq!(p.concurrent_agents_max, ConcurrentAgentsBucket::FivePlus);
+}
+
+#[test]
+fn project_size_is_unknown_before_scan() -> serde_json::Result<()> {
+    let mut p = EnvironmentProfile::default();
+    assert!(
+        serde_json::to_value(&p)?
+            .get("project_files_bucket")
+            .is_none()
+    );
+    apply(
+        &mut p,
+        EnvironmentUpdate {
+            project_files_bucket: Some(ProjectFilesBucket::Lt100),
+            ..Default::default()
+        },
+    );
+    assert_eq!(serde_json::to_value(&p)?["project_files_bucket"], "<100");
+    Ok(())
+}
+
+#[test]
+fn updater_marker_is_version_specific() -> anyhow::Result<()> {
+    let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir(&dir)?;
+    let path = dir.join("usage-buffer.json");
+    assert!(updated(&path, "0.12.0", true));
+    let after = updated(&path, "0.12.0", false);
+    assert!(!updated(&path, "0.12.1", false));
+    std::fs::remove_dir_all(dir)?;
+    assert!(after);
+    Ok(())
+}
+
+#[test]
+fn proxy_can_be_removed() {
+    let mut settings = crate::settings::Settings::default();
+    let mut p = EnvironmentProfile::default();
+    settings
+        .agents
+        .overrides
+        .entry("claude".into())
+        .or_default()
+        .proxy = flux_agent::ProxyConfig::Custom("http://127.0.0.1".into());
+    apply(
+        &mut p,
+        EnvironmentUpdate {
+            uses_proxy: Some(configured_proxy(&settings)),
+            ..Default::default()
+        },
+    );
+    assert!(p.uses_proxy);
+    settings.agents.overrides.clear();
+    apply(
+        &mut p,
+        EnvironmentUpdate {
+            uses_proxy: Some(configured_proxy(&settings)),
+            ..Default::default()
+        },
+    );
+    assert!(!p.uses_proxy);
 }

@@ -10,8 +10,8 @@ pub struct EnvironmentProfile {
     pub official_plugins: Vec<String>,
     pub custom_plugins_bucket: CustomPluginsBucket,
     pub uses_proxy: bool,
-    #[serde(default)]
-    pub project_files_bucket: ProjectFilesBucket,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_files_bucket: Option<ProjectFilesBucket>,
     #[serde(default)]
     pub concurrent_agents_max: ConcurrentAgentsBucket,
 }

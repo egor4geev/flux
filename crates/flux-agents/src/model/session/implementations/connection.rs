@@ -35,7 +35,9 @@ impl AgentSession {
                 while let Some(event) = events.next().await {
                     if this
                         .update(cx, |this, cx| {
-                            observe(provider, &event);
+                            observe(provider, &event, this.restart.is_some(), record, |reason| {
+                                record_cli_error(provider, reason)
+                            });
                             this.handle(event, cx)
                         })
                         .is_err()
@@ -48,8 +50,22 @@ impl AgentSession {
     }
 }
 
-fn observe(provider: AgentProvider, event: &AgentEvent) {
+fn observe(
+    provider: AgentProvider,
+    event: &AgentEvent,
+    restarting: bool,
+    mut record: impl FnMut(Metric),
+    mut error: impl FnMut(ErrorReason),
+) {
+    if restarting {
+        return;
+    }
     match event {
+        AgentEvent::TurnFinished(turn)
+            if turn
+                .reason
+                .as_deref()
+                .is_some_and(|r| r.starts_with("aborted")) => {}
         AgentEvent::Ready { .. } => record(Metric::FirstAgentConnected),
         AgentEvent::TurnFinished(turn) => {
             record(match provider {
@@ -59,16 +75,13 @@ fn observe(provider: AgentProvider, event: &AgentEvent) {
                 AgentProvider::Other => Metric::AgentOther,
             });
             if turn.is_error {
-                record_cli_error(
-                    provider,
-                    classify(turn.reason.iter().chain(turn.errors.iter())),
-                )
+                error(classify(turn.reason.iter().chain(turn.errors.iter())))
             } else {
                 record(Metric::FirstAgentTurnCompleted)
             }
         }
         AgentEvent::Exited { code, stderr } if code.is_some_and(|code| code != 0) => {
-            record_cli_error(provider, classify(stderr.iter()))
+            error(classify(stderr.iter()))
         }
         _ => {}
     }
@@ -106,4 +119,114 @@ fn classify<'a>(lines: impl Iterator<Item = &'a String>) -> ErrorReason {
         }
     }
     ErrorReason::ProtocolError
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+    fn observed(
+        provider: AgentProvider,
+        event: &AgentEvent,
+        restarting: bool,
+    ) -> (Vec<Metric>, Vec<ErrorReason>) {
+        let mut metrics = vec![];
+        let mut errors = vec![];
+        observe(
+            provider,
+            event,
+            restarting,
+            |m| metrics.push(m),
+            |e| errors.push(e),
+        );
+        (metrics, errors)
+    }
+
+    #[test]
+    fn claude_aborted_results_are_silent() -> serde_json::Result<()> {
+        let mut reasons = vec![];
+        let mut actual = vec![];
+        for data in [
+            include_str!("../../../../../flux-claude/tests/fixtures/f_interrupt.jsonl"),
+            include_str!(
+                "../../../../../flux-claude/tests/fixtures/f2_interrupt_pending_permission.jsonl"
+            ),
+        ] {
+            for line in data.lines() {
+                let r: Value = serde_json::from_str(line)?;
+                if r["type"] != "result" || r["is_error"] != true {
+                    continue;
+                }
+                let reason = r["terminal_reason"].as_str().unwrap_or_default();
+                reasons.push(reason.to_owned());
+                let turn = flux_agent::TurnSummary {
+                    duration: Default::default(),
+                    cost_usd: 0.,
+                    is_error: true,
+                    reason: Some(reason.into()),
+                    errors: vec![],
+                    new_lsp_errors: None,
+                };
+                actual.push(observed(
+                    AgentProvider::Claude,
+                    &AgentEvent::TurnFinished(turn),
+                    false,
+                ));
+            }
+        }
+        assert_eq!(reasons, ["aborted_streaming", "aborted_tools"]);
+        assert_eq!(actual, vec![Default::default(); 2]);
+        Ok(())
+    }
+
+    #[test]
+    fn codex_interrupted_is_silent() {
+        let events = flux_codex::CodexTranslator::new().translate_notification(
+            "turn/completed",
+            &json!({"turn":{"id":"1","status":"interrupted"}}),
+        );
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, AgentEvent::TurnFinished(_)))
+        );
+        for e in events {
+            assert_eq!(
+                observed(AgentProvider::Codex, &e, false),
+                Default::default()
+            );
+        }
+    }
+
+    #[test]
+    fn intentional_restart_is_silent() {
+        let e = AgentEvent::Exited {
+            code: Some(1),
+            stderr: vec![],
+        };
+        assert_eq!(
+            observed(AgentProvider::Claude, &e, false).1,
+            [ErrorReason::ProtocolError]
+        );
+        assert_eq!(
+            observed(AgentProvider::Claude, &e, true),
+            Default::default()
+        );
+    }
+
+    #[test]
+    fn failed_turn_still_counts() {
+        let e = AgentEvent::TurnFinished(flux_agent::TurnSummary {
+            duration: Default::default(),
+            cost_usd: 0.,
+            is_error: true,
+            reason: Some("rate_limit".into()),
+            errors: vec![],
+            new_lsp_errors: None,
+        });
+        assert_eq!(
+            observed(AgentProvider::Claude, &e, false),
+            (vec![Metric::AgentClaude], vec![ErrorReason::RateLimit])
+        );
+    }
 }

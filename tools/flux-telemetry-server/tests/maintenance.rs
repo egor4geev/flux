@@ -88,3 +88,21 @@ fn environment_exclusions_use_both_id_formats() {
         4
     );
 }
+
+#[test]
+fn invalid_exclusion_warns_and_skips() -> Result<(), Box<dyn std::error::Error>> {
+    let temp = tempfile::tempdir()?;
+    let output = Command::new(env!("CARGO_BIN_EXE_flux-telemetry-server"))
+        .args(["exclude", "--db"])
+        .arg(temp.path().join("test.db"))
+        .arg("--list")
+        .env(
+            "FLUX_TELEMETRY_EXCLUDED_INSTALLS",
+            "flx-1234-5678,typo,flx-1111-2222",
+        )
+        .output()?;
+    assert!(output.status.success());
+    let warning = String::from_utf8_lossy(&output.stderr);
+    assert!(warning.contains("FLUX_TELEMETRY_EXCLUDED_INSTALLS") && !warning.contains("typo"));
+    Ok(())
+}

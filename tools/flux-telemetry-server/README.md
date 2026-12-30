@@ -26,7 +26,7 @@ Use `channel=stable|beta|all` (default stable) and `exclude_internal=1|0|true|fa
 | Path and defaults | Results |
 | --- | --- |
 | /v1/stats/overview?days=30 | DAU, WAU, MAU, lifetime installs and engagement, daily activity, versions, platforms, minutes and sessions |
-| /v1/stats/funnel?days=30 | Ten activation steps for installs first seen in the window, plus updates in the window |
+| /v1/stats/funnel?days=30 | Ten activation steps for installs with their first `app_first_launch` in the window, plus updates in the window |
 | /v1/stats/features?days=30 | Agent, board, Git, flow, run, test, debug and error counts and daily series |
 | /v1/stats/system?days=30 | Latest profiles of active installs, official plugins, startup and peak RAM |
 | /v1/stats/installs?days=30&limit=100 | Active installs with short IDs and lifetime minutes, newest first, limit 1–500 |
@@ -36,8 +36,19 @@ Channel history is independent. The all-channel view counts each UUID once and
 sums its minutes. Three minutes, opening a first project, completing a first turn
 or any provider turn qualifies an install as engaged.
 
+The funnel leaves out an install that any channel saw before the day of its first
+launch: it is an upgrade that an early client reported as new.
+For the funnel, conversion from the previous step uses the installs that reached
+both steps. Both onboarding outcomes and the first project follow first launch.
+Retention rates only include installs old enough to have reached the given UTC
+day. The rate is `null` if no install in the cohort is eligible.
+The environment keeps the peak concurrent agent bucket across sessions per channel.
+A missing `project_files_bucket` means the project has not been scanned. It is
+omitted from the histogram. Upgrade the receiver before clients that omit it.
+
 Set `FLUX_TELEMETRY_EXCLUDED_INSTALLS` to comma-separated UUID v4 or short IDs
 before startup. Short IDs match the first eight hex digits, including collisions.
+Invalid environment entries produce a warning and are skipped.
 Database exclusions take effect on the next query and combine with environment
 exclusions. The CLI lists and edits database entries only. Keep notes anonymous.
 

@@ -48,21 +48,17 @@ fn endpoint(value: &str) -> Option<String> {
     Some(format!("http://{host}:{port}/v1/events"))
 }
 
-fn temporary(path: &Path) -> bool {
+fn temporary(path: &Path, executable: bool) -> bool {
     let s = format!(
         "{}/",
         path.to_string_lossy()
             .replace('\\', "/")
             .to_ascii_lowercase()
     );
-    [
-        "/tmp/",
-        "/private/tmp/",
-        "/var/folders/",
-        "/private/var/folders/",
-    ]
-    .iter()
-    .any(|prefix| s.starts_with(prefix))
+    let folders = s.starts_with("/var/folders/") || s.starts_with("/private/var/folders/");
+    s.starts_with("/tmp/")
+        || s.starts_with("/private/tmp/")
+        || (folders && !(executable && s.contains("/apptranslocation/")))
         || s.contains("/playground/")
         || s.contains("/temp/")
         || (cfg!(windows)
@@ -118,8 +114,8 @@ pub(super) fn target(path: Option<&Path>) -> Result<String, BlockReason> {
         .ok()
         .filter(|v| v.starts_with("http://"))
         .and_then(|v| endpoint(&v));
-    let temp = *TEMP.get_or_init(|| env::current_exe().map_or(true, |p| temporary(&p)))
-        || path.is_some_and(temporary);
+    let temp = *TEMP.get_or_init(|| env::current_exe().map_or(true, |p| temporary(&p, true)))
+        || path.is_some_and(|p| temporary(p, false));
     check(
         |n| {
             env::var_os(n)
@@ -181,7 +177,7 @@ mod tests {
             "/a/playground/x",
             r"C:\Temp\x",
         ] {
-            assert!(temporary(Path::new(s)))
+            assert!(temporary(Path::new(s), true))
         }
     }
     #[test]
@@ -205,5 +201,18 @@ mod tests {
         ] {
             assert!(endpoint(bad).is_none())
         }
+    }
+    #[test]
+    fn quarantined_app_is_not_a_temporary_install() {
+        let path = Path::new(
+            "/private/var/folders/ab/cd/T/AppTranslocation/UUID/d/Flux.app/Contents/MacOS/flux",
+        );
+        assert!(!temporary(path, true));
+        assert!(temporary(path, false));
+        assert!(temporary(
+            Path::new("/private/var/folders/ab/cd/T/Flux.app/Contents/MacOS/flux"),
+            true
+        ));
+        assert!(temporary(Path::new("/tmp/AppTranslocation/Flux"), true));
     }
 }

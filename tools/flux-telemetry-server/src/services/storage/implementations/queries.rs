@@ -134,10 +134,10 @@ pub(in crate::services::storage) fn query_retention(
     let oldest_str = format_day(oldest_monday);
     let as_of_str = format_day(as_of);
 
-    let mut buckets: BTreeMap<NaiveDate, (u64, u64, u64, u64)> = BTreeMap::new();
+    let mut buckets = BTreeMap::new();
     for offset in 0..weeks {
         let monday = oldest_monday + Duration::weeks(i64::from(offset));
-        buckets.insert(monday, (0, 0, 0, 0));
+        buckets.insert(monday, (0, [(0, 0); 3]));
     }
 
     let mut stmt = conn.prepare(
@@ -172,25 +172,33 @@ pub(in crate::services::storage) fn query_retention(
         let monday = iso_week_monday(first_day);
         if let Some(entry) = buckets.get_mut(&monday) {
             entry.0 += 1;
-            entry.1 += u64::from(r1 > 0);
-            entry.2 += u64::from(r7 > 0);
-            entry.3 += u64::from(r30 > 0);
+            let age = (as_of - first_day).num_days();
+            for ((eligible, retained), (day, hit)) in
+                entry.1.iter_mut().zip([(1, r1), (7, r7), (30, r30)])
+            {
+                if age >= day {
+                    *eligible += 1;
+                    *retained += u64::from(hit > 0);
+                }
+            }
         }
     }
 
     let cohorts = buckets
         .into_iter()
-        .map(|(monday, (size, d1, d7, d30))| CohortRetention {
-            cohort_week: monday.format("%G-W%V").to_string(),
-            cohort_start_day: format_day(monday),
-            installs: size,
-            d1_retained: d1,
-            d1_rate: retention_rate(d1, size),
-            d7_retained: d7,
-            d7_rate: retention_rate(d7, size),
-            d30_retained: d30,
-            d30_rate: retention_rate(d30, size),
-        })
+        .map(
+            |(monday, (size, [(n1, d1), (n7, d7), (n30, d30)]))| CohortRetention {
+                cohort_week: monday.format("%G-W%V").to_string(),
+                cohort_start_day: format_day(monday),
+                installs: size,
+                d1_retained: d1,
+                d1_rate: retention_rate(d1, n1),
+                d7_retained: d7,
+                d7_rate: retention_rate(d7, n7),
+                d30_retained: d30,
+                d30_rate: retention_rate(d30, n30),
+            },
+        )
         .collect();
 
     let (channel, exclude_internal) = filters(conn)?;
@@ -434,9 +442,6 @@ fn iter_days(start: NaiveDate, end: NaiveDate) -> impl Iterator<Item = NaiveDate
     (0..count).map(move |offset| start + Duration::days(offset))
 }
 
-fn retention_rate(retained: u64, cohort_size: u64) -> f64 {
-    if cohort_size == 0 {
-        return 0.0;
-    }
-    ((retained as f64 / cohort_size as f64) * 10_000.0).round() / 10_000.0
+fn retention_rate(retained: u64, eligible: u64) -> Option<f64> {
+    (eligible > 0).then(|| ((retained as f64 / eligible as f64) * 10_000.0).round() / 10_000.0)
 }
