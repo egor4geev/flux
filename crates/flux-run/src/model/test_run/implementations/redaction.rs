@@ -447,6 +447,8 @@ fn is_wrapper(text: &str) -> bool {
             '"' | '\'' | '`' => return true,
             // `Some(` at the end of a line, `Secret { … }`
             _ if c.is_whitespace() && "([{".contains(last) => return true,
+            // `derive(salt,` with the rest on the next line
+            '\r' | '\n' if last == ',' => return true,
             ' ' if text[at + 1..].starts_with('{') => return true,
             _ => {}
         }
@@ -650,6 +652,8 @@ mod tests {
             "{\"password\": \"a\\\"sample\"}",
             "\"{\\\"password\\\":\\\"a\\\\\\\"sample\\\"}\"",
             "Config {\n    password: Some(\n        \"sample\",\n    ),\n}",
+            "password = derive(salt,\n    \"sample\")",
+            "password = derive(salt,\r\n    b\"sample\")\r\n",
         ] {
             hides(text);
         }
