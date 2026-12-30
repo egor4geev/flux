@@ -12,9 +12,16 @@ pub(crate) fn prepare(request: &RunRequest, root: &Path) -> Result<Prepared, Run
     if let Some(mut launch) = flux_run::test_launch(&config, root)? {
         match request.only.is_empty() {
             true => launch.tests = request.asked.iter().cloned().collect(),
-            false => launch = launch.only(&request.only),
+            false => {
+                launch = launch
+                    .only(&request.only)
+                    .ok_or(RunError::TestsNotSelectable)?;
+            }
         }
         return Ok(Prepared::Tests(launch));
+    }
+    if !request.only.is_empty() {
+        return Err(RunError::TestsNotSelectable);
     }
     let spec = flux_run::resolve_spec(&config, root)?;
     let before = match &spec.pre_launch {

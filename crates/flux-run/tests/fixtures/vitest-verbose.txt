@@ -1,0 +1,34 @@
+
+[1m[46m RUN [49m[22m [36mv3.2.7 [39m[90m/private/tmp/flux-12/rundemo/orbit/site[39m
+
+ [32m✓[39m src/price.test.ts[2m > [22mwhole euros[32m 0[2mms[22m[39m
+ [31m×[39m src/price.test.ts[2m > [22mprice[2m > [22mshows two digits[32m 2[2mms[22m[39m
+[31m   → expected '5.5 €' to be '5.50 €' // Object.is equality[39m
+ [2m[90m↓[39m[22m src/price.test.ts[2m > [22mprice[2m > [22mknows dollars
+ [32m✓[39m src/price.test.ts[2m > [22mprice[2m > [22mzero[2m > [22mis free[32m 0[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 1 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m src/price.test.ts[2m > [22mprice[2m > [22mshows two digits
+[31m[1mAssertionError[22m: expected '5.5 €' to be '5.50 €' // Object.is equality[39m
+
+Expected: [32m"5.5[7m0[27m €"[39m
+Received: [31m"5.5 €"[39m
+
+[36m [2m❯[22m src/price.test.ts:[2m10:24[22m[39m
+    [90m  8| [39m[34mdescribe[39m([32m"price"[39m[33m,[39m () [33m=>[39m {
+    [90m  9| [39m  [34mit[39m([32m"shows two digits"[39m[33m,[39m () [33m=>[39m {
+    [90m 10| [39m    [34mexpect[39m([34mprice[39m([34m550[39m))[33m.[39m[34mtoBe[39m([32m"5.50 €"[39m)[33m;[39m
+    [90m   | [39m                       [31m^[39m
+    [90m 11| [39m  })[33m;[39m
+    [90m 12| [39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m2 passed[39m[22m[2m | [22m[33m1 skipped[39m[90m (4)[39m
+[2m   Start at [22m 09:53:10
+[2m   Duration [22m 289ms[2m (transform 39ms, setup 0ms, collect 24ms, tests 3ms, environment 0ms, prepare 54ms)[22m
+
+JSON report written to /tmp/flux-12/fixtures/vitest-out.json

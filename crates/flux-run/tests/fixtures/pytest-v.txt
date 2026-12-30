@@ -1,0 +1,50 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.12.14, pytest-9.2.0, pluggy-1.7.0 -- /private/tmp/flux-12/rundemo/orbit/py/.venv/bin/python3.12
+cachedir: .pytest_cache
+rootdir: /private/tmp/flux-12/rundemo/orbit/py
+configfile: pyproject.toml
+testpaths: tests
+collecting ... collected 6 items
+
+tests/test_orbit.py::test_distance PASSED                                [ 16%]
+tests/test_orbit.py::test_negative FAILED                                [ 33%]
+tests/test_orbit.py::test_far SKIPPED (no telescope)                     [ 50%]
+tests/test_orbit.py::test_axis[1] PASSED                                 [ 66%]
+tests/test_orbit.py::test_axis[2] PASSED                                 [ 83%]
+tests/test_orbit.py::TestOrbit::test_zero PASSED                         [100%]
+
+=================================== FAILURES ===================================
+________________________________ test_negative _________________________________
+
+    def test_negative():
+        print("about to fail")
+>       assert distance(-3, 0) == -3
+E       assert 3.0 == -3
+E        +  where 3.0 = distance(-3, 0)
+
+tests/test_orbit.py:16: AssertionError
+----------------------------- Captured stdout call -----------------------------
+about to fail
+---------- generated xml file: /tmp/flux-12/fixtures/pytest-junit.xml ----------
+============================== slowest durations ===============================
+0.00s call     tests/test_orbit.py::test_negative
+0.00s setup    tests/test_orbit.py::test_axis[1]
+0.00s teardown tests/test_orbit.py::test_negative
+0.00s setup    tests/test_orbit.py::test_axis[2]
+0.00s setup    tests/test_orbit.py::test_distance
+0.00s setup    tests/test_orbit.py::test_negative
+0.00s teardown tests/test_orbit.py::test_distance
+0.00s setup    tests/test_orbit.py::test_far
+0.00s call     tests/test_orbit.py::test_distance
+0.00s call     tests/test_orbit.py::test_axis[1]
+0.00s teardown tests/test_orbit.py::test_axis[1]
+0.00s teardown tests/test_orbit.py::test_far
+0.00s teardown tests/test_orbit.py::test_axis[2]
+0.00s call     tests/test_orbit.py::test_axis[2]
+0.00s call     tests/test_orbit.py::TestOrbit::test_zero
+0.00s setup    tests/test_orbit.py::TestOrbit::test_zero
+0.00s teardown tests/test_orbit.py::TestOrbit::test_zero
+=========================== short test summary info ============================
+FAILED tests/test_orbit.py::test_negative - assert 3.0 == -3
+ +  where 3.0 = distance(-3, 0)
+==================== 1 failed, 4 passed, 1 skipped in 0.02s ====================

@@ -38,7 +38,7 @@ pub(super) fn targets(root: &Path, path: &Path, file: &str, text: &str) -> Optio
     let is_test_file = file.ends_with("_test.go");
     let tag = match constraint(text) {
         None => None,
-        Some(tag) => match fits(&tag) {
+        Some(tag) => match expression(&tag) {
             Some(true) => None,
             Some(false) => return None,
             // The tests of such a file can't be told from everything else that is ignored.
@@ -264,4 +264,71 @@ fn printed(name: &str) -> String {
     name.chars()
         .map(|char| if char.is_whitespace() { '_' } else { char })
         .collect()
+}
+
+/// Only evaluate expressions made entirely of known tags, including branches
+/// whose truth value could otherwise be short-circuited.
+fn expression(text: &str) -> Option<bool> {
+    let mut rest = text.trim();
+    let result = disjunction(&mut rest, 0)?;
+    rest.is_empty().then_some(result)
+}
+
+fn disjunction(text: &mut &str, depth: usize) -> Option<bool> {
+    if depth > 64 {
+        return None;
+    }
+    let mut any = false;
+    loop {
+        let mut all = true;
+        loop {
+            let negate = text.starts_with('!');
+            if negate {
+                *text = text[1..].trim_start()
+            }
+            let value = if let Some(inner) = text.strip_prefix('(') {
+                *text = inner.trim_start();
+                let result = disjunction(text, depth + 1)?;
+                *text = text.strip_prefix(')')?.trim_start();
+                result
+            } else {
+                let end = text
+                    .find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.')))
+                    .unwrap_or(text.len());
+                let (name, after) = text.split_at(end);
+                *text = after.trim_start();
+                fits(name)?
+            };
+            all &= value != negate;
+            let Some(after) = text.strip_prefix("&&") else {
+                break;
+            };
+            *text = after.trim_start();
+        }
+        any |= all;
+        let Some(after) = text.strip_prefix("||") else {
+            break;
+        };
+        *text = after.trim_start();
+    }
+    Some(any)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn known_conditions_only() {
+        assert_eq!(expression("!windows"), Some(!cfg!(windows)));
+        assert_eq!(
+            expression("linux || darwin"),
+            Some(matches!(std::env::consts::OS, "linux" | "macos"))
+        );
+        assert_eq!(expression("unix && !cgo"), Some(false));
+        assert_eq!(expression("!(race || !gc) && cgo"), Some(true));
+        assert_eq!(expression("gc || integration"), None);
+        assert_eq!(expression("!gc && local"), None);
+        assert_eq!(expression("gc || race && race"), Some(true));
+        assert_eq!(expression("gc &&"), None);
+    }
 }

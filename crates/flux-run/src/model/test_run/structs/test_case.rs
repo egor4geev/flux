@@ -9,5 +9,6 @@ pub(in crate::model::test_run) struct TestCase {
     pub(in crate::model::test_run) id: TestId,
     pub(in crate::model::test_run) time: Option<Duration>,
     pub(in crate::model::test_run) place: Option<SourcePlace>,
+    pub(in crate::model::test_run) pending: usize,
     pub(in crate::model::test_run) output: OutputLog,
 }

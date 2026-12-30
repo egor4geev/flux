@@ -7,6 +7,7 @@ impl fmt::Display for RunError {
         match self {
             Self::EmptyCommand => write!(f, "Run command is empty"),
             Self::InvalidCommandSyntax(msg) => write!(f, "Invalid command syntax: {msg}"),
+            Self::TestsNotSelectable => write!(f, "The command can't run single tests"),
             Self::InvalidWorkingDir(msg) => write!(f, "Invalid working directory: {msg}"),
             Self::InvalidToml(msg) => write!(f, "Invalid .flux/run.toml: {msg}"),
             Self::Io(msg) => write!(f, "I/O error: {msg}"),

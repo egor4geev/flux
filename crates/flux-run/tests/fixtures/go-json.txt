@@ -1,0 +1,29 @@
+{"Time":"2026-12-30T09:53:12.538675+03:00","Action":"start","Package":"example.com/orbit"}
+{"Time":"2026-12-30T09:53:12.538936+03:00","Action":"start","Package":"example.com/orbit/cmd/orbit"}
+{"Time":"2026-12-30T09:53:12.538952+03:00","Action":"output","Package":"example.com/orbit/cmd/orbit","Output":"?   \texample.com/orbit/cmd/orbit\t[no test files]\n"}
+{"Time":"2026-12-30T09:53:12.538965+03:00","Action":"skip","Package":"example.com/orbit/cmd/orbit","Elapsed":0}
+{"Time":"2026-12-30T09:53:12.761633+03:00","Action":"run","Package":"example.com/orbit","Test":"TestSum"}
+{"Time":"2026-12-30T09:53:12.761689+03:00","Action":"output","Package":"example.com/orbit","Test":"TestSum","Output":"=== RUN   TestSum\n","OutputType":"frame"}
+{"Time":"2026-12-30T09:53:12.761726+03:00","Action":"output","Package":"example.com/orbit","Test":"TestSum","Output":"--- PASS: TestSum (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-30T09:53:12.761742+03:00","Action":"pass","Package":"example.com/orbit","Test":"TestSum","Elapsed":0}
+{"Time":"2026-12-30T09:53:12.761749+03:00","Action":"run","Package":"example.com/orbit","Test":"TestTable"}
+{"Time":"2026-12-30T09:53:12.761754+03:00","Action":"output","Package":"example.com/orbit","Test":"TestTable","Output":"=== RUN   TestTable\n","OutputType":"frame"}
+{"Time":"2026-12-30T09:53:12.76176+03:00","Action":"run","Package":"example.com/orbit","Test":"TestTable/small"}
+{"Time":"2026-12-30T09:53:12.761777+03:00","Action":"output","Package":"example.com/orbit","Test":"TestTable/small","Output":"=== RUN   TestTable/small\n","OutputType":"frame"}
+{"Time":"2026-12-30T09:53:12.761786+03:00","Action":"output","Package":"example.com/orbit","Test":"TestTable/small","Output":"--- PASS: TestTable/small (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-30T09:53:12.761795+03:00","Action":"pass","Package":"example.com/orbit","Test":"TestTable/small","Elapsed":0}
+{"Time":"2026-12-30T09:53:12.761801+03:00","Action":"run","Package":"example.com/orbit","Test":"TestTable/large_numbers"}
+{"Time":"2026-12-30T09:53:12.761806+03:00","Action":"output","Package":"example.com/orbit","Test":"TestTable/large_numbers","Output":"=== RUN   TestTable/large_numbers\n","OutputType":"frame"}
+{"Time":"2026-12-30T09:53:12.761815+03:00","Action":"output","Package":"example.com/orbit","Test":"TestTable/large_numbers","Output":"    orbit_test.go:18: got 101, want 100\n","OutputType":"error"}
+{"Time":"2026-12-30T09:53:12.761825+03:00","Action":"output","Package":"example.com/orbit","Test":"TestTable/large_numbers","Output":"--- FAIL: TestTable/large_numbers (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-30T09:53:12.761837+03:00","Action":"fail","Package":"example.com/orbit","Test":"TestTable/large_numbers","Elapsed":0}
+{"Time":"2026-12-30T09:53:12.761842+03:00","Action":"output","Package":"example.com/orbit","Test":"TestTable","Output":"--- FAIL: TestTable (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-30T09:53:12.761847+03:00","Action":"fail","Package":"example.com/orbit","Test":"TestTable","Elapsed":0}
+{"Time":"2026-12-30T09:53:12.761851+03:00","Action":"run","Package":"example.com/orbit","Test":"TestSkipped"}
+{"Time":"2026-12-30T09:53:12.761856+03:00","Action":"output","Package":"example.com/orbit","Test":"TestSkipped","Output":"=== RUN   TestSkipped\n","OutputType":"frame"}
+{"Time":"2026-12-30T09:53:12.761862+03:00","Action":"output","Package":"example.com/orbit","Test":"TestSkipped","Output":"    orbit_test.go:22: no network\n"}
+{"Time":"2026-12-30T09:53:12.761867+03:00","Action":"output","Package":"example.com/orbit","Test":"TestSkipped","Output":"--- SKIP: TestSkipped (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-30T09:53:12.761872+03:00","Action":"skip","Package":"example.com/orbit","Test":"TestSkipped","Elapsed":0}
+{"Time":"2026-12-30T09:53:12.761876+03:00","Action":"output","Package":"example.com/orbit","Output":"FAIL\n","OutputType":"frame"}
+{"Time":"2026-12-30T09:53:12.762376+03:00","Action":"output","Package":"example.com/orbit","Output":"FAIL\texample.com/orbit\t0.223s\n","OutputType":"frame"}
+{"Time":"2026-12-30T09:53:12.762395+03:00","Action":"fail","Package":"example.com/orbit","Elapsed":0.224}

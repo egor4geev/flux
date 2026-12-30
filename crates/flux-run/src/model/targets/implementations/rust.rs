@@ -325,3 +325,39 @@ fn body(source: &Source<'_>, from: usize) -> Option<usize> {
     }
     None
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn saved_module_is_open_to_future_tests() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir(root.join("src")).unwrap();
+        std::fs::write(
+            root.join("Cargo.toml"),
+            "[package]\nname='sample'\nversion='0.1.0'",
+        )
+        .unwrap();
+        let path = root.join("src/lib.rs");
+        let text = "mod a {\n#[test] fn one(){}\n#[test] fn two(){}\n}";
+        std::fs::write(&path, text).unwrap();
+        let file = crate::detect_targets(root, &path, text);
+        let suite = &file.targets[0];
+        assert!(
+            suite
+                .config
+                .args
+                .ends_with(&["--exact".into(), "a::one".into(), "a::two".into()])
+        );
+        assert!(
+            suite
+                .configuration_to_save()
+                .args
+                .ends_with(&["--".into(), "a::".into()])
+        );
+        assert_eq!(
+            file.targets[1].configuration_to_save(),
+            file.targets[1].config
+        );
+    }
+}

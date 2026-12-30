@@ -82,12 +82,12 @@ impl RunPanel {
     fn render_actions(&self, tab: &RunTab, cx: &Context<Self>) -> AnyElement {
         let ui = Theme::ui(cx);
         let id = tab.id;
-        let failed = tab.tests.as_ref().map_or(0, |run| run.counts().failed);
+        let failed = tab.tests.as_ref().is_some_and(|run| run.can_rerun_failed());
         div()
             .flex()
             .items_center()
             .gap(px(4.))
-            .when(!tab.is_active() && failed > 0, |actions| {
+            .when(!tab.is_active() && failed, |actions| {
                 actions.child(
                     ui::text_button("run-failed", tr("Rerun Failed"), false, ui)
                         .on_click(cx.listener(move |this, _, _, cx| this.rerun_failed(id, cx))),

@@ -1,4 +1,4 @@
-use std::io::{self, BufRead, BufReader, Read};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -14,7 +14,7 @@ use futures::SinkExt;
 use futures::channel::mpsc::{self, Receiver, Sender};
 use futures::executor::block_on;
 
-use crate::api::{RunError, RunSpec, RunState, TestEvent, TestLaunch};
+use crate::api::{RunError, RunSpec, RunState, TestEvent, TestLaunch, TestRunner};
 use crate::model::command::login_shell_command;
 use crate::model::parsing::{RunParser, parser};
 use crate::services::test_process::{Program, TestProcess};
@@ -52,9 +52,6 @@ impl TestProcess {
                     let error = RunError::SpawnFailed(error.to_string());
                     RunState::Failed { error }
                 });
-                if let Some(report) = &launch.report {
-                    let _ = std::fs::remove_file(report);
-                }
                 send(&mut sender, vec![TestEvent::State(state)]);
             })
             .map_err(|error| RunError::SpawnFailed(error.to_string()))?;
@@ -93,15 +90,17 @@ fn send(events: &mut Sender<Vec<TestEvent>>, batch: Vec<TestEvent>) {
 
 fn run(
     launch: &TestLaunch,
-    stop: &AtomicBool,
+    stop: &Arc<AtomicBool>,
     pid: &Arc<AtomicU32>,
     events: &mut Sender<Vec<TestEvent>>,
 ) -> io::Result<RunState> {
     if let Some((program, args)) = &launch.spec.pre_launch {
         send(events, vec![TestEvent::State(RunState::Building)]);
+        let mut output = parser(launch);
+        output.cancel_on(stop);
         let mut child = Program::start(&launch.spec, program, args, pid)?;
         let code = child.follow(stop, events, |line, _, out| {
-            out.push(TestEvent::Output(format!("{line}\n")))
+            out.push(TestEvent::Output(output.output(&format!("{line}\n"))))
         })?;
         if code != Some(0) {
             return Ok(RunState::Exited { code });
@@ -111,20 +110,102 @@ fn run(
         return Ok(RunState::Exited { code: None });
     }
     send(events, vec![TestEvent::State(RunState::Running)]);
-    let mut parser: Box<dyn RunParser> = parser(launch);
-    let mut child = Program::start(&launch.spec, &launch.spec.program, &launch.spec.args, pid)?;
+    let mut result = Some(0);
+    for part in launch
+        .parts()
+        .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?
+    {
+        if stop.load(Ordering::Acquire) {
+            return Ok(RunState::Exited { code: None });
+        }
+        let code = execute(part, stop, pid, events)?;
+        if code != Some(0) {
+            result = code
+        }
+        if code.is_none() {
+            break;
+        }
+    }
+    Ok(RunState::Exited { code: result })
+}
+
+/// Allocate files per process. A cloned launch can run twice, even concurrently.
+fn execute(
+    mut launch: TestLaunch,
+    stop: &Arc<AtomicBool>,
+    pid: &Arc<AtomicU32>,
+    events: &mut Sender<Vec<TestEvent>>,
+) -> io::Result<Option<i32>> {
+    let mut parser = parser(&launch);
+    parser.cancel_on(stop);
+    let mut spec = launch.spec;
+    let mut temporary = None;
+    if let Some(path) = launch.report.as_ref() {
+        let file = tempfile::Builder::new()
+            .prefix("flux-report-")
+            .rand_bytes(24)
+            .tempfile()?;
+        for arg in &mut spec.args {
+            if let Some((key, value)) = arg.split_once('=')
+                && Path::new(value) == path
+            {
+                *arg = format!("{key}={}", file.path().display());
+            }
+        }
+        launch.report = Some(file.path().to_owned());
+        temporary = Some(file);
+    } else if launch.runner == TestRunner::Node {
+        let mut file = tempfile::Builder::new()
+            .prefix("flux-")
+            .suffix(".cjs")
+            .rand_bytes(24)
+            .tempfile()?;
+        file.write_all(include_bytes!("node.cjs"))?;
+        for arg in &mut spec.args {
+            if arg == "--test-reporter=flux-reporter.cjs" {
+                *arg = format!("--test-reporter={}", file.path().display());
+            }
+        }
+        temporary = Some(file);
+    }
+    let color = if launch.runner == TestRunner::Cargo {
+        "CARGO_TERM_COLOR"
+    } else {
+        "FORCE_COLOR"
+    };
+    if !spec
+        .env
+        .iter()
+        .any(|(key, _)| key == color || key == "NO_COLOR")
+    {
+        spec.env.push((
+            color.into(),
+            if launch.runner == TestRunner::Cargo {
+                "always"
+            } else {
+                "1"
+            }
+            .into(),
+        ));
+    }
+    let mut child = Program::start(&spec, &spec.program, &spec.args, pid)?;
     let code = child.follow(stop, events, |line, now, out| parser.line(line, now, out))?;
     let mut last = Vec::new();
     let report = launch.report.as_deref().and_then(read_report);
     parser.end(report.as_deref(), &mut last);
+    drop(temporary);
     if !last.is_empty() {
-        send(events, last);
+        send(events, last)
     }
-    Ok(RunState::Exited { code })
+    Ok(code)
 }
 
 fn read_report(path: &Path) -> Option<String> {
     let mut text = Vec::new();
+    let meta = path.symlink_metadata().ok()?;
+    if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_REPORT {
+        return None;
+    }
     let file = std::fs::File::open(path).ok()?;
     file.take(MAX_REPORT).read_to_end(&mut text).ok()?;
     Some(String::from_utf8_lossy(&text).into_owned())
@@ -195,7 +276,8 @@ impl Program {
                 ended = Some((status, now));
             }
             match self.lines.recv_timeout(TICK) {
-                Ok(line) => read(&line, Instant::now(), &mut batch),
+                Ok(line) if asked.is_none() => read(&line, Instant::now(), &mut batch),
+                Ok(_) => {}
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) if ended.is_none() => thread::sleep(TICK),
                 Err(RecvTimeoutError::Disconnected) => break,

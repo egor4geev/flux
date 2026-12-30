@@ -22,7 +22,8 @@ pub(super) fn run_gutter_actions(root: Div, cx: &mut Context<Workspace>) -> Div 
         )
         .on_action(cx.listener(|this, _: &ConfigureMark, window, cx| {
             if let Some(clicked) = this.run.clicked.take() {
-                this.open_run_config_modal(Some(clicked.target.config), window, cx);
+                let config = clicked.target.configuration_to_save();
+                this.open_run_config_modal(Some(config), window, cx);
             }
         }))
 }

@@ -9,6 +9,9 @@ pub(crate) fn explain(error: &RunError) -> String {
         RunError::InvalidCommandSyntax(_) => {
             tr("The command can’t be read: check its quotes").to_string()
         }
+        RunError::TestsNotSelectable => {
+            tr("This command can’t run single tests: run all of them").to_string()
+        }
         RunError::InvalidWorkingDir(folder) => trf("No such working folder: {0}", &[folder]),
         RunError::InvalidToml(reason) => trf("{0} has an error: {1}", &[&".flux/run.toml", reason]),
         RunError::Io(reason) => trf("Couldn’t read the configurations: {0}", &[reason]),

@@ -10,11 +10,38 @@ use crate::model::test_run::{OutputLog, TestCase, TestRun, TestStatuses};
 const RUN_OUTPUT: usize = 4 * 1024 * 1024;
 const TEST_OUTPUT: usize = 256 * 1024;
 
+impl std::fmt::Debug for TestRun {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TestRun")
+            .field("runner", &self.runner)
+            .field("counts", &self.counts())
+            .finish_non_exhaustive()
+    }
+}
+
 impl TestRun {
+    /// A file or suite failure has no exact test name to pass to the runner.
+    pub fn can_rerun_failed(&self) -> bool {
+        self.can_select && self.counts().failed > 0
+    }
+
     /// The run `launch` is about to start.
     pub fn new(launch: &TestLaunch) -> Self {
         Self {
             runner: launch.runner,
+            can_select: launch.can_select(),
+            command: launch.command.clone(),
+            secrets: {
+                let mut values: Vec<_> = launch
+                    .spec
+                    .env
+                    .iter()
+                    .filter(|(k, v)| super::redaction::is_secret(k, v))
+                    .map(|(_, v)| v.clone())
+                    .collect();
+                values.sort_by_key(|s| std::cmp::Reverse(s.len()));
+                values
+            },
             asked: launch.tests.clone(),
             state: RunState::Building,
             cases: Vec::new(),
@@ -41,23 +68,49 @@ impl TestRun {
             TestEvent::Whole(scope) => {
                 self.whole.insert(scope);
             }
-            TestEvent::Planned(tests) => self.planned += tests,
+            TestEvent::Planned(tests) => self.planned = self.planned.saturating_add(tests),
             TestEvent::Started(test) => {
+                if self.statuses.tests.get(&test) == Some(&TestStatus::Failed) {
+                    return;
+                }
                 self.case(&test);
                 self.statuses.set(&test, Some(TestStatus::Running));
             }
             TestEvent::Finished(result) => self.finish(result),
             TestEvent::Output(text) => self.output.push(&text, RUN_OUTPUT),
             TestEvent::TestOutput { test, text } => {
-                self.case(&test).output.push(&text, TEST_OUTPUT)
+                let case = self.case(&test);
+                for line in text.split_inclusive('\n') {
+                    if crate::model::parsing::clean(line, false).trim().is_empty() {
+                        if !case.output.is_empty() {
+                            case.pending = (case.pending + 1).min(TEST_OUTPUT);
+                        }
+                    } else {
+                        if case.pending > 0 {
+                            case.output
+                                .push(&"\n".repeat(std::mem::take(&mut case.pending)), TEST_OUTPUT);
+                        }
+                        case.output.push(line, TEST_OUTPUT);
+                    }
+                }
             }
         }
     }
 
     fn finish(&mut self, result: TestResult) {
+        if result.status != TestStatus::Failed
+            && self.statuses.tests.get(&result.test) == Some(&TestStatus::Failed)
+        {
+            return;
+        }
+        if result.status == TestStatus::Failed && result.test.path.is_empty() {
+            self.can_select = false;
+        }
         let case = self.case(&result.test);
-        case.time = result.time;
-        case.place = result.place;
+        case.time = result.time.or(case.time);
+        if result.place.is_some() {
+            case.place = result.place;
+        }
         self.statuses.set(&result.test, Some(result.status));
     }
 
@@ -66,6 +119,7 @@ impl TestRun {
         let index = *self.places.entry(test.clone()).or_insert_with(|| {
             self.cases.push(TestCase {
                 id: test.clone(),
+                pending: 0,
                 time: None,
                 place: None,
                 output: OutputLog::default(),
@@ -77,6 +131,11 @@ impl TestRun {
 
     /// The run is over: a test it left in the middle has no result.
     fn leave_unfinished(&mut self) {
+        if self.runner == crate::TestRunner::Node
+            && crate::model::launch::node_conflict(&self.failed())
+        {
+            self.can_select = false;
+        }
         for case in &self.cases {
             if self.statuses.tests.get(&case.id) == Some(&TestStatus::Running) {
                 self.statuses.set(&case.id, Some(TestStatus::Skipped));

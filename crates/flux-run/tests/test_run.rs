@@ -228,3 +228,41 @@ fn stop_ends_the_stubborn_too() {
         started.elapsed()
     );
 }
+
+#[test]
+fn stale_report_and_forged_links_are_ignored() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let file = root.join("pytest");
+    std::fs::write(&file,"#!/bin/sh\nprintf '\\033]52;c;private\\007\\033]8;;file:///outside\\007show\\033]8;;\\007\\033[2J\\377end'\n").unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut config = RunConfig::new_project("id", "test");
+    config.command = file.to_string_lossy().to_string();
+    let launch = test_launch(&config, root).unwrap().unwrap();
+    let path = launch.report.clone().unwrap();
+    std::fs::write(&path,r#"<testsuites><testsuite><testcase classname="test_x" name="test_old"/></testsuite></testsuites>"#).unwrap();
+    let run = start(launch, |_, _| {});
+    let _ = std::fs::remove_file(path);
+    assert_eq!(run.counts().known(), 0);
+    assert_eq!(run.output().text(), "show\u{fffd}end\n");
+}
+
+#[test]
+fn links_and_agent_context_do_not_follow_symlinks_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let outside = elsewhere.path().join("test_a.py");
+    std::fs::write(&outside, "def test_sample():\n    print('outside')").unwrap();
+    std::os::unix::fs::symlink(outside, root.join("test_a.py")).unwrap();
+    let config = cargo(root, "echo 'test_a.py:1:2'");
+    let result = run(&config, root, |_, _| {});
+    assert_eq!(result.output().text(), "test_a.py:1:2\n");
+    let id = TestId::new("test_a.py", ["test_sample"]);
+    assert!(flux_run::locate_test(root, &id).is_none());
+    assert!(
+        !flux_run::failure_snapshot(&result, &id, root)
+            .text
+            .contains("outside")
+    );
+}

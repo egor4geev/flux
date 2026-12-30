@@ -8,6 +8,10 @@ use super::test_id::TestId;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TestLaunch {
     pub runner: TestRunner,
+    /// What a script of the project (`npm test`) gives the runner; empty for the runner itself.
+    pub(crate) script: Vec<String>,
+    /// Scripts can contain arguments the caller cannot remove for a retry.
+    pub(crate) script_selectable: bool,
     /// The project: the scopes of its tests ([`TestId::scope`]) are relative to it.
     pub root: PathBuf,
     /// The command with what makes the runner tell more than it tells people.

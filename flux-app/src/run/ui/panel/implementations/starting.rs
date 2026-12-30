@@ -80,7 +80,12 @@ impl RunPanel {
         let Some(tab) = self.tabs.get(id).filter(|tab| !tab.is_active()) else {
             return;
         };
-        let failed: Vec<TestId> = tab.tests.iter().flat_map(TestRun::failed).collect();
+        let failed: Vec<TestId> = tab
+            .tests
+            .iter()
+            .filter(|run| run.can_rerun_failed())
+            .flat_map(TestRun::failed)
+            .collect();
         if !failed.is_empty() {
             let request = tab.request.with_only(failed);
             cx.emit(RunPanelEvent::Run(Box::new(request)));

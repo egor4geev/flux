@@ -12,6 +12,19 @@ impl OutputLog {
             .iter()
             .position(|&byte| byte == b'\n')
             .map_or(self.text.len(), |line| excess + line + 1);
+        // The retained log starts on a complete line, possibly inside a PEM block.
+        if self.inside_key || self.text[..cut].contains("PRIVATE KEY-----") {
+            for line in crate::model::parsing::clean(&self.text[..cut], false).lines() {
+                if line.contains("PRIVATE KEY-----") {
+                    if line.contains("-----BEGIN ") {
+                        self.inside_key = true
+                    }
+                    if line.contains("-----END ") {
+                        self.inside_key = false
+                    }
+                }
+            }
+        }
         self.text.drain(..cut);
         self.dropped += cut;
     }

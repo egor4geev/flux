@@ -107,7 +107,9 @@ mod tests {
             ]
         );
         assert_eq!(launch.command, "cargo test -p orbit -- --nocapture");
-        let failed = launch.only(&[TestId::new("src/lib.rs", ["parser", "reads"])]);
+        let failed = launch
+            .only(&[TestId::new("src/lib.rs", ["parser", "reads"])])
+            .unwrap();
         assert_eq!(
             failed.spec.args[5..],
             ["--", "--nocapture", "--exact", "parser::reads"]
@@ -119,11 +121,11 @@ mod tests {
     fn the_failed_tests_run_the_way_all_did() {
         let command = "cargo test -- --ignored parser --test-threads 1 --exact --skip slow";
         let failed = [TestId::new("src/lib.rs", ["parser", "reads"])];
-        let once = launch(command).unwrap().only(&failed);
+        let once = launch(command).unwrap().only(&failed).unwrap();
         let keys = ["--ignored", "--test-threads", "1", "--skip", "slow"];
         let names = ["--exact", "parser::reads"];
         assert_eq!(once.spec.args[3..], [&["--"][..], &keys, &names].concat());
-        assert_eq!(once.only(&failed).spec, once.spec);
+        assert_eq!(once.only(&failed).unwrap().spec, once.spec);
     }
 
     #[test]

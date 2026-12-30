@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="1" tests="6" time="0.024" timestamp="2026-12-30T16:39:27.820472+03:00" hostname="Mac.lan"><testcase classname="tests.test_orbit" name="test_distance" time="0.000" /><testcase classname="tests.test_orbit" name="test_negative" time="0.001"><failure message="assert 3.0 == -3&#10; +  where 3.0 = distance(-3, 0)">#x1B[0m#x1B[94mdef#x1B[39;49;00m#x1B[90m #x1B[39;49;00m#x1B[92mtest_negative#x1B[39;49;00m():#x1B[90m#x1B[39;49;00m
+        #x1B[96mprint#x1B[39;49;00m(#x1B[33m"#x1B[39;49;00m#x1B[33mabout to fail#x1B[39;49;00m#x1B[33m"#x1B[39;49;00m)#x1B[90m#x1B[39;49;00m
+&gt;       #x1B[94massert#x1B[39;49;00m distance(-#x1B[94m3#x1B[39;49;00m, #x1B[94m0#x1B[39;49;00m) == -#x1B[94m3#x1B[39;49;00m#x1B[90m#x1B[39;49;00m
+#x1B[1m#x1B[31mE       assert 3.0 == -3#x1B[0m
+#x1B[1m#x1B[31mE        +  where 3.0 = distance(-3, 0)#x1B[0m
+
+#x1B[1m#x1B[31mtests/test_orbit.py#x1B[0m:16: AssertionError</failure></testcase><testcase classname="tests.test_orbit" name="test_far" time="0.000"><skipped type="pytest.skip" message="no telescope">/private/tmp/flux-12/rundemo/orbit/py/tests/test_orbit.py:19: no telescope</skipped></testcase><testcase classname="tests.test_orbit" name="test_axis[1]" time="0.000" /><testcase classname="tests.test_orbit" name="test_axis[2]" time="0.000" /><testcase classname="tests.test_orbit.TestOrbit" name="test_zero" time="0.000" /></testsuite></testsuites>

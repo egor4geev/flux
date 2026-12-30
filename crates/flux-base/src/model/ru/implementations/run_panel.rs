@@ -31,6 +31,10 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Не удалось разобрать команду: проверьте кавычки",
     ),
     (
+        "This command can’t run single tests: run all of them",
+        "Эта команда не запускает тесты по одному: запустите все",
+    ),
+    (
         "A variable needs a name without “=”",
         "Переменной нужно имя без знака «=»",
     ),

@@ -33,6 +33,7 @@ mod implementations {
     mod run_config;
     mod run_error;
     mod run_kind;
+    mod run_target;
     mod test_counts;
     mod test_id;
     mod test_runner;

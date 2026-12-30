@@ -4,8 +4,11 @@ use crate::api::{RunState, TestId, TestRunner};
 use crate::model::test_run::{OutputLog, TestCase, TestStatuses};
 
 /// A run of tests, as far as its events told ([`TestRun::apply`]).
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct TestRun {
+    pub(in crate::model::test_run) can_select: bool,
+    pub(in crate::model::test_run) command: String,
+    pub(in crate::model::test_run) secrets: Vec<String>,
     pub(in crate::model::test_run) runner: TestRunner,
     /// What was asked for; empty — everything the command runs.
     pub(in crate::model::test_run) asked: Vec<TestId>,

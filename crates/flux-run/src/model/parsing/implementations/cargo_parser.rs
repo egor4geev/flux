@@ -12,9 +12,29 @@ impl CargoParser {
         Self {
             root: canonicalize(root).unwrap_or_else(|_| root.to_path_buf()),
             programs: HashMap::new(),
+            paths: None,
+            serial: false,
+            requested: None,
+            started: None,
+            failed: HashMap::new(),
             scope: String::new(),
             section: None,
         }
+    }
+
+    pub(in crate::model::parsing) fn for_launch(launch: &crate::TestLaunch) -> Self {
+        let mut parser = Self::new(&launch.root);
+        if let [test] = launch.tests.as_slice()
+            && launch.spec.args.iter().any(|a| a == "--exact")
+            && launch.spec.args.contains(&test.path.join("::"))
+        {
+            parser.requested = Some(test.clone());
+        }
+        parser.paths = Some(crate::model::parsing::Paths::new(launch));
+        let args = &launch.spec.args;
+        parser.serial = args.iter().any(|a| a == "--test-threads=1")
+            || args.windows(2).any(|w| w == ["--test-threads", "1"]);
+        parser
     }
 
     /// Cargo built something: a test program is remembered by its file name.
@@ -71,6 +91,7 @@ impl CargoParser {
                 }
             }
         };
+        self.started = None;
         self.scope = scope.clone();
         self.section = None;
         events.push(TestEvent::Scope { scope, title });
@@ -82,7 +103,7 @@ impl CargoParser {
         if self.scope.starts_with("doc:") {
             return TestId::new(self.scope.clone(), [name]);
         }
-        TestId::new(self.scope.clone(), name.split("::"))
+        TestId::new(self.scope.clone(), name.split("::").take(128))
     }
 
     /// `test parser::reads_a_pair ... ok`.
@@ -117,6 +138,14 @@ impl CargoParser {
                 events.push(TestEvent::Whole(self.scope.clone()));
             }
         } else if let Some(test) = &self.section {
+            if let Some(paths) = &self.paths
+                && line.contains("panicked at ")
+                && let Some(place) = paths.place(line, &paths.cwd)
+                && let Some(result) = self.failed.get_mut(test)
+            {
+                result.place = Some(place);
+                events.push(TestEvent::Finished(result.clone()));
+            }
             events.push(TestEvent::TestOutput {
                 test: test.clone(),
                 text: format!("{line}\n"),
@@ -130,7 +159,7 @@ fn file_name(path: &str) -> &str {
 }
 
 impl RunParser for CargoParser {
-    fn line(&mut self, line: &str, _: Instant, events: &mut Vec<TestEvent>) {
+    fn line(&mut self, line: &str, now: Instant, events: &mut Vec<TestEvent>) {
         if self.section.is_none() && line.starts_with("{\"reason\":") {
             return self.built(line);
         }
@@ -146,8 +175,27 @@ impl RunParser for CargoParser {
             .and_then(|rest| rest.split_once(" test"))
             .and_then(|(count, _)| count.parse().ok());
         if let Some(tests) = planned {
+            self.started = (tests == 1 || self.serial).then_some(now);
             events.push(TestEvent::Planned(tests));
-        } else if let Some(result) = self.result(line) {
+            if tests == 1
+                && let Some(test) = &self.requested
+                && test.scope == self.scope
+                && !test.path.is_empty()
+            {
+                events.push(TestEvent::Started(test.clone()));
+            }
+        } else if let Some(mut result) = self.result(line) {
+            // Stable libtest has no start line in parallel mode. Only a serial
+            // harness gives a boundary between two consecutive tests.
+            if result.status != TestStatus::Skipped {
+                result.time = self
+                    .started
+                    .and_then(|start| now.checked_duration_since(start));
+            }
+            self.started = self.serial.then_some(now);
+            if result.status == TestStatus::Failed {
+                self.failed.insert(result.test.clone(), result.clone());
+            }
             events.push(TestEvent::Finished(result));
         } else {
             self.read_section(line, events);

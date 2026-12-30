@@ -41,12 +41,12 @@ impl TestRun {
             if tests.is_empty() {
                 continue;
             }
-            let counts = self.statuses.counts(&id);
+            let status = self.statuses.get(&id);
             let open = !folded.contains(&id);
             rows.push(TestRow {
                 label,
                 group: Some(tests.len()),
-                status: counts.status(),
+                status,
                 time: None,
                 id,
             });
