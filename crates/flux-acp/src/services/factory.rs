@@ -429,7 +429,7 @@ pub(crate) fn probe_auth_only(
 }
 
 /// Initializes the live server and opens the session on the handshake thread. One that can't be
-/// continued gives way to a new one when `message_waits` for an answer; the `bool` says so.
+/// continued gives way to a new one when it `may_start_anew`; the `bool` says so.
 pub(crate) fn open_session(
     process: &AcpProcess,
     cwd: &Path,
@@ -437,7 +437,7 @@ pub(crate) fn open_session(
     mcp_servers: &[McpServerEntry],
     additional_dirs: &[PathBuf],
     system_prompt_append: Option<&str>,
-    message_waits: impl Fn() -> bool,
+    may_start_anew: impl Fn() -> bool,
 ) -> Result<(InitializeResult, SessionResult, bool), String> {
     let init = match process.request_sync(
         "initialize",
@@ -478,7 +478,7 @@ pub(crate) fn open_session(
         && resume_id.is_some()
         && !lost
         && !rpc.is_auth_required()
-        && message_waits()
+        && may_start_anew()
     {
         eprintln!("flux: the agent can't continue the conversation: {rpc}");
         lost = true;

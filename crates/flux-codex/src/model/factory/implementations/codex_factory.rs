@@ -468,6 +468,7 @@ impl AgentFactory for CodexFactory {
             init_failed: false,
             next_msg_id: 1,
             queued: Vec::new(),
+            may_be_unsaved: options.may_be_unsaved,
             active_model: desired_model.clone(),
             active_effort: desired_effort.clone(),
             active_mode: desired_mode.clone(),
@@ -496,10 +497,9 @@ impl AgentFactory for CodexFactory {
             let cwd = options.cwd.clone();
             // An ephemeral thread is never saved, so a hidden session always starts a new one.
             let resume_id = options
-                .resume
-                .then_some(options.session_id.clone())
-                .flatten()
-                .filter(|_| private.is_none());
+                .session_id
+                .clone()
+                .filter(|_| options.resume && private.is_none());
             let developer_instructions = options.system_prompt_append.clone();
             let private = private.clone();
             thread::Builder::new()

@@ -41,7 +41,7 @@ pub(in crate::model::factory) fn run_handshake(
         mcp_servers,
         additional_dirs,
         system_prompt_append,
-        || message_waits(state),
+        || may_start_anew(state),
     ) {
         Ok(opened) => opened,
         Err(message) => return fail_handshake(state, events_tx, message),
@@ -141,9 +141,12 @@ fn conversation_lost() -> AgentEvent {
     })
 }
 
-fn message_waits(state: &Mutex<ConnectionState>) -> bool {
+/// Whether a new conversation may take the place of one that can't be continued: a message waits,
+/// and nothing the agent has saved is left behind.
+fn may_start_anew(state: &Mutex<ConnectionState>) -> bool {
     let send = |command: &QueuedCommand| matches!(command, QueuedCommand::Send { .. });
-    lock(state).queued.iter().any(send)
+    let state = lock(state);
+    state.may_be_unsaved && state.queued.iter().any(send)
 }
 
 /// The next command queued while handshaking. A Stop pressed while a prompt was being written goes

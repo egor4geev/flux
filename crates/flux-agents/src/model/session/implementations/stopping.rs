@@ -414,9 +414,22 @@ impl AgentSession {
         if self.stopping.asked.is_some() || self.stopping.killing || self.restart.is_some() {
             return;
         }
+        self.send_with_held(None, cx);
+    }
+
+    /// Sends the message `edited` meanwhile, if any, and after it those written later.
+    pub(in crate::model::session) fn send_with_held(
+        &mut self,
+        edited: Option<UserInput>,
+        cx: &mut Context<Self>,
+    ) {
+        // Taken first: what is sent while they are held goes behind them.
         let held = self.take_held();
         if !held.is_empty() {
             self.emit(vec![Change::Queue, Change::Status], cx);
+        }
+        if let Some(input) = edited {
+            self.send(input, cx);
         }
         for HeldSend { input, prompt, .. } in held {
             self.send_inner_as(input, prompt, cx);
@@ -453,6 +466,18 @@ impl AgentSession {
             self.stopping.wait = None;
         }
         of_the_user(held.into_iter().map(|it| (it.input, it.prompt)).collect())
+    }
+
+    /// The conversation goes on in the agent's own CLI: its process ends here, and the messages
+    /// that waited go back to the field, or to its draft when no chat shows it.
+    pub fn hand_over(&mut self, cx: &mut Context<Self>) {
+        let unsent = self.drop_held();
+        if !unsent.is_empty() {
+            self.keep_as_draft(unsent.clone());
+            cx.emit(SessionEvent::Unsent(unsent));
+        }
+        self.shutdown();
+        cx.notify();
     }
 
     /// The chat closes before its held messages went: they wait in its field, in front of what is

@@ -235,7 +235,7 @@ impl AgentFactory for AcpFactory {
 
         let mut translator = AcpTranslator::new(auto_approve_flux);
         translator.set_bypass_permissions(start_bypass);
-        let state = Arc::new(Mutex::new(connection_state(translator)));
+        let state = connection_state(translator, options.may_be_unsaved);
 
         let conn = AcpConnection {
             agent_id: self.profile.descriptor.id.clone(),
@@ -451,15 +451,19 @@ impl AcpFactory {
     }
 }
 
-fn connection_state(translator: crate::translate::AcpTranslator) -> ConnectionState {
-    ConnectionState {
+fn connection_state(
+    translator: crate::translate::AcpTranslator,
+    may_be_unsaved: bool,
+) -> Arc<Mutex<ConnectionState>> {
+    Arc::new(Mutex::new(ConnectionState {
         session_id: None,
         init_failed: false,
         next_msg_id: 1,
         queued: Vec::new(),
+        may_be_unsaved,
         writing_prompt: false,
         cancel_after_write: false,
         translator,
         last_limits_fetch: None,
-    }
+    }))
 }

@@ -163,10 +163,7 @@ impl Workspace {
         let Some(cmd) = factory.terminal_resume_command(&settings, &cwd, id.as_deref()) else {
             return;
         };
-        session.update(cx, |session, cx| {
-            session.shutdown();
-            cx.notify();
-        });
+        session.update(cx, |session, cx| session.hand_over(cx));
         self.claude.update(cx, |_, cx| cx.notify());
         let command = agents::format_terminal_command(&cmd);
         self.claude_in_terminal(factory, command, window, cx);

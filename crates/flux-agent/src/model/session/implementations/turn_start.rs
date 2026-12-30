@@ -1,4 +1,4 @@
-use crate::model::session::{EntryKind, Session};
+use crate::model::session::{Entry, EntryKind, Session};
 
 impl Session {
     /// The number of the entry the turn that ends at the entry number `end` begins with: the next
@@ -12,6 +12,14 @@ impl Session {
                 matches!(entry.kind, EntryKind::TurnEnd(_)) || Some(entry.id) == self.history_end
             })
             .map_or(0, |index| index + 1)
+    }
+
+    /// Whether the agent has the conversation: it was read from there, or a turn of it has
+    /// finished. An agent ended in the first turn may have saved nothing.
+    pub fn is_saved(&self) -> bool {
+        let finished =
+            |entry: &Entry| matches!(&entry.kind, EntryKind::TurnEnd(turn) if !turn.is_error);
+        self.history_end.is_some() || self.entries.iter().any(finished)
     }
 }
 
@@ -96,5 +104,34 @@ mod tests {
         assert_eq!(restores.len(), 1);
         assert_eq!(restores[0].path, PathBuf::from("/work/new.rs"));
         assert_eq!(session.turn_changes(end).len(), 1);
+    }
+
+    #[test]
+    fn a_conversation_is_saved_once_a_turn_has_finished() {
+        let new = || Session::new(AgentId::from("gemini"), PathBuf::from("/work"));
+        let mut session = new();
+        session.push_user_message("Fix it".into(), vec![], None);
+        assert!(!session.is_saved());
+        // Stopped by force in its first turn: the agent may have written nothing.
+        session.apply_event(AgentEvent::TurnFinished(TurnSummary {
+            duration: Duration::ZERO,
+            cost_usd: 0.0,
+            is_error: true,
+            reason: Some("aborted_tools".into()),
+            errors: Vec::new(),
+            new_lsp_errors: None,
+        }));
+        assert!(!session.is_saved());
+        session.push_user_message("Again".into(), vec![], None);
+        end_turn(&mut session);
+        assert!(session.is_saved());
+
+        // Read from the agent's own history, which marks no ends of turns.
+        let mut history = new();
+        history.push_user_message("Fix it".into(), vec![], None);
+        history.finish_restore();
+        let mut session = new();
+        session.prepend_history(history);
+        assert!(session.is_saved());
     }
 }

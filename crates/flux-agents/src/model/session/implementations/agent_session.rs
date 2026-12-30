@@ -962,10 +962,7 @@ impl AgentSession {
         self.options.resume_at = restart.resume_at;
         self.start(cx);
         self.options.resume_at = None;
-        if let Some(input) = restart.input {
-            self.send(input, cx);
-        }
-        self.send_held(cx);
+        self.send_with_held(restart.input, cx);
     }
 
     /// Flux put files back as they were before the agent's edits.

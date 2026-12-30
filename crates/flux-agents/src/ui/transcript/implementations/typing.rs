@@ -117,8 +117,13 @@ impl TranscriptState {
 
     /// Every answer shows whole.
     fn end_typing(&mut self) {
-        let ended = self.typing.entries.drain().map(|(id, _)| id);
-        self.typing.resized.extend(ended);
+        for (id, _) in self.typing.entries.drain() {
+            // Parsed without the end that wasn't clear yet: the next sync parses all of it.
+            if let Some(parsed) = self.texts.get_mut(&id) {
+                parsed.len = usize::MAX;
+            }
+            self.typing.resized.push(id);
+        }
         self.typing.recount = !self.typing.resized.is_empty();
     }
 
@@ -269,6 +274,7 @@ impl TranscriptState {
     ) -> bool {
         if !on {
             self.end_typing();
+            self.invalidate();
             return true;
         }
         let mut typed_any = false;
@@ -490,6 +496,7 @@ mod tests {
         state: TranscriptState,
         now: Instant,
         entries: Vec<Entry>,
+        on: bool,
     }
 
     impl Harness {
@@ -498,6 +505,7 @@ mod tests {
                 state: state(),
                 now: Instant::now(),
                 entries: vec![answer(1, initial, true)],
+                on: true,
             };
             harness.sync(&[1]);
             harness
@@ -505,7 +513,7 @@ mod tests {
 
         fn sync(&mut self, fresh: &[EntryId]) {
             self.state
-                .note_typing_at(&self.entries, fresh, true, self.now);
+                .note_typing_at(&self.entries, fresh, self.on, self.now);
             let mut jobs = Vec::new();
             collect_texts(&self.entries, &self.state.texts, &mut jobs);
             for job in &jobs {
@@ -647,6 +655,27 @@ mod tests {
         state.note_typing(&entries, &[], false);
         assert!(state.typing.entries.is_empty());
         assert!(state.next_wake(1., Instant::now()).is_none());
+    }
+
+    #[test]
+    fn typing_switched_off_in_the_quiet_shows_the_end_too() {
+        let whole = "Checking the build, found **impor";
+        for by_timer in [false, true] {
+            let mut chat = Harness::new(whole);
+            chat.step(Duration::from_millis(100));
+            if let Some(typed) = chat.state.typing.entries.get_mut(&1) {
+                typed.text.pause();
+            }
+            chat.sync(&[]);
+            assert!(chat.visible().len() < whole.len());
+            if by_timer {
+                assert!(chat.state.tick_typing(1., false, chat.now));
+                assert!(chat.state.dirty, "nothing would parse the end");
+            }
+            chat.on = false;
+            chat.sync(&[]);
+            assert_eq!(chat.visible(), whole);
+        }
     }
 
     #[test]

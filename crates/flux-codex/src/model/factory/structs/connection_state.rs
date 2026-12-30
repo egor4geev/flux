@@ -8,6 +8,8 @@ pub(in crate::model::factory) struct ConnectionState {
     pub(in crate::model::factory) init_failed: bool,
     pub(in crate::model::factory) next_msg_id: u64,
     pub(in crate::model::factory) queued: Vec<QueuedCommand>,
+    /// [`flux_agent::SessionStartOptions::may_be_unsaved`].
+    pub(in crate::model::factory) may_be_unsaved: bool,
     pub(in crate::model::factory) active_model: Option<String>,
     pub(in crate::model::factory) active_effort: Option<String>,
     pub(in crate::model::factory) active_mode: String,

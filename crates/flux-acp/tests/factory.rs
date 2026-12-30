@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use flux_acp::AcpFactory;
 use flux_agent::{
-    AgentError, AgentEvent, AgentFactory, AgentSettings, AgentStatus, Answer, EntryKind,
+    AgentError, AgentEvent, AgentFactory, AgentSettings, AgentStatus, Answer, Entry, EntryKind,
     ImageAttachment, Notice, PendingKind, ProxyConfig, Session, SessionStartOptions, Status,
     TaskStatus, ToolOutput, ToolSpec, UserInput,
 };
@@ -881,8 +881,9 @@ fn stop_before_handshake_cancels_and_returns_to_idle() {
     assert!(!session.is_working());
 }
 
-#[test]
-fn a_message_for_a_lost_conversation_starts_a_new_one() {
+/// A message for a conversation the agent doesn't know: the chat after it, and whether it was told
+/// of a new conversation.
+fn say_to_a_lost_conversation(may_be_unsaved: bool) -> (Session, bool) {
     let dir = tempfile::tempdir().unwrap();
     let (settings, mut extra_env) = settings_for(dir.path());
     extra_env.push(("FLUX_FAKE_INIT_DELAY".into(), "0.3".into()));
@@ -893,6 +894,7 @@ fn a_message_for_a_lost_conversation_starts_a_new_one() {
             extra_env,
             session_id: Some("gone".into()),
             resume: true,
+            may_be_unsaved,
             ..Default::default()
         })
         .unwrap();
@@ -906,9 +908,15 @@ fn a_message_for_a_lost_conversation_starts_a_new_one() {
     drain_until(&mut rx, &mut session, Duration::from_secs(10), |_, ev| {
         told |= matches!(ev, AgentEvent::Notice(Notice::Info { level, .. })
             if level == "conversation_lost");
-        matches!(ev, AgentEvent::TurnFinished(_))
+        matches!(ev, AgentEvent::TurnFinished(_) | AgentEvent::Idle)
     });
     conn.close();
+    (session, told)
+}
+
+#[test]
+fn a_message_for_a_lost_conversation_starts_a_new_one() {
+    let (session, told) = say_to_a_lost_conversation(true);
     assert!(told);
     assert!(
         last_text(&session).contains("still here"),
@@ -921,4 +929,12 @@ fn a_message_for_a_lost_conversation_starts_a_new_one() {
             .as_deref()
             .is_some_and(|id| id != "gone")
     );
+}
+
+#[test]
+fn a_conversation_the_agent_has_saved_is_not_replaced() {
+    let (session, told) = say_to_a_lost_conversation(false);
+    assert!(!told);
+    let answered = |entry: &Entry| matches!(entry.kind, EntryKind::Text { .. });
+    assert!(!session.entries.iter().any(answered));
 }

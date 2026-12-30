@@ -12,6 +12,8 @@ pub(in crate::model::factory) struct ConnectionState {
     /// Stop was pressed meanwhile: `session/cancel` follows that prompt.
     pub(in crate::model::factory) cancel_after_write: bool,
     pub(in crate::model::factory) queued: Vec<QueuedCommand>,
+    /// [`flux_agent::SessionStartOptions::may_be_unsaved`].
+    pub(in crate::model::factory) may_be_unsaved: bool,
     pub(in crate::model::factory) translator: AcpTranslator,
     pub(in crate::model::factory) last_limits_fetch: Option<Instant>,
 }

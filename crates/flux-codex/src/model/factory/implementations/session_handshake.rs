@@ -153,19 +153,7 @@ pub(in crate::model::factory) fn run_handshake(
             private.is_some(),
         )
     };
-    let mut thread_res = open_thread(resume_id);
-    // Codex ended in its first turn may not have saved the conversation: a message that waits for
-    // it goes to a new one.
-    if let Ok(Err(rpc)) = &thread_res
-        && resume_id.is_some()
-        && !rpc.is_auth_required()
-        && message_waits(state)
-    {
-        eprintln!("flux: Codex can't continue the conversation: {rpc}");
-        let _ = events_tx.unbounded_send(conversation_lost());
-        thread_res = open_thread(None);
-    }
-
+    let (thread_res, lost) = open_or_replace(state, resume_id, open_thread);
     let meta = match thread_res {
         Ok(Ok(val)) => parse_thread_metadata(&val),
         Ok(Err(rpc)) => return fail_handshake(state, events_tx, rpc.to_string()),
@@ -174,6 +162,9 @@ pub(in crate::model::factory) fn run_handshake(
 
     if meta.thread_id.is_empty() {
         return fail_handshake(state, events_tx, "Codex returned empty thread id".into());
+    }
+    if lost {
+        let _ = events_tx.unbounded_send(conversation_lost());
     }
 
     let thread_id = meta.thread_id.clone();
@@ -243,9 +234,12 @@ fn conversation_lost() -> AgentEvent {
     })
 }
 
-fn message_waits(state: &Mutex<ConnectionState>) -> bool {
+/// Whether a new conversation may take the place of one that can't be continued: a message waits,
+/// and nothing Codex has saved is left behind.
+fn may_start_anew(state: &Mutex<ConnectionState>) -> bool {
     let send = |command: &QueuedCommand| matches!(command, QueuedCommand::Send { .. });
-    lock(state).queued.iter().any(send)
+    let state = lock(state);
+    state.may_be_unsaved && state.queued.iter().any(send)
 }
 
 /// The next command that waited for the handshake, with the count of Stops it leaves under. The
@@ -262,6 +256,23 @@ fn next_queued(state: &Mutex<ConnectionState>, thread_id: &str) -> Option<(Queue
         QueuedCommand::Rename(_) => 0,
     };
     Some((command, stops))
+}
+
+/// Opens the thread `resume_id`, or a new one. One that can't be continued gives way to a new one
+/// when it may ([`may_start_anew`]); the `bool` says so.
+fn open_or_replace<'a>(
+    state: &Mutex<ConnectionState>,
+    resume_id: Option<&'a str>,
+    open_thread: impl Fn(Option<&'a str>) -> Result<Result<Value, RpcError>, AgentError>,
+) -> (Result<Result<Value, RpcError>, AgentError>, bool) {
+    let opened = open_thread(resume_id);
+    match &opened {
+        Ok(Err(rpc)) if resume_id.is_some() && !rpc.is_auth_required() && may_start_anew(state) => {
+            eprintln!("flux: Codex can't continue the conversation: {rpc}");
+            (open_thread(None), true)
+        }
+        _ => (opened, false),
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

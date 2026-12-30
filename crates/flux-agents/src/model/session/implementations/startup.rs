@@ -52,6 +52,7 @@ impl AgentSession {
     ) -> SessionStartOptions {
         let claude_settings = flux_base::settings::claude(cx);
         let mut options = self.options.clone();
+        options.may_be_unsaved = !self.model.is_saved();
         options.settings =
             flux_base::agent_registry::agent_settings(self.factory.descriptor().id.as_str(), cx);
         match &self.origin {
@@ -116,6 +117,7 @@ impl AgentSession {
         }
         options
     }
+
     /// The notices of the agents' own code, in the user's language.
     pub(in crate::model::session) fn worded(event: AgentEvent) -> AgentEvent {
         match event {

@@ -31,6 +31,15 @@ fn fake() -> PathBuf {
 }
 
 fn start(dir: tempfile::TempDir, env: &[(&str, &str)], resume: Option<String>) -> Live {
+    start_as(dir, env, resume, true)
+}
+
+fn start_as(
+    dir: tempfile::TempDir,
+    env: &[(&str, &str)],
+    resume: Option<String>,
+    may_be_unsaved: bool,
+) -> Live {
     let mut extra_env = vec![("FAKE_CODEX_STATE_DIR".to_string(), text(dir.path()))];
     extra_env.extend(env.iter().map(|(k, v)| (k.to_string(), v.to_string())));
     let (conn, events) = CodexFactory::new()
@@ -42,6 +51,7 @@ fn start(dir: tempfile::TempDir, env: &[(&str, &str)], resume: Option<String>) -
             },
             extra_env,
             resume: resume.is_some(),
+            may_be_unsaved,
             session_id: resume,
             ..Default::default()
         })
@@ -200,6 +210,18 @@ fn a_message_for_a_lost_conversation_starts_a_new_one() {
             .as_deref()
             .is_some_and(|id| id != "gone")
     );
+    live.conn.close();
+}
+
+#[test]
+fn a_conversation_codex_has_saved_is_not_replaced() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = [("FLUX_FAKE_INIT_DELAY", "0.3")];
+    let mut live = start_as(dir, &env, Some("gone".into()), false);
+    live.say("still here");
+    live.until_idle();
+    assert!(!live.said("still here"), "it went to another conversation");
+    assert!(!told_of_a_new_conversation(&live.session));
     live.conn.close();
 }
 
