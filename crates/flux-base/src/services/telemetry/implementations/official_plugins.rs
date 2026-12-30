@@ -37,3 +37,13 @@ const OFFICIAL_PLUGIN_IDS: &[&str] = &[
 pub fn is_official_plugin_id(id: &str) -> bool {
     OFFICIAL_PLUGIN_IDS.contains(&id)
 }
+
+#[cfg(test)]
+mod contract {
+    use super::OFFICIAL_PLUGIN_IDS as IDS;
+    use crate::telemetry::{ConcurrentAgentsBucket as ConcurrentAgentsMax, Metric as EventKind, *};
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tools/flux-telemetry-server/tests/fixtures/variants.rs"
+    ));
+}

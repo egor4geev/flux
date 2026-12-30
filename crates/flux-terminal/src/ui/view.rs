@@ -21,10 +21,14 @@
 //! it may keep a title of its own and its pane when the command ends, with a line about how it
 //! ended, as the Run tool window of JetBrains IDEs. What has ended can be started again in its pane.
 //!
+//! Another view may show a terminal instead of a tab ([`SpawnSpec::hosted`]), also one without a
+//! program, for a text that comes from elsewhere ([`TerminalView::display`]).
+//!
 //! [`program_keys`]: crate::model::input::program_keys
 //! [`TerminalElement`]: crate::ui::element::TerminalElement
 //! [`copies_selection`]: crate::model::input::copies_selection
 //! [`SpawnSpec`]: crate::api::SpawnSpec
+//! [`SpawnSpec::hosted`]: crate::api::SpawnSpec::hosted
 
 /// The structs, one per file.
 mod structs {
@@ -33,9 +37,10 @@ mod structs {
     pub(super) mod terminal_view;
 }
 /// The code: the methods and trait impls of the types above (named as their files), the start of a program, the menu,
-/// and the line about a program's end.
+/// the line about a program's end, and a terminal shown by another view.
 mod implementations {
     mod exit_note;
+    mod hosting;
     mod menu_opening;
     mod scroll_glide;
     mod starting;

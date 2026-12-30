@@ -32,6 +32,9 @@ pub struct WelcomeGuide {
     pub(crate) news: whats_new::News,
     /// The guide opened by itself on the first launch: closing it before "All set" leaves a hint.
     pub(in crate::welcome::ui::guide) first_launch: bool,
+    /// Whether `onboarding_completed` or `onboarding_skipped` has already been recorded for this
+    /// first-launch guide session.
+    pub(in crate::welcome::ui::guide) onboarding_recorded: bool,
     /// Opened by Help → Keyboard Shortcuts: the keys are a reference sheet, not a step of the
     /// guide — the bar offers the guide and Close, until another slide shows.
     pub(in crate::welcome::ui::guide) reference: bool,

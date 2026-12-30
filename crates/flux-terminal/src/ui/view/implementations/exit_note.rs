@@ -17,8 +17,8 @@ const HEIGHT: f32 = 34.;
 const BUTTON_HEIGHT: f32 = 24.;
 
 impl TerminalView {
-    /// How the program ended — or why it didn't start again — with Restart and Close. It stays for a command whose
-    /// output is kept and for a shell that failed right after it started.
+    /// How the program ended — or why it didn't start again — with Restart and Close (whoever hosts the terminal
+    /// has its own). It stays for a command whose output is kept and for a shell that failed right after it started.
     pub(in crate::ui::view) fn render_exit_note(
         &self,
         window: &Window,
@@ -54,18 +54,20 @@ impl TerminalView {
                 .text_color(ui.text_soft)
                 .child(icon(glyph, tone).size(px(14.)).flex_none())
                 .child(div().flex_1().min_w_0().truncate().child(message))
-                .child(button("terminal-restart", "Restart").on_click(
-                    cx.listener(|this, _: &ClickEvent, window, cx| this.restart(window, cx)),
-                ))
-                .child(
-                    button("terminal-ended-close", "Close")
-                        .tooltip(ui::tooltip(tr("Close"), close_keys))
-                        // To whoever holds the terminal: its group, the page of the first run.
-                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                            window.focus(&this.focus_handle);
-                            window.dispatch_action(Box::new(ClosePane), cx);
-                        })),
-                ),
+                .when(!self.is_hosted(), |note| {
+                    note.child(button("terminal-restart", "Restart").on_click(
+                        cx.listener(|this, _: &ClickEvent, window, cx| this.restart(window, cx)),
+                    ))
+                    .child(
+                        button("terminal-ended-close", "Close")
+                            .tooltip(ui::tooltip(tr("Close"), close_keys))
+                            // To whoever holds the terminal: its group, the page of the first run.
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                                window.focus(&this.focus_handle);
+                                window.dispatch_action(Box::new(ClosePane), cx);
+                            })),
+                    )
+                }),
         )
     }
 }

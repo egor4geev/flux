@@ -95,6 +95,13 @@ fn workspace_owners(workspace: &Workspace, cx: &App) -> Vec<Owner> {
             });
         }
     }
+    for (name, pid) in workspace.run_programs(cx) {
+        owners.push(Owner {
+            kind: OwnerKind::Terminal,
+            label: trf("Run · {0}", &[&name]),
+            pid,
+        });
+    }
     for server in workspace.lsp.read(cx).running_servers() {
         if let Some(pid) = server.pid() {
             owners.push(Owner {

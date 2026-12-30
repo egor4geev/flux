@@ -78,6 +78,7 @@ impl CommitPanel {
         }
         self.git.update(cx, |git, cx| git.refresh(cx));
         let notification = if errors.is_empty() {
+            flux_base::telemetry::record(flux_base::telemetry::Metric::EditRollback);
             Notification::success(match changes.as_slice() {
                 [change] => trf(
                     "Rolled back {0}'s changes: {1}",

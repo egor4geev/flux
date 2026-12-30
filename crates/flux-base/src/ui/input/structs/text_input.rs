@@ -33,4 +33,6 @@ pub struct TextInput {
     /// A password or a token (a plugin's secret setting): dots instead of the characters, and the
     /// text can't be copied or cut.
     pub(in crate::ui::input) masked: bool,
+    /// What is typed is on its way somewhere: the text stays as it is, dimmed, with the focus.
+    pub(in crate::ui::input) locked: bool,
 }

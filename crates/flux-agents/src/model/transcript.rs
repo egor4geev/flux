@@ -109,7 +109,7 @@ pub(crate) use implementations::message_tone::{
 use implementations::patches::first_changed_line;
 pub(crate) use implementations::patches::patch_counts;
 pub(crate) use implementations::patches::patch_lines;
-pub(crate) use implementations::segments::split_mentions;
+pub(crate) use implementations::segments::{bubble_shown, message_segments, split_mentions};
 pub(crate) use implementations::step_rows::{chat_items, is_step, step_rows};
 pub(crate) use implementations::step_titles::step_title;
 pub(crate) use implementations::subagents::agent_answer;
@@ -132,7 +132,9 @@ pub(crate) use implementations::turn_labels::stopped;
 pub(crate) use implementations::turn_labels::turn_cost;
 pub(crate) use implementations::turn_labels::turn_label;
 pub(crate) use implementations::typable::typable;
-pub(crate) use implementations::typed_blocks::{block_text, type_on, typed_end, typed_place};
+pub(crate) use implementations::typed_blocks::{
+    block_text, blocks_extent, point_at_letters, type_on, typed_end, typed_letters, typed_place,
+};
 #[cfg(test)]
 pub(crate) use implementations::typed_blocks::{shown_text, typed_blocks};
 pub(crate) use structs::action_summary::ActionSummary;

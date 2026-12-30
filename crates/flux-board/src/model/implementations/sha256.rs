@@ -1,8 +1,3 @@
-use std::collections::hash_map::RandomState;
-use std::hash::{BuildHasher, Hasher};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
-
 const INIT: [u32; 8] = [
     0x6a09_e667,
     0xbb67_ae85,
@@ -82,7 +77,7 @@ const K: [u32; 64] = [
 ];
 
 /// Standard FIPS 180-4 SHA-256 digest over `parts`.
-pub(crate) fn sha256_parts(parts: &[&[u8]]) -> [u8; 32] {
+fn sha256_parts(parts: &[&[u8]]) -> [u8; 32] {
     let total_len: u64 = parts.iter().map(|p| p.len() as u64).sum();
     let mut state = INIT;
     let mut block = [0u8; 64];
@@ -156,7 +151,7 @@ fn compress(state: &mut [u32; 8], block: &[u8; 64]) {
     }
 }
 
-pub(crate) fn hex_encode(bytes: &[u8]) -> String {
+fn hex_encode(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(bytes.len() * 2);
     for &byte in bytes {
@@ -168,45 +163,6 @@ pub(crate) fn hex_encode(bytes: &[u8]) -> String {
 
 pub(crate) fn sha256_hex(parts: &[&[u8]]) -> String {
     hex_encode(&sha256_parts(parts))
-}
-
-/// Stable content fingerprint of a board's HTML document. Any replacement changes this hash.
-pub fn board_content_hash(html: &str) -> String {
-    sha256_hex(&[b"flux-board-html-v1\0", html.as_bytes()])
-}
-
-/// Salted exact-URL fingerprint bound to one board scope and HTML content hash.
-pub(crate) fn url_digest(salt: &str, scope_key: &str, content_hash: &str, url: &str) -> String {
-    sha256_hex(&[
-        b"flux-board-url-v1\0",
-        salt.as_bytes(),
-        b"\0",
-        scope_key.as_bytes(),
-        b"\0",
-        content_hash.as_bytes(),
-        b"\0",
-        url.as_bytes(),
-    ])
-}
-
-/// Generates a 128-bit lowercase hex salt/id without introducing extra crate dependencies.
-pub(crate) fn random_hex_16() -> String {
-    static COUNTER: AtomicU64 = AtomicU64::new(1);
-    let seq = COUNTER.fetch_add(1, Ordering::Relaxed).to_le_bytes();
-    let pid = std::process::id().to_le_bytes();
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos()
-        .to_le_bytes();
-    let mut h1 = RandomState::new().build_hasher();
-    h1.write(&seq);
-    let r1 = h1.finish().to_le_bytes();
-    let mut h2 = RandomState::new().build_hasher();
-    h2.write(&now);
-    let r2 = h2.finish().to_le_bytes();
-    let digest = sha256_parts(&[b"flux-board-salt-v1\0", &seq, &pid, &now, &r1, &r2]);
-    hex_encode(&digest[..16])
 }
 
 #[cfg(test)]
@@ -227,17 +183,5 @@ mod tests {
             sha256_hex(&[b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"]),
             "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
         );
-    }
-
-    #[test]
-    fn content_and_url_hashes_change_on_any_mutation() {
-        let h1 = board_content_hash("<p>v1</p>");
-        let h2 = board_content_hash("<p>v2</p>");
-        assert_ne!(h1, h2);
-        let d1 = url_digest("salt", "scope", &h1, "https://example.org/a?k=1");
-        let d2 = url_digest("salt", "scope", &h1, "https://example.org/a?k=2");
-        let d3 = url_digest("salt", "scope", &h2, "https://example.org/a?k=1");
-        assert_ne!(d1, d2);
-        assert_ne!(d1, d3);
     }
 }

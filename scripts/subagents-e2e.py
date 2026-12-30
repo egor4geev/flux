@@ -77,7 +77,7 @@ def exercise(base, parent, child, case):
         steps += "wait:5000 hub:sessions hub:transcript:1:12 hub:transcript:2:12"
     elif case == "stop-test":
         steps += "wait:850 hub:sessions hub:interrupt:2 wait:3500 hub:transcript:1:8 hub:transcript:2:8"
-    elif case == "limit-test":
+    elif case == "long-test":
         steps += "wait:5500 hub:transcript:1:30"
     elif case == "note-test":
         steps += "wait:1700 hub:sessions hub:send:1:private-note wait:4300 hub:transcript:1:10"
@@ -88,7 +88,7 @@ def exercise(base, parent, child, case):
     events = run(base, env, project, steps)
     prompts = [e["prompt"] for e in events if "prompt" in e]
     replies = [p for p in prompts if p.startswith("[Reply from subagent")]
-    # The exchange budget counts turns. Several replies can now share a single parent turn.
+    # Several replies can share a single parent turn.
     letters = sum(p.count("[Reply from subagent") for p in replies)
     followups = [p for p in prompts if p.startswith("[Follow-up from parent agent")]
     catalogs = [set(e["tools"]) for e in events if "tools" in e]
@@ -120,9 +120,10 @@ def exercise(base, parent, child, case):
         read = [e["output"] for e in events if e.get("tool") == "read_agent_messages"]
         assert ("All checks passed." in json.dumps(read)) == (case == "read-test"), read
         assert case == "recall-test" or "All checks passed." in log, log
-    elif case == "limit-test":
-        assert len(followups) == 9 and letters == 10, prompts
-        assert sum(p.count("Follow-up completed.") for p in replies) == 9, replies
+    elif case == "long-test":
+        # No exchange is too long: every letter arrives, nothing waits for an approval.
+        assert len(followups) == 10 and letters == 11, prompts
+        assert sum(p.count("Follow-up completed.") for p in replies) == 10, replies
         assert sum(p.count("Reviewed the changes.") for p in replies) == 1, replies
         assert all(p.endswith(f"Check item {i}.") for i, p in enumerate(followups, 1))
     elif case == "note-test":
@@ -219,7 +220,7 @@ def main():
             for child in AGENTS:
                 cases = ["review"]
                 if child == list(AGENTS)[(i + 1) % len(AGENTS)]:
-                    cases.extend(["stop-test", "limit-test", "read-test", "recall-test", "note-test"])
+                    cases.extend(["stop-test", "long-test", "read-test", "recall-test", "note-test"])
                     # Only the fake Claude runs commands of its own.
                     if parent == "claude":
                         cases.append("command-test")

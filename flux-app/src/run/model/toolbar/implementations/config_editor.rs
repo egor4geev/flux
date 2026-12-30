@@ -2,10 +2,9 @@
 use std::fs;
 use std::path::Path;
 
-use flux_run::{ConfigSource, RUN_CONFIG_REL_PATH, RunConfig};
-
-use crate::run::model::toolbar::enums::editing_target::EditingTarget;
-use crate::run::model::toolbar::structs::editor_snapshot::EditorSnapshot;
+use crate::run::model::toolbar::{
+    ConfigWrite, ConfigsWritten, EditorSnapshot, MovedConfig, project_id,
+};
 
 /// Reads `.flux/run.toml` safely once and parses `saved_project` from that exact snapshot.
 pub(crate) fn load_editor_snapshot(root: &Path) -> EditorSnapshot {
@@ -46,7 +45,7 @@ pub(crate) fn load_editor_snapshot(root: &Path) -> EditorSnapshot {
 }
 
 /// Returns `Ok(())` only if `.flux/run.toml` on disk still matches `baseline_raw`.
-pub(crate) fn verify_unchanged(root: &Path, baseline_raw: Option<&str>) -> Result<(), String> {
+fn verify_unchanged(root: &Path, baseline_raw: Option<&str>) -> Result<(), String> {
     let current = flux_run::read_project_raw(root).map_err(|err| err.to_string())?;
     if current.as_deref() != baseline_raw {
         return Err("conflict".into());
@@ -104,61 +103,35 @@ pub(crate) fn resolve_edited_env_value(current: &str, orig_shown: &str, orig_raw
     }
 }
 
-/// Persists `draft` into `.flux/run.toml` after verifying the file was not modified externally.
-/// Returns `(reloaded_all_configs, selected_project_id)`.
-pub(crate) fn save_project_entry(
-    root: &Path,
-    baseline_raw: Option<&str>,
-    saved_project: &[RunConfig],
-    editing: EditingTarget,
-    mut draft: RunConfig,
-) -> Result<(Vec<RunConfig>, Option<String>), String> {
-    verify_unchanged(root, baseline_raw)?;
-    draft.source = ConfigSource::Project;
-    draft.source_label = RUN_CONFIG_REL_PATH.into();
-    let mut next_project = saved_project.to_vec();
-    let saved_index = match editing {
-        EditingTarget::SavedProject(idx) if idx < next_project.len() => {
-            next_project[idx] = draft;
-            idx
-        }
-        _ => {
-            next_project.push(draft);
-            next_project.len() - 1
-        }
+/// Writes the whole file at once, unless somebody has changed it since the window read it.
+pub(crate) fn write_configs(root: &Path, write: ConfigWrite) -> Result<ConfigsWritten, String> {
+    verify_unchanged(root, write.baseline_raw.as_deref())?;
+    let (was, now): (Vec<_>, Vec<_>) = write.entries.into_iter().unzip();
+    flux_run::save_project_file(root, &now).map_err(|err| err.to_string())?;
+    let configs = flux_run::load_all(root);
+    let by_id = |id: &str| configs.iter().find(|config| config.id == id);
+    let moved = was.into_iter().enumerate().filter_map(|(place, was)| {
+        let now = by_id(&project_id(place))?.clone();
+        Some(MovedConfig { was, now })
+    });
+    let selected = match write.select {
+        Some(id) => by_id(&id),
+        None => configs.first(),
     };
-    flux_run::save_project_file(root, &next_project).map_err(|err| err.to_string())?;
-    let reloaded = flux_run::load_all(root);
-    let expected_id = format!("proj-{}", saved_index + 1);
-    let selected_id = reloaded
-        .iter()
-        .find(|c| c.id == expected_id)
-        .map(|c| c.id.clone());
-    Ok((reloaded, selected_id))
-}
-
-/// Deletes the saved project entry at `index` from `.flux/run.toml` after verifying no external edit.
-pub(crate) fn delete_project_entry(
-    root: &Path,
-    baseline_raw: Option<&str>,
-    saved_project: &[RunConfig],
-    index: usize,
-) -> Result<(Vec<RunConfig>, Option<String>), String> {
-    verify_unchanged(root, baseline_raw)?;
-    let mut next_project = saved_project.to_vec();
-    if index < next_project.len() {
-        next_project.remove(index);
-    }
-    flux_run::save_project_file(root, &next_project).map_err(|err| err.to_string())?;
-    let reloaded = flux_run::load_all(root);
-    let selected_id = reloaded.first().map(|c| c.id.clone());
-    Ok((reloaded, selected_id))
+    Ok(ConfigsWritten {
+        moved: moved.collect(),
+        selected_id: selected.map(|config| config.id.clone()),
+        raw: flux_run::read_project_raw(root).map_err(|err| err.to_string())?,
+        configs,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flux_run::RunKind;
+    use flux_run::{RUN_CONFIG_REL_PATH, RunConfig};
+
+    use crate::run::model::toolbar::ConfigBook;
 
     #[test]
     fn broken_toml_reports_load_error_and_blocks_silent_overwrite() {
@@ -191,29 +164,19 @@ mod tests {
         let external = "[[run]]\nname = \"External\"\nkind = \"app\"\ncommand = \"cargo run\"\n";
         fs::write(dir.path().join(RUN_CONFIG_REL_PATH), external).unwrap();
 
-        let mut draft = RunConfig::new_project("proj-1", "Edited");
-        draft.command = "cargo check".into();
-        let err = save_project_entry(
-            dir.path(),
-            snap.baseline_raw.as_deref(),
-            &snap.saved_project,
-            EditingTarget::SavedProject(0),
-            draft,
-        )
-        .unwrap_err();
+        let mut book = ConfigBook::new(snap, None, || RunConfig::new_project("", "New"));
+        let mut form = book.form().unwrap();
+        form.name = "Edited".into();
+        book.keep(form);
+        let write = book.write().unwrap().unwrap();
+        let err = write_configs(dir.path(), write).unwrap_err();
         assert_eq!(err, "conflict");
         assert_eq!(
             fs::read_to_string(dir.path().join(RUN_CONFIG_REL_PATH)).unwrap(),
             external
         );
 
-        let del_err = delete_project_entry(
-            dir.path(),
-            snap.baseline_raw.as_deref(),
-            &snap.saved_project,
-            0,
-        )
-        .unwrap_err();
+        let del_err = write_configs(dir.path(), book.write_without(0)).unwrap_err();
         assert_eq!(del_err, "conflict");
     }
 
@@ -259,38 +222,19 @@ mod tests {
     }
 
     #[test]
-    fn saving_duplicate_names_selects_saved_index_without_polluting_empty_drafts() {
+    fn of_two_with_one_name_the_saved_one_is_chosen() {
         let dir = tempfile::tempdir().unwrap();
-        let snap = load_editor_snapshot(dir.path());
-        assert!(snap.saved_project.is_empty());
-
-        let mut first = RunConfig::new_project("", "Same Name");
-        first.kind = RunKind::App;
-        first.command = "cargo run".into();
-        let (all1, sel1) = save_project_entry(
-            dir.path(),
-            snap.baseline_raw.as_deref(),
-            &snap.saved_project,
-            EditingTarget::NewDraft,
-            first,
-        )
-        .unwrap();
-        assert_eq!(all1.len(), 1);
-        assert_eq!(sel1.as_deref(), Some("proj-1"));
-
-        let snap2 = load_editor_snapshot(dir.path());
-        let mut second = RunConfig::new_project("", "Same Name");
-        second.kind = RunKind::Test;
-        second.command = "cargo test".into();
-        let (all2, sel2) = save_project_entry(
-            dir.path(),
-            snap2.baseline_raw.as_deref(),
-            &snap2.saved_project,
-            EditingTarget::NewDraft,
-            second,
-        )
-        .unwrap();
-        assert_eq!(all2.len(), 2);
-        assert_eq!(sel2.as_deref(), Some("proj-2"));
+        let blank = || RunConfig::new_project("", "Same Name");
+        for (place, command) in ["cargo run", "cargo test"].into_iter().enumerate() {
+            let mut book = ConfigBook::new(load_editor_snapshot(dir.path()), None, blank);
+            book.start_draft(blank());
+            let mut form = book.form().unwrap();
+            form.command = command.into();
+            book.keep(form);
+            let write = book.write().unwrap().unwrap();
+            let written = write_configs(dir.path(), write).unwrap();
+            assert_eq!(written.configs.len(), place + 1);
+            assert_eq!(written.selected_id, Some(project_id(place)));
+        }
     }
 }

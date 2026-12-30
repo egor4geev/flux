@@ -70,6 +70,7 @@ impl WelcomeGuide {
             finish: finish::Finish::load(cx),
             news: whats_new::News::load(cx),
             first_launch,
+            onboarding_recorded: false,
             reference: false,
             left: false,
             sized_for: (start.mode(), window.ui_scale()),
@@ -118,6 +119,10 @@ impl WelcomeGuide {
             // The mouse may have been over a scheme's card: nothing says it left.
             self.schemes.update(cx, |cards, cx| cards.left(cx));
         }
+        if slide == Slide::Finish && self.first_launch && !self.onboarding_recorded {
+            self.onboarding_recorded = true;
+            flux_base::telemetry::record(flux_base::telemetry::Metric::OnboardingCompleted);
+        }
         window.focus(&self.focus_handle);
         // The render asks for the transition's frames (`request_animation_frame` works only while
         // a view draws).
@@ -139,12 +144,7 @@ impl WelcomeGuide {
                 .update(cx, |step, cx| step.install_chosen(window, cx));
         }
         match SLIDES.get(self.slide.index() + 1) {
-            Some(next) => {
-                if self.first_launch && *next == Slide::Finish {
-                    flux_base::telemetry::record(flux_base::telemetry::Metric::OnboardingCompleted);
-                }
-                self.show(*next, window, cx)
-            }
+            Some(next) => self.show(*next, window, cx),
             None => self.close(window, cx),
         }
     }
@@ -177,7 +177,8 @@ impl WelcomeGuide {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.first_launch {
+        if self.first_launch && !self.onboarding_recorded {
+            self.onboarding_recorded = true;
             flux_base::telemetry::record(flux_base::telemetry::Metric::OnboardingSkipped);
         }
         self.show(Slide::Finish, window, cx);
@@ -212,7 +213,10 @@ impl WelcomeGuide {
         if !early {
             return;
         }
-        flux_base::telemetry::record(flux_base::telemetry::Metric::OnboardingSkipped);
+        if !self.onboarding_recorded {
+            self.onboarding_recorded = true;
+            flux_base::telemetry::record(flux_base::telemetry::Metric::OnboardingSkipped);
+        }
         let front = cx
             .active_window()
             .and_then(|window| window.downcast::<Workspace>())

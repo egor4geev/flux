@@ -24,6 +24,9 @@ Environment:
   the problems the language server found) is appended there as a JSON line.
 - `FLUX_FAKE_CLAUDE_INPUT_LOG=<file>`: every user message of the host is appended there as a JSON
   line (the records of a `!` command, part 10.2).
+- `FLUX_FAKE_INIT_DELAY`: seconds before `initialize` is answered. `FLUX_FAKE_CHILD_PID=<file>`: the
+  pid of the command an `ignore-stop` turn runs (with `FLUX_FAKE_CHILD_IN_GROUP=1` in the CLI's
+  process group, else in a session of its own).
 - Arguments `--fake-fixture=<name>`, `--fake-delay-ms=<n>`, `--fake-hook-log=<file>` and
   `--fake-input-log=<file>` do the same as the variables (tests).
 
@@ -45,6 +48,7 @@ Behaviour:
   `notifications/initialized`, `tools/list`), and the `init` frames list the server and its tools.
   A recorded `mcp_message` `tools/call` waits for the host's answer, which becomes the call's
   result.
+- A user message with `ignore-stop`: a command that runs half a minute, whatever the host asks.
 - `--resume <id>` / `--session-id <id>`: the frames carry that session id instead of the
   recording's.
 - A user message with `shouldQuery: false` (context only — a `!` command's records) is answered
@@ -56,6 +60,7 @@ import itertools
 import json
 import os
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -256,6 +261,7 @@ class Host:
         subtype = request.get("subtype")
         request_id = message.get("request_id")
         if subtype == "initialize":
+            time.sleep(float(os.environ.get("FLUX_FAKE_INIT_DELAY", "0")))
             self.hooks = request.get("hooks") or {}
             self.sdk_servers = request.get("sdkMcpServers") or []
             if "flux" in self.sdk_servers:
@@ -429,6 +435,16 @@ class Host:
 
     # --- Replay ---
 
+    def stuck_turn(self):
+        """A command in a session of its own, as the real CLI runs them, and no reaction to Stop."""
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"],
+                                 start_new_session=not os.environ.get("FLUX_FAKE_CHILD_IN_GROUP"))
+        path = os.environ.get("FLUX_FAKE_CHILD_PID")
+        if path:
+            with open(path, "w") as file:
+                file.write(str(child.pid))
+        time.sleep(30)
+
     def player(self):
         while True:
             with self.turn_ready:
@@ -439,6 +455,15 @@ class Host:
                 self.take_context(message.get("uuid"))
                 continue
             self.interrupted.clear()
+            if "ignore-stop" in str(message["message"]["content"]):
+                init = next(f for f in self.frames if f.get("subtype") == "init")
+                self.write(self.with_flux_server(dict(init)))
+                self.lifecycle(message, "started")
+                self.write({"type": "assistant", "message": {"id": message["uuid"], "role": "assistant",
+                            "model": "fake", "content": [{"type": "tool_use", "name": "Bash",
+                            "id": "stuck", "input": {"command": "sleep 30"}}]}, "parent_tool_use_id": None})
+                self.stuck_turn()
+                continue
             if self.delegates():
                 self.lifecycle(message, "started")
                 self.delegation_turn(message)

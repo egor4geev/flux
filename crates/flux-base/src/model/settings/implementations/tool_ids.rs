@@ -11,6 +11,7 @@ pub const TOOLS: &[ToolSpec] = &[
     tool("commit", ToolZone::LeftTop),
     tool("boards", ToolZone::LeftTop),
     tool("flows", ToolZone::LeftTop),
+    tool("run", ToolZone::LeftTop),
     tool("terminal", ToolZone::Hidden),
     tool("git", ToolZone::Hidden),
     tool("problems", ToolZone::Hidden),
@@ -34,6 +35,8 @@ const STATUS_ITEMS: &[StatusItem] = &[
     item("encoding", true),
     item("line_ending", false),
     item("language", true),
+    // The status in Flux of whoever has confirmed one.
+    item("membership", true),
     item("notifications", true),
 ];
 

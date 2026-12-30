@@ -478,12 +478,11 @@ impl Workspace {
             colors: &page_colors(palette),
         });
         let scope = if doc.preview().is_some() {
-            flux_base::telemetry::record(flux_base::telemetry::Metric::BoardLivePreview);
             None
         } else {
             self.chat_board_scope(&session, &id, cx)
         };
-        let access = crate::workspace::library::PageAccess::for_board(scope, doc.html());
+        let access = crate::workspace::library::PageAccess::for_board(scope);
         self.live_board = Some(LiveBoard {
             diagnostics: Default::default(),
             inspection_id: 0,
@@ -593,11 +592,11 @@ impl Workspace {
                 })
                 .detach();
             }
-            PageNotice::Fetch { id, url } => {
-                if live.document.preview().is_none() {
-                    self.request_network(id, url, cx);
-                }
-            }
+            PageNotice::Fetch { id, url } => match live.document.preview() {
+                None => self.request_network(id, url, cx),
+                // The page asks its own server; without an answer it would wait for ever.
+                Some(_) => drop(live.page.send(Command::FetchResult { id, body: None })),
+            },
             PageNotice::FetchBlocked(reason) => {
                 if live.document.preview().is_none() {
                     self.record_network_blocked(&reason, cx);
@@ -628,17 +627,33 @@ impl Workspace {
                 s.apply_board_event(&id, revision, Event::Error { message }, cx)
             }),
             PageNotice::Terminated => {
-                flux_base::telemetry::record_crash(flux_base::telemetry::ErrorReason::WebviewCrash);
                 let retry = !live.retried;
-                self.close_board(cx);
-                if retry {
-                    self.mount_board(&chat, win, true, cx);
-                } else {
-                    session.update(cx, |s, cx| s.fail_board_page(&id, revision, cx));
-                }
-                cx.notify();
+                self.handle_board_terminated(&chat, &session, &id, revision, retry, win, cx);
             }
         }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn handle_board_terminated(
+        &mut self,
+        chat: &Entity<AgentChat>,
+        session: &Entity<AgentSession>,
+        id: &str,
+        revision: u64,
+        retry: bool,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if retry {
+            flux_base::telemetry::record_crash(flux_base::telemetry::ErrorReason::WebviewCrash);
+        }
+        self.close_board(cx);
+        if retry {
+            self.mount_board(chat, win, true, cx);
+        } else {
+            session.update(cx, |s, cx| s.fail_board_page(id, revision, cx));
+        }
+        cx.notify();
     }
 
     fn schedule_capture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -819,10 +834,11 @@ pub(super) fn page_colors(palette: [u32; 7]) -> serde_json::Value {
 }
 
 impl Workspace {
-    pub(super) fn sample_usage(&self) {
+    pub(super) fn sample_usage(&self, window: &Window, cx: &App) {
         use super::TabItem;
         use flux_base::telemetry::{Metric, activity};
         activity(match self.active_item() {
+            _ if self.run.panel.read(cx).contains_focus(window, cx) => Metric::TimeDebugRun,
             _ if self.flows_open => Metric::TimeFlow,
             _ if self.live_board.is_some() || self.library.open() => Metric::TimeBoard,
             Some(TabItem::Editor(_)) => Metric::TimeEditor,

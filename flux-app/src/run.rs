@@ -1,18 +1,26 @@
-//! Run domain in `flux-app`: title bar run capsule, config selector popover, and `.flux/run.toml`
-//! editor modal (`0.12.0-beta.1`).
+//! Running the project's programs and tests: the capsule in the title bar with the configurations
+//! and their editor (`.flux/run.toml`), the marks ▶ in the code, and the run panel with the runs,
+//! which owns their processes.
 
 pub(crate) mod actions;
+pub(crate) mod api;
 mod model {
+    pub(crate) mod launching;
+    pub(crate) mod tabs;
     pub(crate) mod toolbar;
 }
 mod ui {
+    pub(crate) mod marks;
+    pub(crate) mod panel;
     pub(crate) mod toolbar;
 }
 
 pub(crate) use actions::{
     OpenConfigModal, OpenConfigPopover, ReloadConfigs, RestartActive, RunActive, StopActive,
 };
-pub(crate) use model::toolbar::RunToolbarState;
+pub(crate) use model::toolbar::{RunToolbarState, changes_configs};
+pub(crate) use ui::marks::RunMarks;
+pub(crate) use ui::panel::RunPanel;
 pub(crate) use ui::toolbar::{
     RunCapsuleCallbacks, RunConfigModal, RunConfigModalEvent, RunPopover, RunPopoverEvent,
     capsule_anchor, render_run_capsule,

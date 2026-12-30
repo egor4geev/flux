@@ -69,8 +69,8 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Copy JSON", "Скопировать JSON"),
     ("Nothing has been sent yet", "Ещё ничего не отправлялось"),
     (
-        "Batches are flushed every 15 minutes during active use. Once the first anonymous payload is sent, its full JSON appears here.",
-        "Пакеты отправляются раз в 15 минут при активной работе. Как только первый анонимный пакет уйдёт, его полный JSON появится здесь.",
+        "Batches are flushed every 2 minutes during active use. Once the first anonymous payload is sent, its full JSON appears here.",
+        "Пакеты отправляются раз в 2 минуты при активной работе. Как только первый анонимный пакет уйдёт, его полный JSON появится здесь.",
     ),
     (
         "This exact payload was sent to the telemetry endpoint. Every field is a typed enum or coarse bucket — no source code, prompts, paths or IP addresses.",
@@ -101,8 +101,8 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Обнаружена переменная FLUX_NO_TELEMETRY в окружении. Отправка телеметрии отключена.",
     ),
     (
-        "Running with a custom profile path (FLUX_STATE_DIR). Outbound telemetry is blocked for isolated profiles.",
-        "Запущено с отдельным путём профиля (FLUX_STATE_DIR). Для изолированных профилей отправка телеметрии заблокирована.",
+        "Running with a custom profile (FLUX_PROFILE, FLUX_CONFIG_DIR, FLUX_SETTINGS_FILE, or --profile). Outbound telemetry is blocked for isolated profiles.",
+        "Запущено с отдельным профилем (FLUX_PROFILE, FLUX_CONFIG_DIR, FLUX_SETTINGS_FILE или --profile). Для изолированных профилей отправка телеметрии заблокирована.",
     ),
     (
         "Running from a temporary or playground path. Outbound telemetry is blocked outside standard installs.",

@@ -2,7 +2,7 @@ use flux_agent::session::{Entry, EntryKind, UserEntry};
 use flux_agent::{Status, UserInput};
 
 use crate::model::composer::{QueueFate, QueuedMessage};
-use crate::model::transcript::leading_attachments;
+use crate::model::transcript::{bubble_shown, leading_attachments};
 
 /// How much of a waiting message its row reads.
 const PREVIEW_CHARS: usize = 200;
@@ -33,7 +33,7 @@ fn queued_message(user: &UserEntry) -> Option<QueuedMessage> {
     };
     Some(QueuedMessage {
         uuid: user.uuid.clone()?,
-        preview: one_line(words),
+        preview: one_line(&bubble_shown(words)),
         pictures: user.images.len(),
         input: UserInput {
             text: user.text.clone(),
@@ -107,13 +107,21 @@ mod tests {
             user("b", "Then\n\n  run the tests", true),
             taken,
             user("d", "", true),
+            user("e", "so:\n```\nlet a = 1;\n```", true),
         ]);
         let queue = queued_messages(&list);
         let shown: Vec<_> = queue
             .iter()
             .map(|message| (message.uuid.as_str(), message.preview.as_str()))
             .collect();
-        assert_eq!(shown, [("b", "Then run the tests"), ("d", "")]);
+        assert_eq!(
+            shown,
+            [
+                ("b", "Then run the tests"),
+                ("d", ""),
+                ("e", "so: let a = 1;")
+            ]
+        );
         assert_eq!(queue[0].input.text, "Then\n\n  run the tests");
     }
 

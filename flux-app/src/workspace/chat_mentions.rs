@@ -2,6 +2,7 @@ use gpui::{App, Context, Entity, WeakEntity, Window};
 
 use super::Workspace;
 use crate::agents;
+use crate::agents::chat::AgentChat;
 use crate::agents::composer::EditorContext;
 use crate::editor::Editor;
 
@@ -96,19 +97,22 @@ impl Workspace {
         self.insert_into_chat(text, window, cx);
     }
 
+    /// The chat that takes what comes from elsewhere in the window (a mention, a failed test): the
+    /// current one, else the one last active, else any in the tabs.
+    pub(super) fn receiving_chat(&self, window: &Window, cx: &App) -> Option<Entity<AgentChat>> {
+        let last = self.claude_last_chat.as_ref().and_then(WeakEntity::upgrade);
+        receiver(
+            self.current_claude_chat(window, cx),
+            last,
+            self.claude_chats(cx),
+        )
+    }
+
     /// Text for a chat's message (mentions): the current chat, else the one last active, else any
     /// in the tabs, which comes forward; without any chat, a new session takes it once it starts
     /// (the console says why when `claude` isn't ready).
     fn insert_into_chat(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
-        let chat = self
-            .current_claude_chat(window, cx)
-            .or_else(|| {
-                self.claude_last_chat
-                    .as_ref()
-                    .and_then(WeakEntity::upgrade)
-                    .filter(|chat| self.tabs.iter().any(|tab| tab.item.claude() == Some(chat)))
-            })
-            .or_else(|| self.tabs.iter().find_map(|tab| tab.item.claude().cloned()));
+        let chat = self.receiving_chat(window, cx);
         let Some(chat) = chat else {
             if self.claude.read(cx).is_ready(cx) {
                 self.claude_pending_mention = Some(text);
@@ -159,5 +163,26 @@ impl Workspace {
             None => self.show_console(window, cx),
         }
         session
+    }
+}
+
+/// Of the chats `open` in the tabs: the current one, else the last active, else the first.
+fn receiver<T: PartialEq>(current: Option<T>, last: Option<T>, open: Vec<T>) -> Option<T> {
+    current
+        .or_else(|| last.filter(|chat| open.contains(chat)))
+        .or_else(|| open.into_iter().next())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_comes_from_the_window_goes_to_the_chat_nearest_to_the_user() {
+        assert_eq!(receiver(Some(3), Some(2), vec![1, 2, 3]), Some(3));
+        assert_eq!(receiver(None, Some(2), vec![1, 2, 3]), Some(2));
+        // The last one has been closed.
+        assert_eq!(receiver(None, Some(4), vec![1, 2, 3]), Some(1));
+        assert_eq!(receiver(None, Some(4), vec![]), None);
     }
 }

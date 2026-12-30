@@ -1,10 +1,10 @@
-/// Which target is currently loaded into the `.flux/run.toml` editor form.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// One of the configurations in the window that edits them, by its place in its list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum EditingTarget {
-    /// An existing persisted entry at index `usize` in `saved_project`.
+    /// Saved in `.flux/run.toml`.
     SavedProject(usize),
-    /// Editing a copy of an auto-detected target at index `usize` in `auto_configs`.
+    /// Found in the project; saving its changes puts a copy into the file.
     AutoCopy(usize),
-    /// A brand-new unsaved draft not yet in `saved_project`.
-    NewDraft,
+    /// Not in the file yet: made by “New configuration”, or what a mark in the code runs.
+    NewDraft(usize),
 }

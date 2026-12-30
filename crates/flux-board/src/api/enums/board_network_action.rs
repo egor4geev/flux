@@ -8,7 +8,7 @@ pub enum BoardNetworkAction {
         decision: AccessDecision,
     },
     Revoke {
-        grant_id: String,
+        site: String,
     },
     TogglePanel,
     ClosePanel,

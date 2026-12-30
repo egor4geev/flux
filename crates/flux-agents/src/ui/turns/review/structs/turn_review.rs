@@ -23,6 +23,8 @@ pub struct TurnReview {
     /// The changes the user accepted, by the file and the place in its text before the turn: they
     /// fold to a line.
     pub(in crate::ui::turns::review) accepted: HashSet<(PathBuf, u32, u32)>,
+    /// Hunks already counted for `edit_accept` telemetry in this review session.
+    pub(in crate::ui::turns::review) recorded_accepts: HashSet<(PathBuf, u32, u32)>,
     pub(in crate::ui::turns::review) focus: FocusHandle,
     pub(in crate::ui::turns::review) scroll: ScrollHandle,
     pub(in crate::ui::turns::review) _subscriptions: Vec<Subscription>,

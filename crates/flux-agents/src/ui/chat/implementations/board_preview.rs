@@ -21,10 +21,10 @@ impl AgentChat {
                 self.request_current_snapshot(win, cx);
                 self.board.edit_preview(current.as_ref(), win, cx);
                 if matches!(cmd, BoardCommand::ReloadPreview) && current.is_some() {
-                    self.open_local_preview(win, cx);
+                    self.open_local_preview(true, win, cx);
                 }
             }
-            BoardCommand::ConfirmPreview => self.open_local_preview(win, cx),
+            BoardCommand::ConfirmPreview => self.open_local_preview(false, win, cx),
             BoardCommand::CancelPreview => {
                 self.board.close_preview_form();
                 self.focus_composer(win, cx);
@@ -40,7 +40,7 @@ impl AgentChat {
         true
     }
 
-    fn open_local_preview(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+    fn open_local_preview(&mut self, reload: bool, win: &mut Window, cx: &mut Context<Self>) {
         let Some((token, target)) = self.board.preview_request(cx) else {
             return;
         };
@@ -76,6 +76,11 @@ impl AgentChat {
                 if result.is_err() {
                     chat.board.preview_failed();
                 } else {
+                    if !reload {
+                        flux_base::telemetry::record(
+                            flux_base::telemetry::Metric::BoardLivePreview,
+                        );
+                    }
                     chat.board.close_preview_form();
                     chat.focus_composer(win, cx);
                 }

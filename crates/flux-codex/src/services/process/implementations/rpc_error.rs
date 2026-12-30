@@ -15,6 +15,12 @@ impl RpcError {
             || lower.contains("not logged in")
             || lower.contains("unauthorized")
     }
+
+    /// Codex has no such thread; one it has and can't read is told otherwise.
+    pub fn is_missing_thread(&self) -> bool {
+        self.message.starts_with("thread not loaded: ")
+            || self.message.starts_with("no rollout found for thread id ")
+    }
 }
 
 #[cfg(test)]
@@ -35,5 +41,6 @@ mod tests {
             data: None,
         };
         assert!(!other.is_auth_required());
+        assert!(other.is_missing_thread() && !err.is_missing_thread());
     }
 }

@@ -64,7 +64,7 @@ impl Element for InputElement {
         let focused = input.focus_handle.is_focused(window);
         let placeholder_text = input.placeholder.clone();
         let masked = input.masked;
-        let font = input.font();
+        let (font, color) = (input.font(), input.text_color(ui));
         let font_size = input.text_size();
         let mut scroll_x = input.scroll_x;
 
@@ -86,22 +86,22 @@ impl Element for InputElement {
             Some(marked) if !display.is_empty() => {
                 let start = char_to_byte[marked.start.min(char_to_byte.len() - 1)];
                 let end = char_to_byte[marked.end.min(char_to_byte.len() - 1)];
-                let mut underlined = run(end - start, ui.foreground);
+                let mut underlined = run(end - start, color);
                 underlined.underline = Some(UnderlineStyle {
                     thickness: px(1.),
-                    color: Some(ui.foreground),
+                    color: Some(color),
                     wavy: false,
                 });
                 [
-                    run(start, ui.foreground),
+                    run(start, color),
                     underlined,
-                    run(display.len() - end, ui.foreground),
+                    run(display.len() - end, color),
                 ]
                 .into_iter()
                 .filter(|run| run.len > 0)
                 .collect()
             }
-            _ => vec![run(display.len(), ui.foreground)],
+            _ => vec![run(display.len(), color)],
         };
         let text_system = window.text_system().clone();
         let shaped = text_system.shape_line(display.into(), font_size, &runs, None);

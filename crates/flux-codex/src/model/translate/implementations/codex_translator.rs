@@ -63,19 +63,6 @@ impl CodexTranslator {
         self.main_thread_id.as_deref()
     }
 
-    pub fn active_turn_id(&self) -> Option<&str> {
-        self.active_turn_id.as_deref()
-    }
-
-    pub fn set_active_turn_id(&mut self, turn_id: Option<String>) {
-        if turn_id.is_some() && self.turn_started_at.is_none() {
-            self.turn_started_at = Some(Instant::now());
-        } else if turn_id.is_none() {
-            self.turn_started_at = None;
-        }
-        self.active_turn_id = turn_id;
-    }
-
     pub fn set_auto_approve_edits(&mut self, on: bool) {
         self.auto_approve_edits = on;
     }
@@ -1327,7 +1314,8 @@ impl CodexTranslator {
             events.extend(self.translate_item_completed(item, thread_id));
         }
 
-        if !self.is_main_thread(thread_id) {
+        let turn_id = turn["id"].as_str();
+        if !self.is_main_thread(thread_id) || self.is_stale_end(turn_id) {
             return events;
         }
         let status = turn["status"].as_str().unwrap_or("completed");
@@ -1336,17 +1324,14 @@ impl CodexTranslator {
             .map(Duration::from_millis)
             .or_else(|| self.turn_started_at.map(|since| since.elapsed()))
             .unwrap_or(Duration::ZERO);
-        self.active_turn_id = None;
-        self.turn_started_at = None;
-        self.retry_attempt = 0;
-
+        let idle = self.finish_turn(turn_id);
         events.extend(self.clear_pending(status == "interrupted"));
 
         if status == "interrupted" {
             events.push(AgentEvent::Interrupted);
         }
         events.push(turn_finished(turn, status, duration));
-        events.push(AgentEvent::Idle);
+        events.extend(idle.then_some(AgentEvent::Idle));
         events
     }
 

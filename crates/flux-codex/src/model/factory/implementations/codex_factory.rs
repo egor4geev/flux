@@ -26,7 +26,7 @@ use crate::diff::history_file_diffs;
 use crate::model::factory::{
     CodexConnection, CodexFactory, ConnectionState, SessionPolicy, apply_mode_to_translator,
     fetch_all_models, fetch_skills, handle_server_request, rpc_to_agent_error, run_handshake,
-    run_initialize, spawn_limits_fetch,
+    run_initialize, spawn_limits_fetch, thread_read_error,
 };
 use crate::private::{PrivateSession, sweep_leftovers_in, sweep_leftovers_once};
 use crate::process::{AppServerProcess, ProcessEvent, SpawnOptions, lock, safe_cwd};
@@ -468,6 +468,7 @@ impl AgentFactory for CodexFactory {
             init_failed: false,
             next_msg_id: 1,
             queued: Vec::new(),
+            may_be_unsaved: options.may_be_unsaved,
             active_model: desired_model.clone(),
             active_effort: desired_effort.clone(),
             active_mode: desired_mode.clone(),
@@ -496,10 +497,9 @@ impl AgentFactory for CodexFactory {
             let cwd = options.cwd.clone();
             // An ephemeral thread is never saved, so a hidden session always starts a new one.
             let resume_id = options
-                .resume
-                .then_some(options.session_id.clone())
-                .flatten()
-                .filter(|_| private.is_none());
+                .session_id
+                .clone()
+                .filter(|_| options.resume && private.is_none());
             let developer_instructions = options.system_prompt_append.clone();
             let private = private.clone();
             thread::Builder::new()
@@ -664,7 +664,7 @@ impl AgentFactory for CodexFactory {
             // `PROTOCOL.md`).
             let read_val = process
                 .request_sync("thread/read", thread_read_params(session_id), RPC_TIMEOUT)?
-                .map_err(rpc_to_agent_error)?;
+                .map_err(thread_read_error)?;
             let meta = parse_thread_metadata(&read_val);
 
             // Page turns in ascending chronological order.

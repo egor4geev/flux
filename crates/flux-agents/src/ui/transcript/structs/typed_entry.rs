@@ -1,4 +1,5 @@
 use std::rc::Rc;
+use std::time::Instant;
 
 use flux_base::markdown::Block;
 
@@ -17,6 +18,12 @@ pub(in crate::ui::transcript) struct TypedEntry {
     pub(in crate::ui::transcript) skip: bool,
     /// The agent is still writing it.
     pub(in crate::ui::transcript) streaming: bool,
+    /// Raw byte length of the entry's text last seen during sync.
+    pub(in crate::ui::transcript) seen_len: usize,
+    /// When `seen_len` last changed; quiet streaming text settles after [`SETTLE`].
+    pub(in crate::ui::transcript) grown: Instant,
+    /// A streaming answer that stayed quiet long enough to be parsed and typed whole.
+    pub(in crate::ui::transcript) settled: bool,
     /// Its turn was stopped or failed: there is no more of it to come, though it isn't complete.
     pub(in crate::ui::transcript) cut_short: bool,
     /// Nothing follows it but the end of its turn: it can be typed again.

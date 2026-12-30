@@ -3,7 +3,7 @@ use crate::api::BoardPermissionScope;
 use crate::model::implementations::sha256::sha256_hex;
 
 impl BoardPermissionScope {
-    /// Local previews and empty identifiers are never eligible for persistent network grants.
+    /// Local previews and empty identifiers are never eligible for persistent permissions.
     pub fn is_allowed(&self) -> bool {
         match self {
             Self::Chat {
@@ -48,7 +48,7 @@ impl BoardPermissionScope {
         }
     }
 
-    /// Chat-session group key so deleting a chat prunes all of its boards' persisted grants.
+    /// Chat-session group key so deleting a chat prunes all of its boards' saved permissions.
     pub fn session_key(&self) -> Option<String> {
         match self {
             Self::Chat {

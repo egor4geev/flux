@@ -99,3 +99,10 @@ fn valid_event(e: &EventItem) -> bool {
         ),
     }
 }
+
+#[cfg(test)]
+mod contract {
+    use super::PLUGINS as IDS;
+    use crate::api::*;
+    include!("../../../../tests/fixtures/variants.rs");
+}

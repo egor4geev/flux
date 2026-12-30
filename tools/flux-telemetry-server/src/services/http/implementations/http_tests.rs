@@ -483,7 +483,13 @@ fn check_shape(sample: &Value, body: &Value) {
         Value::Object(map) => {
             assert_eq!(body.as_object().unwrap().len(), map.len(), "{body}");
             for (key, value) in map {
-                check_shape(value, &body[key]);
+                if key.ends_with("_rate") {
+                    assert!(body.get(key).is_some_and(
+                        |v| v.is_null() || v.as_f64().is_some_and(|x| (0.0..=1.0).contains(&x))
+                    ));
+                } else {
+                    check_shape(value, &body[key]);
+                }
             }
         }
         Value::Array(items) => {
@@ -639,7 +645,11 @@ async fn latest_profile_wins_and_replayed_milestones_count_once() {
     let app = build_router(test_state(100, 100));
     let id = Uuid::new_v4().to_string();
     let mut b = v2(&id, "stable");
-    b["events"] = json!([{"kind":"first_project_opened","at":Utc::now().timestamp()}]);
+    let now = Utc::now().timestamp();
+    b["events"] = json!([
+        {"kind":"first_project_opened","at":now},
+        {"kind":"app_first_launch","at":now}
+    ]);
     assert_eq!(send(&app, &b, false).await, StatusCode::ACCEPTED);
     let mut older = b.clone();
     b["batch_id"] = json!(Uuid::new_v4().to_string());
@@ -647,7 +657,9 @@ async fn latest_profile_wins_and_replayed_milestones_count_once() {
     b["system_profile"]["os_major"] = json!("26");
     assert_eq!(send(&app, &b, false).await, StatusCode::ACCEPTED);
     older["batch_id"] = json!(Uuid::new_v4().to_string());
-    older["events"][0]["at"] = json!(Utc::now().timestamp() - 86400);
+    for event in older["events"].as_array_mut().unwrap() {
+        event["at"] = json!(Utc::now().timestamp() - 86400);
+    }
     assert_eq!(send(&app, &older, false).await, StatusCode::ACCEPTED);
     let s: Value = authed_get(&app, "/v1/stats/system").await;
     assert_eq!(
@@ -658,4 +670,94 @@ async fn latest_profile_wins_and_replayed_milestones_count_once() {
     let f: Value = authed_get(&app, "/v1/stats/funnel").await;
     assert_eq!(f["steps"][3]["count"], 1);
     assert_eq!(f["engaged_installs"], 1);
+}
+
+async fn send_install_events(app: &axum::Router, kinds: &[&str]) {
+    let mut b = v2(&Uuid::new_v4().to_string(), "stable");
+    b["events"] = Value::Array(
+        kinds
+            .iter()
+            .map(|kind| json!({"kind":kind,"at":Utc::now().timestamp()}))
+            .collect(),
+    );
+    assert_eq!(send(app, &b, false).await, StatusCode::ACCEPTED);
+}
+
+#[tokio::test]
+async fn funnel_requires_launch_for_every_step() {
+    let app = build_router(test_state(100, 100));
+    send_install_events(&app, &["first_project_opened", "update_applied"]).await;
+    send_install_events(&app, &["app_first_launch"]).await;
+    let r: Value = authed_get(&app, "/v1/stats/funnel").await;
+    assert_eq!(r["total_installs"], 1);
+    assert_eq!(r["engaged_installs"], 0);
+    assert_eq!(r["updates_applied"], 1);
+    assert_eq!(r["steps"][3]["count"], 0);
+}
+
+#[tokio::test]
+async fn project_conversion_includes_skips_and_bounds_independent_steps() {
+    let app = build_router(test_state(100, 100));
+    send_install_events(
+        &app,
+        &[
+            "app_first_launch",
+            "onboarding_completed",
+            "first_project_opened",
+            "first_agent_turn_completed",
+            "first_board_shown",
+        ],
+    )
+    .await;
+    send_install_events(
+        &app,
+        &[
+            "app_first_launch",
+            "onboarding_skipped",
+            "first_project_opened",
+            "first_board_shown",
+        ],
+    )
+    .await;
+    send_install_events(&app, &["app_first_launch"]).await;
+    let r: Value = authed_get(&app, "/v1/stats/funnel").await;
+    assert_eq!(r["steps"][3]["pct_of_prev"], 66.7);
+    for step in r["steps"].as_array().into_iter().flatten() {
+        for key in ["pct_of_total", "pct_of_prev"] {
+            assert!(step[key]
+                .as_f64()
+                .is_some_and(|p| (0.0..=100.0).contains(&p)));
+        }
+    }
+}
+
+#[tokio::test]
+async fn concurrent_peak_survives_new_and_late_profiles() {
+    let app = build_router(test_state(100, 100));
+    let id = Uuid::new_v4().to_string();
+    let now = Utc::now().timestamp();
+    for (offset, peak, expected) in [(-2, "3-4", "3-4"), (0, "1", "3-4"), (-1, "5+", "5+")] {
+        let mut b = v2(&id, "stable");
+        b["environment"]["concurrent_agents_max"] = json!(peak);
+        b["environment"]["uses_proxy"] = json!(offset != 0);
+        b["events"] = json!([{"at":now+offset,"kind":"session_start"}]);
+        assert_eq!(send(&app, &b, false).await, StatusCode::ACCEPTED);
+        let s: Value = authed_get(&app, "/v1/stats/system").await;
+        assert_eq!(s["concurrent_agents_buckets"][0]["bucket"], expected);
+        if offset != -2 {
+            assert_eq!(s["uses_proxy"]["no"], 1);
+        }
+    }
+}
+
+#[tokio::test]
+async fn unscanned_project_is_absent_from_buckets() {
+    let app = build_router(test_state(100, 100));
+    let mut b = v2(&Uuid::new_v4().to_string(), "stable");
+    if let Value::Object(env) = &mut b["environment"] {
+        env.remove("project_files_bucket");
+    }
+    assert_eq!(send(&app, &b, false).await, StatusCode::ACCEPTED);
+    let s: Value = authed_get(&app, "/v1/stats/system").await;
+    assert_eq!(s["project_files_buckets"], json!([]));
 }

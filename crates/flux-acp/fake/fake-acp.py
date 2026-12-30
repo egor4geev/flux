@@ -307,6 +307,16 @@ class AcpServer:
             return None
         return json.loads(line)
 
+    def stuck_turn(self):
+        """A command in a session of its own, as the real CLI runs them, and no reaction to Stop."""
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"],
+                                 start_new_session=not os.environ.get("FLUX_FAKE_CHILD_IN_GROUP"))
+        path = os.environ.get("FLUX_FAKE_CHILD_PID")
+        if path:
+            with open(path, "w") as file:
+                file.write(str(child.pid))
+        time.sleep(30)
+
     def handle_prompt(self, req_id, params: dict) -> None:
         sid = params["sessionId"]
         sess = self.sessions.get(sid)
@@ -352,11 +362,41 @@ class AcpServer:
                 sess["title"] = text[:40] or "Fake Session"
                 self.send_update(sid, {"sessionUpdate": "session_info_update", "title": sess["title"]})
 
+            if "ignore-stop" in text:
+                save_session(sess)
+                self.send_update(sid, {"sessionUpdate": "tool_call", "toolCallId": "stuck",
+                                       "title": "sleep 30", "kind": "execute", "status": "in_progress"})
+                self.stuck_turn()
+                return
             if sess["effort"] != "low":
                 self.send_update(sid, {
                     "sessionUpdate": "agent_thought_chunk",
                     "content": {"type": "text", "text": "Thinking through the request."},
                 })
+
+            if "stall-stream" in text:
+                head = "Checking the build, found **impor"
+                tail = "tant** details in the output."
+                self.send_update(sid, {
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": {"type": "text", "text": head},
+                })
+                if cancel_ev.wait(timeout=3.2):
+                    self.send_result(req_id, {"stopReason": "cancelled"})
+                    return
+                self.send_update(sid, {
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": {"type": "text", "text": tail},
+                })
+                reply_text = head + tail
+                sess["history"].append({"kind": "assistant", "text": reply_text})
+                sess["updatedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                save_session(sess)
+                self.send_result(req_id, {
+                    "stopReason": "end_turn",
+                    "usage": {"inputTokens": 100, "outputTokens": 20, "totalTokens": 120},
+                })
+                return
 
             if "steer-start" in text:
                 for i in range(1, 30):
@@ -750,6 +790,7 @@ class AcpServer:
             params = msg.get("params") or {}
 
             if method == "initialize":
+                time.sleep(float(os.environ.get("FLUX_FAKE_INIT_DELAY", "0")))
                 self.send_result(req_id, {
                     "protocolVersion": 1,
                     "agentInfo": {"name": "Antigravity ACP Server", "version": "1.5.20"},

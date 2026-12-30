@@ -3,6 +3,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::services::path_style::PathStyle;
+#[cfg(unix)]
+use crate::services::path_style::implementations::path_syntax::URL_PATH;
 
 /// The two paths are one file's (or folder's) on this system: on Windows `C:\Proj` and `c:\proj`
 /// are; on macOS they compare as they always did, exactly.
@@ -39,6 +41,23 @@ fn simplified_in(style: PathStyle, path: PathBuf) -> PathBuf {
 /// user and given to git, terminals and the CLIs it starts, which don't take it.
 pub fn canonicalize(path: &Path) -> io::Result<PathBuf> {
     std::fs::canonicalize(path).map(simplified)
+}
+
+/// The `file://` URL of an absolute path ([`PathStyle::file_url`]).
+#[cfg(unix)]
+pub fn file_url(path: &Path) -> String {
+    use std::os::unix::ffi::OsStrExt;
+    // A name may be no UTF-8 at all.
+    let path = percent_encoding::percent_encode(path.as_os_str().as_bytes(), URL_PATH);
+    format!("file://{path}")
+}
+
+/// The `file://` URL of an absolute path ([`PathStyle::file_url`]).
+///
+/// Non-UTF-8 paths are not representable here; they don't occur on Windows (names are UTF-16).
+#[cfg(not(unix))]
+pub fn file_url(path: &Path) -> String {
+    PathStyle::NATIVE.file_url(&path.to_string_lossy())
 }
 
 #[cfg(test)]

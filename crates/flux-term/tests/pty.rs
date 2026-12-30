@@ -455,3 +455,123 @@ fn focus_is_reported_when_the_program_asks() {
     });
     assert_eq!(std::fs::read(&out).unwrap(), b"\x1b[I\x1b[O");
 }
+
+/// What a program prints right before it ends is on the screen when its end is reported.
+#[test]
+fn the_last_output_of_a_program_is_kept() {
+    for round in 0..20 {
+        let (terminal, mut events) = spawn("printf '%0900d\\n' 1; echo the-end");
+        let ended = block_on(async {
+            while let Some(event) = events.next().await {
+                if matches!(event, TerminalEvent::Exit(_)) {
+                    return true;
+                }
+            }
+            false
+        });
+        assert!(ended);
+        let rows = screen(&terminal.content());
+        assert!(
+            rows.iter().any(|row| row == "the-end"),
+            "round {round}: {rows:#?}"
+        );
+    }
+}
+
+#[test]
+fn a_stubborn_program_is_ended_with_what_it_started() {
+    // The shell and what it runs both ignore a polite request.
+    let (terminal, mut events) = spawn("trap '' INT TERM HUP; echo ready; sleep 60; echo late");
+    wait_for(&terminal, |rows| rows.iter().any(|row| row == "ready"));
+    let started = Instant::now();
+    terminal.kill();
+    assert_eq!(exit(&mut events), Some(cfg!(windows)));
+    assert!(started.elapsed() < test_wait(Duration::from_secs(10)));
+    assert!(!screen(&terminal.content()).iter().any(|row| row == "late"));
+    // Nothing is left to end.
+    terminal.kill();
+    terminal.stop();
+}
+
+// Git Bash's `sleep` takes no console events.
+#[cfg(unix)]
+#[test]
+fn a_program_is_asked_to_stop_and_says_its_last_words() {
+    let (terminal, mut events) =
+        spawn("trap 'echo bye; exit 3' INT; echo ready; while :; do sleep 0.05; done");
+    wait_for(&terminal, |rows| rows.iter().any(|row| row == "ready"));
+    terminal.stop();
+    assert_eq!(exit(&mut events), Some(true));
+    assert!(screen(&terminal.content()).iter().any(|row| row == "bye"));
+}
+
+// What is asked to end when Flux quits has no one to ask it again.
+#[cfg(unix)]
+#[test]
+fn a_program_that_ignores_everyone_is_ended_without_its_terminal() {
+    let (terminal, mut events) =
+        spawn("trap '' INT TERM HUP; echo ready; sleep 60 & sleep 60; echo late");
+    wait_for(&terminal, |rows| rows.iter().any(|row| row == "ready"));
+    let kill = terminal.killer();
+    terminal.stop();
+    std::thread::sleep(Duration::from_millis(100));
+    let started = Instant::now();
+    kill();
+    assert_eq!(exit(&mut events), Some(false));
+    assert!(started.elapsed() < test_wait(Duration::from_secs(10)));
+    // Later it has no one to end: the program's id may be another one's by now.
+    terminal.killer()();
+}
+
+// A shell starts what goes to the background deaf to ^C. A server made to outlive its terminal is deaf to
+// SIGHUP too; the rest the system itself ends with the program.
+#[cfg(unix)]
+#[test]
+fn what_a_stopped_program_leaves_behind_goes_with_it() {
+    for stopped in [true, false] {
+        let (terminal, mut events) = spawn("trap '' HUP; sleep 60 & echo $!; read line");
+        let rows = wait_for(&terminal, |rows| rows[0].parse::<u32>().is_ok());
+        let left: u32 = rows[0].parse().unwrap();
+        match stopped {
+            true => terminal.stop(),
+            false => terminal.input("\n".as_bytes().to_vec()),
+        }
+        assert!(exit(&mut events).is_some());
+        if stopped {
+            wait_until("the rest to end", || !flux_platform::process::alive(left));
+        } else {
+            // Left on purpose by a program that ended by itself.
+            assert!(flux_platform::process::alive(left));
+            // SAFETY: no pointers; the test's own process.
+            unsafe { libc::kill(left as libc::pid_t, libc::SIGKILL) };
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_program_that_reads_keys_is_told_from_one_that_reads_lines() {
+    let (terminal, mut events) = spawn(
+        "echo lines; read line; stty -icanon -echo; echo keys; read line; stty icanon; echo again; read line",
+    );
+    for (row, keys) in [("lines", false), ("keys", true), ("again", false)] {
+        wait_for(&terminal, |rows| rows.iter().any(|shown| shown == row));
+        assert_eq!(terminal.reads_keys(), keys, "{row}");
+        terminal.input("\n".as_bytes().to_vec());
+    }
+    assert_eq!(exit(&mut events), Some(true));
+    assert!(!terminal.reads_keys());
+}
+
+/// Waits for the end of the program: whether it ended by itself (with a code) or was ended by a
+/// signal. `None` when the events stop without it.
+fn exit(events: &mut TerminalEvents) -> Option<bool> {
+    block_on(async {
+        while let Some(event) = events.next().await {
+            if let TerminalEvent::Exit(code) = event {
+                return Some(code.is_some());
+            }
+        }
+        None
+    })
+}

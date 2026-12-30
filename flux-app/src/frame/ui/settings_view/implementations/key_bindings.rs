@@ -2,6 +2,7 @@ use gpui::{App, KeyBinding, actions};
 
 use crate::app::memory_settings::ShowMemoryReport;
 use crate::base::params::{FocusNext, FocusPrevious};
+use crate::frame::actions::ConfirmMembership;
 use crate::frame::model::settings_view::Section;
 use crate::frame::ui::settings_view::open_in_active_window;
 
@@ -39,6 +40,7 @@ pub fn init(cx: &mut App) {
             KeyBinding::new("enter", OpenRow, sidebar),
             KeyBinding::new("left", FoldGroup, sidebar),
             KeyBinding::new("right", UnfoldGroup, sidebar),
+            KeyBinding::new("enter", ConfirmMembership, Some("MembershipField")),
         ],
     );
     // Open Settings switch to About themselves (they have focus); otherwise the action reaches the

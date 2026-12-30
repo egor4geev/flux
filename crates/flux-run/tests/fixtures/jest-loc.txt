@@ -1,0 +1,29 @@
+FAIL src/route.test.js
+  ● route › drops the query
+
+    expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 1
+
+      Array [
+    -   "a",
+    +   "a?x=1",
+      ]
+
+       7 | describe("route", () => {
+       8 |   it("drops the query", () => {
+    >  9 |     expect(route("/a?x=1")).toEqual(["a"]);
+         |                             ^
+      10 |   });
+      11 |
+      12 |   it.skip("decodes", () => {});
+
+      at Object.toEqual (src/route.test.js:9:29)
+
+Test Suites: 1 failed, 1 total
+Tests:       1 failed, 1 skipped, 1 passed, 3 total
+Snapshots:   0 total
+Time:        0.284 s, estimated 1 s
+Ran all test suites.
+Test results written to: ../../../../../../tmp/flux-12/fixtures/jest-loc.json

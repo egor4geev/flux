@@ -31,6 +31,7 @@ mod implementations {
     mod conversation;
     mod session_info;
     mod status;
+    mod stream_closing;
     pub(super) mod tool_result_slimming;
     pub(super) mod turn_changes;
     mod turn_start;

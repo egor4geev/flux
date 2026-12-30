@@ -21,6 +21,9 @@ pub(in crate::ui::transcript) struct Typing {
     /// The timer of the next letter, while `ticking`; it goes with the chat.
     pub(in crate::ui::transcript) timer: Option<Task<()>>,
     pub(in crate::ui::transcript) ticking: bool,
+    /// When that timer fires: it may be waiting for an answer to go quiet while a letter is due
+    /// sooner.
+    pub(in crate::ui::transcript) wakes: Option<Instant>,
     /// What is in sight changed while the conversation was synced: the search counts again.
     pub(in crate::ui::transcript) recount: bool,
 }

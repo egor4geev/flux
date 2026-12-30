@@ -38,8 +38,8 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ),
     ("Allow network access?", "Разрешить доступ к сети?"),
     (
-        "Only this address, without cookies. Flux will ask again if the board changes.",
-        "Только этот адрес, без cookie. Если доска изменится, Flux спросит снова.",
+        "Always: any address on {0}, for this board only. No cookies.",
+        "Всегда — любые адреса {0}, только для этой доски. Без cookie.",
     ),
     (
         "Last request was blocked: boards allow only public HTTPS GET without custom headers or credentials.",
@@ -50,8 +50,8 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Последний запрос не дошёл до подтверждения: нужен точный публичный HTTPS-адрес без фрагментов и локальных адресов.",
     ),
     (
-        "Last request was skipped: a board can send one request at a time, up to 32 per page.",
-        "Последний запрос пропущен: доска может отправлять по одному запросу за раз, до 32 на страницу.",
+        "Last request was skipped: the board sends too many requests.",
+        "Последний запрос пропущен: доска отправляет слишком много запросов.",
     ),
     (
         "The approved request could not be completed (network error, redirect, non-2xx status, or response over 32 KiB).",

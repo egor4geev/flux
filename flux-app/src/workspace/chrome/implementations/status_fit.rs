@@ -4,7 +4,7 @@
 pub(in crate::workspace::chrome) const LEFT: [&str; 3] = ["branch", "problems", "server"];
 
 /// The items at the right end. "plugins" is the items of all the plugins.
-pub(in crate::workspace::chrome) const RIGHT: [&str; 10] = [
+pub(in crate::workspace::chrome) const RIGHT: [&str; 11] = [
     "region",
     "agents",
     "limits",
@@ -15,12 +15,15 @@ pub(in crate::workspace::chrome) const RIGHT: [&str; 10] = [
     "encoding",
     "line_ending",
     "language",
+    "membership",
 ];
 
 /// Whether a window `width` wide has room for the item `id`: the ones worth less go first. The
 /// notifications stay in any.
 pub(in crate::workspace::chrome) fn has_room(id: &str, width: f32) -> bool {
     let from = match id {
+        // It is pleasant, not useful: the first to go.
+        "membership" => 1100.,
         "encoding" | "line_ending" | "indent" => 1050.,
         "region" => 960.,
         "server" => 900.,
@@ -67,6 +70,11 @@ mod tests {
                 "branch", "problems", "agents", "limits", "position", "language"
             ]
         );
+        // The status in Flux gives way before anything about the file does.
+        assert!(!has_room("membership", 1099.));
+        for id in ["position", "encoding", "indent", "line_ending", "language"] {
+            assert!(has_room(id, 1099.), "{id}");
+        }
         assert_eq!(kept(400.), ["problems"]);
         assert!(has_room("notifications", 300.));
     }

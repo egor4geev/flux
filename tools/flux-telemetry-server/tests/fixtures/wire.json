@@ -1,0 +1,222 @@
+{
+  "agent_provider": [
+    "claude",
+    "codex",
+    "gemini",
+    "other"
+  ],
+  "arch": [
+    "aarch64",
+    "x86_64"
+  ],
+  "channel": [
+    "beta",
+    "stable"
+  ],
+  "concurrent_agents_max": [
+    "1",
+    "2",
+    "3-4",
+    "5+"
+  ],
+  "cpu_cores_bucket": [
+    "10-12",
+    "6-8",
+    "<=4",
+    ">=14"
+  ],
+  "custom_plugins_bucket": [
+    "0",
+    "1-2",
+    "3+"
+  ],
+  "debug_adapter_kind": [
+    "codelldb",
+    "custom",
+    "delve",
+    "node",
+    "python"
+  ],
+  "display_scale": [
+    "1.25-1.5x",
+    "1x",
+    "2x",
+    ">2x"
+  ],
+  "error_reason": [
+    "auth_expired",
+    "network_timeout",
+    "panic",
+    "protocol_error",
+    "rate_limit",
+    "region_blocked",
+    "spawn_failed",
+    "uncaught_exit",
+    "webview_crash"
+  ],
+  "event_kind": [
+    "agent_chatgpt",
+    "agent_claude",
+    "agent_gemini",
+    "agent_interrupt",
+    "agent_other",
+    "app_first_launch",
+    "board_inspector_send",
+    "board_live_preview",
+    "board_network_allow",
+    "board_save",
+    "board_show",
+    "cli_error",
+    "crash",
+    "debug_launch_agent",
+    "debug_launch_human",
+    "edit_accept",
+    "edit_rollback",
+    "first_agent_connected",
+    "first_agent_turn_completed",
+    "first_board_shown",
+    "first_commit_made",
+    "first_diff_reviewed",
+    "first_project_opened",
+    "first_run_or_debug",
+    "flow_fail",
+    "flow_remote",
+    "flow_success",
+    "flow_taint",
+    "git_commit",
+    "git_merge",
+    "git_push",
+    "onboarding_completed",
+    "onboarding_skipped",
+    "peak_ram_bucket",
+    "plugin_official",
+    "region_block",
+    "run_launch_agent",
+    "run_launch_human",
+    "session_duration_bucket",
+    "session_start",
+    "startup_ms_bucket",
+    "subagent",
+    "test_run_agent",
+    "test_run_human",
+    "test_send_to_agent",
+    "time_board",
+    "time_chat",
+    "time_debug_run",
+    "time_editor",
+    "time_flow",
+    "time_git",
+    "time_other",
+    "time_terminal",
+    "update_applied"
+  ],
+  "event_value": [
+    "1-2gb",
+    "1-3h",
+    "1-5m",
+    "1-5s",
+    "1.5-3s",
+    "20-60m",
+    "250-500mb",
+    "300-700ms",
+    "30s-2m",
+    "5-20m",
+    "5-30s",
+    "500mb-1gb",
+    "700ms-1.5s",
+    "<1m",
+    "<1s",
+    "<250mb",
+    "<300ms",
+    ">2gb",
+    ">2m",
+    ">3h",
+    ">3s"
+  ],
+  "install_source": [
+    "dmg",
+    "installer_exe",
+    "unknown",
+    "updater",
+    "zip"
+  ],
+  "monitors_bucket": [
+    "1",
+    "2",
+    "3+"
+  ],
+  "operating_system": [
+    "linux",
+    "macos",
+    "windows"
+  ],
+  "project_files_bucket": [
+    "100-1k",
+    "10k-50k",
+    "1k-10k",
+    "<100",
+    ">50k"
+  ],
+  "ram_bucket": [
+    "16gb",
+    "24-32gb",
+    "48-64gb",
+    "<=8gb",
+    ">=96gb"
+  ],
+  "theme_mode": [
+    "dark",
+    "light"
+  ],
+  "tz_bucket": [
+    "UTC+0..+2",
+    "UTC+3",
+    "UTC+4..+7",
+    "UTC+8..+12",
+    "UTC-8..-4",
+    "other"
+  ],
+  "ui_locale": [
+    "en",
+    "other",
+    "ru"
+  ],
+  "ui_scale_bucket": [
+    "100%",
+    "110-125%",
+    "<100%",
+    ">=150%"
+  ],
+  "official_plugins": [
+    "flux.angular",
+    "flux.astro",
+    "flux.css",
+    "flux.darcula",
+    "flux.dockerfile",
+    "flux.dotenv",
+    "flux.eslint",
+    "flux.fluxgram",
+    "flux.go",
+    "flux.html",
+    "flux.icons-tiles",
+    "flux.ignore",
+    "flux.ini",
+    "flux.json",
+    "flux.makefile",
+    "flux.markdown",
+    "flux.notes",
+    "flux.python",
+    "flux.remote",
+    "flux.rust",
+    "flux.shell",
+    "flux.solarized",
+    "flux.sql",
+    "flux.svelte",
+    "flux.tailwind",
+    "flux.todo",
+    "flux.toml",
+    "flux.vue",
+    "flux.yaml",
+    "flux.yandex"
+  ]
+}

@@ -1131,9 +1131,8 @@ impl AgentHub {
             let restore = async move { crate::turns::restore_files(&files, guard.as_deref()) };
             let errors = cx.background_spawn(restore).await;
             let _ = reply.send(if errors.is_empty() {
-                session
-                    .update(cx, |session, cx| session.files_restored(paths, cx))
-                    .ok();
+                flux_base::telemetry::record(flux_base::telemetry::Metric::EditRollback);
+                let _ = session.update(cx, |s, cx| s.files_restored(paths, cx));
                 RemoteReply::Done
             } else {
                 RemoteReply::Failed(errors.join("\n"))

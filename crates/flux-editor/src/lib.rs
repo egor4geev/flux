@@ -54,6 +54,7 @@ mod ui {
     pub mod find_bar;
     pub mod git_gutter;
     pub mod go_to_line;
+    pub mod gutter_marks;
     pub mod hover;
     pub mod popup;
     pub mod problems;

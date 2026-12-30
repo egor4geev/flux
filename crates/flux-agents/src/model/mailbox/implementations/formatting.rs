@@ -64,7 +64,7 @@ pub fn extract_turn_reply(
     let (turn_end_error, errors) = collect_turn_errors(turn);
 
     if interrupted || turn_was_interrupted(model) {
-        return format_interrupted_reply(agent, &assistant_text);
+        return format_interrupted_reply(&assistant_text);
     }
 
     if let Some(exit_detail) = extract_exit_detail(model, turn, is_error, agent) {
@@ -252,9 +252,9 @@ fn extract_exit_detail(
     }
 }
 
-fn format_interrupted_reply(agent: &str, assistant_text: &str) -> String {
+fn format_interrupted_reply(assistant_text: &str) -> String {
     if assistant_text.is_empty() {
-        format!("{agent} turn was interrupted before producing a response.")
+        "[Interrupted before completion]".into()
     } else {
         format!("[Interrupted before completion]\n\n{assistant_text}")
     }
@@ -559,7 +559,7 @@ mod tests {
         empty_interrupt.apply_event(AgentEvent::Interrupted);
         assert_eq!(
             extract_turn_reply(&empty_interrupt, false, true, "Gemini"),
-            "Gemini turn was interrupted before producing a response."
+            "[Interrupted before completion]"
         );
 
         let mut partial_interrupt = new_session();

@@ -4,6 +4,7 @@ mod implementations {
     pub(super) mod app_log;
     pub(super) mod appearance;
     pub(super) mod appearance_common;
+    pub(super) mod beta2_tails;
     pub(super) mod blame;
     pub(super) mod board;
     pub(super) mod board_gallery;
@@ -57,6 +58,7 @@ mod implementations {
     pub(super) mod lsp_settings;
     pub(super) mod lsp_status;
     pub(super) mod markdown_preview;
+    pub(super) mod membership_ui;
     pub(super) mod memory_report;
     pub(super) mod menu;
     pub(super) mod messages;
@@ -109,6 +111,7 @@ mod implementations {
     pub(super) mod region_chat;
     pub(super) mod region_guard;
     pub(super) mod region_status;
+    pub(super) mod run_panel;
     pub(super) mod run_toolbar;
     pub(super) mod scrollbar;
     pub(super) mod search;

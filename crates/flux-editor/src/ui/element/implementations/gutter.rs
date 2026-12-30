@@ -6,6 +6,7 @@ use gpui::{App, Pixels, Window, font, px};
 
 use crate::Editor;
 use crate::scrollbar::lane_width;
+use crate::ui::gutter_marks::column_width;
 use crate::wrap::WrapParams;
 
 /// The width of a character of the code font.
@@ -29,11 +30,12 @@ fn digits(number: usize) -> usize {
     number.to_string().len()
 }
 
-/// The gutter's width without the annotations. A message field has none.
+/// The gutter's width without the annotations: the numbers, and the marks after them. A message field
+/// has none.
 pub(in crate::ui::element) fn width(editor: &Editor, em: Pixels) -> Pixels {
     match editor.message {
         Some(_) => px(0.),
-        None => em * columns(editor.document.text().len_lines()) as f32,
+        None => em * columns(editor.document.text().len_lines()) as f32 + column_width(editor),
     }
 }
 

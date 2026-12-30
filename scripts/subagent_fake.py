@@ -71,7 +71,7 @@ def turn(text, rpc, cwd):
     if "stop-test" in text:
         time.sleep(3)
     else:
-        for i in range(10 if "limit-test" in text else 1):
+        for i in range(10 if "long-test" in text else 1):
             call("send_agent_message", session_id=sid, message="Check item %d." % (i + 1))
         call("get_agent_status", session_id=sid)
         call("read_agent_messages", session_id=sid, limit=1, offset=0)

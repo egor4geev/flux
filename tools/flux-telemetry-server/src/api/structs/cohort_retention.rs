@@ -7,9 +7,9 @@ pub struct CohortRetention {
     pub cohort_start_day: String,
     pub installs: u64,
     pub d1_retained: u64,
-    pub d1_rate: f64,
+    pub d1_rate: Option<f64>,
     pub d7_retained: u64,
-    pub d7_rate: f64,
+    pub d7_rate: Option<f64>,
     pub d30_retained: u64,
-    pub d30_rate: f64,
+    pub d30_rate: Option<f64>,
 }

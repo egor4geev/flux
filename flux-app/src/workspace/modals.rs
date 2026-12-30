@@ -117,8 +117,10 @@ impl Workspace {
         if kind == ModalKind::Dialog && self.big_window_open() && !is_big_window::<V>() {
             return self.open_over(kind, window, cx, build);
         }
-        // Another big window would take the merge with it.
-        if kind == ModalKind::Dialog && self.merge_stays(window, cx) {
+        // Another dialog would take the merge, or the changed configurations, with it.
+        if kind == ModalKind::Dialog
+            && (self.merge_stays(window, cx) || self.configs_stay(window, cx))
+        {
             return;
         }
         // Behind a dialog, the window's shortcuts don't open popups (as behind a modal dialog of

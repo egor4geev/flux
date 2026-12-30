@@ -1,16 +1,24 @@
-//! The mouse over the output with ⌘ held: the link under it is looked up, underlined, and
-//! opened on a click.
+//! The mouse over the output with ⌘ held (over a hosted output always): the link under it is looked
+//! up, underlined, and opened on a click.
 
-use flux_term::GridPoint;
+use flux_term::{GridPoint, MouseMode};
 use gpui::{
-    Context, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point,
-    Window, px,
+    Context, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    Pixels, Point, Window, px,
 };
 
 use crate::api::TerminalViewEvent;
 use crate::ui::element::TerminalLayout;
 use crate::ui::links::{HoveredLink, resolve};
 use crate::ui::view::TerminalView;
+
+/// Links need no ⌘: a hosted output, unless its program takes the mouse for itself.
+fn opens_plainly(view: &TerminalView) -> bool {
+    let takes_mouse = view
+        .layout
+        .is_some_and(|layout| layout.mode.mouse != MouseMode::None);
+    view.is_hosted() && (view.terminal.is_display() || !takes_mouse)
+}
 
 /// The mouse moved over the terminal text. While a button is held the mouse selects text, so only
 /// ⌘ alone points at links.
@@ -20,8 +28,14 @@ pub fn mouse_moved(
     _: &mut Window,
     cx: &mut Context<TerminalView>,
 ) {
-    let pointing = event.modifiers.secondary() && event.pressed_button.is_none();
+    let asked = event.modifiers.secondary() || opens_plainly(view);
+    let pointing = asked && event.pressed_button.is_none();
     hover(view, pointing.then_some(event.position), cx);
+}
+
+/// The mouse left the output: nothing is under it.
+pub fn mouse_left(view: &mut TerminalView, cx: &mut Context<TerminalView>) {
+    hover(view, None, cx);
 }
 
 /// ⌘ pressed or released (the event comes to the focused terminal): the link under the mouse
@@ -32,6 +46,9 @@ pub fn modifiers_changed(
     window: &mut Window,
     cx: &mut Context<TerminalView>,
 ) {
+    if opens_plainly(view) {
+        return;
+    }
     let position = event.modifiers.secondary().then(|| window.mouse_position());
     hover(view, position, cx);
 }
@@ -46,7 +63,23 @@ pub fn cmd_click(
     if !event.modifiers.secondary() || event.button != MouseButton::Left {
         return false;
     }
-    let Some(found) = point_at(view, event.position).and_then(|point| find(view, point)) else {
+    open_at(view, event.position, cx)
+}
+
+/// A click that selected nothing: in a hosted output it opens the link under it.
+pub fn click(view: &mut TerminalView, event: &MouseUpEvent, cx: &mut Context<TerminalView>) {
+    if event.click_count == 1 && !event.modifiers.modified() && opens_plainly(view) {
+        open_at(view, event.position, cx);
+    }
+}
+
+/// Opens the link at `position`, as it is now. `false` if there is none.
+fn open_at(
+    view: &mut TerminalView,
+    position: Point<Pixels>,
+    cx: &mut Context<TerminalView>,
+) -> bool {
+    let Some(found) = point_at(view, position).and_then(|point| find(view, point)) else {
         return false;
     };
     view.links.hovered = None;
@@ -58,6 +91,10 @@ pub fn cmd_click(
 /// Shows the link at `position` (`None` — ⌘ is up or the mouse left: none).
 fn hover(view: &mut TerminalView, position: Option<Point<Pixels>>, cx: &mut Context<TerminalView>) {
     let point = position.and_then(|position| point_at(view, position));
+    if point.is_some() && point == view.links.looked_at {
+        return;
+    }
+    view.links.looked_at = point;
     let hovered = match point {
         Some(point)
             if view

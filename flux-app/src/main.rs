@@ -240,6 +240,7 @@ fn main() {
 /// Registers coding agents, system power hooks, and the agent views/hub.
 fn init_profile(cx: &mut App) {
     base::settings::init(cx);
+    flux_base::membership::init(cx);
     base::telemetry::init(cx);
     base::theme::apply_fonts(cx);
 }
@@ -267,11 +268,12 @@ fn startup_metrics(start: std::time::Instant, handle: gpui::AnyWindowHandle, cx:
         } else {
             ThemeMode::Light
         };
+        let display_scale = window.scale_factor() / window.ui_scale().max(0.1);
         telemetry::update_system_ui(
             locale,
             (base::settings::ui_scale(cx) * 100.).round() as u16,
             mode,
-            (window.scale_factor() * 100.).round() as u16,
+            (display_scale * 100.).round() as u16,
             cx.displays().len().min(255) as u8,
         );
     });

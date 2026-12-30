@@ -272,6 +272,7 @@ impl RunPopover {
     }
 
     fn render_footer(&self, ui: UiColors, cx: &Context<Self>) -> Div {
+        let run_keys = ui::shortcut_for(&PopoverQuickRun, cx).unwrap_or_default();
         div()
             .w_full()
             .flex()
@@ -303,7 +304,11 @@ impl RunPopover {
             )
             .child(ui::divider(ui))
             .child(div().px_3().py_1().child(ui::hint_bar(
-                &[("↵", tr("Select")), ("⌃R", tr("Run")), ("Esc", tr("Close"))],
+                &[
+                    ("↵", tr("Select")),
+                    (&run_keys, tr("Run")),
+                    ("Esc", tr("Close")),
+                ],
                 ui,
             )))
     }

@@ -124,6 +124,7 @@ impl Editor {
             read_only: false,
             message: None,
             git: Default::default(),
+            gutter_marks: None,
             plugins: None,
             blame: Default::default(),
             menu: Default::default(),
@@ -245,6 +246,7 @@ impl Editor {
         crate::ui::view::implementations::typing::snippet_text_changed(self, changes);
         crate::hover::text_changed(self);
         crate::git_gutter::text_changed(self, changes, cx);
+        crate::ui::gutter_marks::text_changed(self, changes);
         crate::blame::text_changed(self, changes, cx);
         if let Some(recorded) = &mut self.recorded_changes {
             recorded.extend(changes.iter().cloned());
@@ -666,45 +668,6 @@ impl Editor {
     pub fn show_status(&mut self, message: SharedString, cx: &mut Context<Self>) {
         self.status = Some(message);
         cx.notify();
-    }
-
-    // --- Cursor blinking ---
-
-    /// Called when focus or window activity changes: the cursor is shown immediately, and the blink
-    /// timer exists only while the editor is focused and the window is active.
-    fn restart_blink(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let blinking = self.focus_handle.is_focused(window) && window.is_window_active();
-        self.cursor_visible = true;
-        self.blink_task = theme::CURSOR_BLINK
-            .filter(|_| blinking)
-            .map(|period| Self::blink(period, cx));
-        cx.notify();
-    }
-
-    /// An edit or movement: the cursor is shown immediately, and the next blink comes after a full
-    /// period. That is why the cursor doesn't blink while typing.
-    fn pause_blink(&mut self, cx: &mut Context<Self>) {
-        self.cursor_visible = true;
-        if self.blink_task.is_some()
-            && let Some(period) = theme::CURSOR_BLINK
-        {
-            self.blink_task = Some(Self::blink(period, cx));
-        }
-    }
-
-    fn blink(period: Duration, cx: &mut Context<Self>) -> Task<()> {
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(period).await;
-                let toggled = this.update(cx, |this, cx| {
-                    this.cursor_visible = !this.cursor_visible;
-                    cx.notify();
-                });
-                if toggled.is_err() {
-                    break;
-                }
-            }
-        })
     }
 
     // --- Mouse ---

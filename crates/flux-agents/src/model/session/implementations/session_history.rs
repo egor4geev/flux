@@ -1,6 +1,7 @@
 use crate::api::SessionEvent;
 use crate::model::session::{AfterRead, AgentSession, History, HistoryState};
 use crate::services::session::load_session;
+use flux_agent::AgentError;
 use gpui::{AppContext, Context};
 
 impl History {
@@ -79,6 +80,23 @@ impl AgentSession {
                 .spawn(async { crate::services::chat_progress::flush() })
                 .detach();
         }
+    }
+
+    /// The conversation `id` stays unread: the chat goes on without it.
+    pub(in crate::model::session) fn could_not_read(
+        &mut self,
+        id: &str,
+        error: &AgentError,
+        cx: &mut Context<Self>,
+    ) {
+        self.history_failed = true;
+        self.nothing_saved = matches!(error, AgentError::NoConversation(_));
+        eprintln!(
+            "flux: can't read {} session {id}: {error}",
+            self.factory.descriptor().name
+        );
+        cx.emit(SessionEvent::Changed);
+        cx.notify();
     }
 
     /// Reads the saved conversation when it is only on disk (a restored chat coming into sight,

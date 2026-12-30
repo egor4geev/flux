@@ -47,13 +47,13 @@ pub(crate) fn edge_mentions(text: &str) -> (Vec<Mention<'_>>, &str) {
 fn mention<'a>(segment: &Segment<'a>) -> Option<Mention<'a>> {
     match *segment {
         Segment::Mention { raw, path, lines } => Some(Mention { raw, path, lines }),
-        Segment::Text(_) => None,
+        Segment::Text(_) | Segment::Code(_) => None,
     }
 }
 
 fn segment_text<'a>(segment: &Segment<'a>) -> &'a str {
     match *segment {
-        Segment::Text(text) => text,
+        Segment::Text(text) | Segment::Code(text) => text,
         Segment::Mention { raw, .. } => raw,
     }
 }

@@ -174,7 +174,9 @@ mod tests {
     use tempfile::tempdir;
     use uuid::Uuid;
 
-    use crate::api::{Arch, EventBatch, EventItem, EventKind, OperatingSystem};
+    use crate::api::{
+        Arch, Channel, EventBatch, EventItem, EventKind, OperatingSystem, StatsQuery,
+    };
     use crate::model::validation::validate_batch;
 
     use super::{IngestOutcome, TelemetryStore};
@@ -355,7 +357,7 @@ mod tests {
             ),
             (2, 1, 1, 0)
         );
-        assert_eq!((w52.d1_rate, w52.d7_rate), (0.5, 0.5));
+        assert_eq!((w52.d1_rate, w52.d7_rate), (Some(0.5), Some(0.5)));
 
         let w48 = retention
             .cohorts
@@ -363,7 +365,78 @@ mod tests {
             .find(|c| c.cohort_start_day == "2026-11-23")
             .expect("2026-11-23 cohort");
         assert_eq!((w48.installs, w48.d30_retained), (1, 1));
-        assert_eq!(w48.d30_rate, 1.0);
+        assert_eq!(w48.d30_rate, Some(1.0));
+    }
+
+    #[test]
+    fn retention_only_counts_mature_installs() -> Result<(), Box<dyn std::error::Error>> {
+        let store = TelemetryStore::open_in_memory()?;
+        let today = NaiveDate::from_ymd_opt(2026, 12, 23).ok_or("date")?;
+        let now = ts(2026, 12, 23, 12);
+        // Same cohort. The second return is tomorrow, outside this snapshot.
+        for first in [now - 86400, now] {
+            let b = make_batch(
+                &Uuid::new_v4().to_string(),
+                "0.11.0",
+                OperatingSystem::Macos,
+                Arch::Aarch64,
+                vec![
+                    event(first, EventKind::TimeChat),
+                    event(first + 86400, EventKind::TimeChat),
+                ],
+                now + 86400,
+            );
+            store.ingest_batch(&b, now + 86400)?;
+        }
+        let report = serde_json::to_value(store.retention(1, today)?)?;
+        let c = &report["cohorts"][0];
+        assert_eq!(c["installs"], 2);
+        assert_eq!(c["d1_retained"], 1);
+        assert_eq!(c["d1_rate"], 1.0);
+        assert!(c["d7_rate"].is_null() && c["d30_rate"].is_null());
+        let later = store.retention(2, today + chrono::Duration::days(7))?;
+        assert_eq!(later.cohorts[0].d7_rate, Some(0.0));
+        Ok(())
+    }
+
+    #[test]
+    fn upgraded_installs_are_not_new_launches() -> Result<(), Box<dyn std::error::Error>> {
+        let store = TelemetryStore::open_in_memory()?;
+        let now = ts(2026, 12, 30, 12);
+        let launch = event(now, EventKind::AppFirstLaunch);
+        // Beta 1 sent the first launch of everyone who upgraded. The third install used the
+        // stable channel before, so its beta profile alone looks new.
+        let honest = vec![launch, event(now + 60, EventKind::TimeChat)];
+        for (old, channel, new) in [
+            (None, Channel::Stable, honest),
+            (Some(Channel::Stable), Channel::Stable, vec![launch]),
+            (Some(Channel::Stable), Channel::Beta, vec![launch]),
+        ] {
+            let id = Uuid::new_v4().to_string();
+            let send = |channel, at, events| {
+                let (os, arch) = (OperatingSystem::Macos, Arch::Aarch64);
+                let mut b = make_batch(&id, "0.12.0-beta.1", os, arch, events, at);
+                b.channel = channel;
+                store.ingest_batch(&b, at)
+            };
+            if let Some(channel) = old {
+                let at = ts(2026, 10, 1, 12);
+                send(channel, at, vec![event(at, EventKind::TimeEditor)])?;
+            }
+            send(channel, now + 60, new)?;
+        }
+        let day = NaiveDate::from_ymd_opt(2026, 12, 31).ok_or("date")?;
+        for (channel, expected) in [("all", 1), ("stable", 1), ("beta", 0)] {
+            let query = StatsQuery {
+                days: Some(31),
+                channel: Some(channel.into()),
+                ..Default::default()
+            };
+            let report = store.stats("funnel", query, day)?;
+            assert_eq!(report["total_installs"], expected, "{channel}");
+            assert_eq!(report["steps"][0]["count"], expected, "{channel}");
+        }
+        Ok(())
     }
 
     fn make_batch(

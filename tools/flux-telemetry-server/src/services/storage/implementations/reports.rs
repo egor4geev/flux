@@ -137,7 +137,7 @@ pub(super) fn system(conn: &Connection) -> Result<Value, StorageError> {
                 conn,
                 &format!(
                     "SELECT json_object('bucket',{column}->>'{key}','count',count(*))
- FROM recent WHERE {column} IS NOT NULL GROUP BY {column}->>'{key}'"
+ FROM recent WHERE {column}->>'{key}' IS NOT NULL GROUP BY {column}->>'{key}'"
                 )
             )?);
         }
@@ -158,7 +158,7 @@ fn percent(n: u64, d: u64) -> f64 {
 pub(super) fn funnel(conn: &Connection) -> Result<Value, StorageError> {
     let (total, engaged): (u64, u64) = conn.query_row(
         "SELECT count(*),count(*) FILTER(WHERE is_engaged)
- FROM people,selection WHERE first_day BETWEEN start AND finish",
+ FROM launches",
         [],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
@@ -168,24 +168,25 @@ pub(super) fn funnel(conn: &Connection) -> Result<Value, StorageError> {
         |r| r.get(0),
     )?;
     let mut stmt = conn.prepare(
-        "SELECT count(DISTINCT m.install_id) FROM install_milestones m
- JOIN selected USING(install_id,channel) JOIN people p USING(install_id),selection s
- WHERE p.first_day BETWEEN s.start AND s.finish AND m.day<=s.finish AND m.kind=?",
+        "SELECT count(DISTINCT m.install_id),count(DISTINCT prev.install_id)
+ FROM launches JOIN funnel_steps m USING(install_id)
+ LEFT JOIN funnel_steps prev ON prev.install_id=m.install_id AND prev.kind=?2
+ WHERE m.kind=?1",
     )?;
     let mut counts = [0u64; 10];
     let mut steps = Vec::new();
     // Onboarding paths branch after launch. Post-turn milestones are independent.
     for (i, key) in STEPS.iter().enumerate() {
-        let n = stmt.query_row([key], |r| r.get(0))?;
-        counts[i] = n;
         let previous = match i {
-            0 => total,
-            1 | 2 => counts[0],
-            3 => counts[1],
-            4 | 5 => counts[i - 1],
-            _ => counts[5],
+            0..=3 => 0,
+            4 | 5 => i - 1,
+            _ => 5,
         };
-        steps.push(json!({"key":key,"count":n,"pct_of_total":percent(n,total),"pct_of_prev":percent(n,previous)}));
+        // Conversion only includes installs that also reached the previous step.
+        let (n, both): (u64, u64) =
+            stmt.query_row([*key, STEPS[previous]], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        counts[i] = n;
+        steps.push(json!({"key":key,"count":n,"pct_of_total":percent(n,total),"pct_of_prev":percent(both,counts[previous])}));
     }
     Ok(
         json!({"total_installs":total,"engaged_installs":engaged,"updates_applied":updates,"steps":steps}),

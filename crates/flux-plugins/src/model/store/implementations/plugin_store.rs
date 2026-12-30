@@ -326,7 +326,7 @@ impl PluginStore {
                     let info = editor_info(&editor, cx);
                     this.broadcast(Event::EditorSaved(info))
                 }
-                EditorEvent::SaveFailed(_) => {}
+                EditorEvent::SaveFailed(_) | EditorEvent::GutterMarkClicked { .. } => {}
             },
         );
         let release = cx.observe_release(editor, move |this, _, _| {

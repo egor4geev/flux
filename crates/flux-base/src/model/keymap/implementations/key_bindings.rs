@@ -91,6 +91,13 @@ pub const WINDOWS_KEYS: &[(&str, &str, &[&str])] = &[
     ("file_tree::ToggleOpen", "cmd-1", &["alt-1"]),
     ("git::ToggleGitWindow", "cmd-9", &["alt-9"]),
     ("diagnostics::ToggleProblems", "cmd-6", &["alt-6"]),
+    ("run_panel::TogglePanel", "cmd-4", &["alt-4"]),
+    // Running (⌃R): JetBrains' Shift+F10 opens the context menu here and Ctrl+R replaces, so it is
+    // JetBrains' Rerun; the caret's test or program (⌃⇧R) as there.
+    ("run::RunActive", "ctrl-r", &["ctrl-f5"]),
+    ("run::RestartActive", "ctrl-r", &["ctrl-f5"]),
+    ("run::PopoverQuickRun", "ctrl-r", &["ctrl-f5"]),
+    ("run::RunAtCaret", "ctrl-shift-r", &["ctrl-shift-f10"]),
     ("git::ToggleCommitWindow", "cmd-0", &["alt-0"]),
     // JetBrains: VCS Operations Popup (⌃V) — Alt+`. The terminal's ⌃V guard isn't needed then:
     // Ctrl+V pastes there.

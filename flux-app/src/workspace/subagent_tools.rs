@@ -133,7 +133,7 @@ pub(super) fn call(
                             tr("Subagent launch cancelled").into(),
                             cx,
                         );
-                    } else if child.read(cx).model().is_working() {
+                    } else if child.read(cx).can_be_stopped() {
                         child.update(cx, |s, cx| s.interrupt_from_parent(cx));
                     } else {
                         return Err("No active turn.".into());

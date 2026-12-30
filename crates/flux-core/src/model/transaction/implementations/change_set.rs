@@ -1,5 +1,6 @@
 use ropey::Rope;
 
+use crate::model::text::line_start;
 use crate::model::transaction::{Assoc, Change, ChangeSet, Operation};
 
 impl ChangeSet {
@@ -128,6 +129,16 @@ impl ChangeSet {
         inverted
     }
 
+    /// The line of `new` (the text after the change) that `line` of `old` has become. `assoc` — which
+    /// one it is when text comes in right before its first character.
+    pub fn map_line(&self, line: usize, old: &Rope, new: &Rope, assoc: Assoc) -> usize {
+        if line >= old.len_lines() {
+            return new.len_lines();
+        }
+        let pos = self.map_pos(line_start(old, line), assoc);
+        new.char_to_line(pos.min(new.len_chars()))
+    }
+
     /// Where position `pos` ends up after the change is applied.
     pub fn map_pos(&self, pos: usize, assoc: Assoc) -> usize {
         let mut old = 0;
@@ -208,6 +219,23 @@ mod tests {
         let cs = ChangeSet::from_changes(rope.len_chars(), changes);
         cs.apply(&mut rope);
         (rope, cs)
+    }
+
+    #[test]
+    fn a_line_is_followed_through_a_change() {
+        let old = Rope::from_str("one\ntwo\nthree\n");
+        let line = |changes: Vec<Change>, line: usize, assoc: Assoc| {
+            let (new, cs) = apply("one\ntwo\nthree\n", changes);
+            cs.map_line(line, &old, &new, assoc)
+        };
+        let enter_before = vec![(4, 4, Some("\n".to_string()))];
+        assert_eq!(line(enter_before.clone(), 1, Assoc::After), 2);
+        assert_eq!(line(enter_before.clone(), 1, Assoc::Before), 1);
+        assert_eq!(line(enter_before, 2, Assoc::Before), 3);
+        assert_eq!(line(vec![(0, 4, None)], 2, Assoc::After), 1);
+        assert_eq!(line(vec![(5, 6, None)], 1, Assoc::After), 1);
+        // Past the end stays past the end.
+        assert_eq!(line(vec![(0, 4, None)], 9, Assoc::After), 3);
     }
 
     #[test]

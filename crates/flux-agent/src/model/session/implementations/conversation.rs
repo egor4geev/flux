@@ -4,6 +4,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::Value;
 
+use super::stream_closing::trim_separator;
 use crate::factory::AgentEvent;
 use crate::model::session::{
     Activity, AgentSender, Answer, Change, ChangedFile, Entry, EntryId, EntryKind, FileRestore,
@@ -554,7 +555,9 @@ impl Session {
                 changes.push(Change::Info);
             }
             AgentEvent::MessageStart => {
-                self.finish_streaming_blocks();
+                if self.finish_streaming_blocks() {
+                    changes.push(Change::Entries);
+                }
             }
             AgentEvent::UserReplay {
                 uuid,
@@ -996,30 +999,7 @@ impl Session {
                 changes.push(Change::Entries);
                 changes.push(Change::TurnFinished { is_error });
             }
-            AgentEvent::Idle => {
-                let mut cleared_queue = false;
-                for entry in &mut self.entries {
-                    if let EntryKind::User(user) = &mut entry.kind
-                        && user.queued
-                    {
-                        user.queued = false;
-                        cleared_queue = true;
-                    }
-                }
-                if cleared_queue {
-                    changes.push(Change::Entries);
-                    changes.push(Change::Queue);
-                }
-                if self.status != Status::Idle {
-                    self.finish_streams();
-                    for removed in self.pending.drain(..) {
-                        changes.push(Change::PendingRemoved(removed.id));
-                    }
-                    self.status = Status::Idle;
-                    changes.push(Change::Status);
-                    changes.push(Change::Idle);
-                }
-            }
+            AgentEvent::Idle => self.apply_idle(&mut changes),
             AgentEvent::Exited { code, stderr } => {
                 self.finish_streams();
                 for removed in self.pending.drain(..) {
@@ -1116,7 +1096,7 @@ impl Session {
         find(&self.entries, id)
     }
 
-    fn entry_mut(&mut self, id: EntryId) -> Option<&mut Entry> {
+    pub(super) fn entry_mut(&mut self, id: EntryId) -> Option<&mut Entry> {
         fn find(entries: &mut [Entry], id: EntryId) -> Option<&mut Entry> {
             for entry in entries {
                 if entry.id == id {
@@ -1229,54 +1209,6 @@ impl Session {
         );
     }
 
-    fn finish_text(&mut self) {
-        if let Some(id) = self.active_text.take()
-            && let Some(entry) = self.entry_mut(id)
-            && let EntryKind::Text { streaming, .. } = &mut entry.kind
-        {
-            *streaming = false;
-        }
-    }
-
-    fn finish_thinking(&mut self) {
-        if let Some(id) = self.active_thinking.take()
-            && let Some(entry) = self.entry_mut(id)
-            && let EntryKind::Thinking {
-                text,
-                streaming,
-                duration,
-                started,
-                ..
-            } = &mut entry.kind
-        {
-            if *streaming {
-                *duration = Some(started.elapsed());
-            }
-            trim_separator(text);
-            *streaming = false;
-        }
-        self.thinking_base = 0;
-    }
-
-    fn finish_streaming_blocks(&mut self) {
-        self.finish_text();
-        self.finish_thinking();
-    }
-
-    fn finish_streams(&mut self) {
-        self.finish_streaming_blocks();
-        for id in std::mem::take(&mut self.streaming_tools) {
-            if let Some(Entry {
-                kind: EntryKind::Tool(tool),
-                ..
-            }) = self.entry_mut(id)
-                && tool.state == ToolState::Streaming
-            {
-                tool.state = ToolState::Interrupted;
-            }
-        }
-    }
-
     fn mark_running(&mut self, state: ToolState) {
         fn mark(entries: &mut [Entry], state: ToolState) {
             for entry in entries {
@@ -1330,11 +1262,6 @@ impl Session {
             }
         }
     }
-}
-
-fn trim_separator(text: &mut String) {
-    let kept = text.trim_end().len();
-    text.truncate(kept);
 }
 
 #[cfg(test)]

@@ -9,11 +9,7 @@ use flux_base::icons::IconName;
 
 /// Asks whether to terminate the `commands` that run in what is being closed: Terminate or Cancel, with "Don't ask
 /// again" (Settings: `terminal.confirm_terminate`). `true` — terminate; with nothing running, at once.
-pub(crate) fn confirm_terminate(
-    commands: &[String],
-    window: &mut Window,
-    cx: &mut App,
-) -> Task<bool> {
+pub fn confirm_terminate(commands: &[String], window: &mut Window, cx: &mut App) -> Task<bool> {
     if commands.is_empty() || !flux_base::settings::confirm_terminate(cx) {
         return Task::ready(true);
     }

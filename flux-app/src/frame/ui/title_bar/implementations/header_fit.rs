@@ -66,12 +66,23 @@ impl HeaderFit {
         let has_run = run_extra.is_some();
         let extra = run_extra.unwrap_or(0.);
         let narrow = width < RUN_NARROW_BELOW;
-        let run_name_max = if !narrow {
+        let base_name_max = if !narrow {
             RUN_NAME_WIDE
         } else if extra > 0. {
             RUN_NAME_NARROW_WITH_STATUS
         } else {
             RUN_NAME_NARROW
+        };
+        let room_for_name = width
+            - taken
+            - (CONTROLS - BRANCH_CHIP_CHROME)
+            - FIELD_BUTTON
+            - RUN_CAPSULE_BASE_CHROME
+            - extra;
+        let run_name_max = if has_run {
+            base_name_max.min(room_for_name.max(0.))
+        } else {
+            base_name_max
         };
         let run_reserve = if has_run {
             run_name_max + RUN_CAPSULE_BASE_CHROME + extra
@@ -177,6 +188,22 @@ mod tests {
                     "overflow at width={width}, extra={extra}: {fit:?}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn tight_window_drops_run_name_to_keep_play_visible() {
+        // 720×620 at 200% UI scale has a 360 pt logical width.
+        for extra in [
+            HeaderFit::RUN_EXTRA_IDLE,
+            HeaderFit::RUN_EXTRA_ERROR,
+            HeaderFit::RUN_EXTRA_BUILDING,
+            HeaderFit::RUN_EXTRA_RUNNING,
+        ] {
+            let fit = HeaderFit::with_run(360., MAC, Some(extra));
+            assert_eq!(fit.run_name_max, 0., "extra={extra}");
+            assert!(!fit.show_branch);
+            assert!(fit.search.is_none());
         }
     }
 

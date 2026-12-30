@@ -66,6 +66,25 @@ impl TextInput {
             title: false,
             tall: false,
             masked: false,
+            locked: false,
+        }
+    }
+
+    /// While the text is being sent the person can't change it; the field keeps the focus, so that
+    /// the window's keys work on. [`Self::set_text`] is not for the person and still works.
+    pub fn set_locked(&mut self, locked: bool, cx: &mut Context<Self>) {
+        if self.locked != locked {
+            self.locked = locked;
+            self.marked_range = None;
+            cx.notify();
+        }
+    }
+
+    pub(in crate::ui::input) fn text_color(&self, ui: theme::UiColors) -> gpui::Hsla {
+        if self.locked {
+            ui.text_muted
+        } else {
+            ui.foreground
         }
     }
 
@@ -192,7 +211,14 @@ impl TextInput {
         let end = text.chars().count();
         let tx = Transaction::change(rope, [(0, rope.len_chars(), Some(text))])
             .with_selection(Selection::point(end));
-        self.apply(tx, EditKind::Other, cx);
+        self.change(tx, EditKind::Other, cx);
+    }
+
+    /// The text a new field opens with, cursor to the end: nothing to undo, and nobody's edit.
+    pub fn begin_with(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.document = Document::from_text(&single_line(text));
+        let end = self.document.text().len_chars();
+        self.set_selection(Selection::point(end), cx);
     }
 
     pub fn select_all(&mut self, cx: &mut Context<Self>) {
@@ -224,7 +250,14 @@ impl TextInput {
         self.set_selection(selection, cx);
     }
 
+    /// What the person does to the text.
     fn apply(&mut self, tx: Transaction, kind: EditKind, cx: &mut Context<Self>) {
+        if !self.locked {
+            self.change(tx, kind, cx);
+        }
+    }
+
+    fn change(&mut self, tx: Transaction, kind: EditKind, cx: &mut Context<Self>) {
         let changed = self.document.apply(tx, kind).is_some();
         self.marked_range = None;
         if changed {
@@ -248,6 +281,9 @@ impl TextInput {
         cx: &mut Context<Self>,
         step: impl FnOnce(&mut Document) -> Option<Vec<flux_core::TextChange>>,
     ) {
+        if self.locked {
+            return;
+        }
         if let Some(changes) = step(&mut self.document) {
             self.marked_range = None;
             if !changes.is_empty() {
@@ -455,6 +491,9 @@ impl EntityInputHandler for TextInput {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.locked {
+            return;
+        }
         let new_text = single_line(new_text);
         let primary = self.document.selection().primary();
         let range = self

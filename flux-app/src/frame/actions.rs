@@ -1,9 +1,17 @@
-//! The actions with data of the window frame: the Notifications tool window, the start page.
+//! The actions of the window frame: the Notifications tool window, the start page, the status in Flux.
 
-use gpui::Action;
+use gpui::{Action, actions};
 use std::path::PathBuf;
 
 use crate::base::notification_center::NotificationGroup;
+
+actions!(
+    membership,
+    [
+        /// ↵ in a field of the status in Flux.
+        ConfirmMembership,
+    ]
+);
 
 /// Shows the notifications of one group, or of all (`None`).
 #[derive(Clone, PartialEq, Debug, Action)]

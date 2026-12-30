@@ -12,6 +12,9 @@ pub struct SessionStartOptions {
     pub session_id: Option<String>,
     /// Resume an existing session (`true`) vs start a new one (`false`).
     pub resume: bool,
+    /// The agent may have saved nothing of the session to resume: none of its turns has finished.
+    /// When it can't be resumed, a new one starts for the message that waits.
+    pub may_be_unsaved: bool,
     /// Branch into a new session from `session_id` (when supported).
     pub fork: bool,
     /// Resume from a specific message UUID (Claude's edit-and-resend).

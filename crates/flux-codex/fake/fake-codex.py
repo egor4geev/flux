@@ -11,6 +11,12 @@ Environment knobs:
   FAKE_CODEX_UNAUTH=1      Return `account: null` on `account/read` and -32600 on `account/rateLimits/read`
   FAKE_CODEX_NO_QUOTA=1    Return -32600 on `account/rateLimits/read` even when signed in (API-key simulation)
   FAKE_CODEX_LOG           Optional path to append JSON records of launched argv and proxy env
+  FLUX_FAKE_INIT_DELAY     Seconds before `initialize` is answered
+  FAKE_CODEX_DELAY_START=1 `turn/start` is answered once the file `starting` in the state dir is removed
+  FAKE_CODEX_INTERRUPT_FAILURE  `error` or `timeout`: how the first `turn/interrupt` goes wrong
+  FLUX_FAKE_CHILD_PID      Path for the pid of the command an `ignore-stop` turn runs
+
+A prompt with `ignore-stop`: the turn agrees to `turn/interrupt` and runs on for half a minute.
 """
 
 from __future__ import annotations
@@ -259,6 +265,7 @@ class FakeAppServer:
 
     def handle_request(self, req_id, method: str, params: dict) -> None:
         if method == "initialize":
+            time.sleep(float(os.environ.get("FLUX_FAKE_INIT_DELAY", "0")))
             self.reply(
                 req_id,
                 {
@@ -536,6 +543,14 @@ class FakeAppServer:
                 "status": "inProgress",
                 "error": None,
             }
+            if os.environ.get("FAKE_CODEX_DELAY_START") and self.state_dir:
+                marker = os.path.join(self.state_dir, "starting")
+                with open(marker, "w"):
+                    pass
+                for _ in range(500):
+                    if not os.path.exists(marker):
+                        break
+                    time.sleep(0.01)
             self.reply(req_id, {"turn": turn_obj})
             t = threading.Thread(
                 target=self._run_turn,
@@ -560,6 +575,11 @@ class FakeAppServer:
             return
 
         if method == "turn/interrupt":
+            fail = os.environ.pop("FAKE_CODEX_INTERRUPT_FAILURE", "")
+            if fail == "error":
+                return self.reply_error(req_id, -32000, "Interrupt failed")
+            if fail == "timeout":
+                return
             target_turn = params.get("turnId")
             with self.active_turn_lock:
                 if self.active_turn and self.active_turn["id"] == target_turn:
@@ -661,6 +681,8 @@ class FakeAppServer:
                 self._scenario_subagent(thread, turn_id, recorded_items)
             elif "call-mcp" in prompt_text:
                 self._scenario_mcp(thread, turn_id, recorded_items)
+            elif "ignore-stop" in prompt_text:
+                self._scenario_ignore_stop(tid, turn_id, cwd)
             elif "slow-steer" in prompt_text:
                 wake.wait(timeout=4.0)
                 if turn_state["interrupted"]:
@@ -830,6 +852,20 @@ class FakeAppServer:
         recorded.append(completed)
         self.notify("item/completed", {"threadId": tid, "turnId": turn_id, "item": completed})
         self._emit_agent_message(tid, turn_id, f"edits:{status}", recorded)
+
+    def _scenario_ignore_stop(self, tid: str, turn_id: str, cwd: str) -> None:
+        """A command in a session of its own, as the real CLI runs them, and no reaction to Stop."""
+        self._save_state()
+        item = {"type": "commandExecution", "id": f"cmd-{uuid.uuid4()}", "command": "/bin/zsh -lc 'sleep 30'",
+                "cwd": cwd, "status": "inProgress"}
+        self.notify("item/started", {"threadId": tid, "turnId": turn_id, "item": item})
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"],
+                                 start_new_session=not os.environ.get("FLUX_FAKE_CHILD_IN_GROUP"))
+        path = os.environ.get("FLUX_FAKE_CHILD_PID")
+        if path:
+            with open(path, "w") as file:
+                file.write(str(child.pid))
+        time.sleep(30)
 
     def _scenario_run_chain(self, thread: dict, turn_id: str, cwd: str, recorded: list[dict]) -> None:
         """One shell call with three statements (`FAKE_CODEX_CHAIN_DELAY` seconds of running)."""

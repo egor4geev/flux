@@ -1,6 +1,7 @@
 use crate::model::session::{AgentSession, ReadyTitleAction, SessionOrigin};
 use crate::model::tools::BOARD_NETWORK;
-use flux_agent::SessionStartOptions;
+use flux_agent::{AgentEvent, Notice, SessionStartOptions};
+use flux_base::i18n::tr;
 use gpui::Context;
 
 /// How Flux's chat draws an answer beyond plain Markdown.
@@ -45,12 +46,20 @@ impl AgentSession {
         self.draft.is_some()
     }
 
+    /// The agent may have nothing under the conversation's id. One whose history couldn't be read
+    /// is there as far as anyone knows, unless the agent said otherwise: another one isn't started
+    /// in its place.
+    pub(in crate::model::session) fn may_be_unsaved(&self) -> bool {
+        !self.model.is_saved() && (!self.history_failed || self.nothing_saved)
+    }
+
     pub(in crate::model::session) fn start_options(
         &mut self,
         cx: &mut Context<Self>,
     ) -> SessionStartOptions {
         let claude_settings = flux_base::settings::claude(cx);
         let mut options = self.options.clone();
+        options.may_be_unsaved = self.may_be_unsaved();
         options.settings =
             flux_base::agent_registry::agent_settings(self.factory.descriptor().id.as_str(), cx);
         match &self.origin {
@@ -115,6 +124,20 @@ impl AgentSession {
         }
         options
     }
+
+    /// The notices of the agents' own code, in the user's language.
+    pub(in crate::model::session) fn worded(event: AgentEvent) -> AgentEvent {
+        match event {
+            AgentEvent::Notice(Notice::Info { level, .. }) if level == "conversation_lost" => {
+                AgentEvent::Notice(Notice::Info {
+                    level: "info".into(),
+                    text: tr("The agent could not continue the saved conversation, so a new one was started. It does not remember the earlier messages.").into(),
+                })
+            }
+            event => event,
+        }
+    }
+
     pub(in crate::model::session) fn after_agent_event(
         &mut self,
         is_ready: bool,

@@ -68,7 +68,10 @@ impl CodexCli {
             .or_else(|| first_non_empty_line(&output.stderr))
             .unwrap_or_default();
         if !output.success && text.is_empty() {
-            return Err(format!("exited with status {:?}", output.code));
+            return Err(match output.code {
+                Some(code) => format!("exited with status {code}"),
+                None => "stopped by the system".into(),
+            });
         }
         parse_version_output(text).ok_or_else(|| "empty --version output".to_string())
     }

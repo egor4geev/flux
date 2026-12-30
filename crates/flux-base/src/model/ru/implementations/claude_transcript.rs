@@ -29,8 +29,12 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Доставка остановлена · В очереди {0}",
     ),
     (
-        "Agent exchange limit reached · {0} queued",
-        "Достигнут лимит обменов · В очереди {0}",
+        "The agent did not respond to Stop. Its process was terminated. Your next message will continue the conversation.",
+        "Агент не отреагировал на остановку. Его процесс завершён. Следующее сообщение продолжит разговор.",
+    ),
+    (
+        "The agent could not continue the saved conversation, so a new one was started. It does not remember the earlier messages.",
+        "Агент не смог продолжить сохранённый разговор, поэтому начат новый. Прежних сообщений он не помнит.",
     ),
     ("Resume", "Продолжить"),
     // The user's messages

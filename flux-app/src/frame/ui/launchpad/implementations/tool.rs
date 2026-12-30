@@ -10,6 +10,7 @@ use crate::frame::{notifications_panel, settings_view};
 use crate::git;
 use crate::i18n::tr;
 use crate::project::file_tree;
+use crate::run;
 use crate::search::project_search;
 use crate::terminal::actions::TogglePanel;
 
@@ -26,6 +27,7 @@ impl Tool {
             "terminal" => Tool::Terminal,
             "git" => Tool::Git,
             "problems" => Tool::Problems,
+            "run" => Tool::Run,
             "notifications" => Tool::Notifications,
             "settings" => Tool::Settings,
             _ => return None,
@@ -40,6 +42,7 @@ impl Tool {
             Tool::Terminal => IconName::Terminal,
             Tool::Git => IconName::GitLog,
             Tool::Problems => IconName::Warning,
+            Tool::Run => IconName::Flask,
             Tool::Agents => IconName::Agents,
             Tool::Boards => IconName::Gallery,
             Tool::Flows => IconName::Flows,
@@ -56,6 +59,7 @@ impl Tool {
             Tool::Terminal => tr("Terminal"),
             Tool::Git => tr("Git"),
             Tool::Problems => tr("Problems"),
+            Tool::Run => tr("Run & Tests"),
             Tool::Agents => tr("Agents"),
             Tool::Boards => tr("Boards"),
             Tool::Flows => tr("Automations"),
@@ -73,6 +77,7 @@ impl Tool {
             Tool::Terminal => Box::new(ToggleTerminal),
             Tool::Git => Box::new(git::ToggleGitWindow),
             Tool::Problems => Box::new(ToggleProblems),
+            Tool::Run => Box::new(run::actions::SwitchPanel),
             Tool::Agents => Box::new(ToggleClaude),
             Tool::Boards => Box::new(ToggleBoards),
             Tool::Flows => Box::new(view::Toggle),
@@ -87,6 +92,7 @@ impl Tool {
             Tool::Commit => Box::new(git::ToggleCommitWindow),
             Tool::Terminal => Box::new(TogglePanel),
             Tool::Problems => Box::new(diagnostics::ToggleProblems),
+            Tool::Run => Box::new(run::actions::TogglePanel),
             Tool::Agents => Box::new(crate::agents::ToggleClaude),
             tool => tool.action(),
         }

@@ -3,6 +3,6 @@
 pub enum NetworkIssue {
     PolicyBlocked,
     InvalidUrl,
-    BusyOrLimit,
+    TooManyRequests,
     FetchFailed,
 }

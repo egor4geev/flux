@@ -1,25 +1,24 @@
-use flux_run::{RunConfig, RunKind};
+use flux_run::RunKind;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, Context, DismissEvent, Div, FontWeight, MouseButton, Render, Stateful, Window, div,
-    px,
+    Context, Div, Entity, FontWeight, MouseButton, Render, SharedString, Stateful, Window, div, px,
 };
 
 use crate::base::components::{self as ui, RADIUS_SM, RADIUS_XS};
 use crate::base::icons::{IconName, icon};
+use crate::base::input::TextInput;
 use crate::base::motion;
 use crate::base::sheet;
 use crate::base::theme::{self, Theme, UiColors};
 use crate::i18n::tr;
-use crate::run::actions::ModalDismiss;
-use crate::run::model::toolbar::EditingTarget;
-use crate::run::ui::toolbar::implementations::language_icon::language_icon;
+use crate::run::actions::{ModalDismiss, ModalSave};
+use crate::run::model::toolbar::{ConfigBook, ConfigFault};
+use crate::run::ui::toolbar::implementations::run_config_modal::explain_fault;
+use crate::run::ui::toolbar::structs::config_fields::ConfigFields;
 use crate::run::ui::toolbar::structs::run_config_modal::RunConfigModal;
 
 const MODAL_WIDTH: f32 = 720.;
 const MODAL_HEIGHT: f32 = 510.;
-
-const SIDEBAR_WIDTH: f32 = 210.;
 
 impl RunConfigModal {
     fn render_header(&self, compact: bool, ui: UiColors, cx: &Context<Self>) -> Div {
@@ -37,10 +36,16 @@ impl RunConfigModal {
             .text_size(px(theme::TEXT_XS))
             .text_color(ui.text_muted)
             .child(flux_run::RUN_CONFIG_REL_PATH);
+        let add_compact = compact.then(|| {
+            sheet::stop(ui::icon_button("run-modal-add", IconName::Plus, ui), ui)
+                .flex_none()
+                .tooltip(ui::tooltip(tr("New configuration"), None))
+                .on_click(cx.listener(|this, _, window, cx| this.start_new_draft(window, cx)))
+        });
         let close = ui::icon_button("run-modal-close", IconName::Close, ui)
             .flex_none()
             .tooltip(ui::tooltip(tr("Close"), Some("⎋".into())))
-            .on_click(cx.listener(|_, _, _, cx| cx.emit(DismissEvent)));
+            .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)));
         div()
             .flex_none()
             .w_full()
@@ -63,141 +68,13 @@ impl RunConfigModal {
                     .child(tr("Run Configurations")),
             )
             .when(!compact, |header| header.child(badge))
+            .children(add_compact)
             .child(close)
     }
 
-    fn render_sidebar(&self, compact: bool, ui: UiColors, cx: &Context<Self>) -> Stateful<Div> {
-        let add_btn = div()
-            .id("run-modal-add")
-            .w_full()
-            .flex_none()
-            .h(px(28.))
-            .px_2p5()
-            .flex()
-            .items_center()
-            .justify_center()
-            .gap_1p5()
-            .rounded(px(RADIUS_SM))
-            .bg(ui.accent_soft)
-            .text_size(px(theme::TEXT_SM))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(ui.accent_text)
-            .cursor_pointer()
-            .hover(move |style| style.bg(ui.list_selected))
-            .active(motion::press)
-            .on_click(cx.listener(|this, _, window, cx| this.start_new_draft(window, cx)))
-            .child(icon(IconName::Plus, ui.accent_text).size(px(13.)))
-            .child(tr("New configuration"));
-        div()
-            .id("run-modal-sidebar")
-            .flex_none()
-            .when(compact, |side| {
-                side.w_full().max_h(px(72.)).h(px(38.)).p_1().border_b_1()
-            })
-            .when(!compact, |side| {
-                side.w(px(SIDEBAR_WIDTH)).h_full().p_3().border_r_1()
-            })
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .gap_1p5()
-            .border_color(ui.divider)
-            .child(add_btn)
-            .when(matches!(self.editing, EditingTarget::NewDraft), |side| {
-                side.child(self.render_draft_item(ui))
-            })
-            .when(!self.saved_project.is_empty(), |side| {
-                side.child(
-                    div()
-                        .pt_2()
-                        .px_1()
-                        .child(ui::section_label(tr("Project"), ui)),
-                )
-                .children(self.saved_project.iter().enumerate().map(|(i, cfg)| {
-                    self.render_sidebar_item("proj", i, EditingTarget::SavedProject(i), cfg, ui, cx)
-                }))
-            })
-            .when(!self.auto_configs.is_empty(), |side| {
-                side.child(
-                    div()
-                        .pt_2()
-                        .px_1()
-                        .child(ui::section_label(tr("Auto-detected"), ui)),
-                )
-                .children(self.auto_configs.iter().enumerate().map(|(i, cfg)| {
-                    self.render_sidebar_item("auto", i, EditingTarget::AutoCopy(i), cfg, ui, cx)
-                }))
-            })
-    }
-
-    fn render_draft_item(&self, ui: UiColors) -> AnyElement {
-        div()
-            .id("run-modal-draft")
-            .w_full()
-            .flex_none()
-            .h(px(28.))
-            .px_2()
-            .flex()
-            .items_center()
-            .gap_1p5()
-            .rounded(px(RADIUS_SM))
-            .bg(ui.list_selected)
-            .text_size(px(theme::TEXT_SM))
-            .text_color(ui.foreground)
-            .child(icon(IconName::Play, ui.accent).size(px(13.)))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .child(tr("New Run Target")),
-            )
-            .into_any_element()
-    }
-
-    fn render_sidebar_item(
-        &self,
-        group: &'static str,
-        index: usize,
-        target: EditingTarget,
-        cfg: &RunConfig,
-        ui: UiColors,
-        cx: &Context<Self>,
-    ) -> AnyElement {
-        let (glyph, color) = language_icon(cfg.language, ui);
-        let selected = self.editing == target;
-        div()
-            .id((group, index))
-            .w_full()
-            .flex_none()
-            .h(px(28.))
-            .px_2()
-            .flex()
-            .items_center()
-            .gap_1p5()
-            .rounded(px(RADIUS_SM))
-            .bg(if selected {
-                ui.list_selected
-            } else {
-                gpui::transparent_black()
-            })
-            .text_size(px(theme::TEXT_SM))
-            .text_color(if selected {
-                ui.foreground
-            } else {
-                ui.text_soft
-            })
-            .cursor_pointer()
-            .hover(move |style| style.bg(if selected { ui.list_selected } else { ui.hover }))
-            .on_click(cx.listener(move |this, _, _, cx| this.select_target(target, cx)))
-            .child(icon(glyph, color).size(px(13.)))
-            .child(div().flex_1().min_w_0().truncate().child(cfg.name.clone()))
-            .into_any_element()
-    }
-
     fn render_form(&self, compact: bool, ui: UiColors, cx: &Context<Self>) -> Stateful<Div> {
-        let draft = self.draft_config(cx);
-        let preview = flux_run::render_single_toml_preview(&draft);
+        let fields = self.fields.as_ref();
+        let preview = self.book.as_ref().and_then(ConfigBook::preview);
         div()
             .id("run-modal-form")
             .flex_1()
@@ -206,6 +83,7 @@ impl RunConfigModal {
             .when(compact, |form| form.w_full().px_2().py_1())
             .when(!compact, |form| form.h_full().p_4())
             .overflow_y_scroll()
+            .track_scroll(&self.form_scroll)
             .flex()
             .flex_col()
             .gap_3()
@@ -214,45 +92,75 @@ impl RunConfigModal {
                     .as_ref()
                     .map(|msg| ui::notice(ui::NoticeKind::Error, msg.clone(), ui)),
             )
-            .child(
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_none()
-                    .when(compact, |row| row.flex_col().gap_1())
-                    .when(!compact, |row| row.flex_wrap().items_end().gap_3())
-                    .child(
-                        div()
-                            .when(compact, |name| name.w_full().flex_none())
-                            .when(!compact, |name| name.flex_1().min_w(px(180.)))
-                            .child(field_block(tr("Name"), self.name_input.clone(), ui)),
-                    )
-                    .child(self.render_kind_picker(ui, cx)),
-            )
-            .child(field_block(tr("Command"), self.command_input.clone(), ui))
-            .child(
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_wrap()
-                    .gap_3()
-                    .child(div().flex_1().min_w(px(180.)).child(field_block(
-                        tr("Working directory"),
-                        self.cwd_input.clone(),
-                        ui,
-                    )))
-                    .child(div().flex_1().min_w(px(180.)).child(field_block(
-                        tr("Before launch"),
-                        self.pre_launch_input.clone(),
-                        ui,
-                    ))),
-            )
-            .child(self.render_env_section(ui, cx))
-            .child(render_toml_preview(&preview, ui))
+            .children(fields.map(|fields| self.render_name_row(fields, compact, ui, cx)))
+            .children(fields.map(|fields| {
+                let error = self.error(|fault| {
+                    matches!(fault, ConfigFault::NoCommand | ConfigFault::BadCommand)
+                });
+                field_block("run-command", tr("Command"), &fields.command, error, ui)
+            }))
+            .children(fields.map(|fields| self.render_folder_row(fields, ui)))
+            .children(fields.map(|fields| self.render_env_section(fields, ui, cx)))
+            .children(preview.map(|config| {
+                render_toml_preview(&flux_run::render_single_toml_preview(&config), ui)
+            }))
     }
 
-    fn render_kind_picker(&self, ui: UiColors, cx: &Context<Self>) -> Div {
-        let chosen = match self.editing_kind {
+    /// What is wrong with a field, if the fault `is_its`.
+    fn error(&self, is_its: fn(&ConfigFault) -> bool) -> Option<SharedString> {
+        let fault = self.fault.filter(is_its)?;
+        Some(explain_fault(fault).into())
+    }
+
+    fn render_name_row(
+        &self,
+        fields: &ConfigFields,
+        compact: bool,
+        ui: UiColors,
+        cx: &Context<Self>,
+    ) -> Div {
+        let error = self.error(|fault| matches!(fault, ConfigFault::NoName));
+        div()
+            .w_full()
+            .flex()
+            .flex_none()
+            .when(compact, |row| row.flex_col().gap_1())
+            .when(!compact, |row| row.flex_wrap().items_start().gap_3())
+            .child(
+                div()
+                    .when(compact, |name| name.w_full().flex_none())
+                    .when(!compact, |name| name.flex_1().min_w(px(180.)))
+                    .child(field_block("run-name", tr("Name"), &fields.name, error, ui)),
+            )
+            .child(self.render_kind_picker(fields.kind, ui, cx))
+    }
+
+    fn render_folder_row(&self, fields: &ConfigFields, ui: UiColors) -> Div {
+        let error = self.error(|fault| matches!(fault, ConfigFault::BadPreLaunch));
+        div()
+            .w_full()
+            .flex()
+            .flex_wrap()
+            .items_start()
+            .gap_3()
+            .child(div().flex_1().min_w(px(180.)).child(field_block(
+                "run-folder",
+                tr("Working directory"),
+                &fields.cwd,
+                None,
+                ui,
+            )))
+            .child(div().flex_1().min_w(px(180.)).child(field_block(
+                "run-before",
+                tr("Before launch"),
+                &fields.pre_launch,
+                error,
+                ui,
+            )))
+    }
+
+    fn render_kind_picker(&self, kind: RunKind, ui: UiColors, cx: &Context<Self>) -> Div {
+        let chosen = match kind {
             RunKind::App => 0,
             RunKind::Test => 1,
             RunKind::Script => 2,
@@ -295,9 +203,8 @@ impl RunConfigModal {
             .child(control)
     }
 
-    fn render_env_section(&self, ui: UiColors, cx: &Context<Self>) -> Div {
-        let add = div()
-            .id("run-modal-add-env")
+    fn render_env_section(&self, fields: &ConfigFields, ui: UiColors, cx: &Context<Self>) -> Div {
+        let add = sheet::stop(div().id("run-modal-add-env"), ui)
             .h(px(22.))
             .px_1p5()
             .flex()
@@ -308,23 +215,29 @@ impl RunConfigModal {
             .text_size(px(theme::TEXT_XS))
             .text_color(ui.accent_text)
             .hover(move |style| style.bg(ui.hover))
-            .on_click(cx.listener(|this, _, _, cx| this.add_env_row(cx)))
+            .on_click(cx.listener(|this, _, window, cx| this.add_env_row(window, cx)))
             .child(icon(IconName::Plus, ui.accent_text).size(px(12.)))
             .child(tr("Add"));
-        let rows = self.env_rows.iter().enumerate().map(|(idx, row)| {
-            div()
-                .w_full()
-                .flex()
-                .items_center()
-                .gap_1p5()
-                .child(div().w(px(140.)).flex_none().child(row.key.clone()))
-                .child(div().flex_1().min_w_0().child(row.value.clone()))
-                .child(
-                    ui::icon_button(("run-env-del", idx), IconName::Close, ui)
+        let rows =
+            fields.env.iter().enumerate().map(|(idx, row)| {
+                div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .gap_1p5()
+                    .child(div().w(px(140.)).flex_none().child(row.key.clone()))
+                    .child(div().flex_1().min_w_0().child(row.value.clone()))
+                    .child(
+                        sheet::stop(
+                            ui::icon_button(("run-env-del", idx), IconName::Close, ui),
+                            ui,
+                        )
                         .tooltip(ui::tooltip(tr("Remove variable"), None))
-                        .on_click(cx.listener(move |this, _, _, cx| this.remove_env_row(idx, cx))),
-                )
-        });
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| this.remove_env_row(idx, window, cx),
+                        )),
+                    )
+            });
         div()
             .w_full()
             .flex()
@@ -345,11 +258,43 @@ impl RunConfigModal {
                     .child(add),
             )
             .children(rows)
+            .child(under_field(
+                "run-variables",
+                self.error(|fault| {
+                    matches!(
+                        fault,
+                        ConfigFault::BadVariable(_) | ConfigFault::SameVariable(_)
+                    )
+                }),
+                ui,
+            ))
     }
 
     fn render_footer(&self, compact: bool, ui: UiColors, cx: &Context<Self>) -> Div {
-        let show_delete = self.can_delete();
-        let can_save = !self.blocked;
+        let delete = self.can_delete().then(|| {
+            sheet::stop(
+                ui::text_button("run-modal-delete", tr("Delete"), true, ui),
+                ui,
+            )
+            .on_click(cx.listener(|this, _, window, cx| this.delete_current(window, cx)))
+        });
+        let cancel = sheet::stop(
+            ui::text_button("run-modal-cancel", tr("Cancel"), false, ui),
+            ui,
+        )
+        .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)));
+        let ready = !self.is_locked();
+        let save = match self.writing {
+            true => ui::busy_button("run-modal-save", Some(tr("Save").into()), true, ui)
+                .into_any_element(),
+            false if ready => sheet::stop(
+                ui::primary_button("run-modal-save", tr("Save"), true, ui),
+                ui,
+            )
+            .on_click(cx.listener(|this, _, window, cx| this.save(window, cx)))
+            .into_any_element(),
+            false => ui::primary_button("run-modal-save", tr("Save"), false, ui).into_any_element(),
+        };
         div()
             .flex_none()
             .w_full()
@@ -361,39 +306,51 @@ impl RunConfigModal {
             .gap_2()
             .border_t_1()
             .border_color(ui.divider)
-            .when(show_delete, |foot| {
-                foot.child(
-                    ui::text_button("run-modal-delete", tr("Delete"), true, ui)
-                        .on_click(cx.listener(|this, _, _, cx| this.delete_current(cx))),
-                )
-            })
+            .children(delete)
             .child(div().flex_1())
-            .child(
-                ui::text_button("run-modal-cancel", tr("Cancel"), false, ui)
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(DismissEvent))),
-            )
-            .child(
-                ui::primary_button("run-modal-save", tr("Save"), can_save, ui)
-                    .when(can_save, |btn| {
-                        btn.on_click(cx.listener(|this, _, _, cx| this.save(cx)))
-                    }),
-            )
+            .child(cancel)
+            .child(save)
     }
 }
 
-fn field_block(label: &'static str, input: impl IntoElement, ui: UiColors) -> Div {
+/// A field under its label, with what is wrong with it below.
+fn field_block(
+    id: &'static str,
+    label: &'static str,
+    input: &Entity<TextInput>,
+    error: Option<SharedString>,
+    ui: UiColors,
+) -> Div {
     div()
         .w_full()
         .flex()
         .flex_col()
-        .gap_1()
         .child(
             div()
+                .pb_1()
                 .text_size(px(theme::TEXT_SM))
                 .text_color(ui.text_muted)
                 .child(label),
         )
-        .child(input)
+        .child(input.clone())
+        .child(under_field(id, error, ui))
+}
+
+/// The error of a field, below it.
+fn under_field(id: &'static str, error: Option<SharedString>, ui: UiColors) -> impl IntoElement {
+    motion::glide_height(
+        id,
+        div().children(error.map(|error| {
+            motion::Appear::fade().apply(
+                error.clone(),
+                div()
+                    .pt_1()
+                    .text_size(px(theme::TEXT_SM))
+                    .text_color(ui.error)
+                    .child(error),
+            )
+        })),
+    )
 }
 
 fn render_toml_preview(preview: &str, ui: UiColors) -> Div {
@@ -424,14 +381,16 @@ impl Render for RunConfigModal {
         let width = (f32::from(window.viewport_size().width) - 16.).clamp(320., MODAL_WIDTH);
         let compact = width < 540.;
         let height = ui::dialog_height(MODAL_HEIGHT, window);
-        ui::dialog_width(ui::window(ui), width)
+        let frame = sheet::walked(ui::window(ui), &self.focus_handle);
+        ui::dialog_width(frame, width)
             .h(px(height))
-            .key_context("RunConfigModal")
+            .key_context(format!("{} RunConfigModal", sheet::SHEET).as_str())
             .track_focus(&self.focus_handle)
             .flex()
             .flex_col()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_action(cx.listener(|_, _: &ModalDismiss, _, cx| cx.emit(DismissEvent)))
+            .on_action(cx.listener(|this, _: &ModalDismiss, window, cx| this.close(window, cx)))
+            .on_action(cx.listener(|this, _: &ModalSave, window, cx| this.save(window, cx)))
             .child(self.render_header(compact, ui, cx))
             .child(
                 div()

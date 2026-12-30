@@ -90,10 +90,16 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.areas.touch();
+        // A tab the user opened comes here too, one that opened by itself waits for its click.
+        let tab = self.tabs.get(index);
+        if tab.is_some_and(|tab| tab.item.diff().is_some()) {
+            flux_base::telemetry::record(flux_base::telemetry::Metric::FirstDiffReviewed);
+        }
         self.bring_forward(index, window, cx);
     }
 
-    /// [`Self::activate`] that isn't the user's: a tab coming back with the project.
+    /// [`Self::activate`] that isn't the user's: a tab coming back with the project, or one an
+    /// agent or a plugin opened.
     fn bring_forward(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if index < self.tabs.len() {
             self.active = index;
@@ -157,6 +163,7 @@ impl Workspace {
             .update(cx, |bar, cx| bar.set_active_editor(editor, window, cx));
         self.reveal_active(cx);
         self.update_claude_context(cx);
+        self.follow_test_target(window, cx);
         cx.notify();
     }
 
@@ -296,6 +303,9 @@ impl Workspace {
         self.plugins
             .update(cx, |store, cx| store.register(&editor, cx));
         self.follow_problems(&editor, cx);
+        self.run
+            .marks
+            .update(cx, |marks, cx| marks.follow(&editor, cx));
         editor
     }
 
@@ -377,7 +387,9 @@ impl Workspace {
     ) {
         if !self.typing_in_active_tab(window, cx) {
             let focused = window.focused(cx);
-            self.insert_tab(item, subscriptions, None, window, cx);
+            let index = self.place_tab(item, subscriptions, None);
+            self.areas.touch();
+            self.bring_forward(index, window, cx);
             if let Some(focused) = focused {
                 window.focus(&focused);
             }
@@ -422,6 +434,17 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let index = self.place_tab(item, subscriptions, index);
+        self.activate(index, window, cx);
+    }
+
+    /// Puts a new tab into the strip, at `index` or where it opens by itself; returns its index.
+    fn place_tab(
+        &mut self,
+        item: TabItem,
+        subscriptions: Vec<Subscription>,
+        index: Option<usize>,
+    ) -> usize {
         let (next, area) = self.opening_place(&item);
         let index = index.unwrap_or(next).min(self.tabs.len());
         self.tabs.insert(
@@ -433,9 +456,8 @@ impl Workspace {
                 _subscriptions: subscriptions,
             },
         );
-        let index = self.pins_first(Some(index)).unwrap_or(index);
         self.notice = None;
-        self.activate(index, window, cx);
+        self.pins_first(Some(index)).unwrap_or(index)
     }
 
     /// Removes a document's tab.
