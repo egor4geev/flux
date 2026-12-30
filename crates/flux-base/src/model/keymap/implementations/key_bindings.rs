@@ -95,6 +95,7 @@ pub const WINDOWS_KEYS: &[(&str, &str, &[&str])] = &[
     // Running (⌃R): JetBrains' Shift+F10 opens the context menu here and Ctrl+R replaces, so it is
     // JetBrains' Rerun; the caret's test or program (⌃⇧R) as there.
     ("run::RunActive", "ctrl-r", &["ctrl-f5"]),
+    ("run::RestartActive", "ctrl-r", &["ctrl-f5"]),
     ("run::PopoverQuickRun", "ctrl-r", &["ctrl-f5"]),
     ("run::RunAtCaret", "ctrl-shift-r", &["ctrl-shift-f10"]),
     ("git::ToggleCommitWindow", "cmd-0", &["alt-0"]),

@@ -32,6 +32,7 @@ use implementations::session_dispatch::{
 };
 use implementations::session_handshake::{
     fetch_all_models, fetch_skills, rpc_to_agent_error, run_handshake, run_initialize,
+    thread_read_error,
 };
 use implementations::translator_modes::apply_mode_to_translator;
 use implementations::turn_dispatch::{dispatch_send, interrupt_turn, report_stopped};

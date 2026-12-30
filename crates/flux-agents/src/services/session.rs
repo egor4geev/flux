@@ -6,7 +6,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use flux_agent::shell::{self, ShellCommand, ShellEvent};
-use flux_agent::{AgentConnection, AgentFactory, AgentSettings, ChangedFile, EntryId, Session};
+use flux_agent::{
+    AgentConnection, AgentError, AgentFactory, AgentSettings, ChangedFile, EntryId, Session,
+};
 use futures::channel::mpsc::UnboundedReceiver;
 
 use crate::model::session::{EditPoint, UNLOAD_AFTER};
@@ -18,10 +20,10 @@ pub(crate) fn load_session(
     cwd: PathBuf,
     session_id: String,
     parent: Option<String>,
-) -> Result<Session, (String, String)> {
+) -> Result<Session, (String, AgentError)> {
     let mut session = match factory.load_session(&settings, &cwd, &session_id) {
         Ok(session) => session,
-        Err(err) => return Err((session_id, err.to_string())),
+        Err(err) => return Err((session_id, err)),
     };
     // Read the project's links once, only for a transcript with potential child replies.
     let mut links = None;

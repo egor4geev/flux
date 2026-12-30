@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use crate::api::{
@@ -20,6 +20,7 @@ impl TestRun {
             cases: Vec::new(),
             places: HashMap::new(),
             statuses: TestStatuses::default(),
+            whole: HashSet::new(),
             titles: HashMap::new(),
             planned: 0,
             output: OutputLog::default(),
@@ -36,6 +37,9 @@ impl TestRun {
             }
             TestEvent::Scope { scope, title } => {
                 self.titles.insert(scope, title);
+            }
+            TestEvent::Whole(scope) => {
+                self.whole.insert(scope);
             }
             TestEvent::Planned(tests) => self.planned += tests,
             TestEvent::Started(test) => {

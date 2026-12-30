@@ -77,6 +77,8 @@ pub struct AgentSession {
     pub(in crate::model::session) history_only: bool,
     /// The saved conversation couldn't be read (gone, or never written).
     pub(in crate::model::session) history_failed: bool,
+    /// It couldn't because the agent has nothing under its id.
+    pub(in crate::model::session) nothing_saved: bool,
     /// A chat drew the conversation since its last read began ([`Self::note_drawn`]): a read for
     /// the commit panel's lists doesn't let a chat on screen go ([`Self::read_for_lists`]).
     pub(in crate::model::session) drawn: Cell<bool>,

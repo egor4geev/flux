@@ -56,6 +56,7 @@ impl Terminal {
         #[cfg(windows)]
         let shell_pid = pty.child_watcher().pid().map_or(0, |pid| pid.get());
 
+        shared.program.set(shell_pid).ok();
         // The end of the output is read when the program ends: a pane may stay for it.
         let event_loop = EventLoop::new(term.clone(), listener, pty, true, false)?;
         let sender = event_loop.channel();
@@ -88,6 +89,8 @@ impl Terminal {
             palette: Mutex::new(options.palette.clone()),
             size: Mutex::new(options.size),
             exit_code: Mutex::new(None),
+            program: OnceLock::new(),
+            stopped: AtomicBool::new(false),
             ended: AtomicBool::new(false),
         }));
         let config = Config {

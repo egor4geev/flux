@@ -167,8 +167,9 @@ impl RunPanel {
             )
             // ⌘F2 is the window's: it stops what is in front here first.
             .on_action(cx.listener(|this, _: &RestartActive, _, cx| {
-                if let Some(id) = this.tabs.active().map(|tab| tab.id) {
-                    this.restart(id, cx);
+                match this.tabs.active().map(|tab| tab.id) {
+                    Some(id) => this.restart(id, cx),
+                    None => cx.propagate(),
                 }
             }))
             .on_action(cx.listener(|this, _: &terminal::ClosePane, window, cx| {

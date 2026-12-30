@@ -50,6 +50,8 @@ pub(crate) fn init(cx: &mut App) {
             KeyBinding::new("ctrl-r", NoAction, Some("Terminal && !hosted")),
             KeyBinding::new("ctrl-r", NoAction, Some("Terminal && reads_keys")),
             KeyBinding::new("escape", NoAction, Some("Terminal && reads_keys")),
+            // Here it is about the run in front.
+            KeyBinding::new("ctrl-r", RestartActive, panel),
             KeyBinding::new("escape", FocusEditor, panel),
             KeyBinding::new("shift-escape", HidePanel, panel),
             KeyBinding::new("cmd-w", crate::terminal::actions::ClosePane, panel),

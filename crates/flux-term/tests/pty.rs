@@ -523,6 +523,30 @@ fn a_program_that_ignores_everyone_is_ended_without_its_terminal() {
     terminal.killer()();
 }
 
+// A shell starts what goes to the background deaf to ^C.
+#[cfg(unix)]
+#[test]
+fn what_a_stopped_program_leaves_behind_goes_with_it() {
+    for stopped in [true, false] {
+        let (terminal, mut events) = spawn("sleep 60 & echo $!; read line");
+        let rows = wait_for(&terminal, |rows| rows[0].parse::<u32>().is_ok());
+        let left: u32 = rows[0].parse().unwrap();
+        match stopped {
+            true => terminal.stop(),
+            false => terminal.input("\n".as_bytes().to_vec()),
+        }
+        assert!(exit(&mut events).is_some());
+        if stopped {
+            wait_until("the rest to end", || !flux_platform::process::alive(left));
+        } else {
+            // Left on purpose by a program that ended by itself.
+            assert!(flux_platform::process::alive(left));
+            // SAFETY: no pointers; the test's own process.
+            unsafe { libc::kill(left as libc::pid_t, libc::SIGKILL) };
+        }
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn a_program_that_reads_keys_is_told_from_one_that_reads_lines() {

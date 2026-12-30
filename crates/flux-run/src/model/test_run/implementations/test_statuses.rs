@@ -44,14 +44,17 @@ impl TestStatuses {
         }
     }
 
-    /// `run` is over: the tests of the groups it was asked for that it hasn't met are there no more
-    /// (renamed, deleted), and what they came to once says nothing of the group.
+    /// `run` is over: the tests it hasn't met of the groups it was asked for, and of the scopes that
+    /// ran whole, are there no more (renamed, deleted), and what they came to once says nothing of
+    /// the group.
     pub fn forget_gone(&mut self, run: &TestRun) {
         if !run.is_complete() {
             return;
         }
         let gone = |test: &&TestId| {
-            run.asked.iter().any(|group| group.contains(test)) && !run.places.contains_key(test)
+            let ran = run.whole.contains(&test.scope)
+                || run.asked.iter().any(|group| group.contains(test));
+            ran && !run.places.contains_key(test)
         };
         let gone: Vec<TestId> = self.tests.keys().filter(gone).cloned().collect();
         for test in gone {

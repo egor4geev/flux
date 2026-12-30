@@ -14,6 +14,9 @@ pub enum TestEvent {
         scope: String,
         title: String,
     },
+    /// Every test of the scope has run, none was left out by a filter: one that was known there and
+    /// hasn't come up is gone (renamed, deleted).
+    Whole(String),
     /// This many more tests are going to run.
     Planned(usize),
     Started(TestId),

@@ -150,6 +150,7 @@ impl RunPanel {
                     changed = true;
                 }
                 TestEvent::Scope { .. }
+                | TestEvent::Whole(_)
                 | TestEvent::Planned(_)
                 | TestEvent::Output(_)
                 | TestEvent::TestOutput { .. } => {}

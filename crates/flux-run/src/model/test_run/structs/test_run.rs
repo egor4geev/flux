@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::api::{RunState, TestId, TestRunner};
 use crate::model::test_run::{OutputLog, TestCase, TestStatuses};
@@ -14,6 +14,8 @@ pub struct TestRun {
     pub(in crate::model::test_run) cases: Vec<TestCase>,
     pub(in crate::model::test_run) places: HashMap<TestId, usize>,
     pub(in crate::model::test_run) statuses: TestStatuses,
+    /// The scopes that ran whole ([`TestEvent::Whole`](crate::TestEvent::Whole)).
+    pub(in crate::model::test_run) whole: HashSet<String>,
     /// What people call the scopes.
     pub(in crate::model::test_run) titles: HashMap<String, String>,
     pub(in crate::model::test_run) planned: usize,

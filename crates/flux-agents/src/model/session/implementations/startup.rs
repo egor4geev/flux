@@ -47,9 +47,10 @@ impl AgentSession {
     }
 
     /// The agent may have nothing under the conversation's id. One whose history couldn't be read
-    /// is there as far as anyone knows: another one isn't started in its place.
+    /// is there as far as anyone knows, unless the agent said otherwise: another one isn't started
+    /// in its place.
     pub(in crate::model::session) fn may_be_unsaved(&self) -> bool {
-        !self.model.is_saved() && !self.history_failed
+        !self.model.is_saved() && (!self.history_failed || self.nothing_saved)
     }
 
     pub(in crate::model::session) fn start_options(

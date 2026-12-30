@@ -799,6 +799,9 @@ mod tests {
         assert!(session.may_be_unsaved());
         session.history_failed = true;
         assert!(!session.may_be_unsaved());
+        // Ended in its first turn before the agent had saved anything, and Flux was started again.
+        session.nothing_saved = true;
+        assert!(session.may_be_unsaved());
     }
 
     #[test]

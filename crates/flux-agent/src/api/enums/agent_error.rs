@@ -14,6 +14,8 @@ pub enum AgentError {
     Unsupported(&'static str),
     /// An operation was cancelled by a stop flag (e.g. country guard blocked the agent).
     Stopped,
+    /// The agent has nothing under the conversation's id: it was never saved, or it is deleted.
+    NoConversation(String),
     /// The agent did not respond within the timeout.
     Timeout(String),
     Io(io::Error),

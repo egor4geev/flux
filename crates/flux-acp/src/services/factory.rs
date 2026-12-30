@@ -182,6 +182,8 @@ pub(crate) fn load_session(
         Some(Ok(Ok(val))) => Ok(val),
         Some(Ok(Err(rpc))) => Err(if rpc.is_auth_required() {
             AgentError::AuthRequired
+        } else if rpc.is_not_found() {
+            AgentError::NoConversation(rpc.to_string())
         } else {
             AgentError::Protocol(rpc.to_string())
         }),

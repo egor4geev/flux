@@ -113,6 +113,9 @@ impl CargoParser {
             self.section = Some(self.id(name));
         } else if line == "failures:" || line.starts_with("test result: ") {
             self.section = None;
+            if line.contains("; 0 filtered out") {
+                events.push(TestEvent::Whole(self.scope.clone()));
+            }
         } else if let Some(test) = &self.section {
             events.push(TestEvent::TestOutput {
                 test: test.clone(),
@@ -254,6 +257,12 @@ test src/lib.rs - add (line 12) ... ok
             scope: lib.into(),
             title: "orbit_core".into()
         }));
+        // The others didn't say whether something was left out.
+        let whole: Vec<_> = events
+            .iter()
+            .filter(|event| matches!(event, TestEvent::Whole(_)))
+            .collect();
+        assert_eq!(whole, [&TestEvent::Whole(lib.into())]);
         let failure: String = events
             .iter()
             .filter_map(|event| match event {

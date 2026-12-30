@@ -9,6 +9,8 @@ use std::sync::atomic::Ordering;
 
 #[cfg(unix)]
 use crate::services::process;
+#[cfg(unix)]
+use crate::services::terminal::Shared;
 use crate::services::terminal::Terminal;
 
 impl Terminal {
@@ -18,6 +20,7 @@ impl Terminal {
         if self.has_ended() {
             return;
         }
+        self.shared.stopped.store(true, Ordering::Release);
         #[cfg(unix)]
         signal(self.pty.as_ref(), self.shell_pid, libc::SIGINT);
         // The console turns the key into its event for every program in it.
@@ -67,6 +70,20 @@ impl Terminal {
     /// Nothing runs here (any more).
     fn has_ended(&self) -> bool {
         self.is_display() || self.shared.ended.load(Ordering::Acquire)
+    }
+}
+
+#[cfg(unix)]
+impl Shared {
+    /// The program has just ended. If it was asked to, so does what it leaves in its group: a shell
+    /// starts its `&` deaf to ^C, and a server would keep its port. The group's number can't be
+    /// another one's yet.
+    pub(in crate::services::terminal) fn end_rest(&self) {
+        if self.stopped.load(Ordering::Acquire)
+            && let Some(&program) = self.program.get()
+        {
+            process::signal_group(program, libc::SIGKILL);
+        }
     }
 }
 

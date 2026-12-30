@@ -36,6 +36,8 @@ impl EventListener for Listener {
                 shared.write(format(size.window_size()));
             }
             Event::ChildExit(status) => {
+                #[cfg(unix)]
+                shared.end_rest();
                 shared.ended.store(true, Ordering::Release);
                 *shared.exit_code.lock().unwrap() = status.code();
             }

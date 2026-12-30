@@ -169,6 +169,33 @@ fn a_group_goes_on_until_its_run_ends() {
 }
 
 #[test]
+fn a_whole_run_forgets_the_tests_that_are_gone() {
+    for (left_out, forgotten) in [(0, true), (3, false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let config = cargo(
+            dir.path(),
+            &format!(
+                "echo '     Running unittests src/lib.rs (target/debug/deps/orbit-1)' >&2\n\
+                 echo 'running 1 test'\n\
+                 echo 'test parser::trims ... ok'\n\
+                 echo 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; {left_out} filtered out; finished in 0.00s'"
+            ),
+        );
+        let run = run(&config, dir.path(), |_, _| {});
+        let mut results = flux_run::TestStatuses::default();
+        // Renamed since the last time; and one of a program that didn't run now.
+        let gone = TestId::new("src/lib.rs", ["parser", "trimmed"]);
+        let other = TestId::new("src/main.rs", ["starts"]);
+        results.set(&gone, Some(TestStatus::Failed));
+        results.set(&other, Some(TestStatus::Failed));
+        results.forget_gone(&run);
+        let known = (!forgotten).then_some(TestStatus::Failed);
+        assert_eq!(results.get(&gone), known);
+        assert_eq!(results.get(&other), Some(TestStatus::Failed));
+    }
+}
+
+#[test]
 fn a_build_that_fails_runs_no_tests() {
     let dir = tempfile::tempdir().unwrap();
     let mut config = cargo(dir.path(), "echo 'test late ... ok'");

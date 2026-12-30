@@ -7,9 +7,9 @@ use std::time::Duration;
 
 use flux_agent::shell::{self, ShellEvent};
 use flux_agent::{
-    AgentEvent, AgentFactory, AgentId, Answer, Capabilities, Change, EntryId, EntryKind, ModeRole,
-    Notice, Pending, PendingKind, Session, SessionStartOptions, ShellState, Status, ToolOutput,
-    ToolState, UserInput, find_mode_by_role,
+    AgentError, AgentEvent, AgentFactory, AgentId, Answer, Capabilities, Change, EntryId,
+    EntryKind, ModeRole, Notice, Pending, PendingKind, Session, SessionStartOptions, ShellState,
+    Status, ToolOutput, ToolState, UserInput, find_mode_by_role,
 };
 use flux_plugin::api::tools::{ConfirmChoice, Confirmation, ToolImage, ToolOutput as PluginOutput};
 use futures::StreamExt;
@@ -291,6 +291,7 @@ impl AgentSession {
             hidden_context: None,
             history_only: false,
             history_failed: false,
+            nothing_saved: false,
             drawn: Cell::new(false),
             board: flux_board::Deck::default(),
         }
@@ -489,7 +490,7 @@ impl AgentSession {
 
     pub(in crate::model::session) fn loaded(
         &mut self,
-        loaded: Result<Session, (String, String)>,
+        loaded: Result<Session, (String, AgentError)>,
         cx: &mut Context<Self>,
     ) {
         self._load = None;
@@ -508,15 +509,7 @@ impl AgentSession {
                 }
                 self.emit(changes, cx);
             }
-            Err((id, err)) => {
-                self.history_failed = true;
-                eprintln!(
-                    "flux: can't read {} session {id}: {err}",
-                    self.factory.descriptor().name
-                );
-                cx.emit(SessionEvent::Changed);
-                cx.notify();
-            }
+            Err((id, err)) => self.could_not_read(&id, &err, cx),
         }
         if after.start {
             self.start(cx);

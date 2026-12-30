@@ -338,6 +338,14 @@ fn fail_handshake(
     let _ = events_tx.unbounded_send(AgentEvent::Idle);
 }
 
+/// Why a saved conversation can't be read.
+pub(in crate::model::factory) fn thread_read_error(rpc: RpcError) -> AgentError {
+    match rpc.is_missing_thread() {
+        true => AgentError::NoConversation(rpc.to_string()),
+        false => rpc_to_agent_error(rpc),
+    }
+}
+
 pub(in crate::model::factory) fn rpc_to_agent_error(rpc: RpcError) -> AgentError {
     if rpc.is_auth_required() {
         AgentError::AuthRequired
