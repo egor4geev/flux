@@ -72,7 +72,7 @@ impl Workspace {
             + window_buttons_width
             + button(menu_shown)
             + button(launchpad::all_hidden(self, cx));
-        let run_extra = self.root.is_some().then(|| match &self.run.state {
+        let run_extra = self.root.is_some().then(|| match &self.run.toolbar.state {
             flux_run::RunState::Building => HeaderFit::RUN_EXTRA_BUILDING,
             flux_run::RunState::Running => HeaderFit::RUN_EXTRA_RUNNING,
             flux_run::RunState::Exited { code } if *code != Some(0) => HeaderFit::RUN_EXTRA_ERROR,

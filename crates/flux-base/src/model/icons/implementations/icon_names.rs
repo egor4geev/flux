@@ -86,6 +86,7 @@ icons! {
     Flows => "flows",
     Forward => "forward",
     Fit => "fit",
+    Flask => "flask",
     Folder => "folder",
     FolderOpen => "folder-open",
     FolderPlus => "folder-plus",
@@ -134,6 +135,7 @@ icons! {
     Shield => "shield",
     Sidebar => "sidebar",
     SkipBack => "skip-back",
+    SkipCircle => "skip-circle",
     SkipForward => "skip-forward",
     Slash => "slash",
     Smile => "smile",
@@ -156,6 +158,7 @@ icons! {
     VolumeOff => "volume-off",
     Warning => "warning",
     WholeWord => "whole-word",
+    XCircle => "x-circle",
     // The window buttons of the title bar on Windows (part 10.9): Windows' 10 × 10 glyphs, 1 px
     // lines, in the middle of the grid.
     WindowClose => "window-close",

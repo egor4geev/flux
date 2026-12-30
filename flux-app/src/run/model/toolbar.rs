@@ -20,5 +20,7 @@ pub(crate) use implementations::config_editor::{
     delete_project_entry, format_command_for_input, load_editor_snapshot, resolve_edited_command,
     resolve_edited_env_value, save_project_entry,
 };
-pub(crate) use implementations::run_toolbar_state::{filter_configs, split_by_source};
+pub(crate) use implementations::run_toolbar_state::{
+    changes_configs, filter_configs, split_by_source,
+};
 pub(crate) use structs::run_toolbar_state::RunToolbarState;

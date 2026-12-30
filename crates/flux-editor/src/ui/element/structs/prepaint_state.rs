@@ -1,4 +1,4 @@
-use gpui::{PaintQuad, Pixels, Point, ShapedLine};
+use gpui::{AnyElement, PaintQuad, Pixels, Point, ShapedLine};
 
 use crate::diagnostics;
 use crate::ui::blame;
@@ -16,6 +16,8 @@ pub struct PrepaintState {
     pub(in crate::ui::element) diagnostics: diagnostics::DiagnosticsPaint,
     /// Git change markers in the gutter.
     pub(in crate::ui::element) git: crate::git_gutter::GutterPaint,
+    /// The marks of what can be run, right of the line numbers.
+    pub(in crate::ui::element) marks: Vec<AnyElement>,
     /// Annotations (blame): a column left of the line numbers.
     pub(in crate::ui::element) blame: blame::BlamePaint,
     /// A host view's decorations (the diff viewer): line backgrounds under everything, changed

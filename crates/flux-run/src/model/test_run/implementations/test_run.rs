@@ -1,0 +1,246 @@
+use std::collections::HashMap;
+use std::time::Duration;
+
+use crate::api::{
+    RunState, SourcePlace, TestCounts, TestEvent, TestId, TestLaunch, TestResult, TestStatus,
+};
+use crate::model::test_run::{OutputLog, TestCase, TestRun, TestStatuses};
+
+/// What is kept of the output of a run and of one test.
+const RUN_OUTPUT: usize = 4 * 1024 * 1024;
+const TEST_OUTPUT: usize = 256 * 1024;
+
+impl TestRun {
+    /// The run `launch` is about to start.
+    pub fn new(launch: &TestLaunch) -> Self {
+        Self {
+            runner: launch.runner,
+            asked: launch.tests.clone(),
+            state: RunState::Building,
+            cases: Vec::new(),
+            places: HashMap::new(),
+            statuses: TestStatuses::default(),
+            titles: HashMap::new(),
+            planned: 0,
+            output: OutputLog::default(),
+        }
+    }
+
+    pub fn apply(&mut self, event: TestEvent) {
+        match event {
+            TestEvent::State(state) => {
+                self.state = state;
+                if !self.is_active() {
+                    self.leave_unfinished();
+                }
+            }
+            TestEvent::Scope { scope, title } => {
+                self.titles.insert(scope, title);
+            }
+            TestEvent::Planned(tests) => self.planned += tests,
+            TestEvent::Started(test) => {
+                self.case(&test);
+                self.statuses.set(&test, Some(TestStatus::Running));
+            }
+            TestEvent::Finished(result) => self.finish(result),
+            TestEvent::Output(text) => self.output.push(&text, RUN_OUTPUT),
+            TestEvent::TestOutput { test, text } => {
+                self.case(&test).output.push(&text, TEST_OUTPUT)
+            }
+        }
+    }
+
+    fn finish(&mut self, result: TestResult) {
+        let case = self.case(&result.test);
+        case.time = result.time;
+        case.place = result.place;
+        self.statuses.set(&result.test, Some(result.status));
+    }
+
+    /// The test, known from now on.
+    fn case(&mut self, test: &TestId) -> &mut TestCase {
+        let index = *self.places.entry(test.clone()).or_insert_with(|| {
+            self.cases.push(TestCase {
+                id: test.clone(),
+                time: None,
+                place: None,
+                output: OutputLog::default(),
+            });
+            self.cases.len() - 1
+        });
+        &mut self.cases[index]
+    }
+
+    /// The run is over: a test it left in the middle has no result.
+    fn leave_unfinished(&mut self) {
+        for case in &self.cases {
+            if self.statuses.tests.get(&case.id) == Some(&TestStatus::Running) {
+                self.statuses.set(&case.id, Some(TestStatus::Skipped));
+            }
+        }
+    }
+
+    pub fn state(&self) -> &RunState {
+        &self.state
+    }
+
+    pub fn is_active(&self) -> bool {
+        matches!(self.state, RunState::Building | RunState::Running)
+    }
+
+    pub fn counts(&self) -> TestCounts {
+        self.statuses.all()
+    }
+
+    /// How many tests there will be, as far as the runner told; none — it didn't.
+    pub fn planned(&self) -> Option<usize> {
+        (self.planned > 0).then(|| self.planned.max(self.counts().known()))
+    }
+
+    /// How the test or the group is doing. What was asked for runs from the start: its program may
+    /// still be building.
+    pub fn status(&self, id: &TestId) -> Option<TestStatus> {
+        self.statuses.get(id).or_else(|| {
+            let asked = self.asked.iter().any(|asked| asked.contains(id));
+            (asked && self.is_active()).then_some(TestStatus::Running)
+        })
+    }
+
+    pub fn time(&self, test: &TestId) -> Option<Duration> {
+        self.known(test)?.time
+    }
+
+    /// Where the test failed, or where it is written.
+    pub fn place(&self, test: &TestId) -> Option<&SourcePlace> {
+        self.known(test)?.place.as_ref()
+    }
+
+    /// What the test printed; none — nothing.
+    pub fn test_output(&self, test: &TestId) -> Option<&OutputLog> {
+        let output = &self.known(test)?.output;
+        (!output.is_empty()).then_some(output)
+    }
+
+    /// What the whole run printed.
+    pub fn output(&self) -> &OutputLog {
+        &self.output
+    }
+
+    /// The failed tests in the order they were named.
+    pub fn failed(&self) -> Vec<TestId> {
+        self.cases
+            .iter()
+            .filter(|case| self.statuses.tests.get(&case.id) == Some(&TestStatus::Failed))
+            .map(|case| case.id.clone())
+            .collect()
+    }
+
+    fn known(&self, test: &TestId) -> Option<&TestCase> {
+        self.cases.get(*self.places.get(test)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::{RunConfig, TestFilter};
+    use crate::model::launch::test_launch;
+
+    fn run(asked: &[TestId]) -> TestRun {
+        let mut config = RunConfig::new_project("proj-1", "Tests");
+        config.command = "cargo test".into();
+        let mut launch = test_launch(&config, &std::env::temp_dir())
+            .unwrap()
+            .unwrap();
+        launch.tests = asked.to_vec();
+        TestRun::new(&launch)
+    }
+
+    fn id(path: &[&str]) -> TestId {
+        TestId::new("src/lib.rs", path.iter().copied())
+    }
+
+    fn finished(path: &[&str], status: TestStatus) -> TestEvent {
+        TestEvent::Finished(TestResult {
+            test: id(path),
+            status,
+            time: Some(Duration::from_millis(4)),
+            place: None,
+        })
+    }
+
+    #[test]
+    fn a_run_goes_from_its_tests_to_their_results() {
+        let mut run = run(&[]);
+        assert!(run.is_active());
+        for event in [
+            TestEvent::State(RunState::Running),
+            TestEvent::Scope {
+                scope: "src/lib.rs".into(),
+                title: "orbit".into(),
+            },
+            TestEvent::Planned(3),
+            TestEvent::Started(id(&["parser", "reads"])),
+        ] {
+            run.apply(event);
+        }
+        assert_eq!(run.planned(), Some(3));
+        assert_eq!(run.status(&id(&["parser"])), Some(TestStatus::Running));
+        run.apply(finished(&["parser", "reads"], TestStatus::Passed));
+        run.apply(finished(&["parser", "fails"], TestStatus::Failed));
+        run.apply(TestEvent::TestOutput {
+            test: id(&["parser", "fails"]),
+            text: "left != right\n".into(),
+        });
+        run.apply(TestEvent::Started(id(&["slow"])));
+        run.apply(TestEvent::State(RunState::Exited { code: Some(101) }));
+        assert!(!run.is_active());
+        assert_eq!(run.failed(), [id(&["parser", "fails"])]);
+        assert_eq!(run.status(&id(&["slow"])), Some(TestStatus::Skipped));
+        assert_eq!(run.counts().finished(), 3);
+        let output = run.test_output(&id(&["parser", "fails"])).unwrap();
+        assert_eq!(output.text(), "left != right\n");
+        assert!(run.test_output(&id(&["parser", "reads"])).is_none());
+
+        let labels = |run: &TestRun, filter, query: &str| -> Vec<String> {
+            run.rows(filter, query, &Default::default())
+                .into_iter()
+                .map(|row| row.label)
+                .collect()
+        };
+        assert_eq!(
+            labels(&run, TestFilter::All, ""),
+            ["orbit::parser", "reads", "fails", "orbit", "slow"]
+        );
+        assert_eq!(
+            labels(&run, TestFilter::Failed, ""),
+            ["orbit::parser", "fails"]
+        );
+        assert_eq!(labels(&run, TestFilter::All, "SLOW"), ["orbit", "slow"]);
+        // The name of a group finds all of it.
+        assert_eq!(
+            labels(&run, TestFilter::All, "parser"),
+            ["orbit::parser", "reads", "fails"]
+        );
+        let folded = [id(&["parser"])].into_iter().collect();
+        let rows = run.rows(TestFilter::All, "", &folded);
+        assert_eq!(rows.len(), 3);
+        assert_eq!(
+            (rows[0].group, rows[0].status),
+            (Some(2), Some(TestStatus::Failed))
+        );
+    }
+
+    #[test]
+    fn what_was_asked_for_runs_from_the_start() {
+        let mut run = run(&[id(&["parser"])]);
+        assert_eq!(
+            run.status(&id(&["parser", "reads"])),
+            Some(TestStatus::Running)
+        );
+        assert_eq!(run.status(&id(&["other"])), None);
+        // It didn't build: nothing ran, nothing is known.
+        run.apply(TestEvent::State(RunState::Exited { code: Some(101) }));
+        assert_eq!(run.status(&id(&["parser", "reads"])), None);
+    }
+}

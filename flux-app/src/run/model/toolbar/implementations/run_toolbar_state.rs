@@ -1,40 +1,29 @@
-use std::path::Path;
+use std::path::PathBuf;
 use std::time::Instant;
 
-use flux_run::{ConfigSource, RunConfig, RunState};
+use flux_run::{ConfigSource, RunConfig};
 
+use crate::run::model::tabs::RunTabs;
 use crate::run::model::toolbar::RunToolbarState;
 
 impl RunToolbarState {
-    /// Loads project and auto-detected configurations for `root`, preserving the current selection
-    /// when it still exists, and clearing any inactive error status so reused `proj-N` ids never
-    /// inherit an old target's failure.
-    pub(crate) fn reload(&mut self, root: Option<&Path>) {
-        self.configs = root.map(flux_run::load_all).unwrap_or_default();
-        self.ensure_valid_selection();
-        self.clear_inactive_error();
-    }
-
-    /// Replaces the configuration list (e.g. after saving or deleting in `.flux/run.toml`) and
-    /// selects `selected_id` when present, clearing any inactive error status.
+    /// Replaces the configuration list (read from the project, or saved in its editor) and chooses
+    /// `selected_id` when present.
     pub(crate) fn apply_configs(&mut self, configs: Vec<RunConfig>, selected_id: Option<String>) {
         self.configs = configs;
         if let Some(id) = selected_id {
             self.selected_id = Some(id);
         }
         self.ensure_valid_selection();
-        self.clear_inactive_error();
     }
 
-    /// Selects a configuration by id if it exists; clears any error status belonging to another target.
+    /// Selects a configuration by id if it exists.
     pub(crate) fn select(&mut self, id: &str) -> bool {
-        if self.configs.iter().any(|cfg| cfg.id == id) {
+        let known = self.configs.iter().any(|cfg| cfg.id == id);
+        if known {
             self.selected_id = Some(id.to_string());
-            self.clear_foreign_error();
-            true
-        } else {
-            false
         }
+        known
     }
 
     /// The currently selected configuration, falling back to the first available one.
@@ -51,88 +40,24 @@ impl RunToolbarState {
     /// status pill and Stop button always belong to the actual running process, otherwise the
     /// selected configuration.
     pub(crate) fn displayed_config(&self) -> Option<&RunConfig> {
-        if self.is_active()
-            && let Some(running) = self.running_config.as_ref()
-        {
-            return Some(running);
-        }
-        self.active_config()
+        self.running_config
+            .as_ref()
+            .or_else(|| self.active_config())
     }
 
-    /// The target to relaunch on Restart: the currently running target if active, else the selected one.
-    pub(crate) fn restart_target(&self) -> Option<RunConfig> {
-        if self.is_active()
-            && let Some(running) = self.running_config.as_ref()
-        {
-            return Some(running.clone());
-        }
-        self.active_config().cloned()
-    }
-
-    /// Whether a launch or pre-launch step is currently active.
-    pub(crate) fn is_active(&self) -> bool {
-        matches!(self.state, RunState::Building | RunState::Running)
-    }
-
-    /// Increments the run generation and cancels any pending launch, subscriptions, or timer task.
-    pub(crate) fn next_generation(&mut self) -> u64 {
-        self.generation = self.generation.wrapping_add(1);
-        self.pending_main = None;
-        self.terminal_subscription = None;
-        self.terminal_release_subscription = None;
-        self.timer_task = None;
-        self.started_at = None;
-        self.generation
-    }
-
-    /// Transitions out of `Building` or `Running` when the process ends with `code`.
-    /// Compares the full `RunConfig` snapshot against the currently selected target so even a
-    /// reused `proj-N` id after deleting the running config never inherits its error pill.
-    pub(crate) fn finish_with_exit(&mut self, code: Option<i32>) {
-        let finished = self.running_config.take();
-        self.pending_main = None;
-        self.timer_task = None;
-        self.started_at = None;
-        if code == Some(0) {
-            self.state = RunState::Idle;
-            self.status_config_id = None;
-            return;
-        }
-        if let Some(finished) = finished
-            && self.active_config() == Some(&finished)
-        {
-            self.state = RunState::Exited { code };
-            self.status_config_id = Some(finished.id);
-        } else {
-            self.state = RunState::Idle;
-            self.status_config_id = None;
-            self.active_terminal = None;
-        }
-    }
-
-    /// Records a pre-spawn / spawn failure for `config` and clears any stale terminal link.
-    pub(crate) fn fail_for(&mut self, config: Option<RunConfig>, message: String) {
-        self.next_generation();
-        self.active_terminal = None;
-        self.running_config = None;
-        if let Some(config) = config
-            && self.active_config() == Some(&config)
-        {
-            self.state = RunState::Failed { message };
-            self.status_config_id = Some(config.id);
-        } else {
-            self.state = RunState::Idle;
-            self.status_config_id = None;
-        }
-    }
-
-    /// Clears all active process handles and resets the toolbar state to `Idle`.
-    pub(crate) fn reset_to_idle(&mut self) {
-        self.next_generation();
-        self.active_terminal = None;
-        self.running_config = None;
-        self.status_config_id = None;
-        self.state = RunState::Idle;
+    /// Takes the state of the runs: of the chosen configuration if it runs, else of the one
+    /// started last, else how the chosen one failed. A run that was stopped or ended well leaves
+    /// the capsule as it was before.
+    pub(crate) fn follow(&mut self, runs: &RunTabs) {
+        let own = self.active_config().and_then(|config| runs.of(config));
+        let live = own
+            .filter(|run| run.is_active())
+            .or_else(|| runs.last_configuration());
+        let shown = live.or(own.filter(|run| run.is_failed()));
+        self.shown_run = shown.or(own).map(|run| run.id);
+        self.running_config = live.map(|run| run.request.config.clone());
+        self.started_at = live.and_then(|run| run.started_at);
+        self.state = shown.map(|run| run.state.clone()).unwrap_or_default();
     }
 
     /// Elapsed wall-clock time formatted as `MM:SS` while running.
@@ -144,35 +69,6 @@ impl RunToolbarState {
         format_elapsed(secs)
     }
 
-    fn clear_inactive_error(&mut self) {
-        if !self.is_active()
-            && matches!(
-                self.state,
-                RunState::Exited { .. } | RunState::Failed { .. }
-            )
-        {
-            self.state = RunState::Idle;
-            self.status_config_id = None;
-            self.active_terminal = None;
-        }
-    }
-
-    fn clear_foreign_error(&mut self) {
-        if self.is_active() {
-            return;
-        }
-        let selected_id = self.active_config().map(|c| c.id.as_str());
-        if matches!(
-            self.state,
-            RunState::Exited { .. } | RunState::Failed { .. }
-        ) && self.status_config_id.as_deref() != selected_id
-        {
-            self.state = RunState::Idle;
-            self.status_config_id = None;
-            self.active_terminal = None;
-        }
-    }
-
     fn ensure_valid_selection(&mut self) {
         let valid = self
             .selected_id
@@ -182,6 +78,31 @@ impl RunToolbarState {
             self.selected_id = self.configs.first().map(|cfg| cfg.id.clone());
         }
     }
+}
+
+/// Whether the files changed on the disk (none — anything might have) can change what the project
+/// offers to run.
+pub(crate) fn changes_configs(paths: Option<&[PathBuf]>) -> bool {
+    const SOURCES: [&str; 12] = [
+        "Cargo.toml",
+        "package.json",
+        "pyproject.toml",
+        "setup.py",
+        "setup.cfg",
+        "pytest.ini",
+        "manage.py",
+        "requirements.txt",
+        "go.mod",
+        "Makefile",
+        "makefile",
+        "run.toml",
+    ];
+    paths.is_none_or(|paths| {
+        paths
+            .iter()
+            .filter_map(|path| path.file_name())
+            .any(|name| SOURCES.iter().any(|source| name == *source))
+    })
 }
 
 /// Formats seconds as `MM:SS`.
@@ -222,7 +143,10 @@ pub(crate) fn split_by_source<'a>(
 
 #[cfg(test)]
 mod tests {
+    use flux_run::RunState;
+
     use super::*;
+    use crate::run::api::RunRequest;
 
     fn two_targets() -> (RunConfig, RunConfig) {
         let mut a = RunConfig::new_project("proj-1", "Target A");
@@ -254,87 +178,90 @@ mod tests {
         assert_eq!(filter_configs(&all, "nonexistent").len(), 0);
     }
 
+    fn is_active(state: &RunToolbarState) -> bool {
+        matches!(state.state, RunState::Building | RunState::Running)
+    }
+
+    fn run(runs: &mut RunTabs, config: &RunConfig) -> u64 {
+        runs.open(RunRequest::configuration(config.clone())).0
+    }
+
     #[test]
-    fn displayed_config_keeps_running_target_even_when_selection_changes_or_list_empties() {
+    fn the_capsule_keeps_the_running_target_whatever_is_chosen() {
         let (a, b) = two_targets();
         let mut state = RunToolbarState::default();
-        state.apply_configs(vec![a.clone(), b], Some("proj-1".into()));
-        state.running_config = Some(a);
-        state.state = RunState::Running;
+        let mut runs = RunTabs::default();
+        state.apply_configs(vec![a.clone(), b.clone()], Some("proj-1".into()));
+        let first = run(&mut runs, &a);
+        state.follow(&runs);
+        assert!(is_active(&state));
 
         assert!(state.select("proj-2"));
-        assert_eq!(
-            state.displayed_config().map(|c| c.name.as_str()),
-            Some("Target A")
-        );
-        assert_eq!(
-            state.restart_target().map(|c| c.name),
-            Some("Target A".into())
-        );
+        state.follow(&runs);
+        assert_eq!(state.displayed_config(), Some(&a));
+        assert_eq!(state.shown_run, Some(first));
+        // Its own run comes before the others'.
+        let second = run(&mut runs, &b);
+        state.follow(&runs);
+        assert_eq!(state.shown_run, Some(second));
+        assert_eq!(state.displayed_config(), Some(&b));
 
         state.apply_configs(Vec::new(), None);
-        assert_eq!(
-            state.displayed_config().map(|c| c.name.as_str()),
-            Some("Target A")
-        );
+        state.follow(&runs);
+        assert!(is_active(&state));
+        assert_eq!(state.displayed_config(), Some(&b));
     }
 
     #[test]
-    fn error_from_a_is_cleared_when_b_is_selected_before_or_after_exit() {
+    fn a_failure_is_shown_for_its_own_configuration_only() {
         let (a, b) = two_targets();
-        // Order 1: start A -> select B -> A exits with error (main or pre_launch) -> Idle.
         let mut state = RunToolbarState::default();
+        let mut runs = RunTabs::default();
         state.apply_configs(vec![a.clone(), b.clone()], Some("proj-1".into()));
-        state.running_config = Some(a.clone());
-        state.state = RunState::Building;
-        assert!(state.select("proj-2"));
-        state.finish_with_exit(Some(101));
-        assert_eq!(state.state, RunState::Idle);
-        assert!(state.status_config_id.is_none());
-
-        // Order 2: A exits with error -> error shown for A -> select B -> error cleared.
-        state.select("proj-1");
-        state.running_config = Some(a);
-        state.state = RunState::Running;
-        state.finish_with_exit(Some(2));
-        assert_eq!(state.state, RunState::Exited { code: Some(2) });
-        assert_eq!(state.status_config_id.as_deref(), Some("proj-1"));
+        let first = run(&mut runs, &a);
+        runs.end(first, RunState::Exited { code: Some(101) });
+        state.follow(&runs);
+        assert_eq!(state.state, RunState::Exited { code: Some(101) });
+        assert_eq!(state.shown_run, Some(first));
+        assert!(state.running_config.is_none());
 
         assert!(state.select("proj-2"));
+        state.follow(&runs);
         assert_eq!(state.state, RunState::Idle);
-        assert!(state.status_config_id.is_none());
+        assert!(state.select("proj-1"));
+        state.follow(&runs);
+        assert_eq!(state.state, RunState::Exited { code: Some(101) });
+        // `proj-1` was deleted, and `proj-2` took its id.
+        let reused = RunConfig {
+            id: "proj-1".into(),
+            ..b
+        };
+        state.apply_configs(vec![reused], Some("proj-1".into()));
+        state.follow(&runs);
+        assert_eq!(state.state, RunState::Idle);
     }
 
     #[test]
-    fn reloading_configs_clears_inactive_error_even_when_proj_id_is_reused() {
-        let (a, b) = two_targets();
+    fn a_stopped_run_leaves_no_failure() {
+        let (a, _) = two_targets();
         let mut state = RunToolbarState::default();
-        state.apply_configs(vec![a.clone(), b.clone()], Some("proj-1".into()));
-        state.running_config = Some(a);
-        state.state = RunState::Running;
-        state.finish_with_exit(Some(1));
-        assert_eq!(state.state, RunState::Exited { code: Some(1) });
-        assert_eq!(state.status_config_id.as_deref(), Some("proj-1"));
-
-        // Order 1: A fails -> delete A -> B becomes `proj-1` -> stale error is cleared.
-        let mut b_reused = b.clone();
-        b_reused.id = "proj-1".into();
-        state.apply_configs(vec![b_reused.clone()], Some("proj-1".into()));
+        let mut runs = RunTabs::default();
+        state.apply_configs(vec![a.clone()], None);
+        let id = run(&mut runs, &a);
+        runs.ask_to_stop(id, false);
+        runs.end(id, RunState::Exited { code: None });
+        state.follow(&runs);
         assert_eq!(state.state, RunState::Idle);
-        assert!(state.status_config_id.is_none());
-        assert!(state.active_terminal.is_none());
+        // Its output is still a click away.
+        assert_eq!(state.shown_run, Some(id));
+    }
 
-        // Order 2: start A (`proj-1`) -> while A is running, delete A so B becomes `proj-1` ->
-        // A exits with error -> full `RunConfig` comparison rejects reused id -> Idle.
-        let (a2, mut b2) = two_targets();
-        state.apply_configs(vec![a2.clone(), b2.clone()], Some("proj-1".into()));
-        state.running_config = Some(a2);
-        state.state = RunState::Running;
-        b2.id = "proj-1".into();
-        state.apply_configs(vec![b2], Some("proj-1".into()));
-        state.finish_with_exit(Some(1));
-        assert_eq!(state.state, RunState::Idle);
-        assert!(state.status_config_id.is_none());
-        assert!(state.active_terminal.is_none());
+    #[test]
+    fn a_manifest_changes_the_configurations() {
+        let changed = |path: &str| changes_configs(Some(&[PathBuf::from(path)]));
+        assert!(changed("/project/crates/core/Cargo.toml"));
+        assert!(changed("/project/.flux/run.toml"));
+        assert!(!changed("/project/src/main.rs"));
+        assert!(changes_configs(None));
     }
 }

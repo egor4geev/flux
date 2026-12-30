@@ -14,8 +14,8 @@ use gpui::{
 };
 
 use crate::actions::{
-    Clear, Copy, Interrupt, Paste, Restart, ScrollPageDown, ScrollPageUp, ScrollToBottom,
-    ScrollToTop, SelectAll,
+    Copy, Interrupt, Paste, Restart, ScrollPageDown, ScrollPageUp, ScrollToBottom, ScrollToTop,
+    SelectAll,
 };
 use crate::api::{SpawnSpec, TerminalViewEvent};
 use crate::model::input::{copies_selection, key_modifiers, term_button};
@@ -76,6 +76,18 @@ impl TerminalView {
         cx: &mut App,
     ) -> std::io::Result<Entity<Self>> {
         let (terminal, events) = Self::start(&spec, cx)?;
+        Ok(Self::show(terminal, events, spec, root, window, cx))
+    }
+
+    /// A view of `terminal`, which `spec` started (or which shows text: [`display`](Self::display)).
+    pub(in crate::ui::view) fn show(
+        terminal: Terminal,
+        events: TerminalEvents,
+        spec: SpawnSpec,
+        root: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Entity<Self> {
         let SpawnSpec {
             cwd,
             title,
@@ -83,7 +95,7 @@ impl TerminalView {
             plugin,
             ..
         } = spec.clone();
-        Ok(cx.new(|cx: &mut Context<Self>| {
+        cx.new(|cx: &mut Context<Self>| {
             let events_task = Self::listen(events, cx);
             let focus_handle = cx.focus_handle();
             let subscriptions = vec![
@@ -136,7 +148,7 @@ impl TerminalView {
                 _events: events_task,
                 _subscriptions: subscriptions,
             }
-        }))
+        })
     }
 
     /// The events of a terminal's program come to the view while it is on screen.
@@ -221,6 +233,7 @@ impl TerminalView {
     fn handle_event(&mut self, event: TerminalEvent, cx: &mut Context<Self>) {
         match event {
             TerminalEvent::Wakeup => {
+                self.links.looked_at = None;
                 self.schedule_process_refresh(cx);
                 crate::ui::search::output_changed(self, cx);
                 cx.notify();
@@ -254,7 +267,7 @@ impl TerminalView {
     /// Re-reads the foreground process and the directory a little after output: at most once per
     /// [`PROCESS_REFRESH`], and always after the last burst.
     fn schedule_process_refresh(&mut self, cx: &mut Context<Self>) {
-        if self.process_refresh.is_some() {
+        if self.process_refresh.is_some() || self.terminal.is_display() {
             return;
         }
         self.process_refresh = Some(cx.spawn(async move |this, cx| {
@@ -303,6 +316,10 @@ impl TerminalView {
             cx.stop_propagation();
             return;
         }
+        // Nobody reads what is typed over a shown text: the keys are for whoever shows it.
+        if self.terminal.is_display() {
+            return;
+        }
         let modifiers = key_modifiers(&keystroke.modifiers);
         if let Some(bytes) = keys::encode(&keystroke.key, modifiers, self.terminal.mode()) {
             self.terminal.input(bytes);
@@ -330,7 +347,8 @@ impl TerminalView {
 
     /// ⌃C to the program, as the key sends it. In the search field the key is the field's.
     fn interrupt(&mut self, _: &Interrupt, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.focus_handle.is_focused(window) || self.exited.is_some() {
+        let ended = self.exited.is_some() || self.terminal.is_display();
+        if !self.focus_handle.is_focused(window) || ended {
             return cx.propagate();
         }
         let modifiers = key_modifiers(&gpui::Modifiers::control());
@@ -354,6 +372,9 @@ impl TerminalView {
     }
 
     fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
+        if self.terminal.is_display() {
+            return cx.propagate();
+        }
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
             self.terminal.paste(&text);
             self.typed(cx);
@@ -448,7 +469,7 @@ impl TerminalView {
         position: Point<Pixels>,
         modifiers: &gpui::Modifiers,
     ) -> bool {
-        let Some(layout) = self.layout else {
+        let Some(layout) = self.layout.filter(|_| !self.terminal.is_display()) else {
             return false;
         };
         let (row, column) = layout.viewport_cell(position);
@@ -584,6 +605,7 @@ impl TerminalView {
         // A click without a drag leaves an empty selection: nothing to keep.
         if self.terminal.selection_text().is_none() {
             self.terminal.clear_selection();
+            crate::ui::links::click(self, event, cx);
         }
         cx.notify();
     }
@@ -675,7 +697,8 @@ impl TerminalView {
     ) {
         let blinking = self.focus_handle.is_focused(window)
             && window.is_window_active()
-            && self.exited.is_none();
+            && self.exited.is_none()
+            && !self.terminal.is_display();
         self.cursor_visible = true;
         self.blink_task = theme::CURSOR_BLINK
             .filter(|_| blinking)
@@ -820,7 +843,7 @@ impl Render for TerminalView {
             line_height * lines
         });
         div()
-            .key_context("Terminal")
+            .key_context(self.key_context())
             .track_focus(&self.focus_handle)
             .size_full()
             .flex()
@@ -832,7 +855,7 @@ impl Render for TerminalView {
                 this.terminal.select_all();
                 cx.notify();
             }))
-            .on_action(cx.listener(|this, _: &Clear, _, cx| this.clear(cx)))
+            .on_action(cx.listener(Self::clear_screen))
             .on_action(cx.listener(Self::interrupt))
             .on_action(cx.listener(|this, _: &Restart, window, cx| this.restart(window, cx)))
             .on_action(cx.listener(Self::show_menu))
@@ -853,6 +876,7 @@ impl Render for TerminalView {
             .children(crate::ui::search::render_bar(self, window, cx))
             .child(
                 div()
+                    .id("terminal-screen")
                     .flex_1()
                     .min_h_0()
                     .px(px(PADDING_X))
@@ -863,6 +887,11 @@ impl Render for TerminalView {
                     .on_mouse_down(MouseButton::Right, cx.listener(Self::mouse_down))
                     .on_mouse_down(MouseButton::Middle, cx.listener(Self::mouse_down))
                     .on_mouse_move(cx.listener(Self::mouse_move))
+                    .on_hover(cx.listener(|this, inside: &bool, _, cx| {
+                        if !inside {
+                            crate::ui::links::mouse_left(this, cx);
+                        }
+                    }))
                     .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
                     .on_mouse_up(MouseButton::Right, cx.listener(Self::mouse_up))
                     .on_mouse_up(MouseButton::Middle, cx.listener(Self::mouse_up))

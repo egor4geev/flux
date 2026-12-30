@@ -124,6 +124,7 @@ impl Editor {
             read_only: false,
             message: None,
             git: Default::default(),
+            gutter_marks: Vec::new(),
             plugins: None,
             blame: Default::default(),
             menu: Default::default(),
@@ -245,6 +246,7 @@ impl Editor {
         crate::ui::view::implementations::typing::snippet_text_changed(self, changes);
         crate::hover::text_changed(self);
         crate::git_gutter::text_changed(self, changes, cx);
+        crate::ui::gutter_marks::text_changed(self, changes);
         crate::blame::text_changed(self, changes, cx);
         if let Some(recorded) = &mut self.recorded_changes {
             recorded.extend(changes.iter().cloned());

@@ -1,0 +1,7 @@
+/// Text that grows at its end; its beginning goes when it is over the limit.
+#[derive(Clone, Debug, Default)]
+pub struct OutputLog {
+    pub(in crate::model::test_run) text: String,
+    /// Bytes gone from the beginning.
+    pub(in crate::model::test_run) dropped: usize,
+}

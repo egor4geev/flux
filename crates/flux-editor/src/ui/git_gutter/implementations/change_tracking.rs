@@ -3,7 +3,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use flux_core::text::line_start;
 use flux_core::{Assoc, ChangeSet, Rope, TextChange};
 use flux_git::Hunk;
 use gpui::Context;
@@ -120,14 +119,7 @@ pub(in crate::ui::git_gutter) fn shift_hunks(
     new: &Rope,
     changes: &ChangeSet,
 ) {
-    let map = |line: u32| -> u32 {
-        let line = line as usize;
-        if line >= old.len_lines() {
-            return new.len_lines() as u32;
-        }
-        let pos = changes.map_pos(line_start(old, line), Assoc::Before);
-        new.char_to_line(pos.min(new.len_chars())) as u32
-    };
+    let map = |line: u32| changes.map_line(line as usize, old, new, Assoc::Before) as u32;
     for hunk in hunks.iter_mut() {
         let start = map(hunk.new.start);
         let end = if hunk.new.is_empty() {

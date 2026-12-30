@@ -10,4 +10,8 @@ pub(crate) struct PaneState {
     pub(crate) ended: bool,
     /// The tab is split.
     pub(crate) split: bool,
+    /// Another view shows the terminal: it has no tab of its own.
+    pub(crate) hosted: bool,
+    /// Only a text is shown: there is no program to type to.
+    pub(crate) display: bool,
 }

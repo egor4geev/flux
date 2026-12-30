@@ -1,0 +1,237 @@
+use std::io::{self, BufRead, BufReader, Read};
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::mpsc::{RecvTimeoutError, SyncSender, sync_channel};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use flux_platform::process::{
+    Background, interrupt_process_group, kill_group_of, kill_process_group, spawn_process_group,
+};
+use futures::channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
+
+use crate::api::{RunError, RunSpec, RunState, TestEvent, TestLaunch};
+use crate::model::command::login_shell_command;
+use crate::model::parsing::{RunParser, parser};
+use crate::services::test_process::{Program, TestProcess};
+
+/// Events go out together at most this often: a frame of the list, not a line of the output.
+const BATCH: Duration = Duration::from_millis(50);
+
+/// How often the end of the process and Stop are looked for.
+const TICK: Duration = Duration::from_millis(20);
+
+/// Asked to stop, the tests have this long to end by themselves.
+const GRACE: Duration = Duration::from_secs(2);
+
+/// A line longer than this is read in parts.
+const MAX_LINE: u64 = 1024 * 1024;
+
+/// A report longer than this isn't read.
+const MAX_REPORT: u64 = 64 * 1024 * 1024;
+
+impl TestProcess {
+    /// Starts the tests. The events come in batches; the last of them is the state the run ended
+    /// in ([`TestEvent::State`]).
+    pub fn spawn(
+        launch: TestLaunch,
+    ) -> Result<(Self, UnboundedReceiver<Vec<TestEvent>>), RunError> {
+        let (sender, events) = mpsc::unbounded();
+        let stop = Arc::new(AtomicBool::new(false));
+        let pid = Arc::new(AtomicU32::new(0));
+        let (asked, running) = (stop.clone(), pid.clone());
+        thread::Builder::new()
+            .name("flux-tests".into())
+            .spawn(move || {
+                let state = run(&launch, &asked, &running, &sender).unwrap_or_else(|error| {
+                    let message = error.to_string();
+                    RunState::Failed { message }
+                });
+                if let Some(report) = &launch.report {
+                    let _ = std::fs::remove_file(report);
+                }
+                let _ = sender.unbounded_send(vec![TestEvent::State(state)]);
+            })
+            .map_err(|error| RunError::SpawnFailed(error.to_string()))?;
+        Ok((Self { stop, pid }, events))
+    }
+
+    /// Asks the tests to end; those that don't are ended a little later.
+    pub fn stop(&self) {
+        self.stop.store(true, Ordering::Release);
+    }
+
+    /// Ends the tests and what they started at once: when Flux quits, nobody is left to do it a
+    /// little later.
+    pub fn kill(&self) {
+        self.stop();
+        match self.pid.load(Ordering::Acquire) {
+            0 => {}
+            pid => kill_group_of(pid),
+        }
+    }
+}
+
+impl Drop for TestProcess {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+fn run(
+    launch: &TestLaunch,
+    stop: &AtomicBool,
+    pid: &Arc<AtomicU32>,
+    events: &UnboundedSender<Vec<TestEvent>>,
+) -> io::Result<RunState> {
+    let send = |event| {
+        let _ = events.unbounded_send(vec![event]);
+    };
+    if let Some((program, args)) = &launch.spec.pre_launch {
+        send(TestEvent::State(RunState::Building));
+        let mut child = Program::start(&launch.spec, program, args, pid)?;
+        let code = child.follow(stop, events, |line, _, out| {
+            out.push(TestEvent::Output(format!("{line}\n")))
+        })?;
+        if code != Some(0) {
+            return Ok(RunState::Exited { code });
+        }
+    }
+    if stop.load(Ordering::Acquire) {
+        return Ok(RunState::Exited { code: None });
+    }
+    send(TestEvent::State(RunState::Running));
+    let mut parser: Box<dyn RunParser> = parser(launch);
+    let mut child = Program::start(&launch.spec, &launch.spec.program, &launch.spec.args, pid)?;
+    let code = child.follow(stop, events, |line, now, out| parser.line(line, now, out))?;
+    let mut last = Vec::new();
+    let report = launch.report.as_deref().and_then(read_report);
+    parser.end(report.as_deref(), &mut last);
+    if !last.is_empty() {
+        let _ = events.unbounded_send(last);
+    }
+    Ok(RunState::Exited { code })
+}
+
+fn read_report(path: &Path) -> Option<String> {
+    let mut text = Vec::new();
+    let file = std::fs::File::open(path).ok()?;
+    file.take(MAX_REPORT).read_to_end(&mut text).ok()?;
+    Some(String::from_utf8_lossy(&text).into_owned())
+}
+
+impl Program {
+    fn start(
+        spec: &RunSpec,
+        program: &str,
+        args: &[String],
+        pid: &Arc<AtomicU32>,
+    ) -> io::Result<Self> {
+        let (exe, args) = login_shell_command(program, args);
+        let (output, input) = io::pipe()?;
+        let mut command = Command::new(exe);
+        command
+            .background()
+            .args(args)
+            .current_dir(&spec.cwd)
+            .envs(spec.env.iter().map(|(name, value)| (name, value)))
+            .stdin(Stdio::null())
+            .stdout(input.try_clone()?)
+            .stderr(input);
+        let child = spawn_process_group(&mut command)?;
+        pid.store(child.id(), Ordering::Release);
+        // The command holds its ends of the pipe: with them the output would never end.
+        drop(command);
+        let (sender, lines) = sync_channel(1024);
+        thread::Builder::new()
+            .name("flux-tests-output".into())
+            .spawn(move || read_lines(output, &sender))?;
+        Ok(Self {
+            child,
+            lines,
+            pid: pid.clone(),
+        })
+    }
+
+    /// Reads the output to its end through `read` and says how the program ended.
+    fn follow(
+        &mut self,
+        stop: &AtomicBool,
+        events: &UnboundedSender<Vec<TestEvent>>,
+        mut read: impl FnMut(&str, Instant, &mut Vec<TestEvent>),
+    ) -> io::Result<Option<i32>> {
+        let mut batch = Vec::new();
+        let mut sent = Instant::now();
+        let mut asked: Option<Instant> = None;
+        let mut ended = None;
+        loop {
+            let now = Instant::now();
+            if stop.load(Ordering::Acquire) {
+                match asked {
+                    None => {
+                        interrupt_process_group(&mut self.child)?;
+                        asked = Some(now);
+                    }
+                    Some(at) if now.duration_since(at) > GRACE => {
+                        let _ = kill_process_group(&mut self.child);
+                    }
+                    Some(_) => {}
+                }
+            }
+            if ended.is_none()
+                && let Some(status) = self.child.try_wait()?
+            {
+                // What it started may hold the output for ever: its last words, and enough.
+                ended = Some((status, now));
+            }
+            match self.lines.recv_timeout(TICK) {
+                Ok(line) => read(&line, Instant::now(), &mut batch),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) if ended.is_none() => thread::sleep(TICK),
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+            if !batch.is_empty() && sent.elapsed() > BATCH {
+                let _ = events.unbounded_send(std::mem::take(&mut batch));
+                sent = Instant::now();
+            }
+            if ended.is_some_and(|(_, at)| at.elapsed() > GRACE) {
+                break;
+            }
+        }
+        if !batch.is_empty() {
+            let _ = events.unbounded_send(batch);
+        }
+        let code = ended.and_then(|(status, _)| status.code());
+        Ok(code.filter(|_| asked.is_none()))
+    }
+}
+
+impl Drop for Program {
+    /// Whatever is left of it goes.
+    fn drop(&mut self) {
+        let _ = kill_process_group(&mut self.child);
+        // After the wait its id may be another program's.
+        self.pid.store(0, Ordering::Release);
+        let _ = self.child.wait();
+    }
+}
+
+fn read_lines(output: impl Read, lines: &SyncSender<String>) {
+    let mut output = BufReader::new(output);
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        match output.by_ref().take(MAX_LINE).read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {
+                let text = String::from_utf8_lossy(&line);
+                let text = text.trim_end_matches(['\r', '\n']).to_string();
+                if lines.send(text).is_err() {
+                    break;
+                }
+            }
+        }
+    }
+}

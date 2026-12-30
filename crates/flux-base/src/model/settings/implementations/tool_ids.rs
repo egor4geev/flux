@@ -11,6 +11,7 @@ pub const TOOLS: &[ToolSpec] = &[
     tool("commit", ToolZone::LeftTop),
     tool("boards", ToolZone::LeftTop),
     tool("flows", ToolZone::LeftTop),
+    tool("run", ToolZone::LeftTop),
     tool("terminal", ToolZone::Hidden),
     tool("git", ToolZone::Hidden),
     tool("problems", ToolZone::Hidden),

@@ -65,6 +65,7 @@ pub(crate) fn open(
         env: options.env.clone(),
         title,
         plugin: Some(Arc::from(plugin)),
+        ..SpawnSpec::default()
     };
     let group = TerminalGroup::spawn_with(spec, root, window, cx)
         .map_err(|err| format!("Couldn't start the terminal: {err}"))?;

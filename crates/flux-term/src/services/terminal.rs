@@ -22,6 +22,8 @@ mod structs {
 /// alacritty adapters of the crate's api types, and the free functions by purpose.
 mod implementations {
     pub(super) mod cell_colors;
+    mod display;
+    mod ending;
     mod listener;
     pub(super) mod point_conversions;
     mod shared;

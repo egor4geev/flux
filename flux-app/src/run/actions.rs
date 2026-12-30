@@ -1,6 +1,7 @@
-//! Actions for launching, stopping, restarting, and configuring project run targets.
+//! Actions for launching, stopping, restarting, and configuring project run targets, and those of
+//! the run panel.
 
-use gpui::{App, KeyBinding, actions};
+use gpui::{App, KeyBinding, NoAction, actions};
 
 actions!(
     run,
@@ -8,6 +9,12 @@ actions!(
         RunActive,
         StopActive,
         RestartActive,
+        // What the caret stands in: the test, its group, the program.
+        RunAtCaret,
+        // The menu of a mark in the code.
+        RunMark,
+        RunFileTests,
+        ConfigureMark,
         OpenConfigPopover,
         OpenConfigModal,
         ReloadConfigs,
@@ -20,12 +27,29 @@ actions!(
     ]
 );
 
+// The panel: the key brings it with the keyboard in it, the button on the strip only shows it.
+actions!(
+    run_panel,
+    [TogglePanel, SwitchPanel, FocusEditor, HidePanel]
+);
+
 pub(crate) fn init(cx: &mut App) {
+    let workspace = Some("Workspace");
+    let panel = Some("RunPanel");
     let popover = Some("RunPopover");
     let modal = Some("RunConfigModal");
     crate::base::keymap::bind_keys(
         cx,
         [
+            KeyBinding::new("ctrl-r", RunActive, workspace),
+            KeyBinding::new("cmd-f2", StopActive, workspace),
+            KeyBinding::new("ctrl-shift-r", RunAtCaret, workspace),
+            KeyBinding::new("cmd-4", TogglePanel, workspace),
+            // The shell looks through its history with ⌃R; in the run panel there is no shell.
+            KeyBinding::new("ctrl-r", NoAction, Some("Terminal && !hosted")),
+            KeyBinding::new("escape", FocusEditor, panel),
+            KeyBinding::new("shift-escape", HidePanel, panel),
+            KeyBinding::new("cmd-w", crate::terminal::actions::ClosePane, panel),
             KeyBinding::new("down", PopoverNext, popover),
             KeyBinding::new("up", PopoverPrev, popover),
             KeyBinding::new("enter", PopoverConfirm, popover),

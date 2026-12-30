@@ -20,4 +20,6 @@ pub(in crate::services::terminal) struct Shared {
     pub(in crate::services::terminal) size: Mutex<TermSize>,
     /// The exit code, between ChildExit and Exit.
     pub(in crate::services::terminal) exit_code: Mutex<Option<i32>>,
+    /// The program has ended: its process id may be someone else's now.
+    pub(in crate::services::terminal) ended: AtomicBool,
 }

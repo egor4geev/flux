@@ -52,6 +52,8 @@ mod plugin_terminals;
 mod plugin_updates;
 mod problems;
 mod run;
+mod run_gutter;
+mod run_panel;
 mod state;
 mod subagent_tools;
 mod subagent_worktrees;
@@ -79,6 +81,7 @@ mod structs {
     pub(super) mod open_error;
     pub(super) mod open_reply;
     pub(super) mod quitting;
+    pub(super) mod run_tool;
     pub(super) mod tree_panel;
     pub(super) mod workspace;
 }
@@ -324,6 +327,7 @@ impl Workspace {
             .as_ref()
             .map_or_else(recent::load, |root| record_recent(root, cx));
         let mut workspace = Self {
+            run: Self::build_run(root.clone(), &bottom_height, window, cx),
             root,
             tabs: Vec::new(),
             active: 0,
@@ -361,7 +365,6 @@ impl Workspace {
             lsp,
             terminal_panel,
             terminal_open: false,
-            run: crate::run::RunToolbarState::default(),
             bottom_height,
             git_window: None,
             git_open: false,
@@ -505,7 +508,7 @@ impl Workspace {
             self.git.update(cx, |store, cx| store.register(&editor, cx));
         }
         self.reset_problems(cx);
-        self.reload_run_configs(cx);
+        self.reset_runs(cx);
         self.reveal_active(cx);
         cx.notify();
     }
@@ -697,7 +700,7 @@ impl Render for Workspace {
         self.update_title(window, cx);
         self.sync_live_board(window, cx);
         if window.is_window_active() {
-            self.sample_usage();
+            self.sample_usage(window, cx);
         }
         // The tabs or the islands changed since the last frame: the project's state is saved soon.
         let layout = self.layout_key();
@@ -722,6 +725,7 @@ impl Render for Workspace {
             .text_size(px(theme::TEXT_MD));
         let root = self.register_actions(root, claude_chat, cx);
         let root = self.run_actions(root, cx);
+        let root = run_gutter::run_gutter_actions(run_panel::run_panel_actions(root, cx), cx);
         if self.tab_drop.is_some() && !cx.has_active_drag() {
             self.tab_drop = None;
         }

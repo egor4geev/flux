@@ -455,3 +455,65 @@ fn focus_is_reported_when_the_program_asks() {
     });
     assert_eq!(std::fs::read(&out).unwrap(), b"\x1b[I\x1b[O");
 }
+
+/// What a program prints right before it ends is on the screen when its end is reported.
+#[test]
+fn the_last_output_of_a_program_is_kept() {
+    for round in 0..20 {
+        let (terminal, mut events) = spawn("printf '%0900d\\n' 1; echo the-end");
+        let ended = block_on(async {
+            while let Some(event) = events.next().await {
+                if matches!(event, TerminalEvent::Exit(_)) {
+                    return true;
+                }
+            }
+            false
+        });
+        assert!(ended);
+        let rows = screen(&terminal.content());
+        assert!(
+            rows.iter().any(|row| row == "the-end"),
+            "round {round}: {rows:#?}"
+        );
+    }
+}
+
+#[test]
+fn a_stubborn_program_is_ended_with_what_it_started() {
+    // The shell and what it runs both ignore a polite request.
+    let (terminal, mut events) = spawn("trap '' INT TERM HUP; echo ready; sleep 60; echo late");
+    wait_for(&terminal, |rows| rows.iter().any(|row| row == "ready"));
+    let started = Instant::now();
+    terminal.kill();
+    assert_eq!(exit(&mut events), Some(cfg!(windows)));
+    assert!(started.elapsed() < test_wait(Duration::from_secs(10)));
+    assert!(!screen(&terminal.content()).iter().any(|row| row == "late"));
+    // Nothing is left to end.
+    terminal.kill();
+    terminal.stop();
+}
+
+// Git Bash's `sleep` takes no console events.
+#[cfg(unix)]
+#[test]
+fn a_program_is_asked_to_stop_and_says_its_last_words() {
+    let (terminal, mut events) =
+        spawn("trap 'echo bye; exit 3' INT; echo ready; while :; do sleep 0.05; done");
+    wait_for(&terminal, |rows| rows.iter().any(|row| row == "ready"));
+    terminal.stop();
+    assert_eq!(exit(&mut events), Some(true));
+    assert!(screen(&terminal.content()).iter().any(|row| row == "bye"));
+}
+
+/// Waits for the end of the program: whether it ended by itself (with a code) or was ended by a
+/// signal. `None` when the events stop without it.
+fn exit(events: &mut TerminalEvents) -> Option<bool> {
+    block_on(async {
+        while let Some(event) = events.next().await {
+            if let TerminalEvent::Exit(code) = event {
+                return Some(code.is_some());
+            }
+        }
+        None
+    })
+}

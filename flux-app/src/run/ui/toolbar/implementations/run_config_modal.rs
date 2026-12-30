@@ -26,9 +26,10 @@ impl Focusable for RunConfigModal {
 }
 
 impl RunConfigModal {
+    /// `edited` — the configuration to start with ([`pick_initial_target`]).
     pub(crate) fn new(
         project_root: PathBuf,
-        initial_id: Option<String>,
+        edited: Option<RunConfig>,
         cx: &mut Context<Self>,
     ) -> Self {
         let snapshot = load_editor_snapshot(&project_root);
@@ -37,11 +38,8 @@ impl RunConfigModal {
             .load_error
             .as_ref()
             .map(|err| trf("Cannot read .flux/run.toml: {0}", &[err]).into());
-        let (editing, initial_cfg) = pick_initial_target(
-            &snapshot.saved_project,
-            &snapshot.auto_configs,
-            initial_id.as_deref(),
-        );
+        let (editing, initial_cfg) =
+            pick_initial_target(&snapshot.saved_project, &snapshot.auto_configs, edited);
         let name_input = cx.new(|cx| TextInput::new(tr("Configuration name"), cx).in_dialog());
         let command_input = cx.new(|cx| TextInput::new("cargo run", cx).code().in_dialog());
         let cwd_input = cx.new(|cx| TextInput::new("${projectRoot}", cx).code().in_dialog());
@@ -320,18 +318,27 @@ impl RunConfigModal {
     }
 }
 
+/// What the form starts with: `edited`, or the first there is. What a mark in the code runs is in
+/// no list: it starts with the one saved under its name before, else with a new one made of it.
 fn pick_initial_target(
     saved: &[RunConfig],
     auto: &[RunConfig],
-    initial_id: Option<&str>,
+    edited: Option<RunConfig>,
 ) -> (EditingTarget, RunConfig) {
-    if let Some(id) = initial_id {
-        if let Some((i, cfg)) = saved.iter().enumerate().find(|(_, c)| c.id == id) {
-            return (EditingTarget::SavedProject(i), cfg.clone());
+    if let Some(edited) = edited {
+        let saved_as = |same: fn(&RunConfig, &RunConfig) -> bool| {
+            saved.iter().position(|config| same(config, &edited))
+        };
+        if let Some(index) = saved_as(|config, edited| config.id == edited.id) {
+            return (EditingTarget::SavedProject(index), saved[index].clone());
         }
-        if let Some((i, cfg)) = auto.iter().enumerate().find(|(_, c)| c.id == id) {
-            return (EditingTarget::AutoCopy(i), cfg.clone());
+        if let Some(index) = auto.iter().position(|config| config.id == edited.id) {
+            return (EditingTarget::AutoCopy(index), auto[index].clone());
         }
+        if let Some(index) = saved_as(|config, edited| config.name == edited.name) {
+            return (EditingTarget::SavedProject(index), saved[index].clone());
+        }
+        return (EditingTarget::NewDraft, edited);
     }
     if let Some(cfg) = saved.first() {
         return (EditingTarget::SavedProject(0), cfg.clone());
@@ -350,5 +357,41 @@ fn format_persist_error(err: &str) -> gpui::SharedString {
         tr(".flux/run.toml was modified outside Flux. Close and reopen to reload.").into()
     } else {
         trf("Could not save .flux/run.toml: {0}", &[&err]).into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config(id: &str, name: &str) -> RunConfig {
+        RunConfig::new_project(id, name)
+    }
+
+    #[test]
+    fn a_mark_starts_with_what_was_saved_under_its_name_or_a_new_one() {
+        let saved = [config("proj-1", "Server"), config("proj-2", "reads")];
+        let auto = [config("auto-1", "cargo run")];
+        let start = |edited: Option<RunConfig>| {
+            let (target, config) = pick_initial_target(&saved, &auto, edited);
+            (target, config.name)
+        };
+        let expected = |target, name: &str| (target, name.to_string());
+        assert_eq!(
+            start(Some(config("mark-lib-reads", "reads"))),
+            expected(EditingTarget::SavedProject(1), "reads")
+        );
+        assert_eq!(
+            start(Some(config("mark-lib-writes", "writes"))),
+            expected(EditingTarget::NewDraft, "writes")
+        );
+        assert_eq!(
+            start(Some(config("auto-1", "cargo run"))),
+            expected(EditingTarget::AutoCopy(0), "cargo run")
+        );
+        assert_eq!(
+            start(None),
+            expected(EditingTarget::SavedProject(0), "Server")
+        );
     }
 }

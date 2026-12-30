@@ -8,7 +8,7 @@ use gpui::{
 
 use crate::Editor;
 use crate::element::LayoutCache;
-use crate::ui::git_gutter::{GitState, GutterPaint, open_popup};
+use crate::ui::git_gutter::{GutterPaint, open_popup};
 use flux_base::theme::UiColors;
 
 /// A marker at the left edge of the gutter: its width, wider under the mouse.
@@ -40,18 +40,19 @@ fn marker_area(hunk: &Hunk, layout: &LayoutCache, gutter_left: Pixels) -> Bounds
     )
 }
 
-/// Markers for the blocks that touch the visible lines, at the left edge of the gutter.
+/// Markers for the blocks that touch the visible lines, at the left edge of the gutter. A host (a
+/// diff) shows the changes itself.
 pub fn prepaint(
-    state: &GitState,
+    editor: &Editor,
     layout: &LayoutCache,
     last_line: usize,
     gutter: Bounds<Pixels>,
-    _em: Pixels,
     ui: &UiColors,
     window: &mut Window,
 ) -> GutterPaint {
+    let state = &editor.git;
     let mut paint = GutterPaint::default();
-    if gutter.size.width <= px(0.) || state.hunks.is_empty() {
+    if editor.is_hosted() || gutter.size.width <= px(0.) || state.hunks.is_empty() {
         return paint;
     }
     let left = gutter.left();

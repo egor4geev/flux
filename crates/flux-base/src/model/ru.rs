@@ -109,6 +109,7 @@ mod implementations {
     pub(super) mod region_chat;
     pub(super) mod region_guard;
     pub(super) mod region_status;
+    pub(super) mod run_panel;
     pub(super) mod run_toolbar;
     pub(super) mod scrollbar;
     pub(super) mod search;

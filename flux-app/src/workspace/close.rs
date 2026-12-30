@@ -232,11 +232,13 @@ impl Workspace {
             || !self.claude.read(cx).working_sessions(cx).is_empty()
     }
 
-    /// Names of the commands running in the window's terminals: in the panel and in the tabs.
+    /// Names of the commands running in the window's terminals, in the panel and in the tabs, and of
+    /// what runs in the run panel.
     pub(super) fn running_processes(&self, cx: &App) -> Vec<String> {
         self.terminal_groups(cx)
             .iter()
             .flat_map(|group| group.read(cx).running_processes(cx))
+            .chain(self.run.panel.read(cx).running())
             .collect()
     }
 

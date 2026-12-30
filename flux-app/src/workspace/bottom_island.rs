@@ -593,7 +593,7 @@ impl Workspace {
 
     /// ⌘-click on a link in a terminal: a file opens at its line and column, a directory is shown
     /// in the tree, a URL opens in the browser.
-    fn open_terminal_link(
+    pub(super) fn open_terminal_link(
         &mut self,
         link: &TerminalLink,
         window: &mut Window,

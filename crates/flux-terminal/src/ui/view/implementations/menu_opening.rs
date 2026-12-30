@@ -81,6 +81,8 @@ impl TerminalView {
             running: running.map(|process| process.name),
             ended: self.exited.is_some(),
             split: self.in_split,
+            hosted: self.is_hosted(),
+            display: self.terminal.is_display(),
         };
         // The menu's commands go to the terminal, not to its search field.
         window.focus(&self.focus_handle);

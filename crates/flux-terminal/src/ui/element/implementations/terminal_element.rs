@@ -218,12 +218,16 @@ impl Element for TerminalElement {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let focus_handle = self.view.read(cx).focus_handle.clone();
-        window.handle_input(
-            &focus_handle,
-            ElementInputHandler::new(bounds, self.view.clone()),
-            cx,
-        );
+        // A shown text takes no typing: the keys are its owner's.
+        let view = self.view.read(cx);
+        if !view.terminal.is_display() {
+            let focus_handle = view.focus_handle.clone();
+            window.handle_input(
+                &focus_handle,
+                ElementInputHandler::new(bounds, self.view.clone()),
+                cx,
+            );
+        }
         let line_height = state.layout.line_height;
         for quad in state.backgrounds.drain(..) {
             window.paint_quad(quad);

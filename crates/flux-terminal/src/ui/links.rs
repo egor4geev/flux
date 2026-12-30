@@ -1,6 +1,7 @@
 //! Links in terminal output: with ⌘ held, a URL or a file location under the mouse is underlined
 //! and the pointer becomes a hand; ⌘-click opens it — a file in the editor at its line and column,
-//! a directory in the file tree, a URL in the browser ([`TerminalViewEvent::OpenLink`]).
+//! a directory in the file tree, a URL in the browser ([`TerminalViewEvent::OpenLink`]). A hosted
+//! output (the run panel) is there to be read, not typed into: its links need no ⌘.
 //!
 //! What counts as a link is the terminal's business ([`flux_term::Terminal::link_at`]: OSC 8
 //! hyperlinks, URLs, `path:line:col` and the like in the text). Here a path is resolved against the
@@ -23,7 +24,9 @@ mod implementations {
     pub(super) mod link_resolution;
 }
 
-pub(crate) use implementations::link_hover::{cmd_click, modifiers_changed, mouse_moved};
+pub(crate) use implementations::link_hover::{
+    click, cmd_click, modifiers_changed, mouse_left, mouse_moved,
+};
 use implementations::link_resolution::resolve;
 use structs::hovered_link::HoveredLink;
 pub(crate) use structs::link_state::LinkState;

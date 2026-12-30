@@ -489,18 +489,8 @@ impl Element for EditorElement {
             bounds.origin,
             point(bounds.left() + gutter_width, bounds.bottom()),
         );
-        let git = match editor.is_hosted() {
-            true => Default::default(),
-            false => crate::git_gutter::prepaint(
-                &editor.git,
-                &layout,
-                last_line,
-                gutter_bounds,
-                em,
-                &ui,
-                window,
-            ),
-        };
+        let git =
+            crate::git_gutter::prepaint(editor, &layout, last_line, gutter_bounds, &ui, window);
         let blame_column = Bounds::new(bounds.origin, size(blame_width, bounds.size.height));
         let blame = blame::prepaint(&editor.blame, &layout, last_line, blame_column, &ui, window);
         let placeholder = editor
@@ -545,6 +535,7 @@ impl Element for EditorElement {
             bounds,
             &ui,
         );
+        let marks = crate::ui::gutter_marks::prepaint(&self.editor, &layout, last_line, window, cx);
 
         PrepaintState {
             layout: Some(layout),
@@ -554,6 +545,7 @@ impl Element for EditorElement {
             cursors,
             diagnostics,
             git,
+            marks,
             blame,
             decorations,
             placeholder,
@@ -600,6 +592,9 @@ impl Element for EditorElement {
         // The markers are over the annotations: both start at the left edge.
         state.blame.paint(line_height, window, cx);
         state.git.paint(window);
+        for mark in &mut state.marks {
+            mark.paint(window, cx);
+        }
 
         let mask = ContentMask {
             bounds: layout.text_bounds,

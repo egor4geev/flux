@@ -296,6 +296,9 @@ impl Workspace {
         self.plugins
             .update(cx, |store, cx| store.register(&editor, cx));
         self.follow_problems(&editor, cx);
+        self.run
+            .marks
+            .update(cx, |marks, cx| marks.follow(&editor, cx));
         editor
     }
 

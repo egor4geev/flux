@@ -19,4 +19,10 @@ pub struct SpawnSpec {
     pub keep_on_exit: bool,
     /// The plugin that opened it: it may type into it, show and close it, and hears when it ends.
     pub plugin: Option<Arc<str>>,
+    /// Another view shows the terminal (the run panel), not a tab of the terminals: its menu has no
+    /// tabs and splits, links open on a plain click, and starting again is up to that view
+    /// ([`TerminalViewEvent::RestartRequested`]).
+    ///
+    /// [`TerminalViewEvent::RestartRequested`]: crate::api::TerminalViewEvent::RestartRequested
+    pub hosted: bool,
 }

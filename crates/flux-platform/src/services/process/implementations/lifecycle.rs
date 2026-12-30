@@ -10,17 +10,22 @@ use crate::services::process::Background;
 /// as always.
 pub fn kill_tree(child: &mut Child) -> io::Result<()> {
     #[cfg(windows)]
-    {
-        use std::process::Stdio;
-        let _ = Command::new("taskkill")
-            .background()
-            .args(["/T", "/F", "/PID", &child.id().to_string()])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
+    terminate_tree(child.id());
     child.kill()
+}
+
+/// Ends the process `pid` and what it started, at once: a program of which only the id is known
+/// (a terminal's).
+#[cfg(windows)]
+pub fn terminate_tree(pid: u32) {
+    use std::process::Stdio;
+    let _ = Command::new("taskkill")
+        .background()
+        .args(["/T", "/F", "/PID", &pid.to_string()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 }
 
 /// Spawns `command` in its own process group on Unix so [`kill_process_group`] can terminate the
@@ -37,6 +42,28 @@ pub fn spawn_process_group(command: &mut Command) -> io::Result<Child> {
 /// Terminates a child spawned with [`spawn_process_group`] together with its entire process group
 /// on Unix (`SIGKILL` to `-pgid`) or process tree on Windows (`taskkill /T /F`).
 pub fn kill_process_group(child: &mut Child) -> io::Result<()> {
+    kill_group_of(child.id());
+    child.kill()
+}
+
+/// [`kill_process_group`] by the id of its child, for those who don't have the [`Child`] itself.
+pub fn kill_group_of(pid: u32) {
+    #[cfg(unix)]
+    if let Ok(pgid) = libc::pid_t::try_from(pid)
+        && pgid > 0
+    {
+        // SAFETY: `-pgid` signals the dedicated process group created by `spawn_process_group`.
+        unsafe {
+            libc::kill(-pgid, libc::SIGKILL);
+        }
+    }
+    #[cfg(windows)]
+    terminate_tree(pid);
+}
+
+/// Asks a child spawned with [`spawn_process_group`] and its group to end, as ^C does. Windows has
+/// no such request for a program without a console: there it ends at once, with what it started.
+pub fn interrupt_process_group(child: &mut Child) -> io::Result<()> {
     #[cfg(unix)]
     {
         if let Ok(pgid) = libc::pid_t::try_from(child.id())
@@ -44,14 +71,14 @@ pub fn kill_process_group(child: &mut Child) -> io::Result<()> {
         {
             // SAFETY: `-pgid` signals the dedicated process group created by `spawn_process_group`.
             unsafe {
-                libc::kill(-pgid, libc::SIGKILL);
+                libc::kill(-pgid, libc::SIGINT);
             }
         }
-        child.kill()
+        Ok(())
     }
     #[cfg(windows)]
     {
-        kill_tree(child)
+        kill_process_group(child)
     }
 }
 

@@ -38,14 +38,7 @@ pub(crate) fn in_grid<T>(term: &Term<T>, point: Point) -> Option<Link> {
             last += 1;
         }
         let uri = hyperlink.uri();
-        let target = match file_url_path(uri) {
-            Some(path) => LinkTarget::Path {
-                path,
-                line: None,
-                column: None,
-            },
-            None => LinkTarget::Url(uri.to_string()),
-        };
+        let target = file_url_target(uri).unwrap_or_else(|| LinkTarget::Url(uri.to_string()));
         return Some(Link {
             start: cells[first].start(),
             end: cells[last].end(),
@@ -119,14 +112,7 @@ fn url_at(chars: &[char], column: usize) -> Option<(Range<usize>, LinkTarget)> {
         .into_iter()
         .find(|span| span.contains(&column))?;
     let url: String = chars[span.clone()].iter().collect();
-    let target = match file_url_path(&url) {
-        Some(path) => LinkTarget::Path {
-            path,
-            line: None,
-            column: None,
-        },
-        None => LinkTarget::Url(url),
-    };
+    let target = file_url_target(&url).unwrap_or(LinkTarget::Url(url));
     Some((span, target))
 }
 
@@ -182,6 +168,29 @@ fn is_url_char(c: char) -> bool {
         // International domain names and paths; box drawing and other symbols end the URL.
         c.is_alphanumeric()
     }
+}
+
+/// What a `file://` URL opens: the path, at the `:line:col` a program may put after it (Node's
+/// stack traces).
+fn file_url_target(url: &str) -> Option<LinkTarget> {
+    let split = |text: &'_ str| {
+        let (rest, digits) = text.rsplit_once(':')?;
+        let all_digits =
+            (1..=9).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit());
+        Some((
+            rest.len(),
+            digits.parse::<u32>().ok().filter(|_| all_digits)?,
+        ))
+    };
+    let (url, line, column) = match split(url) {
+        None => (url, None, None),
+        Some((end, last)) => match split(&url[..end]) {
+            None => (&url[..end], Some(last), None),
+            Some((start, line)) => (&url[..start], Some(line), Some(last)),
+        },
+    };
+    let path = file_url_path(url)?;
+    Some(LinkTarget::Path { path, line, column })
 }
 
 /// The path of a `file://` URL: the host is dropped, `%XX` escapes are decoded. On Windows the
@@ -570,6 +579,31 @@ mod tests {
         assert_eq!(
             file_url_path("file://host/tmp/x").as_deref(),
             Some(if windows { r"\\host\tmp\x" } else { "/tmp/x" })
+        );
+        // Node writes the place of a frame after it.
+        let module = if windows { r"\w\a.mjs" } else { "/w/a.mjs" };
+        assert_eq!(
+            link("    at run (file:///w/a.mjs:11:12)", "a.mjs"),
+            Some((
+                "file:///w/a.mjs:11:12".into(),
+                path(module, Some(11), Some(12))
+            ))
+        );
+        assert_eq!(
+            file_url_target("file:///w/a.mjs:7"),
+            Some(path(module, Some(7), None))
+        );
+        assert_eq!(
+            file_url_target("file:///w/a.mjs:x:7:"),
+            Some(path(
+                if windows {
+                    r"\w\a.mjs:x:7:"
+                } else {
+                    "/w/a.mjs:x:7:"
+                },
+                None,
+                None
+            ))
         );
     }
 

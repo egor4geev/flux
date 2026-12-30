@@ -267,6 +267,10 @@ impl Workspace {
                 // A config file or a `package.json` may start or stop language servers.
                 self.lsp
                     .update(cx, |store, cx| store.disk_changed(paths.as_deref(), cx));
+                if crate::run::changes_configs(paths.as_deref()) {
+                    self.reload_run_configs(cx);
+                    self.run.marks.update(cx, |marks, cx| marks.look_again(cx));
+                }
                 self.sync_documents(paths.clone(), cx)
             }
         }
@@ -281,6 +285,7 @@ impl Workspace {
             Tool::Terminal => !self.covered() && self.bottom_tool() == Some(BottomTool::Terminal),
             Tool::Git => !self.covered() && self.bottom_tool() == Some(BottomTool::Git),
             Tool::Problems => self.problems_shown(),
+            Tool::Run => self.run_panel_shown(),
             Tool::Agents => !self.covered() && self.left.console_open(),
             Tool::Boards => self.library.open() && !self.home.open,
             Tool::Flows => self.flows_open && !self.home.open,

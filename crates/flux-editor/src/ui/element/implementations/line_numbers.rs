@@ -6,6 +6,7 @@ use gpui::{FontWeight, Pixels, Point, ShapedLine, TextRun, Window, font, point, 
 use crate::Editor;
 use crate::diagnostics::DiagnosticsPaint;
 use crate::ui::element::LayoutCache;
+use crate::ui::gutter_marks::column_width;
 
 /// The numbers and where they go: on the first row of each line (its wrapped parts have none, as in
 /// JetBrains IDEs). A message field has none.
@@ -21,7 +22,7 @@ pub(in crate::ui::element) fn line_numbers(
     if editor.message.is_some() {
         return Vec::new();
     }
-    let right = layout.text_bounds.left() - em;
+    let right = layout.text_bounds.left() - column_width(editor) - em;
     // A host marks the lines of its current block.
     let marked = editor
         .frame_decorations
