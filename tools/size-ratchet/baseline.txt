@@ -205,7 +205,7 @@ file	1826	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs
 fn	163	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	<FileTreePanel as Render>::render
 fn	148	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	FileTreePanel::render_row
 fn	105	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	FileTreePanel::secondary_click
-fn	158	flux-app/src/workspace.rs	Workspace::new
+fn	157	flux-app/src/workspace.rs	Workspace::new
 fn	105	flux-app/src/workspace/chat_tabs.rs	Workspace::render_claude_tab
 fn	132	flux-app/src/workspace/plugin_agent_sessions.rs	new_session
 fn	133	flux-app/src/workspace/plugin_calls.rs	window_call

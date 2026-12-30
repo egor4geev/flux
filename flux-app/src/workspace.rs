@@ -16,6 +16,7 @@ mod chat_tabs;
 mod chats;
 mod chrome;
 mod close;
+mod debug;
 mod editor_actions;
 mod frame;
 mod git_actions;
@@ -73,6 +74,7 @@ mod enums {
 /// The structs of the window, one per file.
 mod structs {
     pub(super) mod commit_panel_handle;
+    pub(super) mod debug_tool;
     pub(super) mod git_window_handle;
     pub(super) mod home;
     pub(super) mod layout_key;
@@ -321,14 +323,13 @@ impl Workspace {
             window,
             cx,
         ));
-        if let Some(flows) = crate::flows::service::global(cx) {
-            subscriptions.push(cx.observe(&flows, |_, _, cx| cx.notify()));
-        }
+        subscriptions.extend(Self::watch_flows(cx));
         let recent = root
             .as_ref()
             .map_or_else(recent::load, |root| record_recent(root, cx));
         let mut workspace = Self {
             run: Self::build_run(root.clone(), &bottom_height, window, cx),
+            debug: Self::build_debug(cx),
             root,
             tabs: Vec::new(),
             active: 0,

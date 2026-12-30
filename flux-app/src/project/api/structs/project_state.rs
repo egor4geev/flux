@@ -1,5 +1,6 @@
 //! The saved layout and tabs of a project window.
 
+use crate::debug::api::SavedDebug;
 use crate::project::api::{
     AreaWidths, LeftIsland, RightIsland, SavedChatPlace, SavedDiff, SavedPluginTab, SavedTab,
     SavedWindow, TabArea,
@@ -32,6 +33,7 @@ pub struct ProjectState {
     pub problems: bool,
     /// The tool window in the island on the right.
     pub right: Option<RightIsland>,
+    pub debug: SavedDebug,
     /// The window's frame.
     pub bounds: Option<SavedBounds>,
 }

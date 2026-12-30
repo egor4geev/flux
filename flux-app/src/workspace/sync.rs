@@ -96,6 +96,7 @@ impl Workspace {
     /// A file or directory was moved (renamed, or moved within the tree): the open documents inside
     /// it are switched to the new paths.
     pub(crate) fn documents_moved(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) {
+        self.breakpoints_moved(from, to, cx);
         let views: Vec<Entity<ImageView>> = self
             .tabs
             .iter()
@@ -127,6 +128,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.breakpoints_deleted(paths, cx);
         // Closing a tab activates the adjacent one and moves focus into it, but here the deletion
         // came from the tree, so focus must stay there (unless it was in the closed tab).
         let mut keep_focus = window.focused(cx);

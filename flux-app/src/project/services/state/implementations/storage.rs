@@ -10,6 +10,7 @@ use crate::project::api::{
     SavedPluginTab, SavedTab, SavedWindow, TabArea,
 };
 use crate::project::model::tab_places::{area_name, parse_area, parse_place, put_place};
+use crate::project::services::state::implementations::debug::{debug_json, parse_debug};
 use crate::project::services::state::{SavedBounds, WindowMode};
 
 /// How many projects are remembered: those saved longest ago are forgotten first (the open ones
@@ -190,6 +191,7 @@ fn parse_project(value: &Value) -> Option<ProjectState> {
         terminal: value["terminal"].as_bool().unwrap_or(false),
         problems: value["problems"].as_bool().unwrap_or(false),
         right,
+        debug: parse_debug(&value["debug"]),
         bounds: parse_bounds(&value["bounds"]),
     })
 }
@@ -385,6 +387,7 @@ fn project_json(state: &ProjectState, saved_at: u64) -> Value {
         "terminal": state.terminal,
         "problems": state.problems,
         "right": right,
+        "debug": debug_json(&state.debug),
         "bounds": bounds,
         "saved_at": saved_at,
     })
@@ -518,6 +521,7 @@ pub(super) mod tests {
             terminal: true,
             problems: true,
             right: Some(RightIsland::Notifications),
+            debug: Default::default(),
             bounds: Some(SavedBounds {
                 x: 120.,
                 y: 64.,

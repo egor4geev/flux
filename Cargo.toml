@@ -19,6 +19,7 @@ flux-agents = { path = "crates/flux-agents" }
 flux-claude = { path = "crates/flux-claude" }
 flux-codex = { path = "crates/flux-codex" }
 flux-core = { path = "crates/flux-core" }
+flux-dap = { path = "crates/flux-dap" }
 flux-editor = { path = "crates/flux-editor" }
 flux-flow = { path = "crates/flux-flow" }
 flux-flows = { path = "crates/flux-flows" }

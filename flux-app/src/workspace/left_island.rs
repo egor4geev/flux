@@ -1,4 +1,4 @@
-use gpui::{App, Context, Entity, Focusable, SharedString, Window, prelude::*};
+use gpui::{App, Context, Entity, Focusable, SharedString, Subscription, Window, prelude::*};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -354,6 +354,12 @@ impl Workspace {
             }
             _ => false,
         }
+    }
+
+    /// What goes on in Automations shows on their button.
+    pub(super) fn watch_flows(cx: &mut Context<Self>) -> Option<Subscription> {
+        let flows = crate::flows::service::global(cx)?;
+        Some(cx.observe(&flows, |_, _, cx| cx.notify()))
     }
 
     /// Toggles the full-content Automations workspace mode (⇧⌘2).

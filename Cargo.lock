@@ -2211,6 +2211,7 @@ dependencies = [
  "flux-claude",
  "flux-codex",
  "flux-core",
+ "flux-dap",
  "flux-editor",
  "flux-flow",
  "flux-flows",
@@ -2333,6 +2334,15 @@ version = "0.12.0-beta.2"
 dependencies = [
  "ropey",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "flux-dap"
+version = "0.12.0-beta.2"
+dependencies = [
+ "flux-lsp",
+ "flux-run",
+ "serde_json",
 ]
 
 [[package]]

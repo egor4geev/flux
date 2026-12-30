@@ -47,6 +47,13 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.restore_debug(
+            state
+                .as_ref()
+                .map(|state| state.debug.clone())
+                .unwrap_or_default(),
+            cx,
+        );
         let Some(state) = state else {
             self.first_layout(cx);
             if !files.is_empty() {
@@ -412,6 +419,7 @@ impl Workspace {
             terminal: self.terminal_open && !self.git_open,
             problems: self.problems_open,
             right,
+            debug: self.debug.debugger.read(cx).saved(),
             bounds: self.window_bounds.map(SavedBounds::from_window),
         }
     }
