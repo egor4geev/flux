@@ -24,6 +24,7 @@ mod model {
     pub mod landscape;
     pub mod links;
     pub mod markdown;
+    pub(crate) mod membership;
     pub mod motion;
     pub mod notification_center;
     pub mod params;
@@ -66,6 +67,7 @@ mod ui {
 mod services {
     #[cfg(feature = "scenario")]
     pub mod links;
+    pub(crate) mod membership;
     pub mod motion;
     pub mod power;
     pub mod region_guard;
@@ -176,4 +178,21 @@ pub mod links {
         linked_plain, open_file_link, open_url, store_of, target_tooltip, tooltip_view,
         url_tooltip,
     };
+}
+
+/// Offline membership and the two explicit activation steps.
+/// Observe `Membership` and use `current` to handle both activation and unlinking.
+#[path = "api"]
+pub mod membership {
+    mod enums {
+        pub(super) mod member_role;
+        pub(super) mod membership_error;
+    }
+    mod structs {
+        pub(super) mod code_sent;
+        pub(super) mod membership;
+    }
+    pub use super::services::membership::{confirm, current, init, request_code, unlink};
+    pub use enums::{member_role::MemberRole, membership_error::MembershipError};
+    pub use structs::{code_sent::CodeSent, membership::Membership};
 }
