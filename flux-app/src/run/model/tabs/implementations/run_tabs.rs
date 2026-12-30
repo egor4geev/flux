@@ -61,11 +61,6 @@ impl RunTabs {
         }
     }
 
-    pub(in crate::run) fn clear(&mut self) {
-        self.list.clear();
-        self.active = None;
-    }
-
     pub(crate) fn activate(&mut self, id: u64) {
         if self.get(id).is_some() {
             self.active = Some(id);
@@ -113,9 +108,21 @@ impl RunTabs {
         self.list.iter().any(|tab| tab.is_running(test))
     }
 
-    /// The run `id` is to end: `again` — to start once more after that. How many times it was
-    /// asked, this one included; 0 — it isn't running.
-    pub(in crate::run) fn ask_to_stop(&mut self, id: u64, again: bool) -> usize {
+    /// The run to stop by the key: the one in front of the panel in sight (`seen`), else the one the
+    /// capsule shows, else, from a mark in the code, the last one started.
+    pub(crate) fn to_stop(&self, seen: bool, capsule: Option<u64>) -> Option<u64> {
+        let front = self.active.filter(|_| seen);
+        let runs = |id: &u64| self.get(*id).is_some_and(RunTab::is_active);
+        let last = || {
+            let running = self.list.iter().filter(|tab| tab.is_active());
+            running.max_by_key(|tab| tab.started_at).map(|tab| tab.id)
+        };
+        front.into_iter().chain(capsule).find(runs).or_else(last)
+    }
+
+    /// The run `id` is to end; `again` — what the tab runs after that: the same, maybe changed since
+    /// it was started. How many times it was asked, this one included; 0 — it isn't running.
+    pub(in crate::run) fn ask_to_stop(&mut self, id: u64, again: Option<RunRequest>) -> usize {
         let Some(tab) = self.get_mut(id).filter(|tab| tab.is_active()) else {
             return 0;
         };
@@ -133,7 +140,7 @@ impl RunTabs {
     pub(in crate::run) fn end(&mut self, id: u64, state: RunState) -> Option<RunRequest> {
         let tab = self.get_mut(id).filter(|tab| tab.is_active())?;
         tab.end(state);
-        std::mem::take(&mut tab.again).then(|| tab.request.clone())
+        tab.again.take()
     }
 }
 
@@ -204,21 +211,58 @@ mod tests {
     fn a_stopped_run_is_no_failure_and_starts_again_once() {
         let mut tabs = RunTabs::default();
         let (id, _) = tabs.open(configuration("proj-1", "Server"));
-        assert_eq!(tabs.ask_to_stop(id, false), 1);
-        assert_eq!(tabs.ask_to_stop(id, false), 2);
+        assert_eq!(tabs.ask_to_stop(id, None), 1);
+        assert_eq!(tabs.ask_to_stop(id, None), 2);
         assert!(tabs.end(id, RunState::Exited { code: None }).is_none());
         let tab = tabs.get(id).unwrap();
         assert!(tab.is_stopped() && !tab.is_failed());
-        assert_eq!(tabs.ask_to_stop(id, true), 0);
+        let again = || Some(configuration("proj-1", "Server"));
+        assert_eq!(tabs.ask_to_stop(id, again()), 0);
 
         tabs.open(configuration("proj-1", "Server"));
-        tabs.ask_to_stop(id, true);
+        tabs.ask_to_stop(id, again());
         assert!(tabs.end(id, RunState::Exited { code: None }).is_some());
+        assert!(tabs.end(id, RunState::Exited { code: None }).is_none());
+
+        // Stop after Restart: it only stops.
+        tabs.open(configuration("proj-1", "Server"));
+        tabs.ask_to_stop(id, again());
+        tabs.ask_to_stop(id, None);
         assert!(tabs.end(id, RunState::Exited { code: None }).is_none());
 
         tabs.open(configuration("proj-1", "Server"));
         tabs.end(id, RunState::Exited { code: Some(101) });
         assert!(tabs.get(id).unwrap().is_failed());
+    }
+
+    #[test]
+    fn a_command_changed_while_it_runs_is_the_one_that_starts_again() {
+        let mut tabs = RunTabs::default();
+        let (id, _) = tabs.open(configuration("proj-1", "Server"));
+        let mut changed = configuration("proj-1", "Server");
+        changed.config.command = "cargo run --release".into();
+        tabs.ask_to_stop(id, Some(changed));
+        let again = tabs.end(id, RunState::Exited { code: None }).unwrap();
+        assert_eq!(again.config.command, "cargo run --release");
+        assert_eq!(tabs.open(again).0, id);
+    }
+
+    #[test]
+    fn the_key_stops_what_is_in_sight() {
+        let mut tabs = RunTabs::default();
+        assert_eq!(tabs.to_stop(true, None), None);
+        let (server, _) = tabs.open(configuration("proj-1", "Server"));
+        let (reads, _) = tabs.open(mark("reads"));
+        // The test is in front of the panel; the capsule shows the server.
+        assert_eq!(tabs.to_stop(true, Some(server)), Some(reads));
+        assert_eq!(tabs.to_stop(false, Some(server)), Some(server));
+        tabs.end(reads, RunState::Exited { code: Some(0) });
+        assert_eq!(tabs.to_stop(true, Some(server)), Some(server));
+        tabs.end(server, RunState::Exited { code: Some(0) });
+        assert_eq!(tabs.to_stop(true, Some(server)), None);
+        // Only what a mark started goes on, and the panel is hidden.
+        tabs.open(mark("reads"));
+        assert_eq!(tabs.to_stop(false, Some(server)), Some(reads));
     }
 
     #[test]
@@ -230,5 +274,12 @@ mod tests {
         assert!(!tabs.is_running(&TestId::new("src/lib.rs", ["waits"])));
         tabs.end(id, RunState::Exited { code: Some(101) });
         assert!(!tabs.is_running(&reads));
+        // Of a group that is run once more only the failed tests are.
+        let mut group = mark("parser");
+        group.asked = Some(TestId::new("src/lib.rs", ["parser"]));
+        let trims = TestId::new("src/lib.rs", ["parser", "trims"]);
+        tabs.open(group.with_only(vec![trims.clone()]));
+        assert!(tabs.is_running(&trims));
+        assert!(!tabs.is_running(&TestId::new("src/lib.rs", ["parser", "reads"])));
     }
 }

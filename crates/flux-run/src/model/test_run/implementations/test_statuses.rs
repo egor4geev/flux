@@ -1,5 +1,5 @@
 use crate::api::{TestCounts, TestId, TestStatus};
-use crate::model::test_run::TestStatuses;
+use crate::model::test_run::{TestRun, TestStatuses};
 
 impl TestStatuses {
     /// The test is now `status`; none — it isn't known any more.
@@ -41,6 +41,21 @@ impl TestStatuses {
                 both.status()
             }
             (own, inside) => own.or(inside),
+        }
+    }
+
+    /// `run` is over: the tests of the groups it was asked for that it hasn't met are there no more
+    /// (renamed, deleted), and what they came to once says nothing of the group.
+    pub fn forget_gone(&mut self, run: &TestRun) {
+        if !run.is_complete() {
+            return;
+        }
+        let gone = |test: &&TestId| {
+            run.asked.iter().any(|group| group.contains(test)) && !run.places.contains_key(test)
+        };
+        let gone: Vec<TestId> = self.tests.keys().filter(gone).cloned().collect();
+        for test in gone {
+            self.set(&test, None);
         }
     }
 

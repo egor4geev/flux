@@ -1,4 +1,4 @@
-use flux_run::{RunConfig, RunTarget};
+use flux_run::{RunConfig, RunTarget, TestId};
 
 use crate::run::api::RunRequest;
 
@@ -8,6 +8,7 @@ impl RunRequest {
             config,
             from_mark: false,
             asked: None,
+            only: Vec::new(),
         }
     }
 
@@ -16,6 +17,23 @@ impl RunRequest {
             config: target.config,
             from_mark: true,
             asked: target.test,
+            only: Vec::new(),
+        }
+    }
+
+    /// The same with these of its tests only; without any, with all of them.
+    pub(in crate::run) fn with_only(&self, tests: Vec<TestId>) -> Self {
+        Self {
+            only: tests,
+            ..self.clone()
+        }
+    }
+
+    /// The test is one of those that were asked for by name.
+    pub(in crate::run) fn asks_for(&self, test: &TestId) -> bool {
+        match self.only.is_empty() {
+            true => self.asked.iter().any(|asked| asked.contains(test)),
+            false => self.only.iter().any(|only| only.contains(test)),
         }
     }
 

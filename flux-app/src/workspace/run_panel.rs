@@ -67,6 +67,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         match event {
+            RunPanelEvent::Run(request) => self.start_run(request.as_ref().clone(), window, cx),
             RunPanelEvent::OpenLink(link) => self.open_terminal_link(link, window, cx),
             RunPanelEvent::TestsChanged => cx.notify(),
             RunPanelEvent::Configure(config) => {
@@ -77,21 +78,25 @@ impl Workspace {
         }
     }
 
-    /// Runs `request` in the panel, which shows; the keyboard stays where it is. The files of the
-    /// project are saved first: what runs reads them from the disk.
+    /// Runs `request` in the panel, which shows; the keyboard stays where it is.
     pub(super) fn run_request(
         &mut self,
         request: RunRequest,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let saved = self.save_project_files(cx);
         self.uncover(window, cx);
         self.open_bottom(BottomTool::Run);
+        self.start_run(request, window, cx);
+        cx.notify();
+    }
+
+    /// The files of the project are saved first: what runs reads them from the disk.
+    fn start_run(&mut self, request: RunRequest, window: &mut Window, cx: &mut Context<Self>) {
+        let saved = self.save_project_files(cx);
         self.run
             .panel
             .update(cx, |panel, cx| panel.start(request, saved, window, cx));
-        cx.notify();
     }
 
     /// Writes the changed documents of the project to the disk.

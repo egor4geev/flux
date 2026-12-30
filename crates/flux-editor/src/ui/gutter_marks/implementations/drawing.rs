@@ -1,5 +1,7 @@
 use gpui::prelude::*;
-use gpui::{AnyElement, App, Entity, MouseButton, Pixels, Point, Window, div, point, px, size};
+use gpui::{
+    AnyElement, App, Div, Entity, MouseButton, Pixels, Point, Window, div, point, px, size,
+};
 
 use crate::Editor;
 use crate::api::{EditorEvent, GutterMark, GutterMarkState};
@@ -21,10 +23,10 @@ const DOT: f32 = 7.;
 /// Between the button and its menu under it: the line itself stays in sight.
 const MENU_GAP: f32 = 3.;
 
-/// The width the marks take: the same with and without them, so that the text stays where it is. The
-/// texts nothing is run from have no column: a message field, a preview, the sides of a diff.
+/// The width the marks take. A text that may have them has it all the time, so that it stays where
+/// it is when they come and go; the others don't have it at all, nor do the sides of a diff.
 pub(crate) fn column_width(editor: &Editor) -> Pixels {
-    match editor.message.is_some() || editor.preview || editor.is_hosted() {
+    match editor.gutter_marks.is_none() || editor.preview || editor.is_hosted() {
         true => px(0.),
         false => px(COLUMN),
     }
@@ -40,12 +42,12 @@ pub(crate) fn prepaint(
 ) -> Vec<AnyElement> {
     let ui = Theme::ui(cx);
     let view = editor.read(cx);
-    if column_width(view) == px(0.) || view.behind {
+    if column_width(view) == px(0.) {
         return Vec::new();
     }
-    let shown: Vec<(usize, GutterMark)> = view
-        .gutter_marks
-        .iter()
+    // A view behind another is a picture: the first press brings it forward.
+    let behind = view.behind;
+    let shown: Vec<(usize, GutterMark)> = (view.gutter_marks.iter().flatten())
         .enumerate()
         .filter(|(_, mark)| (layout.first_line..=last_line).contains(&mark.line))
         .map(|(index, mark)| (index, mark.clone()))
@@ -57,45 +59,65 @@ pub(crate) fn prepaint(
         .map(|(index, mark)| {
             let top = layout.line_top(mark.line) + (layout.line_height - side) / 2.;
             let below = point(left, top + side + px(MENU_GAP));
-            let mut button = button(editor, index, mark, side, below, ui);
-            button.prepaint_as_root(point(left, top), size(side, side).into(), window, cx);
-            button
+            let sign = sign(index, mark.state, side, ui);
+            let mut mark = match behind {
+                true => sign.into_any_element(),
+                false => button(sign, editor, index, mark, below, ui),
+            };
+            mark.prepaint_as_root(point(left, top), size(side, side).into(), window, cx);
+            mark
         })
         .collect()
 }
 
-fn button(
-    editor: &Entity<Editor>,
-    index: usize,
-    mark: GutterMark,
-    side: Pixels,
-    below: Point<Pixels>,
-    ui: UiColors,
-) -> AnyElement {
-    let color = match mark.state {
+/// What the mark looks like.
+fn sign(index: usize, state: GutterMarkState, side: Pixels, ui: UiColors) -> Div {
+    let color = match state {
         GutterMarkState::Plain | GutterMarkState::Passed => ui.success,
         GutterMarkState::Running => ui.accent,
         GutterMarkState::Failed => ui.error,
     };
-    let editor = editor.downgrade();
-    let ended = matches!(
-        mark.state,
-        GutterMarkState::Passed | GutterMarkState::Failed
-    );
-    let face = match mark.state {
+    let ended = matches!(state, GutterMarkState::Passed | GutterMarkState::Failed);
+    let face = match state {
         GutterMarkState::Running => ui::pulse_dot(("gutter-mark-running", index), 7., color),
         _ => icon(IconName::Play, color)
             .size(px(ICON))
             .into_any_element(),
     };
     div()
-        .id(("gutter-mark", index))
         .relative()
         .size(side)
         .flex()
         .items_center()
         .justify_center()
         .rounded(px(ui::RADIUS_XS))
+        .child(face)
+        .when(ended, |sign| {
+            // Its edge is the code's background: it stands apart from the sign.
+            sign.child(
+                div()
+                    .absolute()
+                    .right(px(1.))
+                    .bottom(px(1.))
+                    .size(px(DOT))
+                    .rounded_full()
+                    .border(px(1.5))
+                    .border_color(UiColors::tint(ui.editor, 1.))
+                    .bg(color),
+            )
+        })
+}
+
+fn button(
+    sign: Div,
+    editor: &Entity<Editor>,
+    index: usize,
+    mark: GutterMark,
+    below: Point<Pixels>,
+    ui: UiColors,
+) -> AnyElement {
+    let editor = editor.downgrade();
+    sign.id(("gutter-mark", index))
         .cursor_pointer()
         .hover(move |button| button.bg(ui.hover))
         .tooltip(ui::tooltip(mark.tooltip, None))
@@ -107,21 +129,6 @@ fn button(
                 position: below,
             };
             editor.update(cx, |_, cx| cx.emit(clicked)).ok();
-        })
-        .child(face)
-        .when(ended, |button| {
-            // Its edge is the code's background: it stands apart from the sign.
-            button.child(
-                div()
-                    .absolute()
-                    .right(px(1.))
-                    .bottom(px(1.))
-                    .size(px(DOT))
-                    .rounded_full()
-                    .border(px(1.5))
-                    .border_color(UiColors::tint(ui.editor, 1.))
-                    .bg(color),
-            )
         })
         .into_any_element()
 }

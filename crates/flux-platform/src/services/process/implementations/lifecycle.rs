@@ -48,9 +48,10 @@ pub fn kill_process_group(child: &mut Child) -> io::Result<()> {
 
 /// [`kill_process_group`] by the id of its child, for those who don't have the [`Child`] itself.
 pub fn kill_group_of(pid: u32) {
+    // 0 and 1 would mean Flux's own group and every process there is.
     #[cfg(unix)]
     if let Ok(pgid) = libc::pid_t::try_from(pid)
-        && pgid > 0
+        && pgid > 1
     {
         // SAFETY: `-pgid` signals the dedicated process group created by `spawn_process_group`.
         unsafe {
@@ -67,7 +68,7 @@ pub fn interrupt_process_group(child: &mut Child) -> io::Result<()> {
     #[cfg(unix)]
     {
         if let Ok(pgid) = libc::pid_t::try_from(child.id())
-            && pgid > 0
+            && pgid > 1
         {
             // SAFETY: `-pgid` signals the dedicated process group created by `spawn_process_group`.
             unsafe {

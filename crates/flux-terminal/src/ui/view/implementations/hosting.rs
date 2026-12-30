@@ -60,9 +60,11 @@ impl TerminalView {
         self.spec.hosted
     }
 
-    /// Where its keys are looked up: a hosted one has no shell to leave the keys to.
+    /// Where its keys are looked up. A hosted one has no shell to leave the keys to; its program
+    /// may read them itself all the same (a REPL, a full-screen program): `reads_keys`.
     pub(crate) fn key_context(&self) -> &'static str {
         match self.is_hosted() {
+            true if self.terminal.reads_keys() => "Terminal hosted reads_keys",
             true => "Terminal hosted",
             false => "Terminal",
         }
@@ -84,5 +86,11 @@ impl TerminalView {
     /// Ends the program and what it started at once.
     pub fn kill(&self) {
         self.terminal.kill();
+    }
+
+    /// What does [`kill`](Self::kill) without the view in hand: when Flux quits, there is no way
+    /// back to it.
+    pub fn killer(&self) -> impl FnOnce() + Send + 'static + use<> {
+        self.terminal.killer()
     }
 }

@@ -46,13 +46,19 @@ impl AgentSession {
         self.draft.is_some()
     }
 
+    /// The agent may have nothing under the conversation's id. One whose history couldn't be read
+    /// is there as far as anyone knows: another one isn't started in its place.
+    pub(in crate::model::session) fn may_be_unsaved(&self) -> bool {
+        !self.model.is_saved() && !self.history_failed
+    }
+
     pub(in crate::model::session) fn start_options(
         &mut self,
         cx: &mut Context<Self>,
     ) -> SessionStartOptions {
         let claude_settings = flux_base::settings::claude(cx);
         let mut options = self.options.clone();
-        options.may_be_unsaved = !self.model.is_saved();
+        options.may_be_unsaved = self.may_be_unsaved();
         options.settings =
             flux_base::agent_registry::agent_settings(self.factory.descriptor().id.as_str(), cx);
         match &self.origin {

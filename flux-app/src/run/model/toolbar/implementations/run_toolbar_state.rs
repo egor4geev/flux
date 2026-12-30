@@ -248,7 +248,7 @@ mod tests {
         let mut runs = RunTabs::default();
         state.apply_configs(vec![a.clone()], None);
         let id = run(&mut runs, &a);
-        runs.ask_to_stop(id, false);
+        runs.ask_to_stop(id, None);
         runs.end(id, RunState::Exited { code: None });
         state.follow(&runs);
         assert_eq!(state.state, RunState::Idle);

@@ -22,7 +22,7 @@ impl Workspace {
         root.on_action(
             cx.listener(|this, _: &RunActive, window, cx| this.run_active_config(window, cx)),
         )
-        .on_action(cx.listener(|this, _: &StopActive, window, cx| this.stop_active_run(window, cx)))
+        .on_action(cx.listener(|this, _: &StopActive, _, cx| this.stop_active_run(cx)))
         .on_action(
             cx.listener(|this, _: &RestartActive, window, cx| this.restart_active_run(window, cx)),
         )
@@ -100,10 +100,8 @@ impl Workspace {
                     .update(cx, |ws, cx| ws.run_active_config(window, cx))
                     .ok();
             }),
-            on_stop: Rc::new(move |window, cx| {
-                ws_stop
-                    .update(cx, |ws, cx| ws.stop_active_run(window, cx))
-                    .ok();
+            on_stop: Rc::new(move |_, cx| {
+                ws_stop.update(cx, |ws, cx| ws.stop_shown_run(cx)).ok();
             }),
             on_restart: Rc::new(move |window, cx| {
                 ws_restart
@@ -138,14 +136,22 @@ impl Workspace {
         }
     }
 
-    /// Stops the run the capsule shows; its output stays in the panel.
-    fn stop_active_run(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(run) = self.run.toolbar.shown_run else {
-            return;
-        };
-        self.run
-            .panel
-            .update(cx, |panel, cx| panel.stop(run, window, cx));
+    /// ⌘F2: stops what is in sight — the run in front of the panel, or the one the capsule shows;
+    /// without them, what a mark in the code started. Its output stays in the panel.
+    fn stop_active_run(&mut self, cx: &mut Context<Self>) {
+        let (seen, capsule) = (self.run_panel_shown(), self.run.toolbar.shown_run);
+        self.run.panel.update(cx, |panel, cx| {
+            if let Some(run) = panel.tabs().to_stop(seen, capsule) {
+                panel.stop(run, cx);
+            }
+        });
+    }
+
+    /// Stop in the capsule: the run it shows.
+    fn stop_shown_run(&mut self, cx: &mut Context<Self>) {
+        if let Some(run) = self.run.toolbar.shown_run {
+            self.run.panel.update(cx, |panel, cx| panel.stop(run, cx));
+        }
     }
 
     /// Runs once more what the capsule shows: after it has ended, if it still goes on.

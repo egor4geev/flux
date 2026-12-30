@@ -505,6 +505,39 @@ fn a_program_is_asked_to_stop_and_says_its_last_words() {
     assert!(screen(&terminal.content()).iter().any(|row| row == "bye"));
 }
 
+// What is asked to end when Flux quits has no one to ask it again.
+#[cfg(unix)]
+#[test]
+fn a_program_that_ignores_everyone_is_ended_without_its_terminal() {
+    let (terminal, mut events) =
+        spawn("trap '' INT TERM HUP; echo ready; sleep 60 & sleep 60; echo late");
+    wait_for(&terminal, |rows| rows.iter().any(|row| row == "ready"));
+    let kill = terminal.killer();
+    terminal.stop();
+    std::thread::sleep(Duration::from_millis(100));
+    let started = Instant::now();
+    kill();
+    assert_eq!(exit(&mut events), Some(false));
+    assert!(started.elapsed() < test_wait(Duration::from_secs(10)));
+    // Later it has no one to end: the program's id may be another one's by now.
+    terminal.killer()();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_program_that_reads_keys_is_told_from_one_that_reads_lines() {
+    let (terminal, mut events) = spawn(
+        "echo lines; read line; stty -icanon -echo; echo keys; read line; stty icanon; echo again; read line",
+    );
+    for (row, keys) in [("lines", false), ("keys", true), ("again", false)] {
+        wait_for(&terminal, |rows| rows.iter().any(|shown| shown == row));
+        assert_eq!(terminal.reads_keys(), keys, "{row}");
+        terminal.input("\n".as_bytes().to_vec());
+    }
+    assert_eq!(exit(&mut events), Some(true));
+    assert!(!terminal.reads_keys());
+}
+
 /// Waits for the end of the program: whether it ended by itself (with a code) or was ended by a
 /// signal. `None` when the events stop without it.
 fn exit(events: &mut TerminalEvents) -> Option<bool> {

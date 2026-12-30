@@ -1,20 +1,21 @@
 //! Starting a run: what it takes is read off the UI thread, then tests get their process and a
 //! screen for the output, a program gets a terminal.
 
-use flux_run::{RunError, RunState, TestEvent, TestLaunch, TestProcess, TestRun};
+use flux_run::{RunError, RunState, TestEvent, TestId, TestLaunch, TestProcess, TestRun};
 use futures::StreamExt;
 use gpui::{Context, Entity, Task, Window};
 
 use crate::base::telemetry::{self, Metric};
 use crate::run::api::{RunPanelEvent, RunRequest};
-use crate::run::model::launching::{Prepared, explain, prepare};
+use crate::run::model::launching::{Prepared, prepare};
 use crate::run::ui::panel::{RunBody, RunPanel};
 use crate::terminal::TerminalView;
 use crate::terminal::api::{SpawnSpec, TerminalViewEvent};
 
 impl RunPanel {
-    /// Runs `request` in its tab, which comes in front. What of it still runs is stopped first.
-    /// `ready` — what the run waits for: the files being saved.
+    /// Runs `request` in its tab, which comes in front. What of it still runs is stopped first, and
+    /// then `request` is asked for once more ([`RunPanelEvent::Run`]). `ready` — what the run waits
+    /// for: the files being saved.
     pub(crate) fn start(
         &mut self,
         request: RunRequest,
@@ -31,8 +32,10 @@ impl RunPanel {
             .find(|tab| tab.is_active() && tab.request.is_same(&request))
             .map(|tab| tab.id);
         if let Some(id) = running {
-            self.tabs.activate(id);
-            return self.restart(id, window, cx);
+            // The files are written whatever becomes of the run.
+            ready.detach();
+            self.activate(id, cx);
+            return self.ask_to_stop(id, Some(request), cx);
         }
         let (id, closed) = self.tabs.open(request.clone());
         for id in closed {
@@ -48,7 +51,7 @@ impl RunPanel {
                 .ok();
         });
         self.starting.insert(id, starting);
-        self.tick(window, cx);
+        self.tick(cx);
         cx.emit(RunPanelEvent::TestsChanged);
         cx.notify();
     }
@@ -67,32 +70,21 @@ impl RunPanel {
         });
         match begun {
             Ok(()) => telemetry::record_milestone(Metric::FirstRunOrDebug),
-            Err(error) => {
-                let message = explain(&error);
-                self.end(id, RunState::Failed { message }, window, cx);
-            }
+            Err(error) => self.end(id, RunState::Failed { error }, cx),
         }
         cx.notify();
     }
 
     /// Only the failed tests of the run `id` once more.
-    pub(crate) fn rerun_failed(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
-        let failed = match self.tabs.get(id) {
-            Some(tab) if !tab.is_active() => tab.tests.as_ref().map(TestRun::failed),
-            _ => None,
-        };
-        let launch = self.bodies.get(&id).and_then(|body| body.launch.clone());
-        let (Some(failed), Some(launch)) = (failed.filter(|failed| !failed.is_empty()), launch)
-        else {
+    pub(crate) fn rerun_failed(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(id).filter(|tab| !tab.is_active()) else {
             return;
         };
-        let Some(request) = self.tabs.get(id).map(|tab| tab.request.clone()) else {
-            return;
-        };
-        let (id, _) = self.tabs.open(request);
-        self.begin(id, Ok(Prepared::Tests(launch.only(&failed))), window, cx);
-        self.tick(window, cx);
-        cx.emit(RunPanelEvent::TestsChanged);
+        let failed: Vec<TestId> = tab.tests.iter().flat_map(TestRun::failed).collect();
+        if !failed.is_empty() {
+            let request = tab.request.with_only(failed);
+            cx.emit(RunPanelEvent::Run(Box::new(request)));
+        }
     }
 
     fn begin_tests(
@@ -105,13 +97,15 @@ impl RunPanel {
         let Some(tab) = self.tabs.get_mut(id) else {
             return Ok(());
         };
-        let (process, mut events) = TestProcess::spawn(launch.clone())?;
         tab.tests = Some(TestRun::new(&launch));
+        let (process, mut events) = TestProcess::spawn(launch)?;
         tab.shown = None;
         let taking = cx.spawn_in(window, async move |this, cx| {
             while let Some(batch) = events.next().await {
-                let taken = this.update_in(cx, |this, window, cx| this.take(id, batch, window, cx));
-                if taken.is_err() {
+                if this
+                    .update(cx, |this, cx| this.take(id, batch, cx))
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -119,7 +113,7 @@ impl RunPanel {
         let screen = self
             .bodies
             .remove(&id)
-            .filter(|body| body.launch.is_some())
+            .filter(|body| body.tests.is_some())
             .map(|body| body.view);
         let view = match screen {
             Some(view) => {
@@ -129,20 +123,13 @@ impl RunPanel {
             None => TerminalView::display(self.root.clone(), window, cx),
         };
         let mut body = Self::body(id, view, window, cx);
-        body.launch = Some(launch);
         body.tests = Some((process, taking));
         self.bodies.insert(id, body);
         Ok(())
     }
 
     /// What the tests told since the last time.
-    fn take(
-        &mut self,
-        id: u64,
-        events: Vec<TestEvent>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn take(&mut self, id: u64, events: Vec<TestEvent>, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get_mut(id) else {
             return;
         };
@@ -170,7 +157,7 @@ impl RunPanel {
             run.apply(event);
         }
         if let Some(state) = ended {
-            return self.end(id, state, window, cx);
+            return self.end(id, state, cx);
         }
         self.write_output(id, cx);
         if changed {
@@ -199,7 +186,7 @@ impl RunPanel {
         let terminal = self
             .bodies
             .remove(&id)
-            .filter(|body| body.launch.is_none())
+            .filter(|body| body.tests.is_none())
             .map(|body| body.view);
         let view = match terminal {
             Some(view) => {
@@ -231,7 +218,6 @@ impl RunPanel {
             view,
             _view_events: events,
             next: None,
-            launch: None,
             tests: None,
             written: (None, 0),
         }
@@ -247,7 +233,7 @@ impl RunPanel {
         match event {
             TerminalViewEvent::ProcessEnded(code) => self.program_ended(id, *code, window, cx),
             TerminalViewEvent::OpenLink(link) => cx.emit(RunPanelEvent::OpenLink(link.clone())),
-            TerminalViewEvent::RestartRequested => self.restart(id, window, cx),
+            TerminalViewEvent::RestartRequested => self.restart(id, cx),
             TerminalViewEvent::TitleChanged
             | TerminalViewEvent::Bell
             | TerminalViewEvent::Exited
@@ -278,11 +264,11 @@ impl RunPanel {
                     return cx.notify();
                 }
                 Err(error) => RunState::Failed {
-                    message: explain(&RunError::SpawnFailed(error.to_string())),
+                    error: RunError::SpawnFailed(error.to_string()),
                 },
             },
             None => RunState::Exited { code },
         };
-        self.end(id, state, window, cx);
+        self.end(id, state, cx);
     }
 }

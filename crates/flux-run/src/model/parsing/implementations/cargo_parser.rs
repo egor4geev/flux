@@ -2,13 +2,15 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::Instant;
 
+use flux_platform::path_style::canonicalize;
+
 use crate::api::{TestEvent, TestId, TestResult, TestStatus};
 use crate::model::parsing::{CargoParser, RunParser};
 
 impl CargoParser {
     pub(in crate::model::parsing) fn new(root: &Path) -> Self {
         Self {
-            root: std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf()),
+            root: canonicalize(root).unwrap_or_else(|_| root.to_path_buf()),
             programs: HashMap::new(),
             scope: String::new(),
             section: None,
@@ -43,14 +45,16 @@ impl CargoParser {
             .insert(file_name(program).into(), (scope, title));
     }
 
-    /// `Running unittests src/lib.rs (target/debug/deps/orbit-1a2b)`, `Doc-tests orbit`.
+    /// `     Running unittests src/lib.rs (target/debug/deps/orbit-1a2b)`, `   Doc-tests orbit`:
+    /// cargo lines its words up, tests that print the same don't.
     fn next_program(&mut self, line: &str, events: &mut Vec<TestEvent>) -> bool {
-        let line = line.trim_start();
-        let (scope, title) = if let Some(name) = line.strip_prefix("Doc-tests ") {
-            (format!("doc:{name}"), line.to_string())
+        let in_section = self.section.is_some();
+        let doc_tests = line.strip_prefix("   Doc-tests ").filter(|_| !in_section);
+        let (scope, title) = if let Some(name) = doc_tests {
+            (format!("doc:{name}"), line.trim_start().to_string())
         } else {
             let program = line
-                .strip_prefix("Running ")
+                .strip_prefix("     Running ")
                 .and_then(|rest| rest.strip_suffix(')'))
                 .and_then(|rest| rest.rsplit_once(" ("));
             let Some((source, program)) = program else {
@@ -58,6 +62,8 @@ impl CargoParser {
             };
             match self.programs.get(file_name(program)) {
                 Some(program) => program.clone(),
+                // Words of the failed test, as far as anyone can tell.
+                None if in_section => return false,
                 // Cargo that tells nothing in JSON: only the path from the package is known.
                 None => {
                     let source = source.strip_prefix("unittests ").unwrap_or(source);
@@ -97,7 +103,8 @@ impl CargoParser {
         })
     }
 
-    /// The part of the output about one failed test: `---- parser::reads stdout ----`.
+    /// The part of the output about one failed test: `---- parser::reads stdout ----`. Whatever
+    /// the lines in it look like, the test printed them.
     fn read_section(&mut self, line: &str, events: &mut Vec<TestEvent>) {
         let header = line
             .strip_prefix("---- ")
@@ -121,12 +128,15 @@ fn file_name(path: &str) -> &str {
 
 impl RunParser for CargoParser {
     fn line(&mut self, line: &str, _: Instant, events: &mut Vec<TestEvent>) {
-        if line.starts_with("{\"reason\":") {
+        if self.section.is_none() && line.starts_with("{\"reason\":") {
             return self.built(line);
         }
         events.push(TestEvent::Output(format!("{line}\n")));
         if self.next_program(line, events) {
             return;
+        }
+        if self.section.is_some() {
+            return self.read_section(line, events);
         }
         let planned = line
             .strip_prefix("running ")
@@ -163,6 +173,9 @@ test parser::tests::trims ... FAILED
 failures:
 
 ---- parser::tests::trims stdout ----
+test parser::tests::slow ... ok
+     Running a check (of its own)
+running 9 tests
 
 thread 'parser::tests::trims' (1) panicked at crates/core/src/parser.rs:19:9:
 assertion failed
@@ -180,6 +193,28 @@ test lands ... ok
 running 1 test
 test src/lib.rs - add (line 12) ... ok
 "#;
+
+    #[test]
+    fn a_program_that_dies_in_its_report_leaves_the_next_one_alone() {
+        let mut parser = CargoParser::new(Path::new("/w/orbit"));
+        let mut events = Vec::new();
+        let built = OUTPUT.lines().filter(|line| line.starts_with('{'));
+        let died = [
+            "---- parser::tests::trims stdout ----",
+            "     Running tests/launch.rs (/t/debug/deps/launch-3c4d)",
+            "test lands ... ok",
+        ];
+        for line in built.chain(died) {
+            parser.line(line, Instant::now(), &mut events);
+        }
+        let landed = TestEvent::Finished(TestResult {
+            test: TestId::new("tests/launch.rs", ["lands"]),
+            status: TestStatus::Passed,
+            time: None,
+            place: None,
+        });
+        assert_eq!(events.last(), Some(&landed));
+    }
 
     #[test]
     fn a_workspace_is_read_program_by_program() {
@@ -228,6 +263,19 @@ test src/lib.rs - add (line 12) ... ok
             .collect();
         assert!(failure.contains("parser.rs:19:9"), "{failure}");
         assert!(!failure.contains("test result"), "{failure}");
+        // What the test printed is its output, whatever it looks like.
+        assert!(
+            failure.starts_with("test parser::tests::slow ... ok\n     Running a check"),
+            "{failure}"
+        );
+        let planned: usize = events
+            .iter()
+            .filter_map(|event| match event {
+                TestEvent::Planned(tests) => Some(tests),
+                _ => None,
+            })
+            .sum();
+        assert_eq!(planned, 5);
         // What cargo tells the programs isn't for people.
         let shown = events
             .iter()

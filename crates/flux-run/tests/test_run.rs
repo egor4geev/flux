@@ -5,7 +5,10 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use flux_run::{RunConfig, RunState, TestId, TestProcess, TestRun, TestStatus, test_launch};
+use flux_run::{
+    RunConfig, RunError, RunState, TestId, TestLaunch, TestProcess, TestRun, TestStatus,
+    test_launch,
+};
 use futures::StreamExt;
 use futures::executor::block_on;
 
@@ -21,8 +24,11 @@ fn cargo(dir: &Path, script: &str) -> RunConfig {
 }
 
 /// Runs the tests to the end; `seen` hears of the run after every batch of events.
-fn run(config: &RunConfig, root: &Path, mut seen: impl FnMut(&TestRun, &TestProcess)) -> TestRun {
-    let launch = test_launch(config, root).unwrap().expect("a runner");
+fn run(config: &RunConfig, root: &Path, seen: impl FnMut(&TestRun, &TestProcess)) -> TestRun {
+    start(test_launch(config, root).unwrap().expect("a runner"), seen)
+}
+
+fn start(launch: TestLaunch, mut seen: impl FnMut(&TestRun, &TestProcess)) -> TestRun {
     let mut run = TestRun::new(&launch);
     let (process, mut events) = TestProcess::spawn(launch).unwrap();
     block_on(async {
@@ -65,6 +71,101 @@ fn results_come_from_a_real_process() {
     let all = run.output().text();
     assert!(all.starts_with("building\n"), "{all}");
     assert!(all.contains("running 2 tests"), "{all}");
+}
+
+#[test]
+fn the_command_is_run_as_it_is_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = cargo(
+        dir.path(),
+        r#"for arg; do printf '%s\n' "$arg"; done; echo "$FLUX_RUN_TEST" >&2; printf '\377\n'"#,
+    );
+    let literal = r#"$(printf INJECTED) ; echo "not executed" && $HOME `pwd`"#;
+    config.args.push(literal.into());
+    config.env = [("FLUX_RUN_TEST".to_string(), "of its own".to_string())].into();
+    let run = run(&config, dir.path(), |_, _| {});
+    let output = run.output().text();
+    for line in [literal, "of its own", "\u{fffd}"] {
+        assert!(output.lines().any(|told| told == line), "{line}: {output}");
+    }
+}
+
+#[test]
+fn what_the_tests_left_behind_does_not_hold_the_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = cargo(dir.path(), "sleep 30 & echo 'test first ... ok'; exit 0");
+    let started = Instant::now();
+    let run = run(&config, dir.path(), |_, _| {});
+    assert_eq!(run.state(), &RunState::Exited { code: Some(0) });
+    assert!(started.elapsed() < Duration::from_secs(20));
+}
+
+#[test]
+fn a_command_that_cannot_start_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = cargo(dir.path(), "exit 0");
+    let mut launch = test_launch(&config, dir.path()).unwrap().unwrap();
+    launch.spec.cwd.push("missing");
+    let run = start(launch, |_, _| {});
+    let failed = |state: &RunState| {
+        matches!(
+            state,
+            RunState::Failed {
+                error: RunError::SpawnFailed(_)
+            }
+        )
+    };
+    assert!(failed(run.state()), "{:?}", run.state());
+}
+
+#[test]
+fn tests_wait_for_a_window_that_is_slower() {
+    let dir = tempfile::tempdir().unwrap();
+    // Far more than what may wait on the way.
+    let config = cargo(dir.path(), "yes 'a line of the output' | head -n 200000");
+    let mut batches = 0;
+    let run = run(&config, dir.path(), |_, _| {
+        batches += 1;
+        if batches < 50 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    });
+    assert_eq!(run.state(), &RunState::Exited { code: Some(0) });
+    assert!(run.output().text().ends_with("a line of the output\n"));
+}
+
+#[test]
+fn a_group_goes_on_until_its_run_ends() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = cargo(
+        dir.path(),
+        "echo '     Running unittests src/lib.rs (target/debug/deps/orbit-1)' >&2\n\
+         echo 'running 2 tests'\n\
+         echo 'test parser::reads ... ok'\n\
+         sleep 0.3\n\
+         echo 'test parser::trims ... ok'",
+    );
+    let group = TestId::new("src/lib.rs", ["parser"]);
+    let mut launch = test_launch(&config, dir.path()).unwrap().unwrap();
+    launch.tests = vec![group.clone()];
+    let mut halfway = None;
+    let run = start(launch, |run, _| {
+        if run.counts().passed == 1 {
+            halfway = Some(run.status(&group));
+        }
+    });
+    assert_eq!(halfway, Some(Some(TestStatus::Running)));
+    assert_eq!(run.status(&group), Some(TestStatus::Passed));
+
+    // The test that was renamed since the last time fails the group no more.
+    let gone = TestId::new("src/lib.rs", ["parser", "trimmed"]);
+    let other = TestId::new("src/lib.rs", ["lexer", "reads"]);
+    let mut results = flux_run::TestStatuses::default();
+    results.set(&gone, Some(TestStatus::Failed));
+    results.set(&other, Some(TestStatus::Failed));
+    results.forget_gone(&run);
+    assert_eq!(results.get(&group), None);
+    assert_eq!(results.get(&other), Some(TestStatus::Failed));
 }
 
 #[test]

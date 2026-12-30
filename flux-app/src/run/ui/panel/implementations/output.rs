@@ -14,7 +14,7 @@ impl RunPanel {
         let (Some(run), Some(body)) = (&tab.tests, self.bodies.get_mut(&id)) else {
             return;
         };
-        if body.launch.is_none() {
+        if body.tests.is_none() {
             return;
         }
         let output = match &tab.shown {

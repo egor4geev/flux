@@ -471,13 +471,24 @@ impl AgentSession {
     /// The conversation goes on in the agent's own CLI: its process ends here, and the messages
     /// that waited go back to the field, or to its draft when no chat shows it.
     pub fn hand_over(&mut self, cx: &mut Context<Self>) {
-        let unsent = self.drop_held();
+        let (changes, unsent) = self.take_unsent();
+        self.emit(changes, cx);
         if !unsent.is_empty() {
             self.keep_as_draft(unsent.clone());
             cx.emit(SessionEvent::Unsent(unsent));
         }
         self.shutdown();
         cx.notify();
+    }
+
+    /// Takes back every message that hasn't gone, whatever it waits for, in the order they would
+    /// have gone; nothing starts here any more.
+    fn take_unsent(&mut self) -> (Vec<Change>, Vec<UserInput>) {
+        let (changes, waiting) = self.cancel_waiting(InterruptedBy::User);
+        self.restart = None;
+        let mut unsent = waiting.unwrap_or_default();
+        unsent.extend(self.drop_held());
+        (changes, unsent)
     }
 
     /// The chat closes before its held messages went: they wait in its field, in front of what is
@@ -765,6 +776,29 @@ mod tests {
         // The cut of the conversation stays, and a message written now waits for it.
         assert!(session.restart.as_ref().unwrap().resume_at.is_some());
         assert!(session.holds_sends());
+    }
+
+    #[test]
+    fn a_conversation_going_to_the_terminal_leaves_nothing_behind() {
+        let mut session = session();
+        session.model.push_user(Some("1".into()), &input("go"));
+        session.restart = Some(Restart {
+            resume_at: Some("cut".into()),
+            input: Some(input("edited")),
+        });
+        session.hold(input("after it"), None);
+        let (_, unsent) = session.take_unsent();
+        assert_eq!(unsent, [input("edited"), input("after it")]);
+        // The old process has no one to start after it, and the next message waits for nothing.
+        assert!(session.restart.is_none() && !session.holds_sends());
+    }
+
+    #[test]
+    fn a_conversation_that_cannot_be_read_is_not_replaced() {
+        let mut session = session();
+        assert!(session.may_be_unsaved());
+        session.history_failed = true;
+        assert!(!session.may_be_unsaved());
     }
 
     #[test]

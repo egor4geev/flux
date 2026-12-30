@@ -18,6 +18,18 @@ pub(crate) fn foreground_pid(pty: RawFd) -> Option<u32> {
     u32::try_from(pgid).ok().filter(|&pgid| pgid > 0)
 }
 
+/// Whether the terminal gives its program the keys one by one, not line by line.
+#[cfg(unix)]
+pub(crate) fn reads_keys(pty: RawFd) -> bool {
+    // SAFETY: zeroes are a valid `termios`, which `tcgetattr` only fills in; an invalid descriptor
+    // makes it fail.
+    let modes = unsafe {
+        let mut modes: libc::termios = std::mem::zeroed();
+        (libc::tcgetattr(pty, &mut modes) == 0).then_some(modes)
+    };
+    modes.is_some_and(|modes| modes.c_lflag & libc::ICANON == 0)
+}
+
 /// Sends `signal` to every process of the group `leader` leads.
 #[cfg(unix)]
 pub(crate) fn signal_group(leader: u32, signal: libc::c_int) {

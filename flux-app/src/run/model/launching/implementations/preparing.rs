@@ -1,24 +1,46 @@
 use std::path::Path;
 
-use flux_run::{RunError, RunSpec};
+use flux_run::{ConfigSource, RunConfig, RunError, RunSpec};
 
 use crate::run::api::RunRequest;
 use crate::run::model::launching::Prepared;
 use crate::terminal::api::SpawnSpec;
 
-/// What `request` starts in the project `root`. Reads its manifests: not for the UI thread.
+/// What `request` starts in the project `root`. Reads its files: not for the UI thread.
 pub(crate) fn prepare(request: &RunRequest, root: &Path) -> Result<Prepared, RunError> {
-    if let Some(mut launch) = flux_run::test_launch(&request.config, root)? {
-        launch.tests = request.asked.iter().cloned().collect();
+    let config = current(&request.config, root);
+    if let Some(mut launch) = flux_run::test_launch(&config, root)? {
+        match request.only.is_empty() {
+            true => launch.tests = request.asked.iter().cloned().collect(),
+            false => launch = launch.only(&request.only),
+        }
         return Ok(Prepared::Tests(launch));
     }
-    let spec = flux_run::resolve_spec(&request.config, root)?;
+    let spec = flux_run::resolve_spec(&config, root)?;
     let before = match &spec.pre_launch {
         Some((program, args)) => Some(terminal(&spec, program, args)?),
         None => None,
     };
     let main = terminal(&spec, &spec.program, &spec.args)?;
     Ok(Prepared::Program { before, main })
+}
+
+/// The configuration as the project has it now: it may have been changed since the window read it,
+/// by hand in the same moment too.
+fn current(config: &RunConfig, root: &Path) -> RunConfig {
+    let saved = match config.source {
+        ConfigSource::Project => {
+            flux_run::load_project_file(root)
+                .unwrap_or_default()
+                .configs
+        }
+        ConfigSource::Auto => Vec::new(),
+    };
+    let same = |saved: &RunConfig| saved.id == config.id && saved.name == config.name;
+    saved
+        .into_iter()
+        .find(same)
+        .unwrap_or_else(|| config.clone())
 }
 
 /// `program` in a terminal of the run panel.
@@ -63,5 +85,40 @@ mod tests {
             prepare(&request, &root),
             Err(RunError::EmptyCommand)
         ));
+    }
+
+    fn tests(request: &RunRequest, root: &Path) -> flux_run::TestLaunch {
+        match prepare(request, root) {
+            Ok(Prepared::Tests(launch)) => launch,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_configuration_runs_the_way_it_is_saved_now() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = RunConfig::new_project("proj-1", "Tests");
+        config.command = "cargo test".into();
+        let request = RunRequest::configuration(config.clone());
+        assert_eq!(tests(&request, dir.path()).command, "cargo test");
+        config.command = "cargo test --release".into();
+        flux_run::save_project_file(dir.path(), &[config.clone()]).unwrap();
+        assert_eq!(tests(&request, dir.path()).command, "cargo test --release");
+        // Another configuration in its place is another one.
+        config.name = "Release tests".into();
+        flux_run::save_project_file(dir.path(), &[config]).unwrap();
+        assert_eq!(tests(&request, dir.path()).command, "cargo test");
+    }
+
+    #[test]
+    fn the_failed_tests_go_alone() {
+        let root = std::env::temp_dir();
+        let mut config = RunConfig::new_project("proj-1", "Tests");
+        config.command = "cargo test".into();
+        let failed = vec![TestId::new("src/lib.rs", ["reads"])];
+        let request = RunRequest::configuration(config).with_only(failed.clone());
+        let launch = tests(&request, &root);
+        assert_eq!(launch.tests, failed);
+        assert_eq!(launch.spec.args.last().map(String::as_str), Some("reads"));
     }
 }

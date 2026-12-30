@@ -19,8 +19,8 @@ pub(crate) struct RunTab {
     pub(crate) shown: Option<TestId>,
     /// When it was asked to stop: the way it ends then is no failure.
     pub(crate) stopped_at: Option<Instant>,
-    /// It starts again once it has ended.
-    pub(crate) again: bool,
+    /// What starts here once it has ended.
+    pub(crate) again: Option<RunRequest>,
     /// Telemetry has this run.
     pub(crate) counted: bool,
 }

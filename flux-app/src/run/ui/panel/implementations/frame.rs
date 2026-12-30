@@ -11,6 +11,7 @@ use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, Theme};
 use crate::run::actions::{FocusEditor, HidePanel, RestartActive, StopActive, TogglePanel};
 use crate::run::api::RunPanelEvent;
+use crate::run::model::launching::explain;
 use crate::run::model::tabs::RunTab;
 use crate::run::ui::panel::RunPanel;
 use crate::terminal::actions as terminal;
@@ -88,9 +89,8 @@ impl RunPanel {
             .gap(px(4.))
             .when(!tab.is_active() && failed > 0, |actions| {
                 actions.child(
-                    ui::text_button("run-failed", tr("Rerun Failed"), false, ui).on_click(
-                        cx.listener(move |this, _, window, cx| this.rerun_failed(id, window, cx)),
-                    ),
+                    ui::text_button("run-failed", tr("Rerun Failed"), false, ui)
+                        .on_click(cx.listener(move |this, _, _, cx| this.rerun_failed(id, cx))),
                 )
             })
             .child(
@@ -99,15 +99,13 @@ impl RunPanel {
                         tr("Restart"),
                         ui::shortcut_for(&RestartActive, cx),
                     ))
-                    .on_click(cx.listener(move |this, _, window, cx| this.restart(id, window, cx))),
+                    .on_click(cx.listener(move |this, _, _, cx| this.restart(id, cx))),
             )
             .when(tab.is_active(), |actions| {
                 actions.child(
                     ui::icon_button("run-stop", IconName::Stop, ui)
                         .tooltip(ui::tooltip(tr("Stop"), ui::shortcut_for(&StopActive, cx)))
-                        .on_click(
-                            cx.listener(move |this, _, window, cx| this.stop(id, window, cx)),
-                        ),
+                        .on_click(cx.listener(move |this, _, _, cx| this.stop(id, cx))),
                 )
             })
             .into_any_element()
@@ -122,7 +120,7 @@ impl RunPanel {
             return ui::empty_state(IconName::Flask, tr("No test runs yet"), hint, ui)
                 .into_any_element();
         };
-        if let flux_run::RunState::Failed { message } = &tab.state {
+        if let flux_run::RunState::Failed { error } = &tab.state {
             let config = tab.request.config.clone();
             return div()
                 .size_full()
@@ -131,7 +129,7 @@ impl RunPanel {
                 .items_center()
                 .justify_center()
                 .gap_3()
-                .child(ui::notice(ui::NoticeKind::Error, message.clone(), ui))
+                .child(ui::notice(ui::NoticeKind::Error, explain(error), ui))
                 .child(
                     ui::text_button("run-configure", tr("Edit configuration…"), false, ui)
                         .on_click(cx.listener(move |_, _, _, cx| {
@@ -167,6 +165,12 @@ impl RunPanel {
             .on_action(
                 cx.listener(|_, _: &terminal::HidePanel, _, cx| cx.emit(RunPanelEvent::Hide)),
             )
+            // ⌘F2 is the window's: it stops what is in front here first.
+            .on_action(cx.listener(|this, _: &RestartActive, _, cx| {
+                if let Some(id) = this.tabs.active().map(|tab| tab.id) {
+                    this.restart(id, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &terminal::ClosePane, window, cx| {
                 if let Some(id) = this.tabs.active().map(|tab| tab.id) {
                     this.close(id, window, cx);

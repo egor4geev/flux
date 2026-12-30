@@ -45,8 +45,11 @@ pub(crate) fn init(cx: &mut App) {
             KeyBinding::new("cmd-f2", StopActive, workspace),
             KeyBinding::new("ctrl-shift-r", RunAtCaret, workspace),
             KeyBinding::new("cmd-4", TogglePanel, workspace),
-            // The shell looks through its history with ⌃R; in the run panel there is no shell.
+            // The shell looks through its history with ⌃R. In the run panel there is no shell: the
+            // key and Esc are the program's when it reads the keys itself.
             KeyBinding::new("ctrl-r", NoAction, Some("Terminal && !hosted")),
+            KeyBinding::new("ctrl-r", NoAction, Some("Terminal && reads_keys")),
+            KeyBinding::new("escape", NoAction, Some("Terminal && reads_keys")),
             KeyBinding::new("escape", FocusEditor, panel),
             KeyBinding::new("shift-escape", HidePanel, panel),
             KeyBinding::new("cmd-w", crate::terminal::actions::ClosePane, panel),

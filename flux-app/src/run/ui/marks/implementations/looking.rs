@@ -40,8 +40,15 @@ impl RunMarks {
         file.path = document_path(&editor, cx);
         let place = place(self.root.as_deref(), file.path.as_deref());
         let Some((root, path)) = place else {
-            return self.found(id, FileTargets::default(), cx);
+            (file.targets, file.looking) = (FileTargets::default(), None);
+            return editor.update(cx, |editor, cx| editor.set_gutter_marks(None, cx));
         };
+        // The text has the place for its marks from the first frame on.
+        if editor.read(cx).gutter_marks().is_none() {
+            editor.update(cx, |editor, cx| {
+                editor.set_gutter_marks(Some(Vec::new()), cx)
+            });
+        }
         let editor = editor.downgrade();
         file.looking = Some(cx.spawn(async move |this, cx| {
             if !pause.is_zero() {

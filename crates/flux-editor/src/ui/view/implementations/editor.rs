@@ -124,7 +124,7 @@ impl Editor {
             read_only: false,
             message: None,
             git: Default::default(),
-            gutter_marks: Vec::new(),
+            gutter_marks: None,
             plugins: None,
             blame: Default::default(),
             menu: Default::default(),

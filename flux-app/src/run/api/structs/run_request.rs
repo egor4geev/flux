@@ -9,4 +9,6 @@ pub(crate) struct RunRequest {
     /// The test or the group the mark stands at: it is running from the click on, before the
     /// runner has said a word.
     pub(crate) asked: Option<TestId>,
+    /// Of its tests only these, the failed ones; empty — whatever its command runs.
+    pub(crate) only: Vec<TestId>,
 }

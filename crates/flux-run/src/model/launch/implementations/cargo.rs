@@ -5,15 +5,11 @@ use crate::api::{RunSpec, TestId, TestRunner};
 /// `cargo … test …`, with what makes its output complete.
 pub(super) fn recognize(mut spec: RunSpec) -> Option<(TestRunner, RunSpec)> {
     let program = spec.program.rsplit(['/', '\\']).next()?;
-    let program = program.strip_suffix(".exe").unwrap_or(program);
-    let end = own_arguments(&spec.args);
-    let command = spec.args[..end]
-        .iter()
-        .position(|arg| arg == "test" || arg == "t")?;
-    if program != "cargo" {
+    if program.strip_suffix(".exe").unwrap_or(program) != "cargo" {
         return None;
     }
-    let own = &spec.args[..end];
+    let own = &spec.args[..own_arguments(&spec.args)];
+    let command = subcommand(own).filter(|&at| own[at] == "test" || own[at] == "t")?;
     let has = |name: &str| own.iter().any(|arg| arg.split('=').next() == Some(name));
     if has("--no-run") || has("--help") || has("-h") {
         return None;
@@ -29,6 +25,19 @@ pub(super) fn recognize(mut spec: RunSpec) -> Option<(TestRunner, RunSpec)> {
     Some((TestRunner::Cargo, spec))
 }
 
+/// Where cargo is told what to do: after its own keys and `+nightly`.
+fn subcommand(args: &[String]) -> Option<usize> {
+    const WITH_VALUE: [&str; 4] = ["--color", "--config", "-C", "-Z"];
+    let mut value = false;
+    args.iter().position(|arg| {
+        if std::mem::take(&mut value) {
+            return false;
+        }
+        value = WITH_VALUE.contains(&arg.as_str());
+        !arg.starts_with(['-', '+'])
+    })
+}
+
 /// Where the arguments of cargo end and those of the tests begin.
 fn own_arguments(args: &[String]) -> usize {
     args.iter()
@@ -36,14 +45,39 @@ fn own_arguments(args: &[String]) -> usize {
         .unwrap_or(args.len())
 }
 
-/// The names go to the test programs, each to be matched whole; one that has no such test runs
-/// nothing.
+/// The names go to the test programs in place of those that were there, each to be matched whole;
+/// a program that has no such test runs nothing. What else the programs are told stays.
 pub(super) fn ask_for(spec: &mut RunSpec, tests: &[TestId]) {
     let end = own_arguments(&spec.args);
+    let keys = keys(spec.args.get(end + 1..).unwrap_or_default());
     spec.args.truncate(end);
-    spec.args.extend(["--".to_string(), "--exact".to_string()]);
+    spec.args.push("--".to_string());
+    spec.args.extend(keys);
+    spec.args.push("--exact".to_string());
     spec.args
         .extend(tests.iter().map(|test| test.path.join("::")));
+}
+
+/// The arguments of the test programs without the names of tests.
+fn keys(args: &[String]) -> Vec<String> {
+    const WITH_VALUE: [&str; 7] = [
+        "--color",
+        "--format",
+        "--logfile",
+        "--shuffle-seed",
+        "--skip",
+        "--test-threads",
+        "-Z",
+    ];
+    let mut value = false;
+    let is_key = |arg: &&String| {
+        if std::mem::take(&mut value) {
+            return true;
+        }
+        value = WITH_VALUE.contains(&arg.as_str());
+        arg.starts_with('-') && *arg != "--exact"
+    };
+    args.iter().filter(is_key).cloned().collect()
 }
 
 #[cfg(test)]
@@ -74,8 +108,33 @@ mod tests {
         );
         assert_eq!(launch.command, "cargo test -p orbit -- --nocapture");
         let failed = launch.only(&[TestId::new("src/lib.rs", ["parser", "reads"])]);
-        assert_eq!(failed.spec.args[5..], ["--", "--exact", "parser::reads"]);
+        assert_eq!(
+            failed.spec.args[5..],
+            ["--", "--nocapture", "--exact", "parser::reads"]
+        );
         assert_eq!(failed.command, launch.command);
+    }
+
+    #[test]
+    fn the_failed_tests_run_the_way_all_did() {
+        let command = "cargo test -- --ignored parser --test-threads 1 --exact --skip slow";
+        let failed = [TestId::new("src/lib.rs", ["parser", "reads"])];
+        let once = launch(command).unwrap().only(&failed);
+        let keys = ["--ignored", "--test-threads", "1", "--skip", "slow"];
+        let names = ["--exact", "parser::reads"];
+        assert_eq!(once.spec.args[3..], [&["--"][..], &keys, &names].concat());
+        assert_eq!(once.only(&failed).spec, once.spec);
+    }
+
+    #[test]
+    fn the_subcommand_is_found_among_the_keys() {
+        for command in [
+            "cargo +nightly test",
+            "cargo --color always -q t --lib",
+            "cargo --config net.offline=true test parser",
+        ] {
+            assert!(launch(command).is_some(), "{command}");
+        }
     }
 
     #[test]
@@ -85,6 +144,9 @@ mod tests {
             "cargo test --no-run",
             "make test",
             "cargo run -- test",
+            "cargo run --bin test",
+            "cargo build -p t",
+            "cargo --color test run",
         ] {
             assert!(launch(command).is_none(), "{command}");
         }

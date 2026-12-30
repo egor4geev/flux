@@ -97,13 +97,24 @@ impl TestRun {
         (self.planned > 0).then(|| self.planned.max(self.counts().known()))
     }
 
-    /// How the test or the group is doing. What was asked for runs from the start: its program may
-    /// still be building.
+    /// How the test or the group is doing. What was asked for runs from the start, when its program
+    /// may still be building; a group, until the run is over or one of its tests has failed.
     pub fn status(&self, id: &TestId) -> Option<TestStatus> {
-        self.statuses.get(id).or_else(|| {
-            let asked = self.asked.iter().any(|asked| asked.contains(id));
-            (asked && self.is_active()).then_some(TestStatus::Running)
-        })
+        let known = self.statuses.get(id);
+        let decided = known == Some(TestStatus::Failed)
+            || known.is_some() && self.places.contains_key(id)
+            || !self.is_active();
+        match decided || !self.asked.iter().any(|asked| asked.contains(id)) {
+            true => known,
+            false => Some(TestStatus::Running),
+        }
+    }
+
+    /// It came to its end: each test it was going to run has a result.
+    pub(in crate::model::test_run) fn is_complete(&self) -> bool {
+        let known = self.counts().known();
+        let ended = matches!(self.state, RunState::Exited { code: Some(_) });
+        ended && known > 0 && known >= self.planned
     }
 
     pub fn time(&self, test: &TestId) -> Option<Duration> {

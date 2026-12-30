@@ -88,7 +88,7 @@ impl RunMarks {
         file.targets = targets;
         file.looking = None;
         file.editor
-            .update(cx, |editor, cx| editor.set_gutter_marks(marks, cx))
+            .update(cx, |editor, cx| editor.set_gutter_marks(Some(marks), cx))
             .ok();
     }
 
@@ -103,10 +103,10 @@ impl RunMarks {
             };
             // On the lines where the edits have moved them.
             let marks: Vec<GutterMark> = (file.targets.targets.iter())
-                .zip(editor.read(cx).gutter_marks())
+                .zip(editor.read(cx).gutter_marks().unwrap_or_default())
                 .map(|(target, mark)| self.mark(target, mark.line, cx))
                 .collect();
-            editor.update(cx, |editor, cx| editor.set_gutter_marks(marks, cx));
+            editor.update(cx, |editor, cx| editor.set_gutter_marks(Some(marks), cx));
         }
     }
 

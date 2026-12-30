@@ -10,7 +10,9 @@ use std::time::{Duration, Instant};
 use flux_platform::process::{
     Background, interrupt_process_group, kill_group_of, kill_process_group, spawn_process_group,
 };
-use futures::channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
+use futures::SinkExt;
+use futures::channel::mpsc::{self, Receiver, Sender};
+use futures::executor::block_on;
 
 use crate::api::{RunError, RunSpec, RunState, TestEvent, TestLaunch};
 use crate::model::command::login_shell_command;
@@ -19,6 +21,9 @@ use crate::services::test_process::{Program, TestProcess};
 
 /// Events go out together at most this often: a frame of the list, not a line of the output.
 const BATCH: Duration = Duration::from_millis(50);
+
+/// This many batches wait for the window; then the tests that print faster than it draws wait too.
+const WAITING: usize = 32;
 
 /// How often the end of the process and Stop are looked for.
 const TICK: Duration = Duration::from_millis(20);
@@ -35,24 +40,22 @@ const MAX_REPORT: u64 = 64 * 1024 * 1024;
 impl TestProcess {
     /// Starts the tests. The events come in batches; the last of them is the state the run ended
     /// in ([`TestEvent::State`]).
-    pub fn spawn(
-        launch: TestLaunch,
-    ) -> Result<(Self, UnboundedReceiver<Vec<TestEvent>>), RunError> {
-        let (sender, events) = mpsc::unbounded();
+    pub fn spawn(launch: TestLaunch) -> Result<(Self, Receiver<Vec<TestEvent>>), RunError> {
+        let (mut sender, events) = mpsc::channel(WAITING);
         let stop = Arc::new(AtomicBool::new(false));
         let pid = Arc::new(AtomicU32::new(0));
         let (asked, running) = (stop.clone(), pid.clone());
         thread::Builder::new()
             .name("flux-tests".into())
             .spawn(move || {
-                let state = run(&launch, &asked, &running, &sender).unwrap_or_else(|error| {
-                    let message = error.to_string();
-                    RunState::Failed { message }
+                let state = run(&launch, &asked, &running, &mut sender).unwrap_or_else(|error| {
+                    let error = RunError::SpawnFailed(error.to_string());
+                    RunState::Failed { error }
                 });
                 if let Some(report) = &launch.report {
                     let _ = std::fs::remove_file(report);
                 }
-                let _ = sender.unbounded_send(vec![TestEvent::State(state)]);
+                send(&mut sender, vec![TestEvent::State(state)]);
             })
             .map_err(|error| RunError::SpawnFailed(error.to_string()))?;
         Ok((Self { stop, pid }, events))
@@ -63,13 +66,16 @@ impl TestProcess {
         self.stop.store(true, Ordering::Release);
     }
 
-    /// Ends the tests and what they started at once: when Flux quits, nobody is left to do it a
-    /// little later.
-    pub fn kill(&self) {
-        self.stop();
-        match self.pid.load(Ordering::Acquire) {
-            0 => {}
-            pid => kill_group_of(pid),
+    /// Ends the tests and what they started at once, whatever has become of `self` by then: when
+    /// Flux quits, nobody is left to do it a little later.
+    pub fn killer(&self) -> impl FnOnce() + Send + 'static + use<> {
+        let (stop, pid) = (self.stop.clone(), self.pid.clone());
+        move || {
+            stop.store(true, Ordering::Release);
+            match pid.load(Ordering::Acquire) {
+                0 => {}
+                pid => kill_group_of(pid),
+            }
         }
     }
 }
@@ -80,17 +86,19 @@ impl Drop for TestProcess {
     }
 }
 
+/// The events go to the window; without a listener the tests are being stopped anyway.
+fn send(events: &mut Sender<Vec<TestEvent>>, batch: Vec<TestEvent>) {
+    let _ = block_on(events.send(batch));
+}
+
 fn run(
     launch: &TestLaunch,
     stop: &AtomicBool,
     pid: &Arc<AtomicU32>,
-    events: &UnboundedSender<Vec<TestEvent>>,
+    events: &mut Sender<Vec<TestEvent>>,
 ) -> io::Result<RunState> {
-    let send = |event| {
-        let _ = events.unbounded_send(vec![event]);
-    };
     if let Some((program, args)) = &launch.spec.pre_launch {
-        send(TestEvent::State(RunState::Building));
+        send(events, vec![TestEvent::State(RunState::Building)]);
         let mut child = Program::start(&launch.spec, program, args, pid)?;
         let code = child.follow(stop, events, |line, _, out| {
             out.push(TestEvent::Output(format!("{line}\n")))
@@ -102,7 +110,7 @@ fn run(
     if stop.load(Ordering::Acquire) {
         return Ok(RunState::Exited { code: None });
     }
-    send(TestEvent::State(RunState::Running));
+    send(events, vec![TestEvent::State(RunState::Running)]);
     let mut parser: Box<dyn RunParser> = parser(launch);
     let mut child = Program::start(&launch.spec, &launch.spec.program, &launch.spec.args, pid)?;
     let code = child.follow(stop, events, |line, now, out| parser.line(line, now, out))?;
@@ -110,7 +118,7 @@ fn run(
     let report = launch.report.as_deref().and_then(read_report);
     parser.end(report.as_deref(), &mut last);
     if !last.is_empty() {
-        let _ = events.unbounded_send(last);
+        send(events, last);
     }
     Ok(RunState::Exited { code })
 }
@@ -159,7 +167,7 @@ impl Program {
     fn follow(
         &mut self,
         stop: &AtomicBool,
-        events: &UnboundedSender<Vec<TestEvent>>,
+        events: &mut Sender<Vec<TestEvent>>,
         mut read: impl FnMut(&str, Instant, &mut Vec<TestEvent>),
     ) -> io::Result<Option<i32>> {
         let mut batch = Vec::new();
@@ -193,7 +201,7 @@ impl Program {
                 Err(RecvTimeoutError::Disconnected) => break,
             }
             if !batch.is_empty() && sent.elapsed() > BATCH {
-                let _ = events.unbounded_send(std::mem::take(&mut batch));
+                send(events, std::mem::take(&mut batch));
                 sent = Instant::now();
             }
             if ended.is_some_and(|(_, at)| at.elapsed() > GRACE) {
@@ -201,7 +209,7 @@ impl Program {
             }
         }
         if !batch.is_empty() {
-            let _ = events.unbounded_send(batch);
+            send(events, batch);
         }
         let code = ended.and_then(|(status, _)| status.code());
         Ok(code.filter(|_| asked.is_none()))

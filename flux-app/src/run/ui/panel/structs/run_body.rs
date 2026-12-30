@@ -1,4 +1,4 @@
-use flux_run::{TestId, TestLaunch, TestProcess};
+use flux_run::{TestId, TestProcess};
 use gpui::{Entity, Subscription, Task};
 
 use crate::terminal::TerminalView;
@@ -11,8 +11,7 @@ pub(in crate::run::ui::panel) struct RunBody {
     pub(in crate::run::ui::panel) _view_events: Subscription,
     /// Starts in the same terminal when what runs before it has ended well.
     pub(in crate::run::ui::panel) next: Option<SpawnSpec>,
-    /// The tests: how they were started, and their process with its events.
-    pub(in crate::run::ui::panel) launch: Option<TestLaunch>,
+    /// The process of the tests with its events; none — a program in the terminal.
     pub(in crate::run::ui::panel) tests: Option<(TestProcess, Task<()>)>,
     /// Whose output is on the screen (none — the whole run's), and how much of it.
     pub(in crate::run::ui::panel) written: (Option<TestId>, usize),

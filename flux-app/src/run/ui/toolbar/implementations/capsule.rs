@@ -15,6 +15,7 @@ use crate::base::motion;
 use crate::base::theme::{self, Theme, UiColors};
 use crate::i18n::{tr, trf};
 use crate::run::actions::{RestartActive, RunActive, StopActive};
+use crate::run::model::launching::explain;
 use crate::run::model::toolbar::RunToolbarState;
 use crate::run::ui::toolbar::implementations::language_icon::language_icon;
 use crate::run::ui::toolbar::implementations::run_popover::POPOVER_WIDTH;
@@ -248,10 +249,10 @@ fn render_status_pill(
                     .into_any_element(),
             )
         }
-        RunState::Failed { message } => Some(
+        RunState::Failed { error } => Some(
             status_pill_frame("run-pill-failed", ui.error, ui)
                 .cursor_pointer()
-                .tooltip(ui::tooltip(message.clone(), None))
+                .tooltip(ui::tooltip(explain(error), None))
                 .on_click(move |_, window, cx| on_open_output(window, cx))
                 .child(div().size(px(6.)).rounded_full().bg(ui.error))
                 .child(tr("Error"))

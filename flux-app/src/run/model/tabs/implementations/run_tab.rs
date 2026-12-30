@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use flux_run::{RunState, TestId, TestStatus};
+use flux_run::{RunKind, RunState, TestId, TestStatus};
 
 use crate::run::api::RunRequest;
 use crate::run::model::tabs::RunTab;
@@ -16,13 +16,18 @@ impl RunTab {
             tests: None,
             shown: None,
             stopped_at: None,
-            again: false,
+            again: None,
             counted: false,
         }
     }
 
     pub(crate) fn is_active(&self) -> bool {
         matches!(self.state, RunState::Building | RunState::Running)
+    }
+
+    /// Tests, whether Flux reads their results or only shows what they print.
+    pub(crate) fn is_test(&self) -> bool {
+        self.tests.is_some() || self.request.config.kind == RunKind::Test
     }
 
     /// It failed: neither ended well nor was stopped.
@@ -66,11 +71,7 @@ impl RunTab {
         match &self.tests {
             Some(tests) if tests.is_active() => tests.status(test) == Some(TestStatus::Running),
             // Only just started: what was asked for.
-            _ => self
-                .request
-                .asked
-                .as_ref()
-                .is_some_and(|asked| asked.contains(test)),
+            _ => self.request.asks_for(test),
         }
     }
 }

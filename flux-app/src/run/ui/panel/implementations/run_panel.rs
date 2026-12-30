@@ -6,10 +6,12 @@ use gpui::{
     Window,
 };
 
+use super::ending::end_at_quit;
 use crate::base::components as ui;
 use crate::run::api::RunPanelEvent;
 use crate::run::model::tabs::RunTabs;
 use crate::run::ui::panel::RunPanel;
+use crate::terminal::confirm_terminate;
 
 impl EventEmitter<RunPanelEvent> for RunPanel {}
 
@@ -25,14 +27,9 @@ impl RunPanel {
         height: ui::BottomIslandHeight,
         cx: &mut Context<Self>,
     ) -> Self {
-        // Without their thread, which ends with Flux, the tests would go on.
-        cx.on_app_quit(|this: &mut Self, _| {
-            for (tests, _) in this.bodies.values().filter_map(|body| body.tests.as_ref()) {
-                tests.kill();
-            }
-            async {}
-        })
-        .detach();
+        cx.on_app_quit(|this: &mut Self, cx| end_at_quit(this.bodies.values().collect(), cx))
+            .detach();
+        cx.on_release(|this, cx| this.let_all_go(cx)).detach();
         Self {
             root,
             tabs: RunTabs::default(),
@@ -50,9 +47,7 @@ impl RunPanel {
     /// Another project in the window: the runs of the old one end.
     pub(crate) fn set_root(&mut self, root: Option<PathBuf>, cx: &mut Context<Self>) {
         self.root = root;
-        self.tabs.clear();
-        self.bodies.clear();
-        self.starting.clear();
+        self.let_all_go(cx);
         self.results = Default::default();
         cx.emit(RunPanelEvent::TestsChanged);
         cx.notify();
@@ -105,12 +100,32 @@ impl RunPanel {
         cx.notify();
     }
 
-    /// Closes a tab; what runs there ends.
+    /// Closes a tab, and what runs there ends: a program after the question a terminal's tab asks,
+    /// tests at once.
     pub(crate) fn close(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(id) else {
+            return;
+        };
+        if !tab.is_active() || tab.is_test() {
+            return self.remove(id, window, cx);
+        }
+        let program = tab.request.config.name.clone();
+        let confirmed = confirm_terminate(&[program], window, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            if confirmed.await {
+                this.update_in(cx, |this, window, cx| this.remove(id, window, cx))
+                    .ok();
+            }
+        })
+        .detach();
+    }
+
+    fn remove(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         let focused = self.contains_focus(window, cx);
-        self.tabs.close(id);
-        self.bodies.remove(&id);
-        self.starting.remove(&id);
+        self.let_go(id, cx);
+        if let Some(id) = self.tabs.active().map(|tab| tab.id) {
+            self.write_output(id, cx);
+        }
         if self.tabs.active().is_none() {
             cx.emit(RunPanelEvent::Hide);
         } else if focused {
@@ -145,21 +160,23 @@ impl RunPanel {
         cx.notify();
     }
 
-    /// The run `id` has ended in `state`; it starts again if it was asked to.
+    /// The run `id` has ended in `state`; what was to start after it does.
     pub(in crate::run::ui::panel) fn end(
         &mut self,
         id: u64,
         state: RunState,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let again = self.tabs.end(id, state);
+        if let Some(run) = self.tabs.get(id).and_then(|tab| tab.tests.as_ref()) {
+            self.results.forget_gone(run);
+        }
         self.count_run(id);
         self.write_output(id, cx);
         cx.emit(RunPanelEvent::TestsChanged);
         cx.notify();
         if let Some(request) = again {
-            self.start(request, gpui::Task::ready(()), window, cx);
+            cx.emit(RunPanelEvent::Run(Box::new(request)));
         }
     }
 }
