@@ -107,7 +107,7 @@ pub use model::{
     enums::{access_decision::AccessDecision, request_step::RequestStep},
     structs::board_access::BoardAccess,
 };
-pub use services::permissions::BoardPermissionsStore;
+pub use services::permissions::{BoardPermissionsStore, SharedSites};
 pub use services::storage::BoardStore;
 pub use ui::panel::{
     BoardCommand, BoardCommandCallback, BoardHostCallback, BoardRenderContext, BoardViewState,

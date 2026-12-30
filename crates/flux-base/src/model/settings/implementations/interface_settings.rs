@@ -121,6 +121,18 @@ pub fn set_memory_in_status_bar(on: bool, cx: &mut App) {
     save(settings);
 }
 
+/// Settings → Boards: one list of always allowed sites for every board (release 0.12.0).
+pub fn shared_board_sites(cx: &App) -> bool {
+    cx.try_global::<Settings>()
+        .is_some_and(|settings| settings.shared_board_sites)
+}
+
+pub fn set_shared_board_sites(on: bool, cx: &mut App) {
+    let settings = cx.default_global::<Settings>();
+    settings.shared_board_sites = on;
+    save(settings);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -276,6 +288,7 @@ mod tests {
                 channel: flux_update::Channel::Beta,
             },
             memory_in_status_bar: true,
+            shared_board_sites: true,
             lsp: serde_json::Map::from_iter([(
                 "rust-analyzer".to_string(),
                 json!({ "settings": { "rust-analyzer": { "check": { "command": "clippy" } } } }),

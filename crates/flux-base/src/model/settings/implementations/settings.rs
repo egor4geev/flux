@@ -39,6 +39,7 @@ impl Default for Settings {
             welcome: WelcomeSettings::default(),
             updates: UpdateSettings::default(),
             memory_in_status_bar: true,
+            shared_board_sites: false,
             lsp: serde_json::Map::new(),
             agents: AgentsSettings::default(),
             unknown: serde_json::Map::new(),

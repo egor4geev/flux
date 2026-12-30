@@ -90,6 +90,11 @@ impl BoardPermissionsStore {
         self.remove(|entry| entry.scope_key == scope_key && entry.site == site);
     }
 
+    /// Forgets one site everywhere: in the common list and in the boards' own.
+    pub fn revoke_everywhere(&self, site: &str) {
+        self.remove(|entry| entry.site == site);
+    }
+
     /// Forgets all sites of `scope` (the board was closed or its saved copy deleted).
     pub fn forget_scope(&self, scope: &BoardPermissionScope) {
         let scope_key = scope.scope_key();
@@ -275,7 +280,7 @@ mod tests {
         // A new process, any page of the board: the scope alone decides.
         let sites = BoardPermissionsStore::at(file.clone()).load_for(&scope);
         assert_eq!(sites, [FX_SITE]);
-        let access = BoardAccess::new(sites);
+        let access = BoardAccess::new(sites, None);
         assert!(access.permits(FX_URL));
         assert!(access.permits("https://api.freecurrencyapi.com/v1/status?base_currency=EUR"));
 
@@ -357,6 +362,44 @@ mod tests {
         store.forget_chat_session("/proj/a", "claude", "sess-1");
         assert!(store.load_for(&s1).is_empty());
         assert_eq!(store.load_for(&s2), [FX_SITE]);
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn the_common_list_is_apart_from_the_boards_own() {
+        let dir = test_dir("shared");
+        let file = dir.join("board-permissions.json");
+        let store = BoardPermissionsStore::at(file.clone());
+        let chat = chat_scope("/proj/a", "sess-1", "fx-desk");
+        let saved = saved_scope("uuid-1");
+        store.add(&chat, FX_SITE);
+        store.add(&saved, FX_SITE);
+        assert!(store.load_for(&BoardPermissionScope::Shared).is_empty());
+        store.add(&BoardPermissionScope::Shared, FX_SITE);
+        store.add(&BoardPermissionScope::Shared, "cdn.example.com");
+
+        // A closed board and a deleted chat take only their own lists with them.
+        store.forget_scope(&saved);
+        store.forget_chat_session("/proj/a", "claude", "sess-1");
+        assert!(store.load_for(&chat).is_empty() && store.load_for(&saved).is_empty());
+        let reopened = BoardPermissionsStore::at(file);
+        assert_eq!(
+            reopened.load_for(&BoardPermissionScope::Shared),
+            [FX_SITE, "cdn.example.com"]
+        );
+
+        // One board loses a site alone, all of them together.
+        store.add(&chat, FX_SITE);
+        store.add(&saved, FX_SITE);
+        store.revoke(&chat, FX_SITE);
+        assert!(store.load_for(&chat).is_empty());
+        assert_eq!(store.load_for(&saved), [FX_SITE]);
+        store.revoke_everywhere(FX_SITE);
+        assert!(store.load_for(&saved).is_empty());
+        assert_eq!(
+            store.load_for(&BoardPermissionScope::Shared),
+            ["cdn.example.com"]
+        );
         fs::remove_dir_all(dir).ok();
     }
 

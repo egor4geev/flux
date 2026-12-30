@@ -14,6 +14,11 @@ impl BoardNetworkView {
         self.board_id.as_deref() == Some(board_id) && self.pending.is_some()
     }
 
+    /// How many sites the board opens without a question.
+    pub fn allowed_count(&self) -> usize {
+        self.sites.len() + self.shared_sites.as_ref().map_or(0, Vec::len)
+    }
+
     pub fn shows_bar(&self, board_id: Option<&str>) -> bool {
         self.applies_to(board_id) && (self.pending.is_some() || self.panel_open)
     }

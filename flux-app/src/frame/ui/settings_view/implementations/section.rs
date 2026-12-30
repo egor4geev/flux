@@ -14,6 +14,7 @@ impl Section {
             Section::Notifications => "notifications".into(),
             Section::Agents => "agents".into(),
             Section::Agent(id) => format!("agent-{id}").into(),
+            Section::Boards => "boards".into(),
             Section::Editor => "editor".into(),
             Section::LanguageServers => "language-servers".into(),
             Section::VersionControl => "version-control".into(),

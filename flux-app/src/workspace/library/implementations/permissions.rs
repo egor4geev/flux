@@ -3,7 +3,7 @@ use crate::workspace::{Workspace, library::PageAccess};
 use flux_board::{
     AccessDecision, ApprovedGet, BoardAccess, BoardNetworkAction, BoardNetworkView,
     BoardPermissionScope, BoardPermissionsStore, NetworkIssue, PREVIEW_ID, PendingNetworkRequest,
-    Placement, RequestStep, redact_url_for_display,
+    Placement, RequestStep, SharedSites, redact_url_for_display,
 };
 use flux_web::{Command, NativePage};
 use gpui::{App, Context, Entity};
@@ -18,8 +18,9 @@ fn reply(page: &NativePage, id: u32, body: Option<&str>) {
 }
 
 impl PageAccess {
-    /// Network access of a mounted non-preview page, with the sites always allowed for its board.
-    pub(in crate::workspace) fn for_board(scope: Option<BoardPermissionScope>) -> Self {
+    /// Network access of a mounted non-preview page, with the sites always allowed for its board and
+    /// for every board.
+    pub(in crate::workspace) fn for_board(scope: Option<BoardPermissionScope>, cx: &App) -> Self {
         let scope = scope.filter(BoardPermissionScope::is_allowed);
         let sites = scope
             .as_ref()
@@ -27,7 +28,7 @@ impl PageAccess {
             .unwrap_or_default();
         Self {
             scope,
-            access: BoardAccess::new(sites),
+            access: BoardAccess::new(sites, SharedSites::in_force(cx)),
             ..Self::default()
         }
     }
@@ -65,7 +66,8 @@ impl PageAccess {
             board_id,
             pending,
             in_flight: self.queue.is_loading(),
-            sites: self.access.sites().to_vec(),
+            sites: self.access.own_sites(),
+            shared_sites: self.access.shared_sites().map(<[String]>::to_vec),
             last_issue: self.last_issue,
             panel_open: self.panel_open,
         }
@@ -125,6 +127,20 @@ impl Workspace {
             return self.library.page.as_mut().map(|p| (&mut p.access, &p.page));
         }
         self.live_board.as_mut().map(|p| (&mut p.access, &p.page))
+    }
+
+    /// The common list changed, or the user turned it on or off: a page on screen follows at once.
+    pub(in crate::workspace) fn refresh_shared_sites(&mut self, cx: &mut Context<Self>) {
+        let solo = self.library.page.as_mut().map(|page| &mut page.access);
+        let live = self.live_board.as_mut().map(|live| &mut live.access);
+        let mut changed = false;
+        for state in solo.into_iter().chain(live) {
+            changed |= state.access.set_shared(SharedSites::in_force(cx));
+        }
+        if changed {
+            self.sync_network_views(cx);
+            cx.notify();
+        }
     }
 
     pub(in crate::workspace) fn sync_network_views(&mut self, cx: &mut Context<Self>) {
@@ -269,10 +285,14 @@ impl Workspace {
         let Some((state, _)) = self.network_mut() else {
             return;
         };
+        let shared = state.access.shared_sites().unwrap_or_default();
+        let for_every_board = shared.iter().any(|known| known == site);
         if !state.access.revoke(site) {
             return;
         }
-        if let Some(scope) = &state.scope {
+        if for_every_board {
+            SharedSites::revoke(site, cx);
+        } else if let Some(scope) = &state.scope {
             BoardPermissionsStore::open_default().revoke(scope, site);
         }
         self.sync_network_views(cx);
@@ -292,8 +312,12 @@ impl Workspace {
         state.panel_open = false;
         state.shown = None;
         state.allow_timer = None;
-        if let (Some(site), Some(scope)) = (&answer.new_site, &state.scope) {
-            BoardPermissionsStore::open_default().add(scope, site);
+        if let Some(site) = &answer.new_site {
+            if state.access.shared_sites().is_some() {
+                SharedSites::allow(site, cx);
+            } else if let Some(scope) = &state.scope {
+                BoardPermissionsStore::open_default().add(scope, site);
+            }
         }
         for id in &answer.refused {
             reply(page, *id, None);

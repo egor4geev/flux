@@ -668,6 +668,11 @@ impl Workspace {
             }),
             // The status in Flux came or went: its item of the status bar with it, in every window.
             cx.observe_global::<flux_base::membership::Membership>(|_, cx| cx.notify()),
+            // The sites every board may open, and whether the user keeps such a list.
+            cx.observe_global::<flux_board::SharedSites>(|this, cx| this.refresh_shared_sites(cx)),
+            cx.observe_global::<flux_base::settings::Settings>(|this, cx| {
+                this.refresh_shared_sites(cx)
+            }),
             cx.on_focus_lost(window, |this, window, cx| this.keep_keyboard(window, cx)),
             cx.observe_window_bounds(window, |this, window, cx| {
                 this.window_bounds = Some(window.window_bounds());

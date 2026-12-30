@@ -116,13 +116,15 @@ impl SettingsView {
         view
     }
 
-    /// What the pages and the sidebar show changed elsewhere: a new version of Flux, a check of the country.
+    /// What the pages and the sidebar show changed elsewhere: a new version of Flux, a check of the
+    /// country, a site allowed on a board.
     fn redraws(cx: &mut Context<Self>) -> impl Iterator<Item = Subscription> + use<> {
         let updates =
             updates::updates(cx).map(|updates| cx.observe(&updates, |_, _, cx| cx.notify()));
         let guard =
             region_guard::global(cx).map(|guard| cx.observe(&guard, |_, _, cx| cx.notify()));
-        updates.into_iter().chain(guard)
+        let sites = cx.observe_global::<flux_board::SharedSites>(|_, cx| cx.notify());
+        updates.into_iter().chain(guard).chain([sites])
     }
 
     /// An answer that only refreshes the time doesn't notify: the clock redraws the page.

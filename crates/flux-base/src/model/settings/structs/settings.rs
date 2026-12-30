@@ -73,6 +73,9 @@ pub struct Settings {
     /// Settings → Memory (release 0.9.0): Flux's memory shown in every window's status bar
     /// (`memory.status_bar`); on in a new profile, as it was in one of 0.9.0.
     pub memory_in_status_bar: bool,
+    /// Settings → Boards (release 0.12.0): the sites the user always allows are kept in one list for
+    /// every board (`boards.shared_sites`); off, each board has a list of its own.
+    pub shared_board_sites: bool,
     /// The user's settings of language servers (part 10.5), by server name, as written in
     /// `settings.json` (`lsp`): `settings`, `initialization_options`, the command and its arguments
     /// over what the language plugin brings (`lsp::settings`).

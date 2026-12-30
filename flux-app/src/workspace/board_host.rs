@@ -482,7 +482,7 @@ impl Workspace {
         } else {
             self.chat_board_scope(&session, &id, cx)
         };
-        let access = crate::workspace::library::PageAccess::for_board(scope);
+        let access = crate::workspace::library::PageAccess::for_board(scope, cx);
         self.live_board = Some(LiveBoard {
             diagnostics: Default::default(),
             inspection_id: 0,

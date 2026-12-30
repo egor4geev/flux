@@ -139,6 +139,10 @@ fn parse_value(value: &Value) -> Settings {
             &value["memory"]["status_bar"],
             defaults.memory_in_status_bar,
         ),
+        shared_board_sites: flag(
+            &value["boards"]["shared_sites"],
+            defaults.shared_board_sites,
+        ),
         lsp: value["lsp"].as_object().cloned().unwrap_or_default(),
         agents: parse_agents(&value["agents"], &value["claude"]),
         ..defaults

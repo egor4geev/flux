@@ -53,6 +53,7 @@ pub(in crate::frame) fn parse_section(section: String) -> Option<Section> {
         "system" | "language" => Section::System,
         "notifications" => Section::Notifications,
         "agents" | "claude" => Section::Agents,
+        "boards" => Section::Boards,
         "editor" => Section::Editor,
         "language-servers" => Section::LanguageServers,
         "version-control" => Section::VersionControl,

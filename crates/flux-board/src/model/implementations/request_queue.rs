@@ -180,7 +180,7 @@ mod tests {
             .unwrap();
         assert_eq!(once.approved.unwrap().0, RATES);
         assert!(once.new_site.is_none() && once.refused.is_empty());
-        assert!(access.sites().is_empty());
+        assert!(access.own_sites().is_empty());
         assert_eq!(queue.finish(token), Some(1));
 
         // The very same address asks again.
@@ -231,16 +231,42 @@ mod tests {
                 .answer(token, AccessDecision::Always, &mut access)
                 .is_none()
         );
-        assert!(access.sites().is_empty());
+        assert!(access.own_sites().is_empty());
         assert_eq!(queue.finish(token + 1), None);
         assert_eq!(queue.finish(token), Some(1));
         assert_eq!(queue.finish(token), None);
     }
 
     #[test]
+    fn always_goes_to_the_common_list_when_there_is_one() {
+        let (mut queue, _, now) = fresh();
+        let mut access = BoardAccess::new(Vec::new(), Some(Vec::new()));
+        push(&mut queue, 1, RATES);
+        let token = asks(&mut queue, &access, now);
+        let answer = queue
+            .answer(token, AccessDecision::Always, &mut access)
+            .unwrap();
+        assert_eq!(answer.new_site.as_deref(), Some("api.example.com"));
+        assert_eq!(access.shared_sites().unwrap(), ["api.example.com"]);
+        assert!(access.own_sites().is_empty());
+        assert_eq!(queue.finish(token), Some(1));
+
+        // Allowed on another board while the question was on screen: there is nothing to add.
+        push(&mut queue, 2, "https://cdn.example.com/a");
+        let token = asks(&mut queue, &access, now);
+        let common = ["api.example.com", "cdn.example.com"].map(String::from);
+        assert!(access.set_shared(Some(common.to_vec())));
+        let answer = queue
+            .answer(token, AccessDecision::Always, &mut access)
+            .unwrap();
+        assert!(answer.new_site.is_none() && answer.approved.is_some());
+        assert_eq!(access.shared_sites().unwrap(), common);
+    }
+
+    #[test]
     fn requests_run_one_at_a_time_in_order_and_the_ninth_waiting_is_refused() {
         let (mut queue, _, now) = fresh();
-        let access = BoardAccess::new(vec!["api.example.com".into()]);
+        let access = BoardAccess::new(vec!["api.example.com".into()], None);
         push(&mut queue, 1, &page(1));
         let (mut token, _) = loads(&mut queue, &access, now);
         for id in 2..=9 {
@@ -270,7 +296,7 @@ mod tests {
     #[test]
     fn an_allowed_site_takes_120_requests_in_any_minute() {
         let (mut queue, _, start) = fresh();
-        let access = BoardAccess::new(vec!["api.example.com".into()]);
+        let access = BoardAccess::new(vec!["api.example.com".into()], None);
         for id in 0..120 {
             push(&mut queue, id, &page(id));
             let now = start + Duration::from_millis(u64::from(id) * 100);
@@ -313,7 +339,7 @@ mod tests {
             Some(RequestStep::Refuse(33))
         ));
         assert!(queue.question().is_none());
-        let access = BoardAccess::new(vec!["api.example.com".into()]);
+        let access = BoardAccess::new(vec!["api.example.com".into()], None);
         push(&mut queue, 34, RATES);
         loads(&mut queue, &access, later);
     }

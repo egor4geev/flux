@@ -210,6 +210,7 @@ pub(in crate::model::settings) fn known_json(settings: &Settings) -> Value {
             "channel": settings.updates.channel.key(),
         },
         "memory": { "status_bar": settings.memory_in_status_bar },
+        "boards": { "shared_sites": settings.shared_board_sites },
         "lsp": settings.lsp,
     })
 }

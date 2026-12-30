@@ -18,6 +18,8 @@
 //!   chosen), version and account, the defaults of new sessions, the country check (part «Флаг страны»:
 //!   the switch, the blocked countries, where the network sees this Mac now —
 //!   [`crate::base::region_guard`]), the proxy, more arguments for the CLI.
+//! - Boards (release 0.12.0): one list of always allowed sites for every board, or a list per board
+//!   ([`flux_board::SharedSites`]).
 //! - Editor (part 10.5): soft wraps ([`crate::editor::settings`]).
 //! - Language Servers: automatic installation on or off, and every server Flux knows with where it
 //!   comes from; those Flux installed can be updated and deleted, missing ones installed. Each can
@@ -67,6 +69,7 @@ mod implementations {
     mod agent_state;
     mod agents;
     mod appearance;
+    mod boards;
     pub(super) mod components;
     mod diagnostics;
     mod editor;

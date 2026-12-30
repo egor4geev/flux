@@ -136,6 +136,9 @@
   "memory": {
     "status_bar": true
   },
+  "boards": {
+    "shared_sites": false
+  },
   "lsp": {},
   "newer": {
     "a": {

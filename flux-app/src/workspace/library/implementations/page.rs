@@ -105,7 +105,7 @@ impl Workspace {
         let scope = BoardPermissionScope::Saved {
             saved_board_id: board_id.clone(),
         };
-        let access = crate::workspace::library::PageAccess::for_board(Some(scope));
+        let access = crate::workspace::library::PageAccess::for_board(Some(scope), cx);
         self.library.page = Some(StandalonePage {
             access,
             page,
