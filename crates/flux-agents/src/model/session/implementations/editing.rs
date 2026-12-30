@@ -79,16 +79,17 @@ impl AgentSession {
             cx.emit(SessionEvent::Unsent(unsent));
         }
         let working = self.model.is_working();
-        let changes = self.model.truncate_from(point.from);
-        self.emit(changes, cx);
+        let mut changes = self.model.truncate_from(point.from);
         // In the chat at once, however long the old process takes.
-        let (edited, changes) = self.show_waiting(input, None);
-        self.emit(changes, cx);
+        let (edited, shown) = self.show_waiting(input, None);
+        changes.extend(shown);
+        // Before the chat hears of it: from here on nothing starts without the cut.
         self.restart = Some(Restart {
             resume_at: point.resume_at,
             input: Some(edited),
             wait: None,
         });
+        self.emit(changes, cx);
         if let Some(conn) = &self.connection {
             if working {
                 let _ = conn.interrupt();
@@ -127,10 +128,21 @@ impl AgentSession {
         Some(edited.input)
     }
 
-    /// Nothing starts after the old process any more; the edited message comes back.
+    /// The chat closes: nothing starts after the old process any more, and the edited message comes
+    /// back. The saved conversation is whole, its next chat shows it so.
     pub(in crate::model::session) fn drop_edit(&mut self) -> Option<UserInput> {
         let edited = self.take_edited();
         self.restart = None;
+        edited
+    }
+
+    /// The agent is blocked before the old process has gone: nothing follows it, and the edited
+    /// message comes back. What was cut away stays forgotten for a start that is allowed later.
+    pub(in crate::model::session) fn block_edit(&mut self) -> Option<UserInput> {
+        let edited = self.take_edited();
+        if let Some(restart) = self.restart.take() {
+            self.cut(restart.resume_at);
+        }
         edited
     }
 
@@ -139,17 +151,18 @@ impl AgentSession {
         let Some(restart) = self.restart.take() else {
             return;
         };
-        // Taken before anything is sent: what is sent while they are held goes behind them.
-        let held = self.take_held();
+        // Before anything else: a finished `!` command may be what starts the process.
+        self.cut(restart.resume_at);
         // Only the messages made it look at work, and the start may be put off or refused.
         self.model.status = Status::Exited { code: Some(0) };
-        self.emit(vec![Change::Entries, Change::Queue, Change::Status], cx);
-        self.cut(restart.resume_at);
-        match edited {
-            Some(edited) => self.send(edited, cx),
-            None => self.start(cx),
+        let mut waited = Vec::new();
+        if let Some(edited) = edited {
+            self.note_user_send(cx);
+            waited.push((edited, None));
         }
-        self.send_taken(held, cx);
+        waited.extend(self.take_held());
+        self.start_and_send(waited, cx);
+        self.emit(vec![Change::Entries, Change::Queue, Change::Status], cx);
     }
 
     /// The agent goes on from `resume_at`, or from nothing: what came after it has left the chat.
@@ -218,9 +231,35 @@ mod tests {
         assert_eq!(shown(&session), [("after it", true)]);
         let held = session.take_held();
         assert_eq!(held.len(), 1);
-        assert_eq!(held[0].input, input("after it"));
+        assert_eq!(held[0].0, input("after it"));
         assert!(shown(&session).is_empty() && session.drop_edit().is_none());
         assert!(!session.holds_sends());
+    }
+
+    #[test]
+    fn a_block_before_the_old_process_ends_keeps_the_cut() {
+        let blocked = |resume_at: Option<&str>| {
+            let factory = Arc::new(flux_codex::CodexFactory::new());
+            let mut session = AgentSession::idle(factory, Default::default(), None, true);
+            session.model.info.session_id = Some("whole".into());
+            let (edited, _) = session.show_waiting(input("edited"), None);
+            session.restart = Some(Restart {
+                resume_at: resume_at.map(str::to_owned),
+                input: Some(edited),
+                wait: None,
+            });
+            assert_eq!(session.block_edit(), Some(input("edited")));
+            assert!(shown(&session).is_empty() && !session.holds_sends());
+            // The country is allowed again, and the user sends.
+            session.resume_saved();
+            session
+        };
+        let session = blocked(Some("cut"));
+        assert!(session.options.resume && session.cli_id() == Some("whole"));
+        assert_eq!(session.options.resume_at.as_deref(), Some("cut"));
+        // The first message was edited: the old conversation is left for good.
+        let session = blocked(None);
+        assert!(!session.options.resume && session.cli_id().is_none());
     }
 
     #[test]

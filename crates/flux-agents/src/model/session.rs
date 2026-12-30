@@ -66,7 +66,7 @@ mod implementations {
     mod session_history;
     pub(super) mod shell_output;
     mod startup;
-    mod stopping;
+    pub(super) mod stopping;
     mod subagent;
     mod title_state;
     pub(super) mod unloading;
@@ -85,6 +85,7 @@ pub(crate) use implementations::agent_prompt::restore_mailbox_prompts;
 pub use implementations::attachments::*;
 use implementations::permissions::is_web_tool;
 use implementations::shell_output::keep;
+use implementations::stopping::of_the_user;
 use implementations::unloading::may_unload;
 pub(crate) use implementations::unloading::*;
 use structs::after_read::AfterRead;

@@ -511,11 +511,8 @@ impl AgentSession {
             }
             Err((id, err)) => self.could_not_read(&id, &err, cx),
         }
-        if after.start {
-            self.start(cx);
-        }
-        for (input, agent_text) in after.inputs {
-            self.send_inner_as(input, agent_text, cx);
+        if after.start || !after.inputs.is_empty() {
+            self.start_and_send(after.inputs, cx);
         }
         for waiter in after.waiters {
             let _ = waiter.send(());
@@ -610,9 +607,10 @@ impl AgentSession {
         self.connection.is_some()
     }
 
-    /// Starts the backend of a session that has none (a resumed one coming into sight).
+    /// Starts the backend of a session that has none (a resumed one coming into sight). While the
+    /// old process is on its way out, what waits for its end starts the next one.
     pub fn ensure_started(&mut self, cx: &mut Context<Self>) {
-        if self.connection.is_none() {
+        if self.connection.is_none() && !self.holds_sends() {
             self.resume_saved();
             self.start(cx);
         }
@@ -1029,12 +1027,12 @@ impl AgentSession {
         self.deliver_when_idle(cx);
     }
 
-    fn deliver_when_idle(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::model::session) fn deliver_when_idle(&mut self, cx: &mut Context<Self>) {
         let busy = matches!(
             self.model.status,
             Status::Working { .. } | Status::WaitingForUser | Status::Starting
         );
-        if self.held.is_empty() || busy && self.connection.is_some() {
+        if self.held.is_empty() || busy && self.connection.is_some() || self.holds_sends() {
             return;
         }
         let respond = self
@@ -1439,11 +1437,8 @@ impl AgentSession {
         let inputs = std::mem::take(&mut self.region_wait.inputs);
         match outcome {
             Ok(()) => {
-                if start && self.connection.is_none() {
-                    self.start(cx);
-                }
-                for (input, prompt) in inputs {
-                    self.send_inner_as(input, prompt, cx);
+                if start || !inputs.is_empty() {
+                    self.start_and_send(inputs, cx);
                 }
                 self.deliver_when_idle(cx);
             }
@@ -1470,7 +1465,7 @@ impl AgentSession {
         let ends = self.connection.is_some() || self.model.is_working();
         let mut unsent = AgentPrompt::unsent(std::mem::take(&mut self.region_wait.inputs));
         self.region_wait.start = false;
-        unsent.extend(self.drop_edit());
+        unsent.extend(self.block_edit());
         unsent.extend(self.drop_held());
         if let Some(conn) = self.connection.take() {
             conn.kill();

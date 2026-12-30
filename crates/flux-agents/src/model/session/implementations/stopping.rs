@@ -165,7 +165,7 @@ impl AgentSession {
             // The tool that stopped the child has answered its parent already.
             self.pending_parent_reply = false;
         }
-        waiting.extend(held.into_iter().map(|it| (it.input, it.prompt)));
+        waiting.extend(held);
         let mut unsent = of_the_user(waiting);
         unsent.extend(edited);
         (changes, Some(unsent))
@@ -218,7 +218,10 @@ impl AgentSession {
                 match this.restart.is_some() {
                     // A message edited meanwhile: it goes first, the held ones after it.
                     true => this.restart_now(cx),
-                    false => this.send_held(cx),
+                    false => {
+                        this.send_held(cx);
+                        this.deliver_when_idle(cx);
+                    }
                 }
             })
             .ok();
@@ -392,8 +395,17 @@ impl AgentSession {
             });
             self.emit(changes, cx);
         }
-        if !self.is_flow() {
-            let unsent = by_user.then_some(input).into_iter().collect();
+        self.give_back(by_user.then_some(input).into_iter().collect(), cx);
+    }
+
+    /// The agent didn't take the messages: the user's ones go back to the field. None of the
+    /// user's — the parent whose task it was hears of it.
+    pub(in crate::model::session) fn give_back(
+        &mut self,
+        unsent: Vec<UserInput>,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.is_flow_view_only() {
             cx.emit(SessionEvent::Unsent(unsent));
         }
     }
@@ -447,27 +459,16 @@ impl AgentSession {
         }
         let held = self.take_held();
         if !held.is_empty() {
+            self.start_and_send(held, cx);
             self.emit(vec![Change::Queue, Change::Status], cx);
-        }
-        self.send_taken(held, cx);
-    }
-
-    /// Sends messages that aren't held any more.
-    pub(in crate::model::session) fn send_taken(
-        &mut self,
-        held: Vec<HeldSend>,
-        cx: &mut Context<Self>,
-    ) {
-        for HeldSend { input, prompt, .. } in held {
-            self.send_inner_as(input, prompt, cx);
         }
     }
 
     /// Takes the held messages out of the chat too: each comes back as it is sent.
-    pub(in crate::model::session) fn take_held(&mut self) -> Vec<HeldSend> {
+    pub(in crate::model::session) fn take_held(&mut self) -> Vec<(UserInput, Option<AgentPrompt>)> {
         let held = std::mem::take(&mut self.stopping.held);
         if held.is_empty() {
-            return held;
+            return Vec::new();
         }
         if !self.stopping.killing {
             self.stopping.wait = None;
@@ -477,7 +478,7 @@ impl AgentSession {
             // Only the messages made it look so.
             self.model.status = Status::Exited { code: Some(0) };
         }
-        held
+        held.into_iter().map(|it| (it.input, it.prompt)).collect()
     }
 
     /// Takes messages that haven't gone out of the chat.
@@ -497,7 +498,7 @@ impl AgentSession {
         if !self.stopping.killing {
             self.stopping.wait = None;
         }
-        of_the_user(held.into_iter().map(|it| (it.input, it.prompt)).collect())
+        of_the_user(held)
     }
 
     /// The conversation goes on in the agent's own CLI: its process ends here, and the messages
@@ -582,7 +583,9 @@ impl AgentSession {
 
 /// The messages to give back to the user. A parent's task isn't theirs to send again: its answer
 /// goes to the parent.
-fn of_the_user(mut waiting: Vec<(UserInput, Option<AgentPrompt>)>) -> Vec<UserInput> {
+pub(in crate::model::session) fn of_the_user(
+    mut waiting: Vec<(UserInput, Option<AgentPrompt>)>,
+) -> Vec<UserInput> {
     waiting.retain(|(_, prompt)| {
         !matches!(
             prompt.as_ref().and_then(|prompt| prompt.sender.as_ref()),
@@ -782,7 +785,7 @@ mod tests {
         assert!(session.holds_sends());
         let held = session.take_held();
         assert_eq!(held.len(), 1);
-        assert_eq!(held[0].input.priority, None);
+        assert_eq!(held[0].0.priority, None);
         assert!(!session.holds_sends());
         let shown = |entry: &Entry| matches!(&entry.kind, EntryKind::User(user) if user.text == "after stop");
         assert!(!session.model.entries.iter().any(shown));

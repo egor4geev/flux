@@ -1,5 +1,5 @@
-use crate::model::session::AgentSession;
-use flux_agent::AgentEvent;
+use crate::model::session::{AgentPrompt, AgentSession, of_the_user};
+use flux_agent::{AgentEvent, UserInput};
 use flux_base::telemetry::{AgentProvider, ErrorReason, Metric, record, record_cli_error};
 use futures::StreamExt;
 use gpui::{AsyncApp, Context, WeakEntity};
@@ -9,6 +9,28 @@ impl AgentSession {
         if let Some(id) = self.model.info.session_id.clone() {
             self.options.session_id = Some(id);
             self.options.resume = true;
+        }
+    }
+
+    /// Sends messages that waited together, in order, starting the agent first if it has to. One
+    /// that doesn't start gives them back together too: sent one by one, each would go into the
+    /// field in front of the one before it.
+    pub(in crate::model::session) fn start_and_send(
+        &mut self,
+        waited: Vec<(UserInput, Option<AgentPrompt>)>,
+        cx: &mut Context<Self>,
+    ) {
+        self.ensure_started(cx);
+        // A start that is only put off takes the messages along: they wait where it does.
+        let put_off = self.region_wait.start || self.history.start || self.holds_sends();
+        if self.connection.is_none() && !put_off {
+            if !waited.is_empty() {
+                self.give_back(of_the_user(waited), cx);
+            }
+            return;
+        }
+        for (input, prompt) in waited {
+            self.send_inner_as(input, prompt, cx);
         }
     }
 
