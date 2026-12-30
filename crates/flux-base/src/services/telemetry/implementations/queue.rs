@@ -39,11 +39,11 @@ fn in_time(event: &Event, time: u64) -> bool {
     event.at <= time && time - event.at < WEEK
 }
 
-fn fresh(batch: &Batch, time: u64) -> bool {
-    !batch.events.is_empty() && batch.events.iter().all(|e| in_time(e, time))
+fn only_milestones(batch: &Batch) -> bool {
+    batch.events.iter().all(|e| storage::milestone(e.kind))
 }
 
-/// Reads the buffer. Expired batches stay in it until `store` takes their milestones out.
+/// Reads the buffer. Expired events stay in it until `store` sorts them out.
 pub(super) fn load(path: &Path, id: Uuid, url: &str) -> Vec<Batch> {
     let Some((old, mut batches)) = storage::read(path, MAX_BYTES as u64)
         .and_then(|data| serde_json::from_slice::<(Uuid, Vec<Batch>)>(&data).ok())
@@ -63,45 +63,40 @@ pub(super) fn load(path: &Path, id: Uuid, url: &str) -> Vec<Batch> {
     });
     batches
 }
-/// Drops the batches the buffer can't keep: expired ones and the oldest over its limits.
-/// Counters go with them, but a milestone is reached once and has to live until its delivery,
-/// so it moves to `events` and leaves with the next batch.
-fn trim(id: Uuid, batches: &mut Vec<Batch>, events: &mut Vec<Event>, time: u64) {
-    let rescue = |batch: Batch, events: &mut Vec<Event>| {
-        let milestones = batch.events.into_iter();
-        events.splice(0..0, milestones.filter(|e| storage::milestone(e.kind)));
-    };
-    let expired: Vec<_> = batches.extract_if(.., |b| !fresh(b, time)).collect();
-    for batch in expired {
-        rescue(batch, events);
+/// Drops what the buffer can't keep: expired counters and the oldest ones over its limits. A
+/// milestone is reached once and has to live until its delivery, so it stays in its batch. A batch
+/// left with nothing else goes first: the receiver has to learn of the first launch no later than
+/// of the counters after it, or it takes the install for an old one.
+fn trim(id: Uuid, batches: &mut Vec<Batch>, time: u64) {
+    for batch in batches.iter_mut() {
+        let events = &mut batch.events;
+        events.retain(|e| in_time(e, time) || storage::milestone(e.kind));
     }
-    while !batches.is_empty() && !fits(id, batches, events) {
-        rescue(batches.remove(0), events);
-    }
-    // An expired milestone moves to the oldest counter left: the receiver takes an install with
-    // counters before its first launch for an old one.
-    let oldest = batches
-        .iter()
-        .flat_map(|b| &b.events)
-        .chain(events.iter())
-        .filter(|e| in_time(e, time))
-        .map(|e| e.at)
-        .min()
-        .unwrap_or(time);
-    events.retain_mut(|e| {
-        in_time(e, time) || {
-            e.at = oldest;
-            storage::milestone(e.kind)
+    batches.retain(|b| !b.events.is_empty());
+    while !fits(id, batches) {
+        let Some(oldest) = batches.iter().position(|b| !only_milestones(b)) else {
+            break;
+        };
+        let events = &mut batches[oldest].events;
+        events.retain(|e| storage::milestone(e.kind));
+        if events.is_empty() {
+            batches.remove(oldest);
         }
-    });
+    }
+    batches.sort_by_key(|b| !only_milestones(b));
+    // The receiver takes no expired date: such a milestone gets the one of the oldest event left.
+    let events = || batches.iter().flat_map(|b| &b.events);
+    let oldest = events().filter(|e| in_time(e, time)).map(|e| e.at).min();
+    for event in batches.iter_mut().flat_map(|b| &mut b.events) {
+        if !in_time(event, time) {
+            event.at = oldest.unwrap_or(time);
+        }
+    }
 }
 
-fn fits(id: Uuid, batches: &[Batch], events: &[Event]) -> bool {
-    // Room for the fields around the events of a new batch.
-    const SPARE: usize = 1024;
-    batches.len() + events.len().div_ceil(128) <= MAX_BATCHES
-        && serde_json::to_vec(&(id, batches, events))
-            .is_ok_and(|bytes| bytes.len() + SPARE <= MAX_BYTES)
+fn fits(id: Uuid, batches: &[Batch]) -> bool {
+    batches.len() <= MAX_BATCHES
+        && serde_json::to_vec(&(id, batches)).is_ok_and(|bytes| bytes.len() <= MAX_BYTES)
 }
 
 pub(super) fn store(
@@ -111,7 +106,6 @@ pub(super) fn store(
     batches: &mut Vec<Batch>,
     events: &mut Vec<Event>,
 ) {
-    trim(id, batches, events, now());
     for items in events.chunks(128) {
         batches.push(Batch {
             batch_id: Uuid::new_v4(),
@@ -122,16 +116,12 @@ pub(super) fn store(
         })
     }
     events.clear();
-    batches.drain(..batches.len().saturating_sub(MAX_BATCHES));
+    trim(id, batches, now());
     save(path, id, batches)
 }
-fn save(path: &Path, id: Uuid, batches: &mut Vec<Batch>) {
-    while let Ok(bytes) = serde_json::to_vec(&(id, &*batches)) {
-        if bytes.len() <= MAX_BYTES {
-            storage::write(path, &bytes);
-            break;
-        }
-        batches.remove(0);
+fn save(path: &Path, id: Uuid, batches: &[Batch]) {
+    if let Ok(bytes) = serde_json::to_vec(&(id, batches)) {
+        storage::write(path, &bytes);
     }
 }
 pub(super) fn deliver(
@@ -234,7 +224,7 @@ mod tests {
         } else {
             Channel::Stable
         });
-        save(&path, id, &mut batches);
+        save(&path, id, &batches);
         let loaded = load(&path, id, url);
         std::fs::remove_file(path)?;
         assert_eq!(loaded.len(), 1);
@@ -282,7 +272,7 @@ mod tests {
                 store(&path, id, url, &mut newer, &mut vec![event]);
                 batches.append(&mut newer);
             }
-            save(&path, id, &mut batches);
+            save(&path, id, &batches);
             let mut loaded = load(&path, id, url);
             store(&path, id, url, &mut loaded, &mut vec![]);
             let events: Vec<_> = loaded.iter().flat_map(|b| &b.events).copied().collect();
@@ -291,7 +281,7 @@ mod tests {
                 .filter(|e| storage::milestone(e.kind))
                 .collect();
             assert_eq!(milestones.len(), 1);
-            assert!(loaded.iter().all(|b| fresh(b, now())));
+            assert!(events.iter().all(|e| in_time(e, now())));
             // The receiver tells a new install by the milestone's day: it can't follow the counters.
             assert!(events.iter().all(|e| milestones[0].at <= e.at));
             assert_eq!(events.len(), if with_newer { 2 } else { 1 });
@@ -301,13 +291,13 @@ mod tests {
     }
 
     #[test]
-    fn oversized_buffer_keeps_milestones_and_their_dates() -> anyhow::Result<()> {
+    fn oversized_buffer_sends_old_milestones_first_with_their_dates() -> anyhow::Result<()> {
         let id = Uuid::new_v4();
         let path = std::env::temp_dir().join(id.to_string());
         let url = "https://example.org/v1/events";
         let mut batches = sample_batch(&path, id, url);
-        let reached = now() - 3600;
-        batches[0].events[0].at = reached;
+        batches[0].events[0].at = now() - 3600;
+        let (first, reached) = (batches[0].batch_id, batches[0].events[0]);
         // The longest event: 90 full batches of it pass the file limit before the batch limit.
         let event = Event {
             at: now(),
@@ -317,6 +307,7 @@ mod tests {
             provider: Some(crate::telemetry::AgentProvider::Claude),
             adapter: Some(crate::telemetry::DebugAdapterKind::Codelldb),
         };
+        batches[0].events.push(event);
         for _ in 0..90 {
             store(&path, id, url, &mut batches, &mut vec![event; 128]);
         }
@@ -324,13 +315,9 @@ mod tests {
         std::fs::remove_file(path)?;
         assert!(loaded.len() < 90);
         assert_eq!(loaded.len(), batches.len());
-        let milestones: Vec<_> = loaded
-            .iter()
-            .flat_map(|b| &b.events)
-            .filter(|e| storage::milestone(e.kind))
-            .collect();
-        assert_eq!(milestones.len(), 1);
-        assert_eq!(milestones[0].at, reached);
+        assert_eq!(loaded[0].batch_id, first);
+        assert_eq!(loaded[0].events, [reached]);
+        assert!(loaded[1..].iter().all(|b| b.events.len() == 128));
         Ok(())
     }
 }

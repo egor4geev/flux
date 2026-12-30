@@ -661,7 +661,9 @@ mod tests {
         worker(path.clone(), url, enabled, rx, true);
         let sent = server.join().map_err(|_| anyhow::anyhow!("server"))??;
         assert_eq!(sent.concat().matches("onboarding_completed").count(), 1);
-        assert_eq!(sent.concat().matches("time_chat").count(), 96);
+        // The oldest counter made room for the milestone, which went before the others.
+        assert_eq!(sent.concat().matches("time_chat").count(), 95);
+        assert!(sent[0].contains("onboarding_completed"));
         fs::remove_dir_all(dir)?;
         Ok(())
     }
@@ -690,10 +692,13 @@ mod tests {
         let events: Vec<Event> = serde_json::from_value(sent["events"].clone())?;
         assert_eq!(
             events.iter().map(|e| e.kind).collect::<Vec<_>>(),
-            [Metric::OnboardingCompleted, Metric::TimeEditor]
+            [Metric::OnboardingCompleted]
         );
         assert!(events.iter().all(|e| queue::now() - e.at < 60));
-        assert!(queue::load(&path, id, &url).is_empty());
+        // Only one batch goes at quitting; today's counter waits for the next start.
+        let left = queue::load(&path, id, &url);
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].events[0].kind, Metric::TimeEditor);
         assert!(storage::milestones(&path, id).contains(&Metric::OnboardingCompleted));
         fs::remove_dir_all(dir)?;
         Ok(())
