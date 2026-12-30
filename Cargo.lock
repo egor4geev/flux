@@ -2507,6 +2507,7 @@ version = "0.12.0-beta.2"
 dependencies = [
  "libc",
  "mach2",
+ "percent-encoding",
  "windows 0.61.3",
  "windows-sys 0.61.2",
 ]

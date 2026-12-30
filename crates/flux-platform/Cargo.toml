@@ -7,6 +7,7 @@ license.workspace = true
 # What differs between the systems Flux runs on (part 10.9): where its files live, how it starts
 # other programs, the local time. Every crate may use it.
 [dependencies]
+percent-encoding = "2.3.2"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

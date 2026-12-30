@@ -34,7 +34,6 @@ pub use implementations::conversions::to_lsp;
 pub use implementations::file_uris::path_from_uri;
 pub use implementations::file_uris::path_text;
 pub use implementations::file_uris::uri_from_path;
-pub use implementations::file_uris::uri_text;
 use implementations::line_breaks::extra_breaks;
 pub use structs::lines::Lines;
 #[cfg(test)]
