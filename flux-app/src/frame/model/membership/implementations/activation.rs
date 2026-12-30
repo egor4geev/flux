@@ -17,12 +17,12 @@ impl Activation {
         }
     }
 
-    /// The address and the friend's access code for new fields. Beside a status there is nothing to
-    /// type: it may come before [`Self::confirmed`] drops the address it was confirmed with.
+    /// The address and the friend's access code for new fields. Only the step that shows them has
+    /// them: a status may come before [`Self::confirmed`] drops the address it was confirmed with.
     pub(in crate::frame::model::membership) fn typed(&self, is_member: bool) -> (String, String) {
         match self.screen(is_member) {
-            Screen::Status => Default::default(),
-            Screen::Address | Screen::Code => (
+            Screen::Status | Screen::Code => Default::default(),
+            Screen::Address => (
                 self.email.clone(),
                 self.access_code.clone().unwrap_or_default(),
             ),
@@ -235,6 +235,8 @@ mod tests {
         assert!(way.failed.is_some());
         way.begin(Operation::Request);
         way.requested(sent(), now);
+        // No field shows them beside the code from the letter.
+        assert_eq!(way.typed(false), typed("", ""));
         way.begin(Operation::Confirm);
         // The status is there already, the answer isn't heard yet.
         assert_eq!(way.typed(true), typed("", ""));

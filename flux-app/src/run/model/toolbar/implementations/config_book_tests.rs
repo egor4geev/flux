@@ -102,6 +102,33 @@ fn a_mark_starts_with_what_was_saved_under_its_name_or_a_new_one() {
 }
 
 #[test]
+fn a_mark_finds_its_configuration_with_arguments_added_to_it() {
+    let start = |saved: &[&str], mark: &str| {
+        let saved = saved.iter().zip(1..);
+        let saved = saved.map(|(command, at)| config(&format!("proj-{at}"), "reads", command));
+        let snapshot = EditorSnapshot {
+            baseline_raw: None,
+            saved_project: saved.collect(),
+            auto_configs: Vec::new(),
+            load_error: None,
+        };
+        let mark = RunConfig {
+            source: ConfigSource::Auto,
+            ..config("mark-reads", "reads", mark)
+        };
+        ConfigBook::new(snapshot, Some(mark), blank).current()
+    };
+    let mark = "cargo test --lib a::reads";
+    let release = "cargo test --release --lib a::reads -- --nocapture";
+    assert_eq!(start(&[release], mark), SavedProject(0));
+    // As it was goes first, wherever it stands.
+    assert_eq!(start(&[release, mark], mark), SavedProject(1));
+    // The tests of other files, and what lost an argument of the mark.
+    let others = ["cargo test --lib b::reads", "cargo test a::reads", "cargo"];
+    assert_eq!(start(&others, mark), NewDraft(0));
+}
+
+#[test]
 fn changes_wait_while_another_configuration_is_in_the_form() {
     let dir = tempfile::tempdir().unwrap();
     let mut book = book(dir.path(), None);

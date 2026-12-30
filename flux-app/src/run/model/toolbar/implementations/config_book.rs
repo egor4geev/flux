@@ -51,12 +51,18 @@ impl ConfigBook {
         // `main` and `tests` are in many files: what isn't in the project's file is told by what it
         // runs as well.
         let same_name = |config: &RunConfig, edited: &RunConfig| {
-            let named = edited.source == ConfigSource::Project || runs_the_same(config, edited);
+            let named =
+                edited.source == ConfigSource::Project || added_to(config, edited) == Some(0);
             config.name == edited.name && named
         };
         saved_as(|config, edited| config.id == edited.id && config.name == edited.name)
             .or_else(auto)
             .or_else(|| saved_as(same_name))
+            .or_else(|| {
+                saved_as(|config, edited| {
+                    config.name == edited.name && added_to(config, edited).is_some()
+                })
+            })
             .or_else(|| saved_as(|config, edited| config.id == edited.id))
     }
 
@@ -324,8 +330,9 @@ impl ConfigBook {
     }
 }
 
-/// Both start the same program with the same arguments in the same folder.
-fn runs_the_same(a: &RunConfig, b: &RunConfig) -> bool {
+/// How many arguments of the person's own the `saved` configuration of a mark has: it starts the
+/// same program with the mark's arguments, in their order, in the same folder.
+fn added_to(saved: &RunConfig, mark: &RunConfig) -> Option<usize> {
     let words = |config: &RunConfig| match config.args.is_empty() {
         true => flux_run::split_command_line(&config.command).ok(),
         false => Some((config.command.clone(), config.args.clone())),
@@ -335,7 +342,10 @@ fn runs_the_same(a: &RunConfig, b: &RunConfig) -> bool {
         let folder = folder.filter(|folder| !folder.is_empty());
         folder.unwrap_or(PROJECT_ROOT).to_string()
     };
-    words(a) == words(b) && folder(a) == folder(b)
+    let ((program, own), (same, its)) = (words(saved)?, words(mark)?);
+    let mut rest = own.iter();
+    let kept = its.iter().all(|word| rest.any(|own| own == word));
+    (program == same && kept && folder(saved) == folder(mark)).then(|| own.len() - its.len())
 }
 
 /// The id of the configuration at `place` in the file.
