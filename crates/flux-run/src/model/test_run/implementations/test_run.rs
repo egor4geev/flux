@@ -20,7 +20,12 @@ impl std::fmt::Debug for TestRun {
 }
 
 impl TestRun {
-    /// A file or suite failure has no exact test name to pass to the runner.
+    /// Its tests can be run again one by one. Not after a file or suite failure, which has no exact
+    /// test name to pass to the runner.
+    pub fn can_select(&self) -> bool {
+        self.can_select
+    }
+
     pub fn can_rerun_failed(&self) -> bool {
         self.can_select && self.counts().failed > 0
     }
@@ -48,7 +53,13 @@ impl TestRun {
             places: HashMap::new(),
             statuses: TestStatuses::default(),
             whole: HashSet::new(),
-            titles: HashMap::new(),
+            // Tests of the project's own package are found under the project's name.
+            titles: launch
+                .root
+                .file_name()
+                .map(|name| (".".to_string(), name.to_string_lossy().into_owned()))
+                .into_iter()
+                .collect(),
             planned: 0,
             output: OutputLog::default(),
         }
@@ -202,11 +213,22 @@ impl TestRun {
 
     /// The failed tests in the order they were named.
     pub fn failed(&self) -> Vec<TestId> {
+        self.failed_cases().map(|case| case.id.clone()).collect()
+    }
+
+    /// The failure to begin with: the first one that says something. A test with subtests stands
+    /// before them and often has nothing to say itself.
+    pub fn first_failed(&self) -> Option<&TestId> {
+        self.failed_cases()
+            .find(|case| !case.output.is_empty())
+            .or_else(|| self.failed_cases().next())
+            .map(|case| &case.id)
+    }
+
+    fn failed_cases(&self) -> impl Iterator<Item = &TestCase> {
         self.cases
             .iter()
             .filter(|case| self.statuses.tests.get(&case.id) == Some(&TestStatus::Failed))
-            .map(|case| case.id.clone())
-            .collect()
     }
 
     fn known(&self, test: &TestId) -> Option<&TestCase> {
@@ -303,6 +325,37 @@ mod tests {
             (rows[0].group, rows[0].status),
             (Some(2), Some(TestStatus::Failed))
         );
+    }
+
+    #[test]
+    fn the_failure_to_begin_with_says_something() {
+        let mut run = run(&[]);
+        assert_eq!(run.first_failed(), None);
+        run.apply(finished(&["passes"], TestStatus::Passed));
+        run.apply(finished(&["table"], TestStatus::Failed));
+        run.apply(finished(&["table", "one"], TestStatus::Failed));
+        assert_eq!(run.first_failed(), Some(&id(&["table"])));
+        run.apply(TestEvent::TestOutput {
+            test: id(&["table", "one"]),
+            text: "want 1, got 2\n".into(),
+        });
+        assert_eq!(run.first_failed(), Some(&id(&["table", "one"])));
+        assert_eq!(run.failed(), [id(&["table"]), id(&["table", "one"])]);
+    }
+
+    #[test]
+    fn tests_of_the_project_itself_stand_under_its_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("orbit");
+        std::fs::create_dir(&root).unwrap();
+        let mut config = RunConfig::new_project("proj-1", "Tests");
+        config.command = "go test ./...".into();
+        let run = TestRun::new(&test_launch(&config, &root).unwrap().unwrap());
+        let label =
+            |scope: &str, path: &[&str]| run.group_label(&TestId::new(scope, path.iter().copied()));
+        assert_eq!(label(".", &[]), "orbit");
+        assert_eq!(label(".", &["TestTable"]), "orbit › TestTable");
+        assert_eq!(label("backend", &[]), "backend");
     }
 
     #[test]

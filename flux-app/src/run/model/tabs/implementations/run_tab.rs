@@ -51,15 +51,14 @@ impl RunTab {
             .unwrap_or_default()
     }
 
-    /// The run is over. Of tests the first failed one comes to the screen, unless the user looks at
-    /// another.
+    /// The run is over. Of tests a failed one comes to the screen, unless the user looks at another.
     pub(in crate::run) fn end(&mut self, state: RunState) {
         self.took = self.started_at.map(|at| at.elapsed());
         self.state = state;
         if let Some(tests) = &self.tests
             && self.shown.is_none()
         {
-            self.shown = tests.failed().into_iter().next();
+            self.shown = tests.first_failed().cloned();
         }
     }
 
