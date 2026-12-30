@@ -1,4 +1,4 @@
-use gpui::Entity;
+use gpui::{Entity, EntityId, Subscription};
 
 use crate::run::api::MarkClicked;
 use crate::run::{RunMarks, RunPanel, RunToolbarState};
@@ -15,4 +15,8 @@ pub(in crate::workspace) struct RunTool {
     pub(in crate::workspace) marks: Entity<RunMarks>,
     /// The mark whose menu was opened last.
     pub(in crate::workspace) clicked: Option<MarkClicked>,
+    /// The session made for a failed test: its chat opens without coming in front.
+    pub(in crate::workspace) quiet_chat: Option<EntityId>,
+    /// The agents, while the card of a failed test is open: whether they can take it.
+    pub(in crate::workspace) agents: Option<Subscription>,
 }

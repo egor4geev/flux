@@ -58,6 +58,9 @@ impl Workspace {
         selected: Option<String>,
         cx: &mut Context<Self>,
     ) {
+        self.run
+            .panel
+            .update(cx, |panel, cx| panel.set_configs(&configs, cx));
         self.run.toolbar.apply_configs(configs, selected);
         self.run.toolbar.follow(self.run.panel.read(cx).tabs());
         cx.notify();

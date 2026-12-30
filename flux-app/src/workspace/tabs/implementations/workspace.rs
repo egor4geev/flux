@@ -163,6 +163,7 @@ impl Workspace {
             .update(cx, |bar, cx| bar.set_active_editor(editor, window, cx));
         self.reveal_active(cx);
         self.update_claude_context(cx);
+        self.follow_test_target(window, cx);
         cx.notify();
     }
 

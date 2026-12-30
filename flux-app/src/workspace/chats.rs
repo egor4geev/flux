@@ -307,7 +307,12 @@ impl Workspace {
     }
 
     /// A notification's "Show", the status bar: the session's tab (opened when it has none).
-    fn show_claude_session(&mut self, id: EntityId, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn show_claude_session(
+        &mut self,
+        id: EntityId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let store = self.claude.read(cx);
         let Some(session) = store.session(id).cloned() else {
             // Closed since: it opens again.
@@ -493,6 +498,20 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self
+            .run
+            .quiet_chat
+            .take_if(|id| *id == session.entity_id())
+            .is_some()
+        {
+            // A failed test started it: the user stays with the tests, the keyboard as well.
+            let focused = window.focused(cx);
+            self.restore_claude_chat(session, false, window, cx);
+            if let Some(focused) = focused {
+                window.focus(&focused);
+            }
+            return;
+        }
         let chat = self.open_claude_session(session, window, cx);
         if let Some(mention) = self.claude_pending_mention.take() {
             chat.update(cx, |chat, cx| chat.insert(&mention, window, cx));

@@ -52,6 +52,7 @@ mod plugin_terminals;
 mod plugin_updates;
 mod problems;
 mod run;
+mod run_agent;
 mod run_gutter;
 mod run_panel;
 mod state;

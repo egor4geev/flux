@@ -1,9 +1,8 @@
 use std::path::PathBuf;
 
-use flux_run::{RunState, RunTarget, TestId, TestStatus};
+use flux_run::{RunConfig, RunKind, RunState, RunTarget, TestId, TestStatus};
 use gpui::{
-    App, Context, EventEmitter, FocusHandle, Focusable, SharedString, UniformListScrollHandle,
-    Window,
+    App, Context, EventEmitter, FocusHandle, Focusable, ScrollHandle, SharedString, Window,
 };
 
 use super::ending::end_at_quit;
@@ -11,8 +10,11 @@ use crate::base::components as ui;
 use crate::run::api::RunPanelEvent;
 use crate::run::model::tabs::RunTabs;
 use crate::run::model::toolbar::MovedConfig;
-use crate::run::ui::panel::RunPanel;
+use crate::run::ui::panel::{Handoff, RunPanel};
 use crate::terminal::confirm_terminate;
+
+/// The tests have this much of the panel's width until their edge is moved.
+pub(super) const LIST_SHARE: f32 = 0.39;
 
 impl EventEmitter<RunPanelEvent> for RunPanel {}
 
@@ -40,8 +42,28 @@ impl RunPanel {
             ticking: None,
             height,
             resizing: false,
-            list: UniformListScrollHandle::new(),
             focus_handle: cx.focus_handle(),
+            project_tests: None,
+            lists: Default::default(),
+            list_focus: cx.focus_handle(),
+            list_share: LIST_SHARE,
+            menu: None,
+            changes: 0,
+            locating: None,
+            handoff: Handoff {
+                target: Default::default(),
+                card: None,
+                card_focus: cx.focus_handle(),
+                sending: None,
+                sent: Vec::new(),
+            },
+            width: Default::default(),
+            tabs_scroll: ScrollHandle::new(),
+            tab_in_sight: None,
+            filters: Default::default(),
+            panes: Default::default(),
+            to_top: false,
+            drawn: None,
         }
     }
 
@@ -59,6 +81,16 @@ impl RunPanel {
         self.tabs.move_configs(moved);
         cx.emit(RunPanelEvent::TestsChanged);
         cx.notify();
+    }
+
+    /// The configurations of the project, the saved ones first: the empty panel offers to run its
+    /// tests.
+    pub(crate) fn set_configs(&mut self, configs: &[RunConfig], cx: &mut Context<Self>) {
+        let tests = configs.iter().find(|config| config.kind == RunKind::Test);
+        if self.project_tests.as_ref() != tests {
+            self.project_tests = tests.cloned();
+            cx.notify();
+        }
     }
 
     pub(crate) fn tabs(&self) -> &RunTabs {
@@ -163,6 +195,7 @@ impl RunPanel {
         let body = program.and_then(|tab| self.bodies.get(&tab.id));
         match body {
             Some(body) => window.focus(&body.view.focus_handle(cx)),
+            None if self.shows_list() => window.focus(&self.list_focus),
             None => window.focus(&self.focus_handle),
         }
         cx.notify();

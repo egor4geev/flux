@@ -44,6 +44,8 @@ impl Workspace {
             panel,
             open: false,
             clicked: None,
+            quiet_chat: None,
+            agents: None,
         }
     }
 
@@ -73,6 +75,10 @@ impl Workspace {
             RunPanelEvent::Configure(config) => {
                 self.open_run_config_modal(Some(config.as_ref().clone()), window, cx)
             }
+            RunPanelEvent::AskAgent => self.watch_test_target(window, cx),
+            RunPanelEvent::SendToAgent(message) => self.send_failed_test(message, window, cx),
+            RunPanelEvent::OpenChat(session) => self.show_claude_session(*session, window, cx),
+            RunPanelEvent::Say(text) => self.show_message(text.clone().into(), cx),
             RunPanelEvent::FocusEditor => self.focus_active(window, cx),
             RunPanelEvent::Hide => self.hide_run_panel(window, cx),
         }

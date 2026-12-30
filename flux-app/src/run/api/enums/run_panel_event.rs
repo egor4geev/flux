@@ -1,6 +1,7 @@
 use flux_run::RunConfig;
+use gpui::EntityId;
 
-use crate::run::api::RunRequest;
+use crate::run::api::{RunRequest, TestMessage};
 use crate::terminal::api::TerminalLink;
 
 /// What the run panel asks of the window.
@@ -14,6 +15,14 @@ pub(crate) enum RunPanelEvent {
     TestsChanged,
     /// The settings of a configuration, from the panel's button at a run that can't start.
     Configure(Box<RunConfig>),
+    /// Where a failed test would go: the window answers with `RunPanel::set_agent`.
+    AskAgent,
+    /// A failed test goes to a chat; the window answers with `RunPanel::sent` or `refused`.
+    SendToAgent(Box<TestMessage>),
+    /// The chat of this session comes in front.
+    OpenChat(EntityId),
+    /// A line for the status bar.
+    Say(String),
     FocusEditor,
     Hide,
 }
