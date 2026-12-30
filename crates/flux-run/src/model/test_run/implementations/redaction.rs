@@ -267,10 +267,13 @@ fn is_key(text: &str) -> bool {
 
 /// The end of the bytes that `rest` starts with: `[104, 117]`, `[]uint8{0x68, 0x75}`.
 fn bytes_end(before: &str, rest: &str) -> Option<usize> {
-    let end = rest.find([']', '}'])?;
+    if !before.ends_with(['[', '{']) {
+        return None;
+    }
     let part = |c: char| c.is_ascii_hexdigit() || matches!(c, 'x' | ',' | ' ');
-    let listed = rest[..end].contains(',') && rest[..end].chars().all(part);
-    (before.ends_with(['[', '{']) && listed).then_some(end)
+    let end = rest.find(|c| !part(c))?;
+    let listed = rest[..end].contains(',') && rest[end..].starts_with([']', '}']);
+    listed.then_some(end)
 }
 
 /// Bytes with their text: `00000000  68 75 6e  |hun|`.
@@ -301,6 +304,9 @@ fn field_value(before: &str, rest: &str) -> Option<(usize, usize)> {
             || !secret && end <= 5
             || said && !is_random(&value[..end]);
         return (!stays).then_some((start, start + end));
+    }
+    if let Some(end) = bare_list(value).filter(|_| secret) {
+        return Some((start + 1, start + end));
     }
     if let Some(bracket) = bracket(value, COMPARED.contains(&operator)) {
         return Some((start + bracket, start + bracket));
@@ -417,10 +423,17 @@ fn bracket(value: &str, compared: bool) -> Option<usize> {
     is_wrapper(tail).then_some(value.len() - tail.len())
 }
 
+/// Where the words of a list end that Go prints without quotes: `[Basic dXNlcg==]`.
+fn bare_list(value: &str) -> Option<usize> {
+    let list = value.strip_prefix('[')?;
+    let end = list.find(|c| "[](){}\"'`,\r\n".contains(c))?;
+    (end > 0 && list[end..].starts_with(']')).then_some(end + 1)
+}
+
 /// Whether `text` starts with the brackets of a call or of a structure, not with those in a
 /// password like `x1(y[z`.
 fn is_wrapper(text: &str) -> bool {
-    let mut closing = Vec::new();
+    let (mut closing, mut last) = (Vec::new(), ' ');
     for (at, c) in text.char_indices().take(200) {
         match c {
             '(' => closing.push(')'),
@@ -431,9 +444,13 @@ fn is_wrapper(text: &str) -> bool {
             ')' | ']' | '}' if closing.is_empty() => {
                 return !text[at + 1..].starts_with(char::is_alphanumeric);
             }
-            _ if c.is_whitespace() || "\"'`&".contains(c) => return true,
+            '"' | '\'' | '`' => return true,
+            // `Some(` at the end of a line, `Secret { … }`
+            _ if c.is_whitespace() && "([{".contains(last) => return true,
+            ' ' if text[at + 1..].starts_with('{') => return true,
             _ => {}
         }
+        last = c;
     }
     false
 }
@@ -474,8 +491,13 @@ fn is_type(word: &str, secret: bool) -> bool {
 /// The end of the string that `text` starts with, if it does: `"…"`, `b"…"`, or `\"…\"` inside
 /// another one. A string without an end takes the line.
 fn string_end(text: &str) -> Option<usize> {
-    let quoted = text.trim_start_matches(|c| "bBfFrRuU#@$&".contains(c));
-    let inner = quoted.trim_start_matches('\\');
+    // Each asked for a few letters only: a long line is asked at every place of it.
+    let leading = |text: &str, most: usize, of: &str| {
+        let letters = text.chars().take(most);
+        letters.take_while(|c| of.contains(*c)).count()
+    };
+    let quoted = &text[leading(text, 4, "bBfFrRuU#@$&")..];
+    let inner = &quoted[leading(quoted, 16, "\\")..];
     let quote = inner
         .chars()
         .next()
@@ -563,6 +585,8 @@ mod tests {
             "password => sample",
             "password=my.sample",
             "password=k8(sample[Q",
+            "password=k8(sample[Q\n",
+            "connect(password=k8(sample[Q, user=bob)\n",
             "password: sample(4)x",
             "password: correct.sample",
             "secret: 12sample",
@@ -670,6 +694,14 @@ mod tests {
             (
                 "{Password:[]uint8{0x68, 0x75}, Sizes:[]int{1, 2}}",
                 "{Password:[]uint8{•••}, Sizes:[]int{1, 2}}",
+            ),
+            (
+                "map[Authorization:[Basic sample0] Accept:[text/html]]",
+                "map[Authorization:[•••] Accept:[text/html]]",
+            ),
+            (
+                "{Password:[104 117] Sizes:[1 2]}",
+                "{Password:[•••] Sizes:[1 2]}",
             ),
             (
                 "{Secrets:map[string]string{\"a\":\"sample\"}, Name:\"bob\"}",
