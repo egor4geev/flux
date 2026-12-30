@@ -523,12 +523,13 @@ fn a_program_that_ignores_everyone_is_ended_without_its_terminal() {
     terminal.killer()();
 }
 
-// A shell starts what goes to the background deaf to ^C.
+// A shell starts what goes to the background deaf to ^C. A server made to outlive its terminal is deaf to
+// SIGHUP too; the rest the system itself ends with the program.
 #[cfg(unix)]
 #[test]
 fn what_a_stopped_program_leaves_behind_goes_with_it() {
     for stopped in [true, false] {
-        let (terminal, mut events) = spawn("sleep 60 & echo $!; read line");
+        let (terminal, mut events) = spawn("trap '' HUP; sleep 60 & echo $!; read line");
         let rows = wait_for(&terminal, |rows| rows[0].parse::<u32>().is_ok());
         let left: u32 = rows[0].parse().unwrap();
         match stopped {
