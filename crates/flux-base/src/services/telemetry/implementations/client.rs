@@ -449,7 +449,7 @@ fn worker(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use std::{
         fs,
@@ -457,7 +457,11 @@ mod tests {
         net::TcpListener,
     };
     use uuid::Uuid;
-    fn receive(listener: TcpListener, status: &str) -> anyhow::Result<String> {
+    /// The packet that came, answered with `status`.
+    pub(in crate::services::telemetry::implementations) fn receive(
+        listener: TcpListener,
+        status: &str,
+    ) -> anyhow::Result<String> {
         let (mut socket, _) = listener.accept()?;
         socket.set_read_timeout(Some(Duration::from_secs(5)))?;
         let mut reader = BufReader::new(&socket);
@@ -732,6 +736,8 @@ mod tests {
             let server = std::thread::spawn(move || -> anyhow::Result<()> {
                 receive(listener.try_clone()?, status)?;
                 if !retry {
+                    // The same events without the environment, then the next batch.
+                    receive(listener.try_clone()?, status)?;
                     receive(listener, "204 No Content")?;
                 }
                 Ok(())
