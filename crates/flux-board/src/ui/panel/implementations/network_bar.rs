@@ -9,9 +9,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, FontWeight, MouseButton, SharedString, Window, div, px};
 
 use crate::AccessDecision;
-use crate::api::{
-    BoardNetworkAction, BoardNetworkView, NetworkGrantSummary, NetworkIssue, PendingNetworkRequest,
-};
+use crate::api::{BoardNetworkAction, BoardNetworkView, NetworkIssue, PendingNetworkRequest};
 
 pub(crate) type NetworkActionCallback = Rc<dyn Fn(BoardNetworkAction, &mut Window, &mut gpui::App)>;
 pub(crate) type RevealToggleCallback = Rc<dyn Fn(&mut Window, &mut gpui::App)>;
@@ -25,14 +23,14 @@ pub(crate) fn render_network_button(
     on_action: NetworkActionCallback,
 ) -> AnyElement {
     let pending = network.pending.is_some();
-    let granted = !network.grants.is_empty();
+    let granted = !network.sites.is_empty();
     let has_issue = network.last_issue.is_some();
     let tip: SharedString = if pending {
         tr("Board requests network access").into()
     } else if granted {
         trf(
             "Board network access ({0})",
-            &[&network.grants.len().to_string()],
+            &[&network.sites.len().to_string()],
         )
         .into()
     } else if has_issue {
@@ -154,20 +152,22 @@ pub(crate) fn render_network_dialog(
         ));
     } else {
         body = body.child(render_drawer_header(scope, network, ui, on_action.clone()));
-        if network.in_flight {
+        // With allowed sites the page may load all the time: the line would come and go, and move
+        // the buttons below it under the pointer.
+        if network.in_flight && network.sites.is_empty() {
             body = body.child(render_in_flight(scope, ui));
         }
         if let Some(issue) = network.last_issue {
             body = body.child(render_issue(issue, ui));
         }
-        if network.grants.is_empty() && !network.in_flight && network.last_issue.is_none() {
+        if network.sites.is_empty() && !network.in_flight && network.last_issue.is_none() {
             body = body.child(render_offline_help(ui));
         }
     }
-    if !network.grants.is_empty() && network.panel_open {
-        body = body.child(render_grants_section(
+    if !network.sites.is_empty() && network.panel_open {
+        body = body.child(render_sites_section(
             scope,
-            &network.grants,
+            &network.sites,
             compact,
             ui,
             on_action.clone(),
@@ -310,8 +310,9 @@ fn render_pending_details(
             div()
                 .text_size(px(theme::TEXT_SM))
                 .text_color(ui.text_soft)
-                .child(tr(
-                    "Only this address, without cookies. Flux will ask again if the board changes.",
+                .child(trf(
+                    "Always: any address on {0}, for this board only. No cookies.",
+                    &[&req.host],
                 )),
         )
         .into_any_element()
@@ -388,7 +389,7 @@ fn render_drawer_header(
     ui: UiColors,
     on_action: NetworkActionCallback,
 ) -> AnyElement {
-    let title = if network.grants.is_empty() {
+    let title = if network.sites.is_empty() {
         tr("Network access is off")
     } else {
         tr("Board network access")
@@ -407,7 +408,7 @@ fn render_drawer_header(
                 .child(
                     icon(
                         IconName::Globe,
-                        if network.grants.is_empty() {
+                        if network.sites.is_empty() {
                             ui.text_muted
                         } else {
                             ui.accent_text
@@ -464,9 +465,9 @@ fn render_issue(issue: NetworkIssue, ui: UiColors) -> AnyElement {
         NetworkIssue::InvalidUrl => tr(
             "Last request did not reach confirmation: use an exact public HTTPS URL without fragments or local addresses.",
         ),
-        NetworkIssue::BusyOrLimit => tr(
-            "Last request was skipped: a board can send one request at a time, up to 32 per page.",
-        ),
+        NetworkIssue::TooManyRequests => {
+            tr("Last request was skipped: the board sends too many requests.")
+        }
         NetworkIssue::FetchFailed => tr(
             "The approved request could not be completed (network error, redirect, non-2xx status, or response over 32 KiB).",
         ),
@@ -493,16 +494,19 @@ fn render_issue(issue: NetworkIssue, ui: UiColors) -> AnyElement {
             div()
                 .flex_1()
                 .min_w_0()
+                .flex()
+                .flex_col()
                 .text_size(px(theme::TEXT_XS))
                 .text_color(ui.foreground)
-                .child(text),
+                // A column gives the text its final width: right in the row it wrapped by letters.
+                .child(div().w_full().min_w_0().child(text)),
         )
         .into_any_element()
 }
 
-fn render_grants_section(
+fn render_sites_section(
     scope: &str,
-    grants: &[NetworkGrantSummary],
+    sites: &[String],
     compact: bool,
     ui: UiColors,
     on_action: NetworkActionCallback,
@@ -521,8 +525,8 @@ fn render_grants_section(
                 .text_color(ui.text_muted)
                 .child(tr("Allowed for this board")),
         )
-        .children(grants.iter().enumerate().map(|(index, grant)| {
-            let grant_id = grant.id.clone();
+        .children(sites.iter().enumerate().map(|(index, site)| {
+            let revoked = site.clone();
             let revoke = on_action.clone();
             div()
                 .w_full()
@@ -541,23 +545,10 @@ fn render_grants_section(
                     div()
                         .flex_1()
                         .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.))
-                        .child(
-                            div()
-                                .text_size(px(theme::TEXT_XS))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(ui.foreground)
-                                .child(grant.host.clone()),
-                        )
-                        .child(
-                            div()
-                                .font_family(theme::code_font())
-                                .text_size(px(11.))
-                                .text_color(ui.text_muted)
-                                .child(wrap_ascii_url(&grant.safe_label, chunk)),
-                        ),
+                        .text_size(px(theme::TEXT_SM))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(ui.foreground)
+                        .child(wrap_ascii_url(site, chunk)),
                 )
                 .child(
                     ui::text_button(
@@ -570,7 +561,7 @@ fn render_grants_section(
                         cx.stop_propagation();
                         revoke(
                             BoardNetworkAction::Revoke {
-                                grant_id: grant_id.clone(),
+                                site: revoked.clone(),
                             },
                             window,
                             cx,

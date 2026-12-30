@@ -15,10 +15,8 @@
   };
   let shown=false;
   let loaded=false;
-  let fetchSeen=false;
   let restored=false;
   const state=new Map();
-  const replies=[];
   const post=cmd=>view.contentWindow.postMessage(cmd,'*');
   window.fluxDeliver=cmd=>{
     if(cmd.flux==='inspect'){
@@ -31,14 +29,38 @@
       return;
     }
     if(cmd.flux==='fetch_result'){
-      if((loaded || fetchSeen) && view.contentWindow) post(cmd);
-      else if(replies.length<32) replies.push(cmd);
+      const id=open.get(cmd.id);
+      if(open.delete(cmd.id)) post({...cmd,id});
       return;
     }
     if(cmd.flux!=='point'  || !loaded) state.set(cmd.flux,cmd);
     if(loaded) post(cmd);
   };
-  let requests=0, blocked=0;
+  // Flux orders the requests and holds their limits. Here is only a coarse guard of the bridge:
+  // a page can post messages past its bootstrap script, and a full native queue would lose one
+  // together with its answer. Ids are the host's own: the page repeats them after a restore.
+  const open=new Map();
+  let nextId=0, minute=0, requests=0, blocked=-Infinity;
+  const block=reason=>{
+    const now=performance.now();
+    if(now-blocked<1000) return;
+    blocked=now;
+    notify({flux:'fetch_blocked',reason});
+  };
+  const request=(id,url)=>{
+    const now=performance.now();
+    if(now-minute>=60000){minute=now;requests=0}
+    // Only printable ASCII is sure to pass the size limits on the way to Flux.
+    const valid=typeof url==='string' && /^[!-~]{1,1024}$/.test(url);
+    if(!valid || open.size>=16 || requests>=240){
+      block(valid?'limit':'invalid');
+      post({flux:'fetch_result',id,body:null});
+      return;
+    }
+    requests++;
+    open.set(++nextId,id);
+    notify({flux:'fetch',id:nextId,url});
+  };
   let errors=0, diagnostics=0, lastInspection=0;
   addEventListener('message',e=>{
     if(e.source!==view.contentWindow || e.origin!=='null') return;
@@ -53,14 +75,8 @@
       notify({flux:'diagnostic',kind:m.kind,message:m.message.slice(0,384)});
     if(m?.flux==='error' && typeof m.message==='string' && errors++<8)
       notify({flux:'error',message:m.message.slice(0,512)});
-    if(m?.flux==='fetch' && Number.isSafeInteger(m.id) && m.id>0 && m.id<=4294967295 &&
-       typeof m.url==='string' && m.url.length<=1024 && requests++<32){
-      fetchSeen=true;
-      notify({flux:'fetch',id:m.id,url:m.url});
-    }
-    if(m?.flux==='fetch_blocked' && ['policy','busy','limit','invalid'].includes(m.reason) &&
-       blocked++<32)
-      notify({flux:'fetch_blocked',reason:m.reason});
+    if(m?.flux==='fetch' && Number.isSafeInteger(m.id)) request(m.id,m.url);
+    if(m?.flux==='fetch_blocked' && ['policy','limit','invalid'].includes(m.reason)) block(m.reason);
     // The untrusted frame cannot send answers, navigate, or call host tools.
   });
   view.addEventListener('load',()=>{
@@ -72,14 +88,13 @@
       if(!restored){
         restored=true;
         loaded=false;
-        fetchSeen=false;
+        open.clear();
         view.srcdoc=view.srcdoc;
       }
       return;
     }
     loaded=true;
     state.forEach(post);
-    replies.splice(0).forEach(post);
     state.delete('point');
     const ready=()=>{if(!shown){shown=true;notify({flux:'ready'})}};
     requestAnimationFrame(()=>requestAnimationFrame(ready));

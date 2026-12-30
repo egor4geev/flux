@@ -1,9 +1,9 @@
 use crate::agents::{chat::AgentChat, session::AgentSession};
 use crate::workspace::{Workspace, library::PageAccess};
 use flux_board::{
-    AccessDecision, BoardAccess, BoardNetworkAction, BoardNetworkView, BoardPermissionScope,
-    BoardPermissionsStore, NetworkGrantSummary, NetworkIssue, PREVIEW_ID, PendingNetworkRequest,
-    Placement, redact_url_for_display,
+    AccessDecision, ApprovedGet, BoardAccess, BoardNetworkAction, BoardNetworkView,
+    BoardPermissionScope, BoardPermissionsStore, NetworkIssue, PREVIEW_ID, PendingNetworkRequest,
+    Placement, RequestStep, redact_url_for_display,
 };
 use flux_web::{Command, NativePage};
 use gpui::{App, Context, Entity};
@@ -17,33 +17,23 @@ fn reply(page: &NativePage, id: u32, body: Option<&str>) {
 }
 
 impl PageAccess {
-    /// Initializes network access for a mounted non-preview page, loading matching persisted grants
-    /// and pruning any stale grants if the board's HTML changed.
-    pub(in crate::workspace) fn for_board(scope: Option<BoardPermissionScope>, html: &str) -> Self {
+    /// Network access of a mounted non-preview page, with the sites always allowed for its board.
+    pub(in crate::workspace) fn for_board(scope: Option<BoardPermissionScope>) -> Self {
         let scope = scope.filter(BoardPermissionScope::is_allowed);
-        let (scope_key, grants) = match &scope {
-            Some(scope) => (
-                scope.scope_key(),
-                BoardPermissionsStore::open_default().load_for(scope, html),
-            ),
-            None => (String::new(), Vec::new()),
-        };
+        let sites = scope
+            .as_ref()
+            .map(|scope| BoardPermissionsStore::open_default().load_for(scope))
+            .unwrap_or_default();
         Self {
             scope,
-            html: html.to_owned(),
-            gate: BoardAccess::for_document(scope_key, html, grants),
-            request: None,
-            in_flight: false,
-            panel_open: false,
-            shown: None,
-            last_issue: None,
-            allow_timer: None,
+            access: BoardAccess::new(sites),
+            ..Self::default()
         }
     }
 
     /// True while a request is awaiting user decision or running on the background thread.
     pub(in crate::workspace) fn is_busy(&self) -> bool {
-        self.gate.pending().is_some() || self.in_flight || self.request.is_some()
+        self.queue.question().is_some() || self.queue.is_loading()
     }
 
     /// Projects current network access state into the secret-safe UI view rendered inside the board.
@@ -51,7 +41,7 @@ impl PageAccess {
         let allow_ready = self
             .shown
             .is_some_and(|shown| shown.elapsed() >= ALLOW_COOLDOWN);
-        let pending = self.gate.pending().and_then(|(token, url)| {
+        let pending = self.queue.question().and_then(|(token, url)| {
             let (host, safe_url, has_hidden_query) = redact_url_for_display(url)?;
             Some(PendingNetworkRequest {
                 token,
@@ -62,21 +52,11 @@ impl PageAccess {
                 allow_ready,
             })
         });
-        let grants = self
-            .gate
-            .grants()
-            .iter()
-            .map(|grant| NetworkGrantSummary {
-                id: grant.id.clone(),
-                host: grant.host.clone(),
-                safe_label: grant.safe_label.clone(),
-            })
-            .collect();
         BoardNetworkView {
             board_id,
             pending,
-            in_flight: self.in_flight,
-            grants,
+            in_flight: self.queue.is_loading(),
+            sites: self.access.sites().to_vec(),
             last_issue: self.last_issue,
             panel_open: self.panel_open,
         }
@@ -120,11 +100,11 @@ impl Workspace {
         {
             self.close_board(cx);
         } else if matches!(deck.placement(), Placement::Hidden | Placement::Thumbnail) {
-            if live.access.gate.pending().is_none() {
+            if live.access.queue.question().is_none() {
                 live.access.panel_open = false;
             }
             live.access.shown = None;
-        } else if live.access.gate.pending().is_some() && live.access.shown.is_none() {
+        } else if live.access.queue.question().is_some() && live.access.shown.is_none() {
             live.access.panel_open = true;
             live.access.shown = Some(Instant::now());
             self.arm_allow_timer(cx);
@@ -182,32 +162,36 @@ impl Workspace {
         let Some((state, page)) = self.network_mut() else {
             return;
         };
-        if state.request.is_some() {
-            state.last_issue = Some(NetworkIssue::BusyOrLimit);
-            reply(page, id, None);
-            self.sync_network_views(cx);
-            cx.notify();
-            return;
+        match state.queue.push(id, &url) {
+            Ok(()) => state.last_issue = None,
+            Err(issue) => {
+                state.last_issue = Some(issue);
+                reply(page, id, None);
+            }
         }
-        let allowed = state.gate.permits(&url);
-        let Some((token, _)) = state.gate.request(&url) else {
-            state.last_issue = Some(NetworkIssue::InvalidUrl);
-            reply(page, id, None);
-            self.sync_network_views(cx);
-            cx.notify();
-            return;
-        };
-        state.last_issue = None;
-        state.request = Some((token, id));
-        if allowed {
-            self.answer_network(token, AccessDecision::Once, cx);
-        } else {
-            state.panel_open = true;
-            state.shown = Some(Instant::now());
-            self.arm_allow_timer(cx);
-            self.sync_network_views(cx);
-            cx.notify();
+        self.advance_network(cx);
+    }
+
+    /// Starts what the page's queue has next: a question to the user or a load.
+    fn advance_network(&mut self, cx: &mut Context<Self>) {
+        while let Some((state, page)) = self.network_mut()
+            && let Some(step) = state.queue.advance(&state.access, Instant::now())
+        {
+            match step {
+                RequestStep::Refuse(id) => {
+                    state.last_issue = Some(NetworkIssue::TooManyRequests);
+                    reply(page, id, None);
+                }
+                RequestStep::Ask => {
+                    state.panel_open = true;
+                    state.shown = Some(Instant::now());
+                    self.arm_allow_timer(cx);
+                }
+                RequestStep::Load { token, get } => self.load_network(token, get, cx),
+            }
         }
+        self.sync_network_views(cx);
+        cx.notify();
     }
 
     pub(in crate::workspace) fn record_network_blocked(
@@ -217,7 +201,7 @@ impl Workspace {
     ) {
         let issue = match reason {
             "policy" => NetworkIssue::PolicyBlocked,
-            "busy" | "limit" => NetworkIssue::BusyOrLimit,
+            "limit" => NetworkIssue::TooManyRequests,
             "invalid" => NetworkIssue::InvalidUrl,
             _ => return,
         };
@@ -238,12 +222,10 @@ impl Workspace {
             BoardNetworkAction::Decide { token, decision } => {
                 self.answer_network(token, decision, cx);
             }
-            BoardNetworkAction::Revoke { grant_id } => {
-                self.revoke_network_grant(&grant_id, cx);
-            }
+            BoardNetworkAction::Revoke { site } => self.revoke_site(&site, cx),
             BoardNetworkAction::TogglePanel => {
                 if let Some((state, _)) = self.network_mut()
-                    && state.gate.pending().is_none()
+                    && state.queue.question().is_none()
                 {
                     state.panel_open = !state.panel_open;
                     self.sync_network_views(cx);
@@ -252,7 +234,7 @@ impl Workspace {
             }
             BoardNetworkAction::ClosePanel => {
                 if let Some((state, _)) = self.network_mut()
-                    && state.gate.pending().is_none()
+                    && state.queue.question().is_none()
                 {
                     state.panel_open = false;
                     self.sync_network_views(cx);
@@ -277,22 +259,15 @@ impl Workspace {
         }
     }
 
-    fn revoke_network_grant(&mut self, grant_id: &str, cx: &mut Context<Self>) {
-        let Some((state, page)) = self.network_mut() else {
+    fn revoke_site(&mut self, site: &str, cx: &mut Context<Self>) {
+        let Some((state, _)) = self.network_mut() else {
             return;
         };
-        let scope = state.scope.clone();
-        if !state.gate.revoke_by_id(grant_id) {
+        if !state.access.revoke(site) {
             return;
         }
-        if let Some(scope) = scope {
-            BoardPermissionsStore::open_default().revoke(&scope, grant_id);
-        }
-        if state.gate.pending().is_none()
-            && !state.in_flight
-            && let Some((_, id)) = state.request.take()
-        {
-            reply(page, id, None);
+        if let Some(scope) = &state.scope {
+            BoardPermissionsStore::open_default().revoke(scope, site);
         }
         self.sync_network_views(cx);
         cx.notify();
@@ -302,58 +277,44 @@ impl Workspace {
         let Some((state, page)) = self.network_mut() else {
             return;
         };
-        let Some((key, id)) = state.request else {
-            return;
-        };
-        if key != token || state.gate.pending().map(|p| p.0) != Some(token) {
-            return;
-        }
-        let already_permitted = state
-            .gate
-            .pending()
-            .is_some_and(|(_, url)| state.gate.permits(url));
-        if !already_permitted
-            && choice != AccessDecision::Deny
+        if choice != AccessDecision::Deny
             && state.shown.is_none_or(|t| t.elapsed() < ALLOW_COOLDOWN)
         {
             return;
         }
+        let Some(answer) = state.queue.answer(token, choice, &mut state.access) else {
+            return;
+        };
         state.panel_open = false;
         state.shown = None;
         state.allow_timer = None;
-        let (approved, new_grant) = state.gate.authorize(token, choice);
-        if let (Some(grant), Some(scope)) = (new_grant, state.scope.clone()) {
-            let html = state.html.clone();
-            BoardPermissionsStore::open_default().add(&scope, &html, grant);
+        if let (Some(site), Some(scope)) = (&answer.new_site, &state.scope) {
+            BoardPermissionsStore::open_default().add(scope, site);
         }
-        let Some(get) = approved else {
-            state.request = None;
-            state.in_flight = false;
-            reply(page, id, None);
-            self.refresh_network_snapshot(cx);
-            self.sync_network_views(cx);
-            cx.notify();
-            return;
-        };
-        state.in_flight = true;
-        self.sync_network_views(cx);
-        cx.notify();
+        for id in &answer.refused {
+            reply(page, *id, None);
+        }
+        match answer.approved {
+            Some(get) => self.load_network(token, get, cx),
+            None => self.refresh_network_snapshot(cx),
+        }
+        self.advance_network(cx);
+    }
+
+    fn load_network(&mut self, token: u64, get: ApprovedGet, cx: &mut Context<Self>) {
         let task = cx.background_executor().spawn(async move { get.read() });
         cx.spawn(async move |weak, cx| {
             let result = task.await;
             let _ = weak.update(cx, |ws, cx| {
                 if let Some((state, page)) = ws.network_mut()
-                    && state.request == Some((token, id))
+                    && let Some(id) = state.queue.finish(token)
                 {
-                    state.request = None;
-                    state.in_flight = false;
                     if result.is_none() {
                         state.last_issue = Some(NetworkIssue::FetchFailed);
                     }
                     reply(page, id, result.as_deref());
                     ws.refresh_network_snapshot(cx);
-                    ws.sync_network_views(cx);
-                    cx.notify();
+                    ws.advance_network(cx);
                 }
             });
         })
