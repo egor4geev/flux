@@ -64,9 +64,9 @@ pub(super) fn load(path: &Path, id: Uuid, url: &str) -> Vec<Batch> {
     batches
 }
 /// Drops what the buffer can't keep: expired counters and the oldest ones over its limits. A
-/// milestone is reached once and has to live until its delivery, so it stays in its batch. A batch
-/// left with nothing else goes first: the receiver has to learn of the first launch no later than
-/// of the counters after it, or it takes the install for an old one.
+/// milestone is reached once and has to live until its delivery, so it stays in its batch. The
+/// batches with one go first: the receiver has to learn of the first launch no later than of the
+/// counters after it, or it takes the install for an old one.
 fn trim(id: Uuid, batches: &mut Vec<Batch>, time: u64) {
     for batch in batches.iter_mut() {
         let events = &mut batch.events;
@@ -83,7 +83,7 @@ fn trim(id: Uuid, batches: &mut Vec<Batch>, time: u64) {
             batches.remove(oldest);
         }
     }
-    batches.sort_by_key(|b| !only_milestones(b));
+    batches.sort_by_key(|b| !b.events.iter().any(|e| storage::milestone(e.kind)));
     // The receiver takes no expired date: such a milestone gets the one of the oldest event left.
     let events = || batches.iter().flat_map(|b| &b.events);
     let oldest = events().filter(|e| in_time(e, time)).map(|e| e.at).min();
@@ -287,6 +287,31 @@ mod tests {
             assert_eq!(events.len(), if with_newer { 2 } else { 1 });
         }
         std::fs::remove_file(path)?;
+        Ok(())
+    }
+
+    #[test]
+    fn milestones_go_first_in_the_order_they_were_reached() -> anyhow::Result<()> {
+        use Metric::{AppFirstLaunch, OnboardingCompleted, TimeBoard, TimeChat};
+        let id = Uuid::new_v4();
+        let path = std::env::temp_dir().join(id.to_string());
+        let url = "https://example.org/v1/events";
+        let mut batches = sample_batch(&path, id, url);
+        let event = batches.remove(0).events[0];
+        for kinds in [
+            &[TimeChat][..],
+            &[TimeBoard, AppFirstLaunch],
+            &[OnboardingCompleted],
+        ] {
+            let mut events = kinds.iter().map(|&kind| Event { kind, ..event }).collect();
+            store(&path, id, url, &mut batches, &mut events);
+        }
+        let first: Vec<_> = load(&path, id, url)
+            .iter()
+            .map(|b| b.events[0].kind)
+            .collect();
+        std::fs::remove_file(path)?;
+        assert_eq!(first, [TimeBoard, OnboardingCompleted, TimeChat]);
         Ok(())
     }
 

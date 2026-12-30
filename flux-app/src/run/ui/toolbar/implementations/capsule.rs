@@ -14,7 +14,7 @@ use crate::base::icons::{IconName, icon};
 use crate::base::motion;
 use crate::base::theme::{self, Theme, UiColors};
 use crate::i18n::{tr, trf};
-use crate::run::actions::{RestartActive, RunActive, StopActive};
+use crate::run::actions::{RunActive, StopActive};
 use crate::run::model::launching::explain;
 use crate::run::model::toolbar::RunToolbarState;
 use crate::run::ui::toolbar::implementations::language_icon::language_icon;
@@ -124,11 +124,15 @@ fn render_configured_capsule(
     );
     let tight = name_max < MIN_VISIBLE_NAME_WIDTH;
     let status = render_status_pill(state, tight, callbacks.on_open_output, ui);
+    // The key is about the chosen configuration; what goes on here may be another one.
+    let chosen = state.active_config().map(|active| &active.id) == Some(&config.id);
+    let restart_key = ui::shortcut_for(&RunActive, cx).filter(|_| chosen);
     let actions = render_action_buttons(
         &state.state,
         callbacks.on_run,
         callbacks.on_stop,
         callbacks.on_restart,
+        restart_key,
         ui,
         cx,
     );
@@ -290,6 +294,7 @@ fn render_action_buttons(
     on_run: RunActionCallback,
     on_stop: RunActionCallback,
     on_restart: RunActionCallback,
+    restart_key: Option<gpui::SharedString>,
     ui: UiColors,
     cx: &App,
 ) -> Vec<AnyElement> {
@@ -309,7 +314,7 @@ fn render_action_buttons(
                 IconName::Refresh,
                 ui.text_muted,
                 tr("Restart"),
-                ui::shortcut_for(&RestartActive, cx),
+                restart_key,
                 on_restart,
                 ui,
             ),
