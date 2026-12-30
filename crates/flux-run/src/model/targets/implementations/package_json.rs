@@ -2,13 +2,13 @@ use std::path::Path;
 
 use super::marking::marks;
 use crate::api::{FileTargets, RunLanguage, TargetKind};
-use crate::model::manifests::{package_manager, script_kind};
+use crate::model::manifests::{in_library, package_manager, script_kind};
 use crate::model::source::{Source, Syntax, unquote};
 use crate::model::targets::{Command, Found};
 
 pub(super) fn targets(root: &Path, path: &Path, file: &str, text: &str) -> Option<FileTargets> {
     // The scripts of an installed package are for those who make it.
-    if file.split('/').any(|folder| folder == "node_modules") {
+    if in_library(file) {
         return None;
     }
     let found = find(&Source::read(text, Syntax::JavaScript));

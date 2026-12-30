@@ -5,6 +5,7 @@ use std::path::Path;
 use super::marking::{escape_pattern, from_folder, marks};
 use super::node_tests::program;
 use crate::api::{FileTargets, RunLanguage, TargetKind, TestRunner, fixed_parts};
+use crate::model::manifests::in_library;
 use crate::model::source::{Source, Syntax, unquote};
 use crate::model::targets::{Command, Found, NodeTests};
 
@@ -40,7 +41,7 @@ const CALLED: &[&str] = &["each", "for", "skipIf", "runIf"];
 const MAX_CODE: usize = 80;
 
 pub(super) fn targets(root: &Path, path: &Path, file: &str, text: &str) -> Option<FileTargets> {
-    if file.split('/').any(|folder| folder == "node_modules") {
+    if in_library(file) {
         return None;
     }
     let is_test_file = is_test_file(file);

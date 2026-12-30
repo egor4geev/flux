@@ -44,6 +44,11 @@ pub(in crate::model) fn folders<'a>(
         .take_while(move |folder| folder.starts_with(root))
 }
 
+/// Whether `file`, a path with `/` between the names, belongs to an installed package.
+pub(in crate::model) fn in_library(file: &str) -> bool {
+    file.split('/').any(|folder| folder == "node_modules")
+}
+
 /// `path` from `root`, with `/` between the names; empty — `root` itself.
 pub(in crate::model) fn relative(root: &Path, path: &Path) -> Option<String> {
     let names: Vec<_> = path

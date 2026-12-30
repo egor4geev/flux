@@ -16,7 +16,7 @@ mod implementations {
 }
 
 pub(in crate::model) use implementations::files::{
-    children, dirs, folders, json, manifest, read, relative,
+    children, dirs, folders, in_library, json, manifest, read, relative,
 };
 pub(in crate::model) use implementations::make::{MAKEFILES, is_phony, make_kind, make_rules};
 pub(in crate::model) use implementations::node::{package_manager, script_kind, script_names};
