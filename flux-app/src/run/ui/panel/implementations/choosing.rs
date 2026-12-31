@@ -123,7 +123,7 @@ impl RunPanel {
         };
         let shown = tab.shown.as_ref();
         list.update(run, shown, tab.started_at, self.changes, cx);
-        let searched = shown.is_none() && !list.search.read(cx).text().is_empty();
+        let searched = shown.is_none() && !list.search.read(cx).text().trim().is_empty();
         if !searched && ListSpot::of(shown).line(&list.rows).is_some() {
             return;
         }

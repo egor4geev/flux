@@ -6,7 +6,7 @@ use crate::base::settings::{self, Density, ToolZone, UiStyle};
 use crate::base::theme::Theme;
 use crate::frame::ui::launchpad::{
     DraggedTool, DropPlace, StripShape, StripTool, StripViews, Tool, available, before, drop_place,
-    has_buttons, more_button, tool_button, tools, zones,
+    has_buttons, more_button, strip_height, tool_button, tools, zones,
 };
 use crate::workspace::Workspace;
 
@@ -109,11 +109,14 @@ fn strip(
     let metrics = ui::metrics(cx);
     let flat = ui::style(cx) == UiStyle::Flat;
     let gap = button_gap(cx);
+    let pitch = metrics.strip_button + gap;
+    let buttons = top.len() + visiting.len() + usize::from(more) + bottom.len();
     let scroll = workspace.strips.scrolls[usize::from(right)].clone();
+    let room = scroll.bounds().size.height.into();
     let shape = StripShape {
-        height: (scroll.bounds().size.height + scroll.max_offset().height).into(),
+        height: strip_height(room, buttons, INSET, pitch),
         inset: INSET,
-        pitch: metrics.strip_button + gap,
+        pitch,
         top: top.len(),
         bottom: bottom.len(),
     };
@@ -207,7 +210,7 @@ fn receiving(
                 let (top, bottom) = zones(right);
                 let place = event.bounds.contains(&event.event.position).then(|| {
                     let shape = StripShape {
-                        height: (event.bounds.size.height + scroll.max_offset().height).into(),
+                        height: shape.height.max(event.bounds.size.height.into()),
                         ..shape
                     };
                     let top = event.bounds.top() + scroll.offset().y;

@@ -69,22 +69,24 @@ fn variable(node: &Node, text: &Rope) -> Option<String> {
     }
     let name = text.byte_slice(range.clone()).to_string();
     let itself = matches!(name.as_str(), "self" | "this" | "cls" | "super");
-    (!itself && !is_part(text, &range)).then_some(name)
+    (!itself && !is_part(node, text)).then_some(name)
 }
 
 /// `total` of `order.total`, `order->total` and `Order::total` is no variable, nor is `Order` there;
-/// of `0..total` it is.
-fn is_part(text: &Rope, range: &Range<usize>) -> bool {
-    let mut before = text.chars_at(text.byte_to_char(range.start));
+/// of `0..total` it is, and of the slice `orders[total::2]`.
+fn is_part(node: &Node, text: &Rope) -> bool {
+    let is_path = |beside: Option<Node>| beside.is_some_and(|it| it.kind() == "::");
+    let mut before = text.chars_at(text.byte_to_char(node.start_byte()));
     let mut previous = || before.prev();
     let of_another = match previous() {
         Some('.') => previous() != Some('.'),
         Some('>') => previous() == Some('-'),
-        Some(':') => previous() == Some(':'),
+        Some(':') => previous() == Some(':') && is_path(node.prev_sibling()),
         _ => false,
     };
-    let mut after = text.chars_at(text.byte_to_char(range.end));
-    of_another || (after.next() == Some(':') && after.next() == Some(':'))
+    let mut after = text.chars_at(text.byte_to_char(node.end_byte()));
+    let has_more = after.next() == Some(':') && after.next() == Some(':');
+    of_another || (has_more && is_path(node.next_sibling()))
 }
 
 /// The byte of the line's first word; none in an empty one.
@@ -117,6 +119,8 @@ fn is_function(node: &Node) -> bool {
         "modifiers",
         "declarator",
         "name",
+        "parameter",
+        "body",
     ];
     node.is_named()
         && node.child_count() > 0
@@ -189,6 +193,23 @@ mod tests {
         let code = "def outer(people):\n    limit = 40\n    def older(person):\n        \
                     §return person.age > pick(limit=limit)\n    return older\n";
         assert_eq!(named("python", code), ["3: person", "4: person pick limit"]);
+    }
+
+    #[test]
+    fn a_path_is_no_variable_and_the_ends_of_a_slice_are() {
+        let code = "def every(items, start, step):\n    §return items[start::step]\n";
+        assert_eq!(
+            named("python", code),
+            ["1: items start step", "2: items start step"]
+        );
+        let code = "fn main() {\n    §println!(\"{}\", Order::total(Shop::<u8>::of(count)));\n}\n";
+        assert_eq!(named("rust", code), ["2: println count"]);
+    }
+
+    #[test]
+    fn a_lambda_of_several_lines_has_its_arguments() {
+        let code = "older = filter(\n    lambda person: person.age\n    > §limit, people)\n";
+        assert_eq!(named("python", code), ["2: person", "3: limit"]);
     }
 
     #[test]
