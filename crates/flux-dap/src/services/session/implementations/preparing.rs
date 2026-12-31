@@ -46,8 +46,21 @@ impl Preparing {
     /// individual lines on this thread, without their line endings.
     pub fn run(
         &self,
-        mut command: std::process::Command,
+        command: std::process::Command,
         mut line: impl FnMut(OutputKind, &str),
+    ) -> Result<std::process::ExitStatus, DebugError> {
+        self.run_raw(command, |kind, bytes| {
+            let text = String::from_utf8_lossy(bytes);
+            line(kind, text.trim_end_matches(['\r', '\n']));
+        })
+    }
+
+    /// [`Self::run`] for a command that prints something else than UTF-8: the bytes come in pieces
+    /// that end anywhere.
+    pub fn run_raw(
+        &self,
+        mut command: std::process::Command,
+        mut piece: impl FnMut(OutputKind, &[u8]),
     ) -> Result<std::process::ExitStatus, DebugError> {
         use super::super::Adapter;
         use flux_platform::process::Background;
@@ -72,10 +85,10 @@ impl Preparing {
         drop(command);
         let (tx, rx) = mpsc::sync_channel(128);
         if let Some(stdout) = program.child.stdout.take() {
-            lines(stdout, OutputKind::Stdout, tx.clone())?
+            pieces(stdout, OutputKind::Stdout, tx.clone())?
         }
         if let Some(stderr) = program.child.stderr.take() {
-            lines(stderr, OutputKind::Stderr, tx.clone())?
+            pieces(stderr, OutputKind::Stderr, tx.clone())?
         }
         drop(tx);
         let mut ended = None;
@@ -97,8 +110,8 @@ impl Preparing {
                 snapshot = Instant::now()
             }
             let disconnected = match rx.recv_timeout(Duration::from_millis(20)) {
-                Ok((kind, text)) => {
-                    line(kind, &text);
+                Ok((kind, bytes)) => {
+                    piece(kind, &bytes);
                     continue;
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => true,
@@ -143,34 +156,24 @@ impl Preparing {
     }
 }
 
-fn lines(
+/// Sends what comes from `pipe` a line at a time, a very long one in parts.
+fn pieces(
     pipe: impl std::io::Read + Send + 'static,
     kind: OutputKind,
-    tx: mpsc::SyncSender<(OutputKind, String)>,
+    tx: mpsc::SyncSender<(OutputKind, Vec<u8>)>,
 ) -> Result<(), DebugError> {
     use std::io::{BufRead, BufReader, Read};
     thread::Builder::new()
         .name("dap-build-output".into())
         .spawn(move || {
             let mut source = BufReader::new(pipe);
-            let mut bytes = vec![];
             loop {
-                bytes.clear();
-                match source
-                    .by_ref()
-                    .take(1024 * 1024)
-                    .read_until(b'\n', &mut bytes)
-                {
+                let mut bytes = vec![];
+                let line = source.by_ref().take(1024 * 1024);
+                match { line }.read_until(b'\n', &mut bytes) {
                     Ok(0) | Err(_) => return,
-                    Ok(_) => {
-                        let text = String::from_utf8_lossy(&bytes);
-                        if tx
-                            .send((kind, text.trim_end_matches(['\r', '\n']).to_owned()))
-                            .is_err()
-                        {
-                            return;
-                        }
-                    }
+                    Ok(_) if tx.send((kind, bytes)).is_err() => return,
+                    Ok(_) => {}
                 }
             }
         })

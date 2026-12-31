@@ -88,6 +88,7 @@ impl Run {
             env: vec![],
             arguments: json!({"program":program(),"exitCode":17}),
             page,
+            shares_output: scenario.starts_with("shared-"),
         };
         let (session, rx) = DebugSession::start(move |_| Ok(launch), points).unwrap();
         Self {
@@ -305,6 +306,34 @@ fn crash_includes_stderr() {
     assert!(
         matches!(r.state.status(),DebugStatus::Failed(DebugError::Lost(s)) if s.contains("simulated failure"))
     )
+}
+/// The program prints where the adapter does, and its last line has no end.
+#[test]
+fn what_the_adapter_prints_may_be_the_programs() {
+    let said = |r: &Run, kind: OutputKind| -> String {
+        let output = r.seen.iter().filter_map(|event| match event {
+            DebugEvent::Output(output) if output.kind == kind => Some(output.text.as_str()),
+            _ => None,
+        });
+        output.collect()
+    };
+    let mut r = Run::open("shared-output", true, vec![point(1)]);
+    r.paused();
+    r.until(|r| said(r, OutputKind::Stdout).contains("started\n"));
+    r.until(|r| said(r, OutputKind::Stderr) == "diagnostic\n");
+    r.send(DebugCommand::Continue(r.thread()));
+    r.end();
+    assert_eq!(r.state.status(), &DebugStatus::Ended { code: Some(17) });
+    assert_eq!(said(&r, OutputKind::Stdout), "started\nпока");
+}
+#[test]
+fn the_last_words_of_a_program_are_not_the_reason_of_a_loss() {
+    for (scenario, reason) in [("shared-crash", ""), ("shared-start", "no debugger here")] {
+        let mut r = Run::open(scenario, true, vec![]);
+        r.end();
+        let lost = DebugError::Lost(reason.into());
+        assert_eq!(r.state.status(), &DebugStatus::Failed(lost), "{scenario}");
+    }
 }
 #[test]
 fn initialization_times_out() {

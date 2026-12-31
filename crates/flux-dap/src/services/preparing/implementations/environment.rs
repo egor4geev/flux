@@ -48,14 +48,8 @@ fn is_name(key: &str) -> bool {
 pub(in crate::services::preparing) fn runner() -> Vec<&'static str> {
     if cfg!(windows) {
         // Such words come to `cmd` without quotes. What cargo adds, the program, ends the line.
-        return vec![
-            "cmd",
-            "/d",
-            "/c",
-            "chcp",
-            "65001>nul&set&echo",
-            "flux-program",
-        ];
+        // Without `/u` the letters another code page has would come as question marks.
+        return vec!["cmd", "/d", "/u", "/c", "set&echo", "flux-program"];
     }
     let script = "printf${IFS}'flux-begin\\0%s\\0'${IFS}\"$0\";\
                   (/usr/bin/env${IFS}-0)2>/dev/null||/usr/bin/env;\
@@ -63,7 +57,23 @@ pub(in crate::services::preparing) fn runner() -> Vec<&'static str> {
     vec!["/bin/sh", "-c", script]
 }
 
-/// The variables `program` was to be given, out of what the [`runner`]s have printed: cargo may have
+/// What the [`runner`]s have printed, as text.
+pub(in crate::services::preparing) fn text(said: &[u8]) -> String {
+    match cfg!(windows) {
+        true => utf_16(said),
+        false => String::from_utf8_lossy(said).into_owned(),
+    }
+}
+
+fn utf_16(said: &[u8]) -> String {
+    let (units, _) = said.as_chunks();
+    let units = units.iter().map(|unit| u16::from_le_bytes(*unit));
+    char::decode_utf16(units)
+        .map(|it| it.unwrap_or(char::REPLACEMENT_CHARACTER))
+        .collect()
+}
+
+/// The variables `program` was to be given, out of the [`text`] of the [`runner`]s: cargo may have
 /// started several.
 pub(in crate::services::preparing) fn given(
     said: &str,
@@ -133,6 +143,17 @@ mod tests {
         let said = "A=0\r\nflux-program C:\\t\\app-2b.exe\r\nA=1\r\nB=2\r\n\
                     flux-program \"C:\\my t\\launch-1a.exe\" --bench\r\n";
         assert_eq!(given(said, program), Some(pairs(&[("A", "1"), ("B", "2")])));
+    }
+
+    #[test]
+    fn cmd_speaks_in_utf_16() {
+        let said = "NAME=Егор 🌍\r\nflux-program C:\\Проекты\\игра.exe\r\n";
+        let bytes: Vec<u8> = said.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        assert_eq!(
+            given(&utf_16(&bytes), Path::new("игра.exe")),
+            Some(pairs(&[("NAME", "Егор 🌍")]))
+        );
+        assert_eq!(utf_16(b"a\0\x01"), "a", "half a letter at the end");
     }
 
     #[test]

@@ -49,6 +49,8 @@ fn adapter(task: &Task, arguments: Value, cwd: PathBuf) -> Result<Told, DebugErr
         cwd,
         arguments,
         page: None,
+        // There LLDB gives the program the adapter's own output; elsewhere the adapter passes it on.
+        shares_output: cfg!(windows),
         filling,
     })
 }

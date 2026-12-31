@@ -199,8 +199,9 @@ fn asked(
     // Cargo refuses a list where the project has a line, and starts nothing then.
     for runner in [json!(words), json!(words.join(" "))] {
         let args = command.asking(artifact, &runner, systems);
-        let said = task.ask(&task.spec.program, &args, &task.spec.cwd)?;
-        let given = said.and_then(|said| environment::given(&said, &artifact.program));
+        let said = task.ask_raw(&task.spec.program, &args, &task.spec.cwd)?;
+        let given =
+            said.and_then(|said| environment::given(&environment::text(&said), &artifact.program));
         if given.as_ref().is_some_and(|given| !given.is_empty()) {
             return Ok(given);
         }
@@ -329,7 +330,7 @@ mod tests {
             ),
             (
                 ".cargo/config.toml",
-                "[env]\nFROM_CONFIG = 'a b'\nOWN = 'config'\n\
+                "[env]\nFROM_CONFIG = 'a да b'\nOWN = 'config'\n\
                  FORCED = { value = 'config', force = true }\n[build]\ntarget-dir = 'out dir'\n",
             ),
             (
@@ -390,7 +391,11 @@ mod tests {
     fn assert_told(root: &Path, command: &str, more: &[(&str, &Path)]) {
         let variables = variables_in(root, command, more);
         let given = |name: &str| variables[name].as_str();
-        assert_eq!(given("FROM_CONFIG"), Some("a b"), "{command}: {variables}");
+        assert_eq!(
+            given("FROM_CONFIG"),
+            Some("a да b"),
+            "{command}: {variables}"
+        );
         assert_eq!(given("FROM_BUILD"), Some("yes"), "{command}");
         assert_eq!(given("CARGO_PKG_VERSION"), Some("3.2.1"), "{command}");
         assert_eq!(given("OWN"), Some("mine"), "{command}");

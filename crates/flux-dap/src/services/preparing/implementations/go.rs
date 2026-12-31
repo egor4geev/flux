@@ -52,6 +52,7 @@ pub(in crate::services::preparing) fn told(task: &Task) -> Result<Told, DebugErr
         cwd,
         arguments,
         page: None,
+        shares_output: false,
         filling,
     })
 }

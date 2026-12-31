@@ -36,6 +36,7 @@ pub(in crate::services::preparing) fn told(task: &Task) -> Result<Told, DebugErr
         cwd: task.request.root.clone(),
         arguments: json!({}),
         page: None,
+        shares_output: false,
         filling,
     })
 }

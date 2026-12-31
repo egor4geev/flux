@@ -15,5 +15,6 @@ pub(in crate::services::preparing) struct Told {
     /// Over what the adapter is always told.
     pub(in crate::services::preparing) arguments: Value,
     pub(in crate::services::preparing) page: Option<Value>,
+    pub(in crate::services::preparing) shares_output: bool,
     pub(in crate::services::preparing) filling: Filling,
 }

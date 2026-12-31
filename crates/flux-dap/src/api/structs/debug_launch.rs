@@ -26,4 +26,7 @@ pub struct DebugLaunch {
     /// The `launch` arguments of one more session with the same adapter, for the page the program
     /// serves: it starts once the program has printed a local address, `{url}` in them.
     pub page: Option<Value>,
+    /// The program prints where the adapter does: what comes from the adapter's own output is the
+    /// program's.
+    pub shares_output: bool,
 }

@@ -136,17 +136,18 @@ impl<'a> Task<'a> {
         cwd: &Path,
         line: impl FnMut(OutputKind, &str),
     ) -> Result<bool, DebugError> {
-        self.status((program, args), cwd, &[], line)
+        let command = self.command((program, args), cwd, &[]);
+        self.preparing
+            .run(command, line)
             .map(|status| status.success())
     }
 
-    fn status(
+    fn command(
         &self,
         (program, args): (&str, &[String]),
         cwd: &Path,
         env: &[(&str, &str)],
-        line: impl FnMut(OutputKind, &str),
-    ) -> Result<std::process::ExitStatus, DebugError> {
+    ) -> Command {
         let (shell, args) = login_shell_command(program, args);
         let mut command = Command::new(shell);
         command
@@ -155,7 +156,7 @@ impl<'a> Task<'a> {
             .envs(working_folder(cwd))
             .envs(env.iter().map(|(key, value)| (key, value)))
             .envs(self.spec.env.iter().cloned());
-        self.preparing.run(command, line)
+        command
     }
 
     /// What a program prints; none — it failed.
@@ -165,14 +166,25 @@ impl<'a> Task<'a> {
         args: &[String],
         cwd: &Path,
     ) -> Result<Option<String>, DebugError> {
-        let mut said = String::new();
-        let well = self.run(program, args, cwd, |kind, line| {
+        let said = self.ask_raw(program, args, cwd)?;
+        Ok(said.map(|said| String::from_utf8_lossy(&said).into_owned()))
+    }
+
+    /// [`Self::ask`] for what may be printed in another encoding than UTF-8.
+    pub(in crate::services::preparing) fn ask_raw(
+        &self,
+        program: &str,
+        args: &[String],
+        cwd: &Path,
+    ) -> Result<Option<Vec<u8>>, DebugError> {
+        let mut said = Vec::new();
+        let command = self.command((program, args), cwd, &[]);
+        let status = self.preparing.run_raw(command, |kind, piece| {
             if kind == OutputKind::Stdout {
-                said.push_str(line);
-                said.push('\n');
+                said.extend_from_slice(piece);
             }
         })?;
-        Ok(well.then_some(said))
+        Ok(status.success().then_some(said))
     }
 
     /// Runs a build, with `env` where the command doesn't say otherwise: its output is shown. `take`
@@ -185,7 +197,8 @@ impl<'a> Task<'a> {
         mut take: impl FnMut(OutputKind, &str) -> bool,
     ) -> Result<(), DebugError> {
         self.preparing.step(StartStep::Building);
-        let status = self.status(command, cwd, env, |kind, line| {
+        let command = self.command(command, cwd, env);
+        let status = self.preparing.run(command, |kind, line| {
             if !take(kind, line) {
                 self.preparing.output(&format!("{line}\n"));
             }
@@ -332,6 +345,7 @@ impl<'a> Task<'a> {
             },
             arguments,
             page: told.page,
+            shares_output: told.shares_output,
         }
     }
 }

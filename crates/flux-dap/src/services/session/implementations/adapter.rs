@@ -4,8 +4,9 @@ use crate::{
     services::wire::{Link, Packet},
 };
 use flux_platform::process::{self, Background};
+use serde_json::json;
 use std::{
-    io::{self, BufRead, BufReader, Read},
+    io::{self, Read},
     net::{SocketAddr, TcpStream},
     process::{Command, Stdio},
     sync::{Arc, Mutex, atomic::Ordering, mpsc::SyncSender},
@@ -25,7 +26,7 @@ impl Adapter {
             port: addr.port(),
         });
         let mut adapter = if id == 0 || transport == Transport::Stdio {
-            Some(Self::spawn(launch, control).map_err(spawn_error)?)
+            Some(Self::spawn(id, launch, control, &inbox).map_err(spawn_error)?)
         } else {
             None
         };
@@ -79,7 +80,12 @@ impl Adapter {
         .map_err(spawn_error)?;
         Ok((adapter, link))
     }
-    fn spawn(launch: &DebugLaunch, control: &Arc<Control>) -> io::Result<Self> {
+    fn spawn(
+        id: u64,
+        launch: &DebugLaunch,
+        control: &Arc<Control>,
+        inbox: &SyncSender<Packet>,
+    ) -> io::Result<Self> {
         let mut cmd = Command::new(&launch.program);
         cmd.background()
             .args(&launch.args)
@@ -89,13 +95,18 @@ impl Adapter {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         let mut adapter = Self::track(&mut cmd, control)?;
+        adapter.shares_output = launch.shares_output;
+        let program = |category| {
+            let inbox = launch.shares_output.then(|| inbox.clone())?;
+            Some(program_output(id, category, inbox))
+        };
         if let Some(stderr) = adapter.child.stderr.take() {
-            drain(stderr, adapter.tail.clone())?
+            drain(stderr, adapter.tail.clone(), program("stderr"))?
         }
         if launch.transport != Transport::Stdio
             && let Some(stdout) = adapter.child.stdout.take()
         {
-            drain(stdout, adapter.tail.clone())?
+            drain(stdout, adapter.tail.clone(), program("stdout"))?
         }
         Ok(adapter)
     }
@@ -114,6 +125,7 @@ impl Adapter {
             tail: Default::default(),
             saved: Default::default(),
             released: false,
+            shares_output: false,
         };
         let birth = process::started(pid);
         control
@@ -206,26 +218,61 @@ impl Drop for Adapter {
 fn spawn_error(e: io::Error) -> DebugError {
     DebugError::Spawn(e.to_string())
 }
-fn drain(pipe: impl Read + Send + 'static, tail: Arc<Mutex<String>>) -> io::Result<()> {
+/// Tells the session what the program prints, in the words of an adapter that passes it on itself.
+fn program_output(
+    peer: u64,
+    category: &'static str,
+    inbox: SyncSender<Packet>,
+) -> impl Fn(&str) + Send + 'static {
+    let actor = thread::current();
+    move |text| {
+        let body = json!({"category": category, "output": text});
+        let message = Some(json!({"type": "event", "event": "output", "body": body}));
+        // After the end of the session nobody listens.
+        let _ = inbox.send(Packet { peer, message });
+        actor.unpark();
+    }
+}
+
+/// Keeps the last words of the adapter; `program` gets all of them.
+fn drain(
+    mut pipe: impl Read + Send + 'static,
+    tail: Arc<Mutex<String>>,
+    program: Option<impl Fn(&str) + Send + 'static>,
+) -> io::Result<()> {
     thread::Builder::new()
         .name("dap-log".into())
         .spawn(move || {
-            let mut reader = BufReader::new(pipe);
+            let mut buffer = [0; 8192];
             let mut bytes = Vec::new();
             loop {
-                bytes.clear();
-                match reader.by_ref().take(8192).read_until(b'\n', &mut bytes) {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => {
-                        let mut tail = tail.lock().unwrap_or_else(|e| e.into_inner());
-                        tail.push_str(&String::from_utf8_lossy(&bytes));
-                        if tail.len() > 8192 {
-                            let cut = tail.ceil_char_boundary(tail.len() - 8192);
-                            tail.drain(..cut);
-                        }
-                    }
+                match pipe.read(&mut buffer) {
+                    Ok(0) => break,
+                    Ok(read) => bytes.extend_from_slice(&buffer[..read]),
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                }
+                let begun = bytes.split_off(whole(&bytes));
+                let text = String::from_utf8_lossy(&bytes).into_owned();
+                bytes = begun;
+                if let Some(program) = &program {
+                    program(&text)
+                }
+                let mut tail = tail.lock().unwrap_or_else(|e| e.into_inner());
+                tail.push_str(&text);
+                if tail.len() > 8192 {
+                    let cut = tail.ceil_char_boundary(tail.len() - 8192);
+                    tail.drain(..cut);
                 }
             }
         })?;
     Ok(())
+}
+
+/// How much of `bytes` there is without a character that has only begun.
+fn whole(bytes: &[u8]) -> usize {
+    match std::str::from_utf8(bytes) {
+        Err(error) if error.error_len().is_none() => error.valid_up_to(),
+        _ => bytes.len(),
+    }
 }

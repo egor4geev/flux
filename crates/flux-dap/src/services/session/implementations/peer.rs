@@ -218,6 +218,15 @@ impl Peer {
             self.ask("threads", json!({}), Request::Threads);
         }
     }
+    /// Why nobody answers any more: the last words of the adapter, unless they are the program's.
+    pub(in crate::services::session) fn lost(&self) -> DebugError {
+        let own = |adapter: &&Adapter| !(self.ready && adapter.shares_output);
+        self.adapter
+            .as_ref()
+            .filter(own)
+            .map_or_else(|| DebugError::Lost(String::new()), |it| it.lost())
+    }
+
     pub(in crate::services::session) fn end(&mut self, msg: &Value) {
         self.terminated |= msg["event"] == "terminated";
         self.exited |= msg["event"] == "exited";

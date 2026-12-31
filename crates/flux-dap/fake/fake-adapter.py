@@ -85,6 +85,15 @@ class Adapter:
                   success=success, body=body)
 
     def output(self, text, category="stdout"):
+        if self.scenario.startswith("shared-"):
+            # As LLDB on Windows, with a character in two parts.
+            stream = sys.stdout.buffer if category == "stdout" else sys.stderr.buffer
+            data = text.encode()
+            for part in (data[:1], data[1:]):
+                stream.write(part)
+                stream.flush()
+                time.sleep(0.01)
+            return
         self.event("output", output=text, category=category)
 
     def initialize(self, req, args):
@@ -133,7 +142,7 @@ class Adapter:
             self.reply(req)
         if self.pending:
             self.reply(self.pending)
-        if self.scenario == "crash":
+        if self.scenario in ("crash", "shared-crash"):
             print("simulated failure", file=sys.stderr, flush=True)
             os._exit(7)
         if self.scenario == "noise":
@@ -294,6 +303,8 @@ class Adapter:
         self.line += 1
         if self.line > len(self.lines):
             self.running = False
+            if self.scenario == "shared-output":
+                self.output("пока")
             if self.scenario in ("terminated", "reverse-exit"):
                 self.event("terminated")
             if self.scenario != "terminated":
@@ -500,6 +511,9 @@ if __name__ == "__main__":
     parser.add_argument("--log")
     options = parser.parse_args()
     record("pid %d" % os.getpid())
+    if options.scenario == "shared-start":
+        print("no debugger here", file=sys.stderr, flush=True)
+        os._exit(1)
     if options.port:
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", options.port))

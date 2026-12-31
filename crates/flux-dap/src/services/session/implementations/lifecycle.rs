@@ -176,13 +176,7 @@ fn retire(peers: &mut BTreeMap<u64, Peer>, world: &mut World) {
             if let Some(error) = peer.error.take() {
                 report(world, error, peer.page_url.is_some())
             } else if peer.closed && peer.ended.is_none() {
-                report(
-                    world,
-                    peer.adapter
-                        .as_ref()
-                        .map_or_else(|| DebugError::Lost(String::new()), |p| p.lost()),
-                    peer.page_url.is_some(),
-                )
+                report(world, peer.lost(), peer.page_url.is_some())
             }
         }
         world.names.remove(&id);
@@ -205,13 +199,9 @@ fn finish(
         if canceled {
             return None;
         }
-        root.error.take().or_else(|| {
-            (root.ended.is_none()).then(|| {
-                root.adapter
-                    .as_ref()
-                    .map_or_else(|| DebugError::Lost(String::new()), |p| p.lost())
-            })
-        })
+        root.error
+            .take()
+            .or_else(|| root.ended.is_none().then(|| root.lost()))
     });
     if !world.control.force.load(Ordering::Acquire) {
         for peer in peers.values_mut() {
@@ -223,6 +213,7 @@ fn finish(
             shutdown(&mut peers, world, rx, true)
         }
         shutdown(&mut peers, world, rx, false);
+        hear_out(&mut peers, world, rx);
     }
     if let Some(error) = error {
         return Err(error);
@@ -302,6 +293,21 @@ fn shutdown(
             } else if msg["type"] == "request" {
                 peer.link.answer(&msg, false)
             }
+        }
+    }
+}
+
+/// The program's last words may come another way than the adapter's answers, and after them.
+fn hear_out(peers: &mut BTreeMap<u64, Peer>, world: &mut World, rx: &Receiver<Packet>) {
+    let start = Instant::now();
+    while start.elapsed() < EXIT_GRACE
+        && let Ok(packet) = rx.recv_timeout(TICK)
+    {
+        if let Some(peer) = peers.get_mut(&packet.peer)
+            && let Some(msg) = packet.message
+            && msg["event"] == "output"
+        {
+            super::inspection::output(peer, world, &msg["body"])
         }
     }
 }
