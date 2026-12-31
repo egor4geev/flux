@@ -18,6 +18,7 @@ impl RunConfig {
             cwd: Some("${projectRoot}".into()),
             pre_launch: None,
             env: Vec::new(),
+            debug: None,
         }
     }
 

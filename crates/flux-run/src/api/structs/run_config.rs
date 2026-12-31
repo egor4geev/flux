@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use super::super::enums::config_source::ConfigSource;
 use super::super::enums::run_kind::RunKind;
 use super::super::enums::run_language::RunLanguage;
+use super::run_debug::RunDebug;
 
 /// A single launchable target, either auto-detected or persisted in `.flux/run.toml`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,4 +31,7 @@ pub struct RunConfig {
     /// Extra environment variables passed to the process.
     #[serde(default)]
     pub env: Vec<(String, String)>,
+    /// How it is debugged, when it says so.
+    #[serde(default)]
+    pub debug: Option<RunDebug>,
 }

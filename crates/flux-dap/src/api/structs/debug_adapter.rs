@@ -16,9 +16,12 @@ pub struct DebugAdapter {
     pub name: String,
     /// The languages of run configurations it debugs: `python`.
     pub languages: Vec<String>,
+    /// The programs whose commands it debugs, without `.exe`: `php`, `ruby`.
+    pub programs: Vec<String>,
     /// The files breakpoints are set in, by their extensions without the dot.
     pub extensions: Vec<String>,
-    /// The adapter's program: a name looked for in `PATH`, or a path.
+    /// The adapter's program: a name looked for in `PATH`, or a path. `{adapter-dir}` here and in
+    /// `args` is the folder Flux installed the adapter in.
     pub command: String,
     /// `{port}` in one of them is a free port the adapter listens on; without it Flux talks to the
     /// adapter through its stdin and stdout.
@@ -28,8 +31,12 @@ pub struct DebugAdapter {
     /// How Flux installs it when it isn't on the machine; none — it can't.
     pub install: Option<Install>,
     pub start: StartKind,
-    /// What `start` is asked with. `{program}`, `{args}`, `{cwd}` and `{env}` are what the run
-    /// configuration says.
+    /// What `start` is asked with. A string that is one of these alone becomes what it stands for
+    /// (`"{args}"` — a list), inside another string only the text ones are filled in:
+    /// - `{program}` — the file to debug: the first argument of the command that is a file, else the
+    ///   program of the command; `{args}` — the arguments after it;
+    /// - `{command}`, `{command-args}` — the command as it is written;
+    /// - `{cwd}`, `{env}` — its folder and its variables; `{root}` — the project.
     pub arguments: Value,
     pub origin: AdapterOrigin,
 }

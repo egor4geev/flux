@@ -59,6 +59,7 @@ impl Installer<'_> {
             Install::GitHubRelease { repo, asset, bin } => {
                 self.github(name, repo, asset, bin, &key)
             }
+            Install::GitHubArchive { .. } | Install::PyPi { .. } => Err(UNSUPPORTED.into()),
             Install::GoInstall { package, bin } => self.go_install(name, package, bin, &key),
             Install::Rustup {
                 component,

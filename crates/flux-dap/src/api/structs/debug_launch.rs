@@ -11,6 +11,9 @@ use super::super::enums::transport::Transport;
 pub struct DebugLaunch {
     /// The [`DebugAdapter`](super::debug_adapter::DebugAdapter) by its id.
     pub adapter: String,
+    /// The project as the window knows it. An adapter knows files by their real paths: those under
+    /// the real path of this folder come back under this one.
+    pub root: PathBuf,
     /// The adapter's program with its arguments.
     pub program: PathBuf,
     pub args: Vec<String>,
@@ -20,4 +23,7 @@ pub struct DebugLaunch {
     pub start: StartKind,
     /// The arguments of the `launch` or `attach` request.
     pub arguments: Value,
+    /// The `launch` arguments of one more session with the same adapter, for the page the program
+    /// serves: it starts once the program has printed a local address, `{url}` in them.
+    pub page: Option<Value>,
 }

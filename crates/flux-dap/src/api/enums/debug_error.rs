@@ -23,6 +23,8 @@ pub enum DebugError {
     },
     /// The build left nothing to debug: there are only libraries.
     NothingBuilt,
+    /// The command runs several programs, and only one can be debugged; their names.
+    Several(Vec<String>),
     /// The adapter's process didn't start.
     Spawn(String),
     /// The adapter refused, in its own words.

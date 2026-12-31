@@ -31,9 +31,9 @@ mod services {
 }
 
 pub use api::{
-    ConfigSource, FileTargets, RunConfig, RunError, RunFile, RunKind, RunLanguage, RunSpec,
-    RunState, RunTarget, SourcePlace, TargetKind, TestCounts, TestEvent, TestFilter, TestId,
-    TestLaunch, TestResult, TestRow, TestRunner, TestStatus,
+    ConfigSource, FileTargets, RunConfig, RunDebug, RunError, RunFile, RunKind, RunLanguage,
+    RunSpec, RunState, RunTarget, SourcePlace, TargetKind, TestCounts, TestEvent, TestFilter,
+    TestId, TestLaunch, TestResult, TestRow, TestRunner, TestStatus,
 };
 pub use model::command::{login_shell_command, resolve_spec, split_command_line, terminal_command};
 pub use model::config::{

@@ -16,6 +16,7 @@ mod enums {
 mod structs {
     pub(super) mod file_targets;
     pub(super) mod run_config;
+    pub(super) mod run_debug;
     pub(super) mod run_file;
     pub(super) mod run_spec;
     pub(super) mod run_target;
@@ -52,6 +53,7 @@ pub use enums::test_status::TestStatus;
 pub(crate) use implementations::name_template::fixed_parts;
 pub use structs::file_targets::FileTargets;
 pub use structs::run_config::RunConfig;
+pub use structs::run_debug::RunDebug;
 pub use structs::run_file::RunFile;
 pub use structs::run_spec::RunSpec;
 pub use structs::run_target::RunTarget;

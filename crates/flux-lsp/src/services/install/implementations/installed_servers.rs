@@ -116,6 +116,12 @@ pub(in crate::services::install) fn recipe_key(recipe: &Install) -> String {
     match recipe {
         Install::Npm { packages, bin } => format!("npm:{}:{bin}", packages.join(",")),
         Install::GitHubRelease { repo, asset, bin } => format!("github:{repo}:{asset}:{bin}"),
+        Install::GitHubArchive {
+            repo,
+            assets,
+            entry,
+        } => format!("archive:{repo}:{assets:?}:{entry}"),
+        Install::PyPi { package, entry } => format!("pypi:{package}:{entry}"),
         Install::GoInstall { package, bin } => format!("go:{package}:{bin}"),
         Install::Rustup { fallback, .. } => recipe_key(fallback),
     }
@@ -137,6 +143,7 @@ fn command_path(dir: &Path, name: &str, recipe: &Install) -> PathBuf {
         Install::GitHubRelease { bin, .. } | Install::GoInstall { bin, .. } => {
             home.join("bin").join(program_name(bin, WINDOWS))
         }
+        Install::GitHubArchive { entry, .. } | Install::PyPi { entry, .. } => home.join(entry),
         Install::Rustup { fallback, .. } => command_path(dir, name, fallback),
     }
 }

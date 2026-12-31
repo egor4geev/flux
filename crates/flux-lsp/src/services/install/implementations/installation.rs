@@ -35,6 +35,7 @@ fn check_recipe(recipe: &Install) -> Result<(), String> {
             let supported = system && github_arch().is_some();
             supported.then_some(()).ok_or(UNSUPPORTED.into())
         }
+        Install::GitHubArchive { .. } | Install::PyPi { .. } => Err(UNSUPPORTED.into()),
         Install::GoInstall { .. } => find_tool("go").map(|_| ()).ok_or(NEEDS_GO.into()),
         Install::Rustup { fallback, .. } => match find_tool("rustup") {
             Some(_) => Ok(()),

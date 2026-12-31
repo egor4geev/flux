@@ -2266,6 +2266,7 @@ dependencies = [
  "flux-claude",
  "flux-codex",
  "flux-core",
+ "flux-dap",
  "flux-lsp",
  "flux-platform",
  "flux-plugin",
@@ -2341,8 +2342,12 @@ name = "flux-dap"
 version = "0.12.0-beta.2"
 dependencies = [
  "flux-lsp",
+ "flux-platform",
  "flux-run",
+ "futures",
+ "serde",
  "serde_json",
+ "toml 1.1.6+spec-1.1.0",
 ]
 
 [[package]]

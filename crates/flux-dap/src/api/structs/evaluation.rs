@@ -7,4 +7,6 @@ pub struct Evaluation {
     pub type_name: Option<String>,
     /// The value has parts to look into.
     pub children: Option<VariablesRef>,
+    /// Number of indexed children available for paging, when reported.
+    pub indexed: Option<usize>,
 }

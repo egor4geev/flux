@@ -31,6 +31,9 @@ pub(super) fn edit(raw: &str, configs: &[RunConfig]) -> Result<String, RunError>
             let mut table = match kept {
                 Some((mut table, before)) => {
                     change(&mut table, before, config);
+                    if before.debug != config.debug {
+                        change_debug(&mut table, config)?;
+                    }
                     table
                 }
                 None => new_entry(config)?,
@@ -170,6 +173,15 @@ fn change_env(table: &mut Table, before: &RunConfig, after: &RunConfig) {
     }
 }
 
+/// Written whole: its `arguments` are the adapter's, in whatever shape it likes them.
+fn change_debug(table: &mut Table, after: &RunConfig) -> Result<(), RunError> {
+    table.remove("debug");
+    if let Some(debug) = new_entry(after)?.remove("debug") {
+        table.insert("debug", debug);
+    }
+    Ok(())
+}
+
 /// A value in the place of another one, with the comment after it.
 fn put(table: &mut Table, key: &str, value: Value) {
     match table.get_mut(key).and_then(Item::as_value_mut) {
@@ -194,15 +206,21 @@ fn new_entry(config: &RunConfig) -> Result<Table, RunError> {
         .and_then(|entries| entries.into_iter().next());
     let mut entry =
         entry.ok_or_else(|| RunError::InvalidToml("Cannot serialize run entries".into()))?;
-    // Written after the entry before it, not where it was in a text of its own.
-    entry.set_position(None);
-    for (_, item) in entry.iter_mut() {
-        if let Some(inner) = item.as_table_mut() {
-            inner.set_position(None);
-        }
-    }
+    free(&mut entry);
     entry.decor_mut().set_prefix("\n");
     Ok(entry)
+}
+
+/// Written after what is before it, not where it was in a text of its own.
+fn free(table: &mut Table) {
+    table.set_position(None);
+    for (_, item) in table.iter_mut() {
+        if let Some(inner) = item.as_table_mut() {
+            free(inner);
+        } else if let Some(entries) = item.as_array_of_tables_mut() {
+            entries.iter_mut().for_each(free);
+        }
+    }
 }
 
 fn prefix(table: &Table) -> String {
@@ -224,6 +242,7 @@ fn detached(prefix: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::RunDebug;
 
     const FILE: &str = "\
 # How we run it.
@@ -288,6 +307,42 @@ x = [ 1,
             );
         assert_eq!(edit(FILE, &edited).unwrap(), expected);
         assert_eq!(parse_toml(&expected).unwrap().configs[1], edited[1]);
+    }
+
+    #[test]
+    fn how_an_entry_is_debugged_is_written_with_it() {
+        let mut edited = configs();
+        edited[0].debug = Some(RunDebug {
+            adapter: Some("delve".into()),
+            arguments: Some(serde_json::json!({
+                "env": { "E": "1" },
+                "pathMappings": [{ "localRoot": "a" }, { "localRoot": "b", "more": { "c": 1 } }],
+                "stopOnEntry": true,
+            })),
+            ..RunDebug::default()
+        });
+        let text = edit(FILE, &edited).unwrap();
+        let written = parse_toml(&text).unwrap().configs;
+        assert_eq!(written[0].debug, edited[0].debug, "{text}");
+        assert_eq!(written[1], edited[1]);
+        assert!(text.contains("# shown in the title bar") && text.contains("[other] # ours"));
+
+        // Another field of the entry changes, and what was written about debugging stays as it was.
+        let kept = text.replace("adapter = ", "# Ours.\nadapter = ");
+        edited[0].cwd = None;
+        assert!(
+            edit(&kept, &edited)
+                .unwrap()
+                .contains("# Ours.\nadapter = ")
+        );
+
+        edited[0].debug = None;
+        let none = edit(&kept, &edited).unwrap();
+        assert!(
+            !none.contains("debug") && !none.contains("adapter"),
+            "{none}"
+        );
+        assert_eq!(parse_toml(&none).unwrap().configs[0].env, edited[0].env);
     }
 
     #[test]

@@ -42,6 +42,7 @@ fn adapter(
         id: id.into(),
         name: name.into(),
         languages: owned(languages),
+        programs: Vec::new(),
         extensions: owned(extensions),
         command: command.into(),
         args: Vec::new(),
