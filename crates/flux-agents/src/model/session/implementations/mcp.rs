@@ -1,7 +1,13 @@
+use std::path::Path;
+use std::time::Duration;
+
 use crate::api::CallEnd;
 use crate::model::session::{AgentSession, SessionEvent, SessionOrigin};
 use flux_agent::{Answer, EntryKind, ToolOutput, ToolState};
 use gpui::Context;
+
+/// How long an edit hook waits for LSP diagnostics before answering without them.
+const EDIT_HOOK_WAIT: Duration = Duration::from_secs(4);
 
 impl AgentSession {
     pub(in crate::model::session) fn handle_mcp(
@@ -138,5 +144,25 @@ impl AgentSession {
 
     pub(crate) fn end_plugin_calls_on_close(&mut self, cx: &mut Context<Self>) {
         self.end_plugin_calls(None, CallEnd::Withdrawn, cx);
+    }
+
+    pub(in crate::model::session) fn handle_edit_hook(
+        &mut self,
+        request_id: &str,
+        path: &Path,
+        cx: &mut Context<Self>,
+    ) {
+        cx.emit(SessionEvent::FilesChanged(vec![path.to_path_buf()]));
+        cx.emit(SessionEvent::EditHook {
+            request: request_id.to_owned(),
+            path: path.to_path_buf(),
+        });
+        let request = request_id.to_owned();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(EDIT_HOOK_WAIT).await;
+            this.update(cx, |this, cx| this.answer_edit_hook(&request, None, cx))
+                .ok();
+        })
+        .detach();
     }
 }

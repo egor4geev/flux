@@ -1,6 +1,6 @@
 use std::cell::Cell;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -25,9 +25,6 @@ use crate::model::session::{
 use crate::services::session::{matches_original, spawn_shell};
 use flux_base::i18n::tr;
 use flux_base::region_guard::{self, Gate, Refusal, RegionEvent};
-
-/// How long an edit hook waits for LSP diagnostics before answering without them.
-const EDIT_HOOK_WAIT: Duration = Duration::from_secs(4);
 
 /// While a `!` command runs, the chat is redrawn this often (its clock).
 const SHELL_TICK: Duration = Duration::from_secs(1);
@@ -1380,21 +1377,6 @@ impl AgentSession {
         if self.model.status == Status::Idle {
             self.send_held(cx);
         }
-    }
-
-    fn handle_edit_hook(&mut self, request_id: &str, path: &Path, cx: &mut Context<Self>) {
-        cx.emit(SessionEvent::FilesChanged(vec![path.to_path_buf()]));
-        cx.emit(SessionEvent::EditHook {
-            request: request_id.to_owned(),
-            path: path.to_path_buf(),
-        });
-        let request = request_id.to_owned();
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(EDIT_HOOK_WAIT).await;
-            this.update(cx, |this, cx| this.answer_edit_hook(&request, None, cx))
-                .ok();
-        })
-        .detach();
     }
 
     // --- The country check ---
