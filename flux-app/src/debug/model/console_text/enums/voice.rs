@@ -7,6 +7,8 @@ pub(crate) enum Voice {
     Error,
     /// The user has asked it.
     Question,
+    /// The agent that debugs has asked it.
+    AgentQuestion,
     /// The answer to that.
     Answer,
     /// Why there is no answer.

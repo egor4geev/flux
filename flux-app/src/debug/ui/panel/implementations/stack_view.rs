@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use flux_dap::StackFrame;
+use flux_dap::{Place, StackFrame};
 use gpui::prelude::*;
 use gpui::{
     AnyElement, ClickEvent, Context, Div, FontWeight, MouseButton, Stateful, Window, div, px,
@@ -184,13 +184,16 @@ fn render_call(index: usize, frame: &StackFrame, ui: UiColors) -> Stateful<Div> 
 /// `orders.js:18`, or that the call is in no file.
 pub(super) fn place(frame: &StackFrame) -> String {
     match (&frame.place, &frame.source) {
-        (Some(place), _) => {
-            let name = place.path.file_name().unwrap_or_default();
-            format!("{}:{}", name.to_string_lossy(), place.line + 1)
-        }
+        (Some(place), _) => spot(place),
         (None, Some(source)) => source.clone(),
         (None, None) => tr("no source code").to_string(),
     }
+}
+
+/// `orders.js:18`.
+pub(super) fn spot(place: &Place) -> String {
+    let name = place.path.file_name().unwrap_or_default();
+    format!("{}:{}", name.to_string_lossy(), place.line + 1)
 }
 
 fn render_fold(index: usize, count: usize, ui: UiColors) -> Stateful<Div> {

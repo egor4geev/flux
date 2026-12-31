@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use futures::channel::oneshot::Sender;
 
+use crate::model::cards::Decision;
 use crate::model::session::WaitingApproval;
 
 /// What the user is asked about Flux's own tools in a chat, and what they allowed there.
@@ -17,6 +18,8 @@ pub(in crate::model::session) struct ToolApprovals {
     pub(in crate::model::session) waiting: Vec<WaitingApproval>,
     /// The keys of what was allowed for the whole session; gone with it.
     pub(in crate::model::session) granted: HashSet<String>,
+    /// What the user said, wherever they said it, by the step of the conversation.
+    pub(in crate::model::session) decided: HashMap<String, Decision>,
     /// The steps of the conversation behind the calls, where the agent names them.
     pub(in crate::model::session) steps: HashMap<String, String>,
 }

@@ -15,6 +15,7 @@ use crate::base::icons::IconName;
 use crate::base::theme::{self, Theme};
 use crate::debug::actions::LeaveField;
 use crate::debug::api::DebugPanelEvent;
+use crate::debug::model::console_text::Voice;
 use crate::debug::model::core_words::core_words;
 use crate::debug::model::failures::failure;
 use crate::debug::ui::panel::DebugPanel;
@@ -43,6 +44,7 @@ impl DebugPanel {
             self.console.explained = false;
             self.console.closed = None;
             self.console.written = Default::default();
+            self.console.mine.clear();
             if let Some((screen, _)) = &self.console.screen {
                 screen.update(cx, |screen, cx| screen.reset(cx));
             }
@@ -62,7 +64,11 @@ impl DebugPanel {
             return;
         };
         let root = self.root.as_deref().unwrap_or(Path::new(""));
-        let voice = |line: &flux_dap::ConsoleLine| session.voice(line);
+        let (mine, agent) = (&self.console.mine, session.agent().is_some());
+        let voice = |line: &flux_dap::ConsoleLine| match session.voice(line) {
+            Voice::Question if agent && !mine.contains(&line.number) => Voice::AgentQuestion,
+            voice => voice,
+        };
         let mut text = self
             .console
             .written
@@ -101,12 +107,20 @@ impl DebugPanel {
         self.console.asked.ask(expression);
         self.debugger
             .update(cx, |debugger, cx| debugger.evaluate(expression, cx));
+        self.note_mine(cx);
         self.console
             .question
             .update(cx, |field, cx| field.set_text("", cx));
         self.console
             .parts_scroll
             .scroll_to_item(0, ScrollStrategy::Top);
+    }
+
+    /// The line of what the user has just asked.
+    fn note_mine(&mut self, cx: &Context<Self>) {
+        let session = self.debugger.read(cx).session();
+        let line = session.and_then(|session| session.console().lines().back());
+        self.console.mine.extend(line.map(|line| line.number));
     }
 
     /// ↑ and ↓ in it.

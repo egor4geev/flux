@@ -5,9 +5,11 @@ use flux_agent::{EntryId, ToolCall, ToolEntry, ToolState};
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 
-use crate::model::cards::feedback_of;
+use crate::model::cards::{declined_run, feedback_of};
 use crate::model::console::strip_recommended_markers;
-use crate::model::transcript::{FoldKey, clip_chars, tool_summary};
+use crate::model::transcript::{
+    FoldKey, clip_chars, run_tool, tool_summary, wanted_name, was_declined,
+};
 use crate::ui::blocks::{self, ask_head, plan_steps, question_answer, step_chevron};
 use crate::ui::transcript::{Renderer, state_mark};
 use flux_base::components::RADIUS_XS;
@@ -16,12 +18,25 @@ use flux_base::icons::IconName;
 use flux_base::theme;
 
 impl Renderer<'_> {
+    /// What the user answered about a run in this chat, for the closed line of its steps.
+    pub(in crate::ui::transcript) fn answered(&self, tool: &ToolEntry) -> Option<String> {
+        let decision = self.state.decisions.get(&tool.tool_use_id);
+        let going = matches!(tool.state, ToolState::Running | ToolState::Waiting);
+        decision
+            .filter(|decision| decision.runs)
+            .map(|decision| decision.label_of_run(going))
+    }
+
     /// "Allowed · cargo update · …" under a call the user let go in this chat.
     pub(in crate::ui::transcript) fn allowed(&self, tool: &ToolEntry) -> Option<AnyElement> {
         let decision = self.state.decisions.get(&tool.tool_use_id)?;
         decision.allowed.then(|| {
-            blocks::note(IconName::Check, self.ui.success, decision.label(), self.ui)
-                .into_any_element()
+            let going = matches!(tool.state, ToolState::Running | ToolState::Waiting);
+            let label = match decision.runs {
+                true => decision.label_of_run(going),
+                false => decision.label(),
+            };
+            blocks::note(IconName::Check, self.ui.success, label, self.ui).into_any_element()
         })
     }
 
@@ -31,20 +46,22 @@ impl Renderer<'_> {
         let told = tool.result.as_ref().map(|result| result.text.trim());
         let label = match self.state.decisions.get(&tool.tool_use_id) {
             Some(decision) => decision.label(),
+            None if run_tool(tool).is_some() => declined_run(&wanted_name(self.model, tool)),
             None => {
                 let subject = tool_summary(tool, self.root, self.tasks).detail;
                 let reason = told
                     .and_then(feedback_of)
                     .map(|text| format!(" · «{text}»"));
-                format!(
-                    "{} · {subject}{}",
-                    tr("Declined"),
-                    reason.unwrap_or_default()
-                )
+                let subject = match subject.is_empty() {
+                    true => subject,
+                    false => format!(" · {subject}"),
+                };
+                format!("{}{subject}{}", tr("Declined"), reason.unwrap_or_default())
             }
         };
         // The user's own words are on the line; a rule's or a hook's reason opens under it.
-        let told = told.filter(|text| !text.is_empty() && feedback_of(text).is_none());
+        let told = told
+            .filter(|text| !text.is_empty() && feedback_of(text).is_none() && !was_declined(tool));
         let expanded = told.is_some() && self.state.expanded(id, false);
         let line = div()
             .id(("claude-declined", id))

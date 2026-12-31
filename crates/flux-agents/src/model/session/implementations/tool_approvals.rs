@@ -2,7 +2,7 @@
 //! tools through ([`flux_agent::ToolSpec`]: `self_confirm`), so Flux asks, the same way for all of
 //! them: a card in the chat, answered there, in the console or from the phone.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use flux_agent::{Answer, Change, EntryKind, ModeRole, Pending, PendingKind, Status, ToolState};
@@ -11,7 +11,7 @@ use gpui::Context;
 use serde_json::json;
 
 use crate::api::{ApprovalRefusal, TaintSource, ToolApproval};
-use crate::model::cards::feedback_of;
+use crate::model::cards::{Decision, decision, feedback_of};
 use crate::model::session::{AgentSession, HistoryState, WaitingApproval};
 
 /// The suggestion behind "Allow in this session".
@@ -119,6 +119,20 @@ impl AgentSession {
         Some(&card.approval)
     }
 
+    /// What the user said about the runs of this conversation, by their steps.
+    pub(crate) fn decisions(&self) -> &HashMap<String, Decision> {
+        &self.approvals.decided
+    }
+
+    fn note_decision(&mut self, request: &str, answer: &Answer) {
+        let asked = self.model.pending(request);
+        let decided = asked.and_then(|asked| {
+            let decision = decision(asked, answer, &self.model.info.cwd)?;
+            Some((asked.tool_use_id.clone(), decision))
+        });
+        self.approvals.decided.extend(decided);
+    }
+
     fn show_approval(
         &mut self,
         request: &str,
@@ -199,6 +213,7 @@ impl AgentSession {
             return;
         };
         let card = waiting.remove(index);
+        self.note_decision(request, answer);
         let word = match answer {
             Answer::Allow { remember } => {
                 if !remember.is_empty()

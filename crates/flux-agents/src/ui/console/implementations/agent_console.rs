@@ -10,14 +10,15 @@ use gpui::{
 
 use crate::api::{AgentConsoleEvent, SessionRef};
 use crate::model::console::{
-    ConsoleRowKind, ProjectedRow, RowId, RowKey, Section, TreeOptions, TreeProjection,
+    ConsoleRowKind, Press, ProjectedRow, RowId, RowKey, Section, TreeOptions, TreeProjection,
     build_console_tree, next_selected_for_live_session, row_names, session_id, step_vertical,
 };
 use crate::session::AgentSession;
 use crate::ui::console::{
     AgentConsole, AnswerOption, ArchiveSelected, CONTEXT, CloseSelected, FilterAgent,
-    FolderEditKind, Leave, NextQuestion, OpenSelected, OpenSelectedInTerminal, PluginAction,
-    RenameSelected, SelectNext, SelectPrevious, ShowMenu, Shown, StopSelected,
+    FolderEditKind, Leave, LiveStrips, NextQuestion, OpenSelected, OpenSelectedInTerminal,
+    PluginAction, PressLiveButton, RenameSelected, SelectNext, SelectPrevious, ShowMenu, Shown,
+    StopSelected, Waiting,
 };
 use crate::ui::history::SessionsPopup;
 use crate::{AgentStore, history};
@@ -96,6 +97,7 @@ impl AgentConsole {
             tones: HashMap::new(),
             waiting: HashMap::new(),
             answered: HashMap::new(),
+            live: LiveStrips::default(),
             _subscriptions: subscriptions,
         }
     }
@@ -428,18 +430,48 @@ impl AgentConsole {
         let Some(SessionRef::Live(session)) = self.selected_row(cx).and_then(|row| row.item) else {
             return;
         };
-        self.next_question(&session, cx);
+        self.next_question(&session, Press::Key, cx);
     }
 
     fn answer_option(&mut self, action: &AnswerOption, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(SessionRef::Live(session)) = self.selected_row(cx).and_then(|row| row.item) else {
+        let Some(row) = self.selected_row(cx) else {
             return;
         };
-        if self.quick_permission(&session, cx).is_some() {
-            self.answer_permission(&session, action.0, cx);
+        let Some(SessionRef::Live(session)) = row.item else {
+            return;
+        };
+        if self.press_live_button(&session, &row.kind, action.0, cx) {
             return;
         }
-        self.answer(&session, action.0, cx);
+        // The answer is to the question the row shows.
+        match self.waiting.get(&session.entity_id()).cloned() {
+            Some((request, Waiting::Permission(_))) => {
+                self.answer_permission(&session, &request, action.0, Press::Key, cx)
+            }
+            Some((request, Waiting::Question(_))) => {
+                self.answer(&session, &request, action.0, Press::Key, cx)
+            }
+            Some((_, Waiting::Plan(_))) | None => {}
+        }
+    }
+
+    /// An entry of the row's menu about what its agent, or a collapsed subagent of it, runs.
+    fn press_live_action(
+        &mut self,
+        press: &PressLiveButton,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(row) = self.selected_row(cx) else {
+            return;
+        };
+        let Some(SessionRef::Live(session)) = row.item else {
+            return;
+        };
+        let rows = self.live_rows(&session, &row.kind, cx).into_iter();
+        if let Some(live) = rows.into_iter().find(|live| live.strip.id == press.run) {
+            self.press_live(live.session, press.run, press.action, cx);
+        }
     }
 
     // --- Drawing ---
@@ -484,6 +516,8 @@ impl AgentConsole {
         self.tones.retain(|id, _| live.contains(id));
         self.waiting.retain(|id, _| live.contains(id));
         self.answered.retain(|id, _| live.contains(id));
+        self.live.shown.retain(|id, _| live.contains(id));
+        self.live.all.retain(|id| live.contains(id));
         let now_rows = self.now_open.then(|| {
             let start = rows
                 .iter()
@@ -596,6 +630,7 @@ impl Render for AgentConsole {
         let body = if ready {
             let projection = self.projection(cx);
             self.note_rows(&projection.rows, cx);
+            self.note_presses(&projection.rows, cx);
             self.render_list(&projection, window, cx)
         } else {
             self.render_onboarding(cx)
@@ -636,11 +671,14 @@ impl Render for AgentConsole {
             .on_action(cx.listener(Self::leave))
             .on_action(cx.listener(Self::answer_option))
             .on_action(cx.listener(Self::next_question_action))
+            .on_action(cx.listener(Self::press_live_action))
+            .relative()
             .size_full()
             .flex()
             .flex_col()
             .font_family(theme::ui_font())
             .text_size(px(theme::TEXT_MD))
+            .child(self.measure(cx))
             .child(self.render_header(window, cx))
             .child(self.render_new_chat(ready, cx))
             .children(ready.then(|| self.render_search(cx)).flatten())

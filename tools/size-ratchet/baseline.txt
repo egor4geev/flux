@@ -12,11 +12,11 @@ fn	145	crates/flux-acp/src/model/translate/implementations/tool_classification.r
 fn	112	crates/flux-acp/src/services/process/implementations/acp_process.rs	AcpProcess::spawn
 fn	105	crates/flux-acp/tests/factory.rs	mcp_bridge_roundtrip_auto_approves_read_only_and_prompts_write
 fn	112	crates/flux-acp/tests/factory.rs	signed_out_probe_and_history_list_load_delete
-file	1573	crates/flux-agent/src/model/session/implementations/conversation.rs
+file	1570	crates/flux-agent/src/model/session/implementations/conversation.rs
 fn	567	crates/flux-agent/src/model/session/implementations/conversation.rs	Session::apply_event
 fn	107	crates/flux-agent/src/services/mcp_bridge/implementations/bridge_connections.rs	start_unix
 fn	107	crates/flux-agent/src/services/mcp_bridge/implementations/mcp_bridge_server.rs	tests::bridge_handles_discover_initialize_list_and_tool_call
-file	1143	crates/flux-agents/src/model/hub/implementations/agent_hub.rs
+file	1136	crates/flux-agents/src/model/hub/implementations/agent_hub.rs
 fn	119	crates/flux-agents/src/model/hub/implementations/agent_hub.rs	AgentHub::flush
 fn	115	crates/flux-agents/src/model/hub/implementations/new_session.rs	start_new
 fn	115	crates/flux-agents/src/model/hub/implementations/updates.rs	tests::collect_generated_images_only_forwards_completed_non_private_generations
@@ -25,7 +25,7 @@ fn	102	crates/flux-agents/src/model/session/implementations/permissions.rs	check
 fn	277	crates/flux-agents/src/model/session/implementations/permissions.rs	tests::flow_permission_decision_enforces_read_only_and_taint_isolation
 file	1332	crates/flux-agents/src/model/store/implementations/agent_store.rs
 fn	110	crates/flux-agents/src/model/store/implementations/agent_store.rs	AgentStore::on_session_event
-fn	200	crates/flux-agents/src/model/transcript/implementations/tool_labels.rs	tool_summary
+fn	191	crates/flux-agents/src/model/transcript/implementations/tool_labels.rs	tool_summary
 fn	238	crates/flux-agents/src/services/hub_fake/implementations/simulation.rs	handle
 fn	107	crates/flux-agents/src/ui/cards/implementations/tasks.rs	render_background
 fn	133	crates/flux-agents/src/ui/cards/implementations/tasks.rs	render_tasks

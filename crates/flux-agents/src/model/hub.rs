@@ -40,6 +40,7 @@ mod implementations {
     pub(super) mod host;
     pub(super) mod new_session;
     pub(super) mod requests;
+    pub(super) mod run_requests;
     #[cfg(feature = "scenario")]
     pub(super) mod scenarios;
     pub(super) mod session_details;
@@ -69,6 +70,7 @@ use implementations::host::{
 use implementations::new_session::start_new;
 use implementations::requests::flux_answer;
 use implementations::requests::remote_request;
+use implementations::run_requests::{answer_to, request_shown};
 #[cfg(feature = "scenario")]
 pub use implementations::scenarios::scenario_call;
 use implementations::session_details::last_message_at;

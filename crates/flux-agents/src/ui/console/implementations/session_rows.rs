@@ -32,9 +32,11 @@ const ROW_GROUP: &str = "claude-console-row";
 
 /// The agent's sign and the room it takes.
 const SIGN: f32 = 17.;
-const SIGN_ROOM: f32 = 22.;
+pub(in crate::ui::console) const SIGN_ROOM: f32 = 22.;
 
-const ROW_GAP: f32 = 6.;
+pub(in crate::ui::console) const ROW_GAP: f32 = 6.;
+/// What the "…" of a row takes at its right end.
+const MORE_ROOM: f32 = 20. + ROW_GAP;
 
 /// A subagent stands under its session.
 const SUBAGENT_INDENT: f32 = 14.;
@@ -228,20 +230,33 @@ impl AgentConsole {
         let fade = self
             .note_tone(id, face.state.tone)
             .map_or(1., |since| motion::animate(since, motion::FADE, window));
-        let card = self.render_waiting(index, session, window, ui, cx);
+        let indent = if subagent { SUBAGENT_INDENT } else { 0. };
+        let card = self.render_waiting(index, session, indent, window, ui, cx);
+        let live = self.render_live(session, &row.kind, indent, window, ui, cx);
         // A question is answered here: it reads whole.
         let asks = self.quick_question(session, cx).is_some();
-        let lines = if asks { 4 } else { 1 };
+        let runs = self.quick_permission(session, cx).is_some_and(|it| it.runs);
+        let lines = match (asks, runs) {
+            (true, _) => 4,
+            (_, true) => 2,
+            _ => 1,
+        };
         let head = self.render_head(index, row, &face, fade, lines, ui, cx);
         let actions = done.then(|| self.render_done_actions(index, session, ui, cx));
         self.row_shell(row, focused, ui, cx)
             .when(subagent, |row| row.ml(px(SUBAGENT_INDENT)))
             // No tooltip on a waiting session: its question is in the row, and a tooltip would
-            // cover the answers.
-            .when(!waits, |shell| {
-                shell.tooltip(status::tooltip(session.clone(), finished, false))
+            // cover the answers. Over the strips it would stand beside those of their buttons.
+            .map(|shell| match (waits, &live) {
+                (true, _) => shell.child(head),
+                (false, None) => shell
+                    .tooltip(status::tooltip(session.clone(), finished, false))
+                    .child(head),
+                (false, Some(_)) => shell.child(
+                    head.id(("claude-console-head", index))
+                        .tooltip(status::tooltip(session.clone(), finished, false)),
+                ),
             })
-            .child(head)
             .children(card.into_iter().chain(actions).map(|below| {
                 div()
                     .pl(px(ROW_PADDING + SIGN_ROOM + ROW_GAP))
@@ -249,6 +264,7 @@ impl AgentConsole {
                     .pb(px(9.))
                     .child(below)
             }))
+            .children(live)
             .into_any_element()
     }
 
@@ -259,6 +275,7 @@ impl AgentConsole {
                 title: flux_base::markdown::plain_title(&saved.title).into(),
                 agent: agent_registry::descriptor(saved.agent_id.as_str(), cx),
                 state: RowState::idle(Some(saved.modified), now),
+                locked: false,
             },
             SessionRef::Live(session) => {
                 let store = self.store.read(cx);
@@ -283,6 +300,7 @@ impl AgentConsole {
                     },
                     agent: Some(read.descriptor().clone()),
                     state,
+                    locked: read.blocked_call().is_some(),
                 }
             }
         }
@@ -318,7 +336,12 @@ impl AgentConsole {
             _ => None,
         };
         let subagent = matches!(row.kind, ConsoleRowKind::Subagent { .. });
-        let state = (!face.state.text.is_empty()).then(|| state_line(&face.state, fade, lines, ui));
+        let state = (!face.state.text.is_empty()).then(|| {
+            // What is asked has the room under the row's "…" too.
+            state_line(&face.state, fade, lines, ui).when(lines > 1 && parent.is_none(), |line| {
+                line.mr(px(-MORE_ROOM))
+            })
+        });
         div()
             .relative()
             .flex()
@@ -354,15 +377,7 @@ impl AgentConsole {
                     .flex()
                     .flex_col()
                     .gap(px(1.))
-                    .child(
-                        div()
-                            .truncate()
-                            .line_height(px(19.))
-                            .text_size(px(theme::TEXT_MD))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(ui.foreground)
-                            .child(face.title.clone()),
-                    )
+                    .child(title_line(index, face, ui))
                     .children(state)
                     .children(orphan_of.map(|parent| parent_line(parent, ui))),
             )
@@ -685,11 +700,43 @@ fn state_line(state: &RowState, fade: f32, lines: usize, ui: UiColors) -> Div {
         )
         .child(
             div()
+                .flex_1()
                 .min_w_0()
                 .map(|text| match lines {
                     1 => text.truncate(),
-                    lines => text.line_clamp(lines),
+                    lines => text.line_clamp(lines).text_ellipsis(),
                 })
                 .child(state.text.clone()),
+        )
+}
+
+/// The session's title, with a lock before it while its chat is closed to running.
+fn title_line(index: usize, face: &RowFace, ui: UiColors) -> Div {
+    let lock = face.locked.then(|| {
+        div()
+            .id(("claude-console-lock", index))
+            .flex_none()
+            .child(icon(IconName::Lock, ui.warning).size(px(12.)))
+            .tooltip(ui::tooltip(
+                tr("There is text from outside in the chat: running is blocked"),
+                None,
+            ))
+    });
+    div()
+        .w_full()
+        .min_w_0()
+        .flex()
+        .items_center()
+        .gap(px(5.))
+        .children(lock)
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .line_height(px(19.))
+                .text_size(px(theme::TEXT_MD))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(ui.foreground)
+                .child(face.title.clone()),
         )
 }

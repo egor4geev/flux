@@ -61,6 +61,8 @@ mod run_agent;
 mod run_gutter;
 mod run_panel;
 mod run_tools;
+#[cfg(feature = "scenario")]
+mod scenario_agents;
 mod state;
 mod subagent_tools;
 mod subagent_worktrees;

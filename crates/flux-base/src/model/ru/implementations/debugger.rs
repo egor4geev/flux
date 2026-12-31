@@ -336,6 +336,14 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Request refused", "Запрос отклонён"),
     ("Request timed out", "Отладчик не ответил вовремя"),
     (
+        "The debugger hasn't confirmed the breakpoints in 2 seconds: the program goes on, and may pass them",
+        "Отладчик за 2 секунды не подтвердил точки останова: программа идёт дальше и может их проскочить",
+    ),
+    (
+        ".flux/debug.toml has changed since the start was approved",
+        ".flux/debug.toml изменился после того, как запуск разрешили",
+    ),
+    (
         "Launching in a terminal is unavailable. Use the internal console.",
         "Запуск в терминале недоступен. Используйте внутреннюю консоль.",
     ),

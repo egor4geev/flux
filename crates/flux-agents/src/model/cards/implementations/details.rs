@@ -57,7 +57,7 @@ pub(crate) fn tool_details(pending: &Pending, cwd: &Path) -> (Option<String>, Op
     let text = |key: &str| input[key].as_str().map(str::to_string);
     match pending.tool.as_str() {
         crate::model::tools::REMOTE_PHOTO => (pending.description.clone(), None),
-        _ if is_run_card(pending) => (text("command"), pending.description.clone()),
+        _ if is_run_card(pending) => (text("command"), None),
         "Bash" => (text("command"), text("description")),
         "run_command" => {
             let command = text("CommandLine")

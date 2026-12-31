@@ -1,7 +1,9 @@
 use std::ops::Range;
 
 use gpui::prelude::*;
-use gpui::{Div, FontWeight, HighlightStyle, Hsla, SharedString, StyledText, div, px};
+use gpui::{
+    Div, FontWeight, HighlightStyle, Hsla, SharedString, StyledText, TextRun, Window, div, font, px,
+};
 
 use flux_base::components::RADIUS_XS;
 use flux_base::icons::{IconName, icon};
@@ -40,6 +42,32 @@ pub(crate) fn code_line(text: impl Into<SharedString>, ui: UiColors) -> Div {
         .text_size(px(theme::TEXT_SM))
         .text_color(ui.foreground)
         .child(text.into())
+}
+
+/// How many lines `text` takes in a box `width` wide, wrapped as the box will wrap it.
+pub(crate) fn text_lines(
+    text: &str,
+    family: impl Into<SharedString>,
+    size: f32,
+    width: f32,
+    window: &Window,
+) -> usize {
+    let run = TextRun {
+        len: text.len(),
+        font: font(family),
+        color: gpui::black(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let text = SharedString::from(text.to_string());
+    let system = window.text_system();
+    let shaped = system.shape_text(text, px(size), &[run], Some(px(width.max(size))), None);
+    // What can't be measured isn't in sight.
+    shaped.map_or(usize::MAX, |lines| {
+        let lines = lines.iter().map(|line| line.wrap_boundaries().len() + 1);
+        lines.sum()
+    })
 }
 
 /// "Which profile? **Memory**": a question with its answer, as one text.

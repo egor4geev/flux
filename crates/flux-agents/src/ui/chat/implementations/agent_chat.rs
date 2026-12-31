@@ -34,39 +34,7 @@ impl AgentChat {
         let replies = cx.subscribe_in(&composer, window, Self::on_composer_event);
         let subscriptions = vec![
             replies,
-            cx.subscribe_in(
-                &session,
-                window,
-                |this: &mut Self, session, event: &SessionEvent, window, cx| {
-                    this.invalidate_transcripts();
-                    this.update_ticker(cx);
-                    this.watch_sight(cx);
-                    let agent_id = session.read(cx).agent_id().clone();
-                    follow_block(
-                        &mut this.region_refusal,
-                        &region_guard::verdict_for(agent_id.as_str(), cx),
-                    );
-                    match event {
-                        // A question takes the keyboard, unless the user is typing a message. Not
-                        // in a subagent's view: the questions aren't drawn there.
-                        SessionEvent::PendingAdded(_)
-                            if this.agents.is_empty() && this.composer.read(cx).is_empty(cx) =>
-                        {
-                            cards::take_focus(&mut this.cards, session.read(cx).model(), window)
-                        }
-                        // The last one answered: back to the message field.
-                        SessionEvent::PendingRemoved(_)
-                            if session.read(cx).model().pending.is_empty()
-                                && cards::has_focus(&this.cards, window) =>
-                        {
-                            this.focus_composer(window, cx)
-                        }
-                        SessionEvent::Unsent(inputs) => this.put_back(inputs, cx),
-                        _ => {}
-                    }
-                    cx.notify();
-                },
-            ),
+            cx.subscribe_in(&session, window, Self::on_session_event),
         ];
         // The chat's tab is a cached view: the notes of the conversation follow the country check
         // by themselves (part «Флаг страны»).
@@ -125,8 +93,59 @@ impl AgentChat {
             loading_since: None,
             _subscriptions: subscriptions,
         };
+        chat.cards.chat = chat.board.chat_bounds_cell();
         chat.init_board_chat(cx);
+        chat.note_decisions(cx);
         chat
+    }
+
+    fn on_session_event(
+        &mut self,
+        session: &Entity<AgentSession>,
+        event: &SessionEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.invalidate_transcripts();
+        self.update_ticker(cx);
+        self.watch_sight(cx);
+        let agent_id = session.read(cx).agent_id().clone();
+        follow_block(
+            &mut self.region_refusal,
+            &region_guard::verdict_for(agent_id.as_str(), cx),
+        );
+        if let SessionEvent::PendingRemoved(_) = event {
+            self.note_decisions(cx);
+        }
+        match event {
+            // A question takes the keyboard, unless the user is typing a message. Not in a
+            // subagent's view: the questions aren't drawn there. Nor in a chat out of sight: the
+            // user is typing elsewhere.
+            SessionEvent::PendingAdded(_)
+                if self.agents.is_empty()
+                    && self.composer.read(cx).is_empty(cx)
+                    && cx.entity_drawn(cx.entity_id()) =>
+            {
+                cards::take_focus(&mut self.cards, session.read(cx).model(), window)
+            }
+            // The last one answered: back to the message field.
+            SessionEvent::PendingRemoved(_)
+                if session.read(cx).model().pending.is_empty()
+                    && cards::has_focus(&self.cards, window) =>
+            {
+                self.focus_composer(window, cx)
+            }
+            SessionEvent::Unsent(inputs) => self.put_back(inputs, cx),
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    /// An answer given in the console or from a phone is told of here as one given on the card.
+    fn note_decisions(&mut self, cx: &App) {
+        let decided = self.session.read(cx).decisions();
+        let decided = decided.iter().map(|(step, it)| (step.clone(), it.clone()));
+        self.transcript.decisions.extend(decided);
     }
 
     pub fn session(&self) -> &Entity<AgentSession> {
@@ -315,6 +334,7 @@ impl AgentChat {
         }
         let cards = cards::render(&mut self.cards, session, &cards_model, in_strip, window, cx);
         let strip = progress::render(self, &snapshot, window, cx);
+        let strip = strip.filter(|_| !self.cards.crowded);
         let docked = strip.is_some() && !snapshot.full_board;
         self.composer
             .update(cx, |composer, _| composer.set_docked_above(docked));
@@ -482,7 +502,6 @@ impl Render for AgentChat {
         let scenery = scenery(is_draft && !in_agent, window, cx);
         let search_bar = search::render_bar(self, window, cx);
         // A subagent in sight: its card on top, no cards of the session, its own field.
-        let agent_header = self.render_header(cx);
         let field = if self.view_only {
             None
         } else if in_agent {
@@ -543,7 +562,8 @@ impl Render for AgentChat {
         );
         // The cards and the field keep to the conversation's column.
         let body = frame()
-            .children(agent_header)
+            .children(self.render_header(cx))
+            .children(self.render_foreign_text(window, cx))
             .children(search_bar)
             .child(over_scenery(scenery, transcript))
             .children(cards.map(|cards| transcript::column(cards).flex_none()));

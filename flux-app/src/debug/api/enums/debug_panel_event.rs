@@ -19,12 +19,9 @@ pub(crate) enum DebugPanelEvent {
     /// The project's file with debuggers.
     OpenSettings,
     /// The chat of the agent that debugs.
-    #[allow(dead_code)] // B4: the panel's bar sends these three.
     OpenChat(EntityId),
     /// The user drives what the agent debugs.
-    #[allow(dead_code)]
     TakeOver,
     /// The agent drives it again.
-    #[allow(dead_code)]
     GiveBack,
 }

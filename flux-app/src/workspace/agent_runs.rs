@@ -1,6 +1,8 @@
 //! What the agents run and debug in the window. The console shows it on a session's card and the
 //! debug panel tells whose it is; their buttons act on the run panel and on the debugger.
 
+use std::collections::HashMap;
+
 use flux_agent::UserInput;
 use flux_dap::DebugStatus;
 use flux_run::RunState;
@@ -21,12 +23,25 @@ impl Workspace {
             .filter_map(|tab| Some((tab.request.by.agent()?, live_run(tab))))
             .collect();
         live.extend(self.live_debugging(cx));
+        let chats = self.chats_of_runs(cx);
+        self.run
+            .panel
+            .update(cx, |panel, cx| panel.set_chats(chats, cx));
         self.claude
             .update(cx, |store, cx| store.set_live_runs(live, cx));
         let driver = self.debug_driver(cx);
         self.debug
             .panel
             .update(cx, |panel, cx| panel.set_driver(driver, cx));
+    }
+
+    /// The titles of the chats whose agents have started the runs there are in the panel.
+    fn chats_of_runs(&self, cx: &App) -> HashMap<EntityId, String> {
+        let store = self.claude.read(cx);
+        let runs = self.run.panel.read(cx).tabs().iter();
+        runs.filter_map(|tab| tab.request.by.agent())
+            .filter_map(|chat| Some((chat, store.session(chat)?.read(cx).title().to_string())))
+            .collect()
     }
 
     fn live_debugging(&self, cx: &App) -> Option<(EntityId, LiveRun)> {

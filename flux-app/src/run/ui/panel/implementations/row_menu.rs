@@ -28,6 +28,17 @@ impl RunPanel {
             let menu = ContextMenu::new(window, cx);
             self.fill_row_menu(id, &spot, menu, cx)
         });
+        self.show_menu(menu, position, window, cx);
+    }
+
+    /// Opens a menu of the panel at the pointer, with the keyboard in it.
+    pub(in crate::run::ui::panel) fn show_menu(
+        &mut self,
+        menu: Entity<ContextMenu>,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let focus = menu.focus_handle(cx);
         let subscriptions = [
             cx.subscribe_in(&menu, window, |this, menu, _: &DismissEvent, window, cx| {
@@ -98,7 +109,12 @@ impl RunPanel {
         let had_focus = menu.focus_handle(cx).contains_focused(window, cx);
         self.menu = None;
         if had_focus {
-            window.focus(&self.list_focus);
+            // A program has no list.
+            let listed = (self.tabs.active()).is_some_and(|tab| self.lists.contains_key(&tab.id));
+            window.focus(match listed {
+                true => &self.list_focus,
+                false => &self.focus_handle,
+            });
         }
         cx.notify();
     }

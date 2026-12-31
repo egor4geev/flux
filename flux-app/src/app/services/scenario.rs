@@ -26,6 +26,15 @@
 //!     nothing — no values;
 //!     `debug-refuse:<line>=<reason>` — the debugger doesn't take the breakpoint of that line;
 //!     `debug-shift:<line>=<line>` — it takes it at another one; `debug-place:none` forgets both;
+//!   - `agent-run:<n>/<what>,<what>` — the agent of the n-th live session (from 1; 1 without the number)
+//!     runs just this now: `debug`, `debug-running`, `debug-building`, `debug-taken`, `tests`,
+//!     `tests-failed`, `tests-unknown`, `tests-first`, `program`, `program-building`, `none`; after
+//!     `@` — the place it stands at or its title, `_` for a space;
+//!     `agent-ask:<n>/<card>[,stops][,once][,long][,vars][,unseen]` — it asks: `run`, `tests`,
+//!     `launch`, `attach`, `evaluate`, `breakpoint`; the user's word is printed as `AGENT-ANSWER`. A
+//!     chat that has read a web page is refused at once, for real;
+//!     `agent-start:<n>/<name>` and `agent-debug:<n>/<name>` — it runs or debugs the configuration of
+//!     that name; `agent-eval:<expression>` — it evaluates one in the debugging of the window;
 //!   - `shot:name` — print `SHOT name` and wait for the window to be captured from outside;
 //!   - `open-project:/path` — open a project as a recent project on the start screen opens it
 //!     (`OpenProject`: this window or a new one, as the settings say — or asking);
@@ -132,6 +141,7 @@ mod structs {
 /// pointer's steps, the headless frames and shots, the dialogs' answers, the automations', the
 /// memory report's and the hub's steps.
 mod implementations {
+    pub(super) mod agent_steps;
     pub(super) mod appkit_calls;
     pub(super) mod debug_steps;
     pub(super) mod dialog_answers;
@@ -147,6 +157,7 @@ mod implementations {
     pub(super) mod steps;
 }
 
+use implementations::agent_steps::agent_step;
 use implementations::appkit_calls::{
     keep_panels_off_the_keyboard, let_the_mouse_through, native_k, post_click, post_mouse,
     request_terminate,

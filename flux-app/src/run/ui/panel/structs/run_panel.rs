@@ -34,6 +34,9 @@ pub(crate) struct RunPanel {
     /// Whether a test of the configuration can be debugged: the window knows.
     pub(in crate::run::ui::panel) can_debug: Option<CanDebug>,
 
+    /// The titles of the chats whose agents have started the runs.
+    pub(in crate::run::ui::panel) chats: HashMap<EntityId, String>,
+
     // --- The tests ---
     pub(in crate::run::ui::panel) lists: HashMap<u64, TestsList>,
     pub(in crate::run::ui::panel) list_focus: FocusHandle,

@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -46,6 +47,7 @@ impl RunPanel {
             focus_handle: cx.focus_handle(),
             project_tests: None,
             can_debug: None,
+            chats: HashMap::new(),
             lists: Default::default(),
             list_focus: cx.focus_handle(),
             list_share: LIST_SHARE,

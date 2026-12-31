@@ -8,6 +8,7 @@
 /// Enums, one per file.
 mod enums {
     pub(super) mod folder_edit_kind;
+    pub(super) mod quick_answer;
     pub(super) mod waiting;
 }
 /// Structs, one per file.
@@ -16,11 +17,14 @@ mod structs {
     pub(super) mod dragged_console_session;
     pub(super) mod filter_agent;
     pub(super) mod folder_edit;
+    pub(super) mod live_row;
+    pub(super) mod live_strips;
     pub(super) mod menu;
     pub(super) mod move_to_folder;
     pub(super) mod quick_permission;
     pub(super) mod row_face;
     pub(super) mod shown;
+    pub(super) mod shown_strip;
 }
 /// Methods, trait implementations and free functions.
 mod implementations {
@@ -31,17 +35,20 @@ mod implementations {
     mod header;
     pub(super) mod indicators;
     mod limits;
+    pub(super) mod live_strips;
     pub(super) mod menus;
     mod navigation;
     mod onboarding;
+    pub(super) mod quick_permission;
     pub(super) mod rows;
     pub(super) mod session_rows;
     pub(super) mod timestamps;
     pub(super) mod waiting_cards;
 }
 
-pub(crate) use crate::actions::{AnswerOption, PluginAction};
+pub(crate) use crate::actions::{AnswerOption, PluginAction, PressLiveButton};
 use enums::folder_edit_kind::FolderEditKind;
+use enums::quick_answer::QuickAnswer;
 use enums::waiting::Waiting;
 pub(crate) use implementations::bindings::ArchiveSelected;
 use implementations::bindings::CONTEXT;
@@ -75,8 +82,11 @@ pub use structs::agent_console::AgentConsole;
 use structs::dragged_console_session::DraggedConsoleSession;
 use structs::filter_agent::FilterAgent;
 use structs::folder_edit::FolderEdit;
+use structs::live_row::LiveRow;
+use structs::live_strips::LiveStrips;
 use structs::menu::Menu;
 use structs::move_to_folder::MoveToFolder;
 use structs::quick_permission::QuickPermission;
 use structs::row_face::RowFace;
 use structs::shown::Shown;
+use structs::shown_strip::ShownStrip;

@@ -6,6 +6,7 @@ use gpui::{App, ClickEvent, Context, Div, FocusHandle, SharedString, Stateful, d
 
 use crate::chat::AgentChat;
 use crate::model::cards::{CardState, Choice, Row, activating, recommended_row, space_toggles};
+use crate::model::console::Press;
 use crate::ui::blocks::{AnswerLook, answer_button, answer_row};
 use crate::ui::cards::{
     Confirm, Dismiss, PickRow, ROWS_CONTEXT, SelectNext, SelectPrevious, TakeRecommended, Toggle,
@@ -53,12 +54,12 @@ pub(in crate::ui::cards) fn answer_keys(
             };
             let (highlighted, step) = (card.highlighted, card.step);
             if pending_of(chat, &id, cx).is_some_and(|p| space_toggles(&p, step)) {
-                take_row(chat, &id, highlighted, window, cx);
+                take_row(chat, &id, highlighted, Press::Key, window, cx);
             }
         }))
         .on_action(cx.listener(|chat, action: &PickRow, window, cx| {
             if let Some(id) = chat.cards.keyboard.clone() {
-                take_row(chat, &id, action.0, window, cx);
+                take_row(chat, &id, action.0, Press::Key, window, cx);
             }
         }))
         .on_action(cx.listener(|chat, _: &Dismiss, _, cx| {
@@ -90,12 +91,15 @@ pub(crate) fn answer_key(
     (index < 9).then(|| (index + 1).to_string().into())
 }
 
-/// The buttons of a permission, an edit or a plan; "…" shows the rare answers.
+/// The buttons of a permission, an edit or a plan; "…" shows the rare answers. `keeps` — what the
+/// answer that is remembered covers, for its tooltip.
+#[allow(clippy::too_many_arguments)]
 pub(in crate::ui::cards) fn render_buttons(
     pending: &Pending,
     rows: &[Row],
     card: &CardState,
     focused: bool,
+    keeps: Option<&str>,
     ui: UiColors,
     cx: &mut Context<AgentChat>,
 ) -> Div {
@@ -114,19 +118,23 @@ pub(in crate::ui::cards) fn render_buttons(
             let declines = row.choice == Choice::Deny;
             let key = answer_key(index, index == recommended, declines, cx);
             let ring = focused && index == card.highlighted && index != recommended;
+            let remembered =
+                matches!(&row.choice, Choice::Allow { remember } if !remember.is_empty());
+            let about = keeps.filter(|_| remembered).unwrap_or(&row.label);
+            let about = about.to_string();
             let id = id.to_string();
             ringed(
                 answer_button(button_id, row.label.clone(), look, ui),
                 ring,
                 ui,
             )
-            .tooltip(ui::tooltip(row.label.clone(), key))
+            .tooltip(ui::tooltip(about, key))
             .on_click(cx.listener(move |chat, event: &ClickEvent, window, cx| {
                 if activating(event) {
                     return;
                 }
                 chat.cards.keyboard = Some(id.clone());
-                take_row(chat, &id, index, window, cx);
+                take_row(chat, &id, index, Press::Click, window, cx);
             }))
         })
         .collect();

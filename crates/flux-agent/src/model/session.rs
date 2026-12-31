@@ -28,6 +28,7 @@ mod structs {
 /// The code: the methods of the types above (named as their files), the slimming of tool results
 /// and the files a turn changed.
 mod implementations {
+    mod answer;
     mod conversation;
     mod session_info;
     mod status;

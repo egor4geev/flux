@@ -74,6 +74,7 @@ impl DebugPanel {
                     TextInput::new(hint, cx).code().borderless()
                 }),
                 asked: Default::default(),
+                mine: Default::default(),
                 closed: None,
                 parts_scroll: Default::default(),
             },
@@ -152,7 +153,7 @@ impl DebugPanel {
     }
 
     pub(in crate::debug::ui::panel) fn fit(&self) -> PanelFit {
-        PanelFit::of(self.width.get())
+        PanelFit::of(self.width.get(), self.driver.is_some())
     }
 
     /// Whether a part is on the screen, when the panel is.

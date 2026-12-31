@@ -73,8 +73,10 @@ pub fn glance(model: &Session) -> Glance {
             .unwrap_or_else(|| pending.display_name.clone()),
         PendingKind::Plan { .. } => tr("Claude's plan is ready").to_string(),
         _ => match &pending.description {
-            Some(description) => format!("{}: {description}", pending.display_name),
-            None => pending.display_name.clone(),
+            Some(about) if *about != pending.display_name => {
+                format!("{}: {about}", pending.display_name)
+            }
+            _ => pending.display_name.clone(),
         },
     });
     let target = pending
@@ -181,6 +183,14 @@ mod tests {
             from_agent: true,
         });
         assert_eq!(activity(&model, "Gemini"), "Gemini wants to run a command");
+        // Flux's own question may be named as what it is about: once is enough.
+        let mut waiting = |about: &str| {
+            model.pending[0].display_name = "server".into();
+            model.pending[0].description = Some(about.into());
+            glance(&model).waiting
+        };
+        assert_eq!(waiting("server").as_deref(), Some("server"));
+        assert_eq!(waiting("starts").as_deref(), Some("server: starts"));
     }
 
     #[test]

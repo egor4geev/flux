@@ -5,32 +5,35 @@ use std::sync::Arc;
 use flux_agent::{Entry, EntryId, EntryKind, Notice, ToolCall, ToolState};
 
 use crate::model::transcript::enums::kin::Kin;
-use crate::model::transcript::{Item, StepRow, is_hidden, stopped};
+use crate::model::transcript::{Item, StepRow, blocked_by, is_hidden, stopped};
 
 /// A tool action shares the outer disclosure with adjacent actions. Questions, plans and
 /// outstanding permission requests stay on their own cards, including in a subagent's view.
 pub(in crate::model::transcript) fn is_action(kind: &EntryKind) -> bool {
     matches!(kind, EntryKind::Tool(tool)
         if tool.state != ToolState::Waiting
-            && !matches!(tool.call, ToolCall::AskUserQuestion { .. } | ToolCall::ExitPlanMode { .. }))
+            && !matches!(tool.call, ToolCall::AskUserQuestion { .. } | ToolCall::ExitPlanMode { .. })
+            && blocked_by(tool).is_none())
 }
 
 /// A step stands on the timeline: thinking, commands, reads and searches, the web, the tasks, the
-/// skills and other tools' calls. Edits, subagents, pictures, the plan and the agent's questions
-/// are cards of their own.
+/// skills and other tools' calls. Edits, subagents, pictures, the plan, the agent's questions and a
+/// run Flux has blocked are cards of their own.
 pub(crate) fn is_step(kind: &EntryKind) -> bool {
     match kind {
         EntryKind::Thinking { .. } => true,
-        EntryKind::Tool(tool) => !matches!(
-            tool.call,
-            ToolCall::Edit { .. }
-                | ToolCall::Write { .. }
-                | ToolCall::NotebookEdit { .. }
-                | ToolCall::Subagent { .. }
-                | ToolCall::ImageGeneration { .. }
-                | ToolCall::AskUserQuestion { .. }
-                | ToolCall::ExitPlanMode { .. }
-        ),
+        EntryKind::Tool(tool) => {
+            !matches!(
+                tool.call,
+                ToolCall::Edit { .. }
+                    | ToolCall::Write { .. }
+                    | ToolCall::NotebookEdit { .. }
+                    | ToolCall::Subagent { .. }
+                    | ToolCall::ImageGeneration { .. }
+                    | ToolCall::AskUserQuestion { .. }
+                    | ToolCall::ExitPlanMode { .. }
+            ) && blocked_by(tool).is_none()
+        }
         _ => false,
     }
 }

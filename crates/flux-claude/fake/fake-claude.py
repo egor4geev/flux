@@ -49,6 +49,7 @@ Behaviour:
   `notifications/initialized`, `tools/list`), and the `init` frames list the server and its tools.
   A recorded `mcp_message` `tools/call` waits for the host's answer, which becomes the call's
   result.
+- A frame `{"type": "fake_hold"}` (hand-made recordings): the turn goes on until it is stopped.
 - A user message with `ignore-stop`: a command that runs half a minute, whatever the host asks.
 - `--resume <id>` / `--session-id <id>`: the frames carry that session id instead of the
   recording's.
@@ -572,6 +573,8 @@ class Host:
                 continue  # answers to the recording host's own requests
             if kind == "command_lifecycle" and uuid:
                 frame = dict(frame, command_uuid=uuid)
+            if kind == "fake_hold":
+                self.interrupted.wait()  # the turn goes on until the host stops it
             if self.interrupted.is_set():
                 self.finish_interrupted()
                 return

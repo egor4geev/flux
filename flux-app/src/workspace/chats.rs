@@ -577,8 +577,10 @@ impl Workspace {
                 .unwrap_or_default(),
             flux_agent::PendingKind::Plan { .. } => String::new(),
             _ => match &pending.description {
-                Some(description) => format!("{}: {description}", pending.display_name),
-                None => pending.display_name.clone(),
+                Some(about) if *about != pending.display_name => {
+                    format!("{}: {about}", pending.display_name)
+                }
+                _ => pending.display_name.clone(),
             },
         };
         let body = if body.is_empty() {
@@ -921,6 +923,7 @@ impl Workspace {
                     .group(crate::base::notification_center::NotificationGroup::Agents),
                 cx,
             ),
+            AgentChatEvent::OpenCleanChat => self.open_clean_chat(chat, cx),
             AgentChatEvent::SwitchAgent(agent_id) => {
                 let session = chat.read(cx).session().clone();
                 let switched = self.claude.update(cx, |store, cx| {

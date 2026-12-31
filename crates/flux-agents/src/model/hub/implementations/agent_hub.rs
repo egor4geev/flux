@@ -13,13 +13,12 @@ use gpui::{App, AppContext, Context, Entity, EntityId, Task};
 
 use crate::console::SessionRef;
 use crate::model::hub::{
-    AgentHub, Found, PostedText, Watched, agent_display_name, agents_list_from_stores,
-    broadcast_agents_changed, collect_generated_images, completed_generations, exit_error,
-    flux_answer, global, group_steps, last_message_at, last_text, mode_role, no_session,
-    open_project_store, projects, region_state, region_state_for, relative, remote_context,
-    remote_limits, remote_mode, remote_request, seconds, session_model_name, start_new,
-    steps_event, tell_default_agent, text_event, text_of, transcript_items, turn_end, turn_summary,
-    unloaded_session,
+    AgentHub, Found, PostedText, Watched, agent_display_name, agents_list_from_stores, answer_to,
+    broadcast_agents_changed, collect_generated_images, completed_generations, exit_error, global,
+    group_steps, last_message_at, last_text, mode_role, no_session, open_project_store, projects,
+    region_state, region_state_for, relative, remote_context, remote_limits, remote_mode,
+    request_shown, seconds, session_model_name, start_new, steps_event, tell_default_agent,
+    text_event, text_of, transcript_items, turn_end, turn_summary, unloaded_session,
 };
 use crate::services::hub::{self, post};
 use crate::session::{AgentSession, SessionEvent};
@@ -427,9 +426,9 @@ impl AgentHub {
         {
             return Some(known.clone());
         }
-        let model = session.read(cx).model();
-        let agent_name = agent_display_name(model.info.agent_id.as_str(), cx);
-        let made = remote_request(model.pending(request)?, &model.info.cwd, &agent_name);
+        let agent_id = &session.read(cx).model().info.agent_id;
+        let agent_name = agent_display_name(agent_id.as_str(), cx);
+        let made = request_shown(session.read(cx), request, &agent_name)?;
         if let Some(watched) = watched {
             watched.request = Some(made.clone());
         }
@@ -961,13 +960,7 @@ impl AgentHub {
         cx: &mut Context<Self>,
     ) -> Result<RemoteReply, String> {
         let session = self.live(id, cx)?;
-        let pending = session
-            .read(cx)
-            .model()
-            .pending(request)
-            .cloned()
-            .ok_or_else(|| "The request is gone".to_string())?;
-        let answer = flux_answer(&pending, answer)?;
+        let answer = answer_to(session.read(cx), request, answer)?;
         session.update(cx, |session, cx| session.answer(request, answer, cx));
         Ok(RemoteReply::Done)
     }

@@ -6,9 +6,10 @@ use gpui::{App, Context, Window};
 
 use crate::chat::AgentChat;
 use crate::model::cards::{
-    Choice, DECLINED, Row, decision, deny, first_highlight, keep_planning, question_answers,
-    recommended_options, recommended_row, rows,
+    Choice, DECLINED, Row, decision, deny, first_highlight, keep_planning, key_takes,
+    question_answers, recommended_options, recommended_row, rows,
 };
+use crate::model::console::Press;
 use crate::ui::cards::takes_picks;
 
 /// Sends the answer of a card; the conversation keeps what was decided.
@@ -49,11 +50,23 @@ fn visible_rows(chat: &AgentChat, pending: &Pending, cx: &App) -> Vec<Row> {
     rows
 }
 
+/// Whether a key may take this answer: a run isn't let go by one while its warning or its answers
+/// are out of sight.
+fn key_may(chat: &AgentChat, id: &str, choice: &Choice, cx: &App) -> bool {
+    if chat.session().read(cx).approval(id).is_none() {
+        return true;
+    }
+    let sight = chat.cards.sight.borrow();
+    let sight = sight.as_ref().filter(|(drawn, _)| drawn == id);
+    key_takes(choice, sight.map(|(_, sight)| *sight))
+}
+
 /// What a button or an option does when taken.
 pub(in crate::ui::cards) fn take_row(
     chat: &mut AgentChat,
     id: &str,
     index: usize,
+    press: Press,
     window: &mut Window,
     cx: &mut Context<AgentChat>,
 ) {
@@ -69,6 +82,9 @@ pub(in crate::ui::cards) fn take_row(
     let Some(row) = visible_rows(chat, &pending, cx).get(index).cloned() else {
         return;
     };
+    if press == Press::Key && !key_may(chat, id, &row.choice, cx) {
+        return;
+    }
     match row.choice {
         Choice::Allow { remember } => send_answer(chat, id, Answer::Allow { remember }, cx),
         Choice::Approve { accept_edits } => {
@@ -278,7 +294,7 @@ pub(in crate::ui::cards) fn confirm(
     {
         return next_question(chat, &id, questions, window, cx);
     }
-    take_row(chat, &id, highlighted, window, cx);
+    take_row(chat, &id, highlighted, Press::Key, window, cx);
 }
 
 /// ⌘↵, on the card or in the empty message field: the recommended answer, or the picked ones of
@@ -298,7 +314,7 @@ pub(in crate::ui::cards) fn take_recommended(
     };
     let PendingKind::Questions(questions) = &pending.kind else {
         let index = recommended_row(&pending, &visible_rows(chat, &pending, cx));
-        return take_row(chat, &id, index, window, cx);
+        return take_row(chat, &id, index, Press::Key, window, cx);
     };
     let step = chat.cards.cards.get(&id).map_or(0, |card| card.step);
     let Some(question) = questions.get(step) else {
@@ -309,7 +325,7 @@ pub(in crate::ui::cards) fn take_recommended(
             next_question(chat, &id, questions, window, cx);
         }
     } else if let Some(option) = recommended_options(question).first() {
-        take_row(chat, &id, *option, window, cx);
+        take_row(chat, &id, *option, Press::Key, window, cx);
     } else if on_card {
         confirm(chat, window, cx);
     }

@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use gpui::{Entity, Subscription, UniformListScrollHandle};
 
 use crate::base::input::TextInput;
@@ -16,6 +18,8 @@ pub(in crate::debug::ui::panel) struct ConsolePane {
     pub(in crate::debug::ui::panel) explained: bool,
     pub(in crate::debug::ui::panel) question: Entity<TextInput>,
     pub(in crate::debug::ui::panel) asked: Asked,
+    /// The lines the user has asked in this session: what else was asked is the agent's.
+    pub(in crate::debug::ui::panel) mine: HashSet<u64>,
     /// The answer whose parts were closed by the user.
     pub(in crate::debug::ui::panel) closed: Option<u64>,
     pub(in crate::debug::ui::panel) parts_scroll: UniformListScrollHandle,

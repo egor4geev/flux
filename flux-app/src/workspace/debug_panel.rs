@@ -19,20 +19,7 @@ use crate::i18n::{tr, trf};
 use crate::run::api::StartedBy;
 use crate::run::{CapsuleDebug, DebuggedHere};
 
-#[cfg(feature = "scenario")]
-gpui::actions!(debug, [ScenarioTakeOver, ScenarioGiveBack]);
-
-/// For the scenarios only, until they have the buttons of the panel to click: this function, its
-/// call below and the two actions go together.
-#[cfg(feature = "scenario")]
-fn scenario_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
-    root.on_action(cx.listener(|this, _: &ScenarioTakeOver, _, cx| this.take_over_debugging(cx)))
-        .on_action(cx.listener(|this, _: &ScenarioGiveBack, _, cx| this.give_back_debugging(cx)))
-}
-
 pub(super) fn debug_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
-    #[cfg(feature = "scenario")]
-    let root = scenario_actions(root, cx);
     let root = root
         .on_action(cx.listener(|this, _: &keys::TogglePanel, window, cx| {
             this.toggle_debug_panel(window, cx)

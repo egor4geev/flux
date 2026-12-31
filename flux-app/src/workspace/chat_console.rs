@@ -1,15 +1,54 @@
 use std::path::Path;
 
+use flux_agent::SavedSession;
 use gpui::{Context, Entity, Window};
 
 use super::Workspace;
 use crate::agents::chat::AgentChat;
 use crate::agents::console::{AgentConsole, AgentConsoleEvent, SessionRef};
+use crate::agents::session::AgentSession;
 use crate::agents::{self, AgentStore};
 use crate::base::dialog::Dialog;
 use crate::i18n::{tr, trf};
 
 impl Workspace {
+    /// The chat of a session with the question the console showed open in it.
+    fn open_question(
+        &mut self,
+        session: &Entity<AgentSession>,
+        request: &str,
+        write: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let chat = self.open_claude_session(session, window, cx);
+        chat.update(cx, |chat, cx| {
+            chat.show_question(request, write, window, cx)
+        });
+    }
+
+    fn saved_in_terminal(
+        &mut self,
+        saved: &SavedSession,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // The session's own agent resumes it, not the default one.
+        let agent_id = saved.agent_id.as_str();
+        let store = self.claude.read(cx);
+        let found = store
+            .agent_state(agent_id)
+            .is_some_and(|state| state.cli.executable().is_some());
+        if let Some(factory) = crate::base::agent_registry::factory(agent_id, cx).filter(|_| found)
+        {
+            let cwd = store.root().map(Path::to_path_buf).unwrap_or_default();
+            let settings = crate::base::agent_registry::agent_settings(agent_id, cx);
+            if let Some(cmd) = factory.terminal_resume_command(&settings, &cwd, Some(&saved.id)) {
+                self.claude_in_terminal(factory, agents::format_terminal_command(&cmd), window, cx);
+            }
+        }
+    }
+
     pub(super) fn on_claude_console_event(
         &mut self,
         console: &Entity<AgentConsole>,
@@ -46,6 +85,11 @@ impl Workspace {
                 }
             }
             AgentConsoleEvent::Open(target) => self.open_session_ref(target, window, cx),
+            AgentConsoleEvent::OpenQuestion {
+                session,
+                request,
+                write,
+            } => self.open_question(session, request, *write, window, cx),
             AgentConsoleEvent::PluginAction {
                 session,
                 plugin,
@@ -65,30 +109,7 @@ impl Workspace {
             }
             AgentConsoleEvent::OpenInTerminal(target) => match target {
                 SessionRef::Live(session) => self.session_in_terminal(session.clone(), window, cx),
-                SessionRef::Saved(saved) => {
-                    // The session's own agent resumes it, not the default one.
-                    let agent_id = saved.agent_id.as_str();
-                    let store = self.claude.read(cx);
-                    let found = store
-                        .agent_state(agent_id)
-                        .is_some_and(|state| state.cli.executable().is_some());
-                    if let Some(factory) =
-                        crate::base::agent_registry::factory(agent_id, cx).filter(|_| found)
-                    {
-                        let cwd = store.root().map(Path::to_path_buf).unwrap_or_default();
-                        let settings = crate::base::agent_registry::agent_settings(agent_id, cx);
-                        if let Some(cmd) =
-                            factory.terminal_resume_command(&settings, &cwd, Some(&saved.id))
-                        {
-                            self.claude_in_terminal(
-                                factory,
-                                agents::format_terminal_command(&cmd),
-                                window,
-                                cx,
-                            );
-                        }
-                    }
-                }
+                SessionRef::Saved(saved) => self.saved_in_terminal(saved, window, cx),
             },
             AgentConsoleEvent::Stop(session) => session.update(cx, |it, cx| it.interrupt(cx)),
             AgentConsoleEvent::Archive(target) => self.archive_session(target, window, cx),
