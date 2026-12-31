@@ -13,7 +13,7 @@ use flux_run::{RunConfig, TestId};
 
 use crate::debug::model::console_text::Voice;
 use crate::debug::model::debugger::{Pace, Session, Stack};
-use crate::debug::model::states::{adapter_name, state};
+use crate::debug::model::states::{adapter_name, exception_words, state};
 
 impl Session {
     pub(crate) fn request(&self) -> &DebugRequest {
@@ -201,8 +201,9 @@ impl Session {
         if !self.looks_standing() {
             return None;
         }
-        let stop = self.stop()?;
-        (stop.text).filter(|text| stop.reason == StopReason::Exception && !text.trim().is_empty())
+        let stop = (self.stop()).filter(|stop| stop.reason == StopReason::Exception)?;
+        let words = exception_words(stop.text.as_deref()?);
+        (!words.is_empty()).then(|| words.to_string())
     }
 
     /// In a word or two.

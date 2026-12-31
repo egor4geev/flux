@@ -61,6 +61,13 @@ fn reason(reason: &StopReason) -> Option<String> {
     Some(tr(words).into())
 }
 
+/// The words of an exception itself: that the program stands at one is told by [`state`].
+pub(crate) fn exception_words(text: &str) -> &str {
+    let text = text.trim();
+    let bare = text.strip_prefix("Paused on exception");
+    bare.map_or(text, |rest| rest.trim_start_matches([':', ' ']))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -82,6 +89,17 @@ mod tests {
         assert_eq!(paused(StopReason::Other(" ".into())), "Paused");
         assert_eq!(paused(StopReason::WithOthers), "Paused");
         assert_eq!(state(&DebugStatus::Paused, None, "debugpy"), "Paused");
+    }
+
+    #[test]
+    fn an_exception_is_told_once() {
+        let words = "Paused on exception: Error: no stock for order 4";
+        assert_eq!(exception_words(words), "Error: no stock for order 4");
+        assert_eq!(exception_words("Paused on exception"), "");
+        // Another reason is news, and so is what others say.
+        let rejection = "Paused on promise rejection: Error: no stock";
+        assert_eq!(exception_words(rejection), rejection);
+        assert_eq!(exception_words(" division by zero\n"), "division by zero");
     }
 
     #[test]

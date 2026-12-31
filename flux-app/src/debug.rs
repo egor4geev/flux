@@ -13,6 +13,7 @@ mod model {
     pub(crate) mod debugger;
     pub(super) mod failures;
     pub(crate) mod inline_values;
+    pub(super) mod scope_names;
     pub(super) mod stack_rows;
     pub(super) mod states;
     pub(super) mod values;

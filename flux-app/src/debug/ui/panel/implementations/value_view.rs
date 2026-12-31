@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 
-use flux_dap::{ScopeKind, Variable, VariableRow};
+use flux_dap::{Variable, VariableRow};
 use gpui::prelude::*;
 use gpui::{
     AnyElement, ClickEvent, Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent,
@@ -17,9 +17,10 @@ use crate::base::theme::{self, Theme, UiColors};
 use crate::debug::Pace;
 use crate::debug::actions::RemoveWatch;
 use crate::debug::model::core_words::core_words;
+use crate::debug::model::scope_names::scope_name;
 use crate::debug::model::values::{ValueTone, in_line, tone};
 use crate::debug::ui::panel::{DebugPanel, Pane, ValueRow};
-use crate::i18n::{tr, trf};
+use crate::i18n::tr;
 
 const ROW: f32 = 24.;
 
@@ -333,24 +334,6 @@ fn syntax(scopes: &[&str], other: Hsla, cx: &gpui::App) -> Hsla {
         known.find(|(name, _)| name == scope)
     });
     found.map_or(other, |(_, style)| style.color)
-}
-
-/// The debuggers' common words for a scope are said in the user's language.
-fn scope_name(kind: ScopeKind, name: &str) -> String {
-    let word = match (kind, name) {
-        (ScopeKind::Locals, "Local" | "Locals" | "locals") => tr("Locals"),
-        (ScopeKind::Arguments, "Arguments" | "Args" | "arguments") => tr("Arguments"),
-        (ScopeKind::Registers, "Registers") => tr("Registers"),
-        (_, "Global" | "Globals" | "globals") => tr("Globals"),
-        (_, "Static" | "Statics") => tr("Statics"),
-        (_, "Closure" | "Block" | "Script" | "Module") => tr(name),
-        _ => {
-            // `Local: total` — with the function they are of.
-            let of = name.strip_prefix("Local: ");
-            return of.map_or_else(|| name.into(), |of| trf("Locals: {0}", &[&of]));
-        }
-    };
-    word.into()
 }
 
 fn cut(text: &str) -> String {
