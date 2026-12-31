@@ -1,4 +1,4 @@
-﻿; Flux's installer for Windows (part 10.9), for Inno Setup 6.6 or newer: its window follows the
+﻿; Flux's installer for Windows (part 10.9), for Inno Setup 6.7 or newer: its window follows the
 ; system's light or dark theme. Per user, without administrator rights: Flux goes to
 ; %LOCALAPPDATA%\Programs\Flux, with a Start menu shortcut, an uninstaller (Flux's settings, projects
 ; and plugins in %LOCALAPPDATA%\Flux stay) and, if chosen, a shortcut on the desktop and "Open with
@@ -15,8 +15,8 @@
 ;
 ; This file is UTF-8 with a byte order mark: the compiler reads the Russian texts right only so.
 
-#if Ver < EncodeVer(6, 6, 0)
-  #error Inno Setup 6.6 or newer is needed
+#if Ver < EncodeVer(6, 7, 0)
+  #error Inno Setup 6.7 or newer is needed
 #endif
 #ifndef Version
   #error Pass the version: iscc /DVersion=X.Y.Z
@@ -92,9 +92,9 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [Messages]
-en.WelcomeLabel2=Setup will install [name/ver] for you alone: administrator rights aren't needed.%n%nIn Flux, AI agents work on your code next to you. New versions come by themselves.%n%nIf you already have Flux, your settings, projects and plugins stay as they are.
+en.WelcomeLabel2=Setup will install [name/ver] for you alone: administrator rights aren't needed.%n%nIn Flux, AI agents work on your code next to you. Flux tells you when a new version is out.%n%nIf you already have Flux, your settings, projects and plugins stay as they are.
 ru.WelcomeLabel1=Добро пожаловать в установщик [name]
-ru.WelcomeLabel2=Программа установит [name/ver] только для вас: права администратора не нужны.%n%nВо Flux над кодом вместе с вами работают ИИ-агенты. Новые версии приходят сами.%n%nЕсли Flux у вас уже есть, настройки, проекты и плагины сохранятся.
+ru.WelcomeLabel2=Программа установит [name/ver] только для вас: права администратора не нужны.%n%nВо Flux над кодом вместе с вами работают ИИ-агенты. О новых версиях Flux сообщит сам.%n%nЕсли Flux у вас уже есть, настройки, проекты и плагины сохранятся.
 en.WizardSelectTasks=Options
 ru.WizardSelectTasks=Параметры установки
 en.SelectTasksDesc=How should [name] fit into Windows?
@@ -141,6 +141,9 @@ Root: HKA; Subkey: "Software\Classes\Directory\shell\Flux\command"; ValueType: s
 Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\Flux"; ValueType: string; ValueName: ""; ValueData: "{cm:OpenWithFlux}"; Flags: uninsdeletekey; Tasks: openwith
 Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\Flux"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\Flux.exe"""; Tasks: openwith
 Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\Flux\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Flux.exe"" ""%V"""; Tasks: openwith
+; The box was cleared over an older Flux: its menus go.
+Root: HKA; Subkey: "Software\Classes\Directory\shell\Flux"; ValueType: none; Flags: deletekey; Tasks: not openwith
+Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\Flux"; ValueType: none; Flags: deletekey; Tasks: not openwith
 
 [Run]
 Filename: "{app}\Flux.exe"; Description: "{cm:LaunchProgram,Flux}"; Flags: nowait postinstall skipifsilent
@@ -153,15 +156,12 @@ Type: filesandordirs; Name: "{app}\.flux-new-*"
 Type: dirifempty; Name: "{app}"
 
 [Code]
-// There is no page to confirm the choice: the options' button is the one that installs.
+// There is no page to confirm the choice: the options' button is the one that installs. The other pages
+// have their own words by the time this is called.
 procedure CurPageChanged(CurPageID: Integer);
 begin
   if CurPageID = wpSelectTasks then
-    WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall)
-  else if CurPageID = wpFinished then
-    WizardForm.NextButton.Caption := SetupMessage(msgButtonFinish)
-  else
-    WizardForm.NextButton.Caption := SetupMessage(msgButtonNext);
+    WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
 end;
 
 // https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution
