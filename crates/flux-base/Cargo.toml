@@ -26,6 +26,7 @@ flux-agent.workspace = true
 flux-claude.workspace = true
 flux-codex.workspace = true
 flux-core.workspace = true
+flux-dap.workspace = true
 flux-lsp.workspace = true
 flux-platform.workspace = true
 flux-plugin.workspace = true

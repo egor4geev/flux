@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use flux_dap::DebugAdapter;
 use flux_lsp::config::ServerConfig;
 use flux_syntax::LanguageConfig;
 
@@ -10,6 +11,7 @@ pub struct Resolved {
     /// earlier ones go).
     pub languages: Vec<(String, Vec<LanguageConfig>)>,
     pub servers: Vec<ServerConfig>,
+    pub debug_adapters: Vec<DebugAdapter>,
     pub server_plugins: HashMap<String, String>,
     pub lsp_ids: HashMap<String, String>,
     /// (plugin id, what went wrong).

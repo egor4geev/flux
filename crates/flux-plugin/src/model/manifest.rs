@@ -78,6 +78,21 @@
 //! [[icon-themes]]
 //! file = "icon-themes/flux.toml"
 //! ```
+//!
+//! API 0.13 adds debug adapters, which need no code either: what they debug, how they are started
+//! and what they are told.
+//!
+//! ```toml
+//! [[debug-adapters]]
+//! id = "php"
+//! name = "PHP · Xdebug"
+//! programs = ["php"]
+//! extensions = ["php"]
+//! command = "node"
+//! args = ["{adapter-dir}", "--server={port}"]
+//! arguments = { program = "{program}", args = "{args}", cwd = "{cwd}", env = "{env}" }
+//! install = { github = "xdebug/vscode-php-debug", assets = { any = "php-debug-{version}.vsix" }, entry = "extension/out/phpDebug.js" }
+//! ```
 
 /// The enums, one per file.
 mod enums {
@@ -103,6 +118,7 @@ mod structs {
     pub(super) mod permissions;
     pub(super) mod plugin_manifest;
     pub(super) mod raw_activation;
+    pub(super) mod raw_debug_adapter;
     pub(super) mod raw_grammar;
     pub(super) mod raw_language;
     pub(super) mod raw_language_server;
@@ -119,6 +135,7 @@ mod structs {
 }
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
+    pub(super) mod adapter_checks;
     pub(super) mod api_version_checks;
     pub(super) mod claude_tool_spec;
     pub(super) mod field_checks;
@@ -172,6 +189,7 @@ pub use structs::trigger_spec::TriggerSpec;
 
 use enums::one_or_many::OneOrMany;
 use enums::raw_install::RawInstall;
+use implementations::adapter_checks::{check_adapters, check_install};
 use implementations::api_version_checks::{api_at_least, check_api_versions};
 use implementations::field_checks::{check_relative, unique};
 use implementations::language_checks::check_languages;
@@ -179,6 +197,7 @@ use implementations::setting_values::records_fit;
 use implementations::shown_by_default::shown;
 use implementations::toml_values::toml_to_json;
 use structs::raw_activation::RawActivation;
+use structs::raw_debug_adapter::RawDebugAdapter;
 use structs::raw_grammar::RawGrammar;
 use structs::raw_language::RawLanguage;
 use structs::raw_language_server::RawLanguageServer;
@@ -189,7 +208,7 @@ use structs::raw_record_field::RawRecordField;
 use structs::raw_setting::RawSetting;
 
 pub use crate::api::{
-    ActivationSpec, ChoiceOption, FolderAccess, GrammarSourceSpec, InstallSpec, LanguageServerSpec,
-    MenuLocation, MenuWhen, NotificationDisplay, ProjectAccess, QueryPrecedence, RecordField,
-    ToolWindowLocation,
+    ActivationSpec, ChoiceOption, DebugAdapterSpec, FolderAccess, GrammarSourceSpec, InstallSpec,
+    LanguageServerSpec, MenuLocation, MenuWhen, NotificationDisplay, ProjectAccess,
+    QueryPrecedence, RecordField, ToolWindowLocation,
 };

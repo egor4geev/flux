@@ -70,10 +70,11 @@ impl Manifest {
         api_at_least(&self.api, 0, 9)
     }
 
-    /// The plugin adds something without code: languages, servers, themes or icons.
+    /// The plugin adds something without code: languages, servers, debug adapters, themes or icons.
     pub fn has_contributions(&self) -> bool {
         !self.languages.is_empty()
             || !self.language_servers.is_empty()
+            || !self.debug_adapters.is_empty()
             || !self.themes.is_empty()
             || !self.icon_themes.is_empty()
     }

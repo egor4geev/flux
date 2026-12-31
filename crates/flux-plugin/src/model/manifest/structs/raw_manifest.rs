@@ -1,9 +1,9 @@
 use serde::Deserialize;
 
 use crate::model::manifest::{
-    ClaudeActionSpec, ClaudeToolSpec, CommandSpec, HelperSpec, IconThemeSpec, MenuSpec, RawGrammar,
-    RawLanguage, RawLanguageServer, RawNotifications, RawPermissions, RawSetting, StatusItemSpec,
-    ThemeSpec, ToolWindowSpec, TriggerSpec,
+    ClaudeActionSpec, ClaudeToolSpec, CommandSpec, HelperSpec, IconThemeSpec, MenuSpec,
+    RawDebugAdapter, RawGrammar, RawLanguage, RawLanguageServer, RawNotifications, RawPermissions,
+    RawSetting, StatusItemSpec, ThemeSpec, ToolWindowSpec, TriggerSpec,
 };
 
 #[derive(Deserialize)]
@@ -40,6 +40,9 @@ pub(in crate::model::manifest) struct RawManifest {
     pub(in crate::model::manifest) grammars: Vec<RawGrammar>,
     #[serde(default)]
     pub(in crate::model::manifest) language_servers: Vec<RawLanguageServer>,
+    /// API 0.13.
+    #[serde(default)]
+    pub(in crate::model::manifest) debug_adapters: Vec<RawDebugAdapter>,
     #[serde(default)]
     pub(in crate::model::manifest) themes: Vec<ThemeSpec>,
     #[serde(default)]

@@ -64,11 +64,14 @@ pub(crate) fn icon_theme_names(plugin: &Shown, icons: Vec<IconThemeInfo>) -> Vec
         .collect()
 }
 
-/// How Flux installs a language server, in a few words.
+/// How Flux installs a language server or a debug adapter, in a few words.
 pub(crate) fn install_label(install: &InstallSpec) -> String {
     match install {
         InstallSpec::Npm { packages, .. } => trf("installs with npm: {0}", &[&packages.join(", ")]),
-        InstallSpec::GitHub { repo, .. } => trf("installs from GitHub: {0}", &[repo]),
+        InstallSpec::GitHub { repo, .. } | InstallSpec::GitHubArchive { repo, .. } => {
+            trf("installs from GitHub: {0}", &[repo])
+        }
+        InstallSpec::PyPi { package, .. } => trf("installs from PyPI: {0}", &[package]),
         InstallSpec::Go { package, .. } => trf("installs with go install: {0}", &[package]),
         InstallSpec::Rustup { component, .. } => trf("installs with rustup: {0}", &[component]),
     }

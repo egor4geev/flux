@@ -7,7 +7,9 @@ use flux_plugin::manifest::LanguageSpec;
 use flux_plugin::registry::{PluginEntry, PluginSource};
 use gpui::App;
 
-use crate::model::contributions::{Contributions, Resolved, language_config, server_config};
+use crate::model::contributions::{
+    Contributions, Resolved, debug_adapter, language_config, server_config,
+};
 use crate::settings;
 
 /// Puts the contributions of the turned-on plugins in place before the window opens: the plugins
@@ -46,6 +48,7 @@ pub fn refresh(plugins: &[Arc<PluginEntry>], cx: &mut App) -> Vec<(String, Strin
     let Resolved {
         languages,
         servers,
+        debug_adapters,
         server_plugins,
         lsp_ids,
         mut problems,
@@ -73,6 +76,7 @@ pub fn refresh(plugins: &[Arc<PluginEntry>], cx: &mut App) -> Vec<(String, Strin
     let contributions = cx.global_mut::<Contributions>();
     contributions.plugins = plugins.to_vec();
     contributions.servers = servers;
+    contributions.debug_adapters = debug_adapters;
     contributions.server_plugins = server_plugins;
     contributions.lsp_ids = lsp_ids;
     contributions.problems.clear();
@@ -87,7 +91,8 @@ pub fn refresh(plugins: &[Arc<PluginEntry>], cx: &mut App) -> Vec<(String, Strin
     problems
 }
 
-/// Reads the languages and language servers of `plugins` (the turned-on ones, in order).
+/// Reads the languages, language servers and debug adapters of `plugins` (the turned-on ones, in
+/// order).
 pub fn resolve(plugins: &[Arc<PluginEntry>]) -> Resolved {
     let mut resolved = Resolved::default();
     for entry in plugins {
@@ -133,6 +138,24 @@ pub fn resolve(plugins: &[Arc<PluginEntry>]) -> Resolved {
             {
                 Some(known) => *known = config,
                 None => resolved.servers.push(config),
+            }
+        }
+        for adapter in &entry.manifest.debug_adapters {
+            let adapter = debug_adapter(entry, adapter, &languages);
+            if adapter.extensions.is_empty() {
+                resolved.problems.push((
+                    entry.id().to_string(),
+                    format!(
+                        "{}: no files to set breakpoints in — none of its languages ({}) is installed",
+                        adapter.id,
+                        adapter.languages.join(", ")
+                    ),
+                ));
+            }
+            // Of two with one id the later plugin's counts, in the place of the first.
+            match (resolved.debug_adapters.iter_mut()).find(|known| known.id == adapter.id) {
+                Some(known) => *known = adapter,
+                None => resolved.debug_adapters.push(adapter),
             }
         }
     }
@@ -259,6 +282,48 @@ install = { npm = ["zz-ls"], bin = "zz-ls" }
             locales: Default::default(),
             problem: None,
         })
+    }
+
+    #[test]
+    fn debug_adapters_know_the_files_of_their_languages() {
+        let debugs = |id: &str, name: &str, files: &str| {
+            format!(
+                "id = \"{id}\"\nname = \"Debug\"\nversion = \"1.0.0\"\napi = \"0.13\"\n\n\
+                 [[debug-adapters]]\nid = \"zz\"\nname = \"{name}\"\nprograms = [\"zz\"]\n{files}\n\
+                 command = \"zz-debug\"\nargs = [\"--port\", \"{{port}}\"]\nattach = true\n"
+            )
+        };
+        let first = plugin(MANIFEST, PluginSource::Bundled);
+        let second = debugs("test.debug", "ZZ", "languages = [\"zzlang\"]");
+        let second = plugin(&second, PluginSource::Installed);
+        let resolved = resolve(&[first.clone(), second.clone()]);
+        let [adapter] = resolved.debug_adapters.as_slice() else {
+            panic!("{:?}", resolved.debug_adapters);
+        };
+        assert_eq!((adapter.id.as_str(), adapter.name.as_str()), ("zz", "ZZ"));
+        assert_eq!(adapter.extensions, ["zz"]);
+        assert_eq!(adapter.start, flux_dap::StartKind::Attach);
+        let from = flux_dap::AdapterOrigin::Plugin("test.debug".into());
+        assert_eq!(adapter.origin, from);
+        assert!(resolved.problems.is_empty(), "{:?}", resolved.problems);
+
+        // A later plugin has its own one with that id, for files of its own.
+        let third = debugs("test.third", "ZZ 2", "extensions = [\"zzz\"]");
+        let third = plugin(&third, PluginSource::Installed);
+        let resolved = resolve(&[first, second.clone(), third]);
+        let names: Vec<&str> = (resolved.debug_adapters.iter())
+            .map(|adapter| adapter.name.as_str())
+            .collect();
+        assert_eq!(names, ["ZZ 2"]);
+        assert_eq!(resolved.debug_adapters[0].extensions, ["zzz"]);
+
+        // Without the plugin of its language it says why there is no place for breakpoints.
+        let alone = resolve(&[second]).problems;
+        assert_eq!(alone.len(), 1);
+        assert!(
+            alone[0].1.contains("none of its languages (zzlang)"),
+            "{alone:?}"
+        );
     }
 
     #[test]
