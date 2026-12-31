@@ -457,7 +457,7 @@ fn render_issue(issue: NetworkIssue, ui: UiColors) -> AnyElement {
             tr("Last request was skipped: the board sends too many requests.")
         }
         NetworkIssue::FetchFailed => tr(
-            "The approved request could not be completed (network error, redirect, non-2xx status, or response over 32 KiB).",
+            "The approved request could not be completed: a network error, a redirect, a non-2xx status, or a response over 32 KiB.",
         ),
     };
     div()

@@ -17,6 +17,19 @@ fn reply(page: &NativePage, id: u32, body: Option<&str>) {
     let _ = page.send(Command::FetchResult { id, body });
 }
 
+/// The user took the site away from a board: one saved board can be open in several windows.
+fn forget_site(scope: &BoardPermissionScope, site: &str, cx: &mut App) {
+    for window in cx.windows() {
+        if let Some(window) = window.downcast::<Workspace>() {
+            window
+                .update(cx, |workspace, _, cx| {
+                    workspace.forget_site(scope, site, cx)
+                })
+                .ok();
+        }
+    }
+}
+
 impl PageAccess {
     /// Network access of a mounted non-preview page, with the sites always allowed for its board and
     /// for every board.
@@ -313,11 +326,27 @@ impl Workspace {
         }
         if for_every_board {
             SharedSites::revoke(site, cx);
-        } else if let Some(scope) = &state.scope {
-            BoardPermissionsStore::open_default().revoke(scope, site);
+        } else if let Some(scope) = state.scope.clone() {
+            BoardPermissionsStore::open_default().revoke(&scope, site);
+            let site = site.to_owned();
+            cx.defer(move |cx| forget_site(&scope, &site, cx));
         }
         self.sync_network_views(cx);
         cx.notify();
+    }
+
+    /// The pages of the board in this window don't open the site without a question any more.
+    fn forget_site(&mut self, scope: &BoardPermissionScope, site: &str, cx: &mut Context<Self>) {
+        let solo = self.library.page.as_mut().map(|page| &mut page.access);
+        let live = self.live_board.as_mut().map(|live| &mut live.access);
+        let mut found = false;
+        for state in solo.into_iter().chain(live) {
+            found |= state.scope.as_ref() == Some(scope) && state.access.revoke(site);
+        }
+        if found {
+            self.sync_network_views(cx);
+            cx.notify();
+        }
     }
 
     fn answer_network(&mut self, token: u64, choice: AccessDecision, cx: &mut Context<Self>) {

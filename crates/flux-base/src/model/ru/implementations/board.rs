@@ -81,8 +81,8 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Последний запрос пропущен: доска отправляет слишком много запросов.",
     ),
     (
-        "The approved request could not be completed (network error, redirect, non-2xx status, or response over 32 KiB).",
-        "Не удалось выполнить разрешённый запрос (ошибка сети, перенаправление, статус не 2xx или ответ больше 32 КиБ).",
+        "The approved request could not be completed: a network error, a redirect, a non-2xx status, or a response over 32 KiB.",
+        "Не удалось выполнить разрешённый запрос: ошибка сети, перенаправление, статус не 2xx или ответ больше 32 КиБ.",
     ),
     (
         "When this board calls window.fluxFetch(url) or fetch(url) for a public HTTPS GET without headers, the permission prompt appears right here.",
