@@ -116,8 +116,10 @@ arguments = { justMyCode = false }
 
 ## Limits
 
-- The program gets nothing from the keyboard: its input is empty. What it asks for has to come from
-  its arguments, its variables or a file.
+- The program gets nothing from the keyboard: its input is empty, and a Node.js program that reads it
+  waits. What it asks for has to come from its arguments, its variables or a file.
+- On Windows, C and C++ hold back what a program prints with `printf` until it ends or there is a lot of
+  it: `fflush(stdout)` shows it at once.
 - CodeLLDB has no build for Windows on ARM: Rust, C and C++ aren't debugged there. Delve's support of
   that system is experimental: Flux builds it with Go.
 - A program that ends by itself under js-debug doesn't tell its exit code.

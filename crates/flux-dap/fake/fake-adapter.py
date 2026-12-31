@@ -252,6 +252,9 @@ class Adapter:
         if self.scenario == "flood":
             for _ in range(200):
                 self.output("0123456789\n" * 1000)
+        if self.scenario == "shared-output":
+            # The program has the input of the adapter, too: there must be an end to it.
+            self.output(sys.stdin.read())
         self.output("started\n")
         self.output("diagnostic\n", "stderr")
         if self.entry:

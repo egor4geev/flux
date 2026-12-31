@@ -86,12 +86,18 @@ impl Adapter {
         control: &Arc<Control>,
         inbox: &SyncSender<Packet>,
     ) -> io::Result<Self> {
+        // The program may be given the adapter's own input. An open pipe there would make it wait for
+        // words that never come.
+        let input = match launch.transport {
+            Transport::Stdio => Stdio::piped(),
+            Transport::Tcp { .. } => Stdio::null(),
+        };
         let mut cmd = Command::new(&launch.program);
         cmd.background()
             .args(&launch.args)
             .current_dir(&launch.cwd)
             .envs(launch.env.iter().cloned())
-            .stdin(Stdio::piped())
+            .stdin(input)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         let mut adapter = Self::track(&mut cmd, control)?;

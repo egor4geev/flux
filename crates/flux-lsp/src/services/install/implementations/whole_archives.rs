@@ -225,10 +225,13 @@ fn weigh(folder: &Path) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use std::sync::atomic::AtomicBool;
 
     use super::*;
+    #[cfg(unix)]
     use crate::config::Install;
+    #[cfg(unix)]
     use crate::services::install::{Fixture, Progress};
 
     #[test]

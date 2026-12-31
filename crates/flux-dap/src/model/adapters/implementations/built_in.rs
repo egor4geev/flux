@@ -146,6 +146,12 @@ fn codelldb() -> DebugAdapter {
         arguments: json!({
             "type": "lldb",
             "terminal": "console",
+            // A program that reads its input would wait forever. On Windows it has the adapter's own,
+            // which is empty.
+            "preRunCommands": match cfg!(windows) {
+                true => json!([]),
+                false => json!(["settings set target.input-path /dev/null"]),
+            },
         }),
         ..adapter("codelldb", "Rust, C, C++ · CodeLLDB", archive)
     }
