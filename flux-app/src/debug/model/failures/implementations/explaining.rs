@@ -19,30 +19,7 @@ pub(crate) fn failure(status: &DebugStatus) -> Option<Failure> {
                 None,
                 &[WayOut::EditConfiguration, WayOut::OpenSettings],
             ),
-            DebugError::NotInstalled { adapter, reason } => {
-                let title = trf("The {0} debugger couldn’t be installed", &[adapter]);
-                let words = Some(reason.clone());
-                match reason.as_str() {
-                    install::OFFLINE => (
-                        title,
-                        "Check your internet connection and try again.",
-                        None,
-                        &[WayOut::TryAgain],
-                    ),
-                    install::UNSUPPORTED => (
-                        title,
-                        "There is no build of it for this system. Describe another debugger in .flux/debug.toml.",
-                        None,
-                        &[WayOut::OpenSettings],
-                    ),
-                    _ => (
-                        title,
-                        "See why below, then try again.",
-                        words,
-                        &[WayOut::TryAgain],
-                    ),
-                }
-            }
+            DebugError::NotInstalled { adapter, reason } => not_installed(adapter, reason),
             DebugError::MissingProgram(program) => (
                 trf("{0} isn’t on this computer", &[program]),
                 "Install it, or name another program in the configuration.",
@@ -110,6 +87,34 @@ pub(crate) fn failure(status: &DebugStatus) -> Option<Failure> {
         words: words.filter(|words| !words.trim().is_empty()),
         ways,
     })
+}
+
+/// The title, what to do about it, the words of the reason and the ways out: they depend on the reason.
+fn not_installed(
+    adapter: &str,
+    reason: &str,
+) -> (String, &'static str, Option<String>, &'static [WayOut]) {
+    let title = trf("The {0} debugger couldn’t be installed", &[&adapter]);
+    match reason {
+        install::OFFLINE => (
+            title,
+            "Check your internet connection and try again.",
+            None,
+            &[WayOut::TryAgain],
+        ),
+        install::UNSUPPORTED => (
+            title,
+            "There is no build of it for this system. Describe another debugger in .flux/debug.toml.",
+            None,
+            &[WayOut::OpenSettings],
+        ),
+        _ => (
+            title,
+            "See why below, then try again.",
+            Some(reason.into()),
+            &[WayOut::TryAgain],
+        ),
+    }
 }
 
 #[cfg(test)]
