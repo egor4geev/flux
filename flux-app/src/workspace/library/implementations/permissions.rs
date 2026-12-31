@@ -46,6 +46,12 @@ impl PageAccess {
         }
     }
 
+    /// A page of the board `scope` doesn't open `site` without a question any more. Whether this one
+    /// is of that board and did.
+    fn forget(&mut self, scope: &BoardPermissionScope, site: &str) -> bool {
+        self.scope.as_ref() == Some(scope) && self.access.revoke(site)
+    }
+
     /// True while a request is awaiting user decision or running on the background thread.
     pub(in crate::workspace) fn is_busy(&self) -> bool {
         self.queue.question().is_some() || self.queue.is_loading()
@@ -341,7 +347,7 @@ impl Workspace {
         let live = self.live_board.as_mut().map(|live| &mut live.access);
         let mut found = false;
         for state in solo.into_iter().chain(live) {
-            found |= state.scope.as_ref() == Some(scope) && state.access.revoke(site);
+            found |= state.forget(scope, site);
         }
         if found {
             self.sync_network_views(cx);
@@ -396,5 +402,32 @@ impl Workspace {
             });
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One saved board stands in two windows, another one in a third.
+    #[test]
+    fn a_site_taken_away_is_closed_for_every_page_of_its_board() {
+        const ADDRESS: &str = "https://example.com/data.json";
+        let saved = |id: &str| BoardPermissionScope::Saved {
+            saved_board_id: id.into(),
+        };
+        let page = |id: &str| PageAccess {
+            scope: Some(saved(id)),
+            access: BoardAccess::new(vec!["example.com".into()], None),
+            ..PageAccess::default()
+        };
+        let (mut same, mut other) = (page("a"), page("b"));
+        assert!(same.access.permits(ADDRESS));
+        assert!(same.forget(&saved("a"), "example.com"));
+        assert!(!same.access.permits(ADDRESS));
+        assert!(!same.forget(&saved("a"), "example.com"));
+        assert!(!other.forget(&saved("a"), "example.com"));
+        assert!(other.access.permits(ADDRESS));
+        assert!(!PageAccess::default().forget(&saved("a"), "example.com"));
     }
 }

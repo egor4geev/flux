@@ -107,7 +107,8 @@ impl RunPanel {
     }
 
     /// The search or a filter changed. With the chosen test gone from the list, the first one that is
-    /// left is chosen: the output beside the list is always of something in it.
+    /// left is chosen: the output beside the list is always of something in it. A search shows what it
+    /// has found even in place of the whole run, whose row never leaves the list.
     pub(in crate::run::ui::panel) fn follow_sifting(&mut self, cx: &mut Context<Self>) {
         cx.notify();
         let Some((tab, run)) = self
@@ -122,11 +123,15 @@ impl RunPanel {
         };
         let shown = tab.shown.as_ref();
         list.update(run, shown, tab.started_at, self.changes, cx);
-        if ListSpot::of(shown).line(&list.rows).is_some() {
+        let searched = shown.is_none() && !list.search.read(cx).text().is_empty();
+        if !searched && ListSpot::of(shown).line(&list.rows).is_some() {
             return;
         }
         let first = list.rows.iter().find(|row| row.group.is_none());
         let first = first.map(|row| row.id.clone());
+        if first.as_ref() == shown {
+            return;
+        }
         list.group = None;
         list.shown = first.clone();
         let id = tab.id;

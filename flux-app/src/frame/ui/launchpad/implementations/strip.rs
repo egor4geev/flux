@@ -1,5 +1,5 @@
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, DragMoveEvent, Stateful, actions, div, px};
+use gpui::{AnyElement, Context, Div, DragMoveEvent, ScrollHandle, Stateful, actions, div, px};
 
 use crate::base::components as ui;
 use crate::base::settings::{self, Density, ToolZone, UiStyle};
@@ -109,8 +109,9 @@ fn strip(
     let metrics = ui::metrics(cx);
     let flat = ui::style(cx) == UiStyle::Flat;
     let gap = button_gap(cx);
+    let scroll = workspace.strips.scrolls[usize::from(right)].clone();
     let shape = StripShape {
-        height: 0.,
+        height: (scroll.bounds().size.height + scroll.max_offset().height).into(),
         inset: INSET,
         pitch: metrics.strip_button + gap,
         top: top.len(),
@@ -129,6 +130,7 @@ fn strip(
         .h_full()
         // A low window (a large scale) doesn't hold all the buttons.
         .overflow_y_scroll()
+        .track_scroll(&scroll)
         .py(px(INSET))
         .flex()
         .flex_col()
@@ -151,7 +153,7 @@ fn strip(
         .child(div().flex_1())
         .children(bottom.into_iter().map(|tool| tool_button(tool, cx)))
         .children(marker);
-    receiving(column, shape, right, cx).into_any_element()
+    receiving(column, shape, scroll, right, cx).into_any_element()
 }
 
 /// The place a side without buttons offers while one is dragged: over the islands, so that nothing
@@ -188,13 +190,14 @@ fn vacant(workspace: &Workspace, right: bool, cx: &Context<Workspace>) -> AnyEle
         .border_color(ui.accent)
         .bg(ui.accent_soft)
         .when(!over, |place| place.opacity(0.55));
-    receiving(place, shape, right, cx).into_any_element()
+    receiving(place, shape, ScrollHandle::default(), right, cx).into_any_element()
 }
 
-/// A strip that takes a dragged button.
+/// A strip that takes a dragged button, `scroll`ed or not.
 fn receiving(
     strip: Stateful<Div>,
     shape: StripShape,
+    scroll: ScrollHandle,
     right: bool,
     cx: &Context<Workspace>,
 ) -> Stateful<Div> {
@@ -204,11 +207,11 @@ fn receiving(
                 let (top, bottom) = zones(right);
                 let place = event.bounds.contains(&event.event.position).then(|| {
                     let shape = StripShape {
-                        height: event.bounds.size.height.into(),
+                        height: (event.bounds.size.height + scroll.max_offset().height).into(),
                         ..shape
                     };
-                    let y = f32::from(event.event.position.y - event.bounds.top());
-                    drop_place(y, shape, right)
+                    let top = event.bounds.top() + scroll.offset().y;
+                    drop_place((event.event.position.y - top).into(), shape, right)
                 });
                 // Off this strip: its own marker goes, the other side's stays.
                 let ours = workspace
@@ -257,10 +260,9 @@ fn marker(
         let y = shape.inset + place.index as f32 * shape.pitch - gap / 2. - 1.;
         Some(line.top(px(y)))
     } else if place.zone == bottom {
-        let y = shape.inset + (shape.bottom - place.index.min(shape.bottom)) as f32 * shape.pitch
-            - gap / 2.
-            - 1.;
-        Some(line.bottom(px(y)))
+        let after = shape.bottom - place.index.min(shape.bottom);
+        let y = shape.height - shape.inset - after as f32 * shape.pitch + gap / 2. - 1.;
+        Some(line.top(px(y)))
     } else {
         None
     }

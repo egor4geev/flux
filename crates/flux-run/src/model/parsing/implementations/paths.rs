@@ -90,9 +90,11 @@ impl Paths {
                 .filter(move |start| is_whole(&text[*start..]) == whole)
                 .find_map(|start| Some((start, file(&file_in(&text[start..named.path_end])?)?)))
         };
-        // `/w/shop/my tests/a.js`: a shorter `tests/a.js` can be another file.
-        let absolute = (!Path::new(&named.file).is_absolute()).then(|| longer(true));
-        absolute
+        // `/w/shop/my tests/a.js`: a shorter `tests/a.js` can be another file. And the `/a.js` of
+        // `/w/shop/src (copy)/a.js` only looks like a whole path.
+        let whole = Path::new(&named.file).is_absolute() && file(&named.file).is_some();
+        let first = (!whole).then(|| longer(true));
+        first
             .flatten()
             .or_else(|| Some((named.start, file(&named.file)?)))
             .or_else(|| {

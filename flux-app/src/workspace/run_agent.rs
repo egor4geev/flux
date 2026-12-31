@@ -249,4 +249,35 @@ mod tests {
         assert!(quoted.contains("\n\n`````\nleft:"));
         assert!(quoted.ends_with("\n`````"));
     }
+
+    fn message(id: u64, text: &str, queued: bool, cancelled: bool) -> Entry {
+        let kind = EntryKind::User(UserEntry {
+            uuid: None,
+            sender: None,
+            text: text.into(),
+            images: Vec::new(),
+            queued,
+            cancelled,
+            at: None,
+        });
+        Entry { id, kind }
+    }
+
+    /// Taken out of the queue, sent again at once by «Send Now», or the same test sent before.
+    #[test]
+    fn the_last_message_of_the_test_tells_whether_it_went() {
+        let waits = [message(7, "test: a", true, false)];
+        assert!(sent(&waits, None, "test: a").is_some_and(|user| user.queued));
+        let taken = [message(7, "test: a", false, true)];
+        assert!(sent(&taken, Some(6), "test: a").is_some_and(|user| user.cancelled));
+        let again = [
+            message(7, "test: a", false, true),
+            message(8, "Look: test: a", false, false),
+            message(9, "test: b", true, false),
+        ];
+        let user = sent(&again, Some(6), "test: a").unwrap();
+        assert!(!user.cancelled && !user.queued);
+        assert!(sent(&again, Some(8), "test: a").is_none());
+        assert!(sent(&[], None, "test: a").is_none());
+    }
 }

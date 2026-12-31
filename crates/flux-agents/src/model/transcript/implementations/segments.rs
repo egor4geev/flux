@@ -45,9 +45,10 @@ pub(crate) fn message_segments(text: &str) -> Vec<Segment<'_>> {
     segments
 }
 
+/// `rust`, `c++`, `rust,ignore`.
 fn is_language(info: &str) -> bool {
     info.chars()
-        .all(|c| c.is_ascii_alphanumeric() || "+#-_.".contains(c))
+        .all(|c| c.is_ascii_alphanumeric() || "+#-_.,".contains(c))
 }
 
 /// The text of [`message_segments`]: what ⌘F looks through is what the bubble shows.

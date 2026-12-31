@@ -235,6 +235,8 @@ fn files_with_spaces_and_brackets_in_their_names() {
         "a (copy).test.mjs",
         "it's/two  spaces.js",
         "(shop)/cart.js",
+        "src (copy)/a.js",
+        "my lib (1)/deep/b.js",
     ];
     for name in names {
         let file = root.join(name);
