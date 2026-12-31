@@ -225,7 +225,7 @@ impl<'a> Task<'a> {
 
     /// A line of Flux's own in the console.
     pub(in crate::services::preparing) fn warn(&self, text: &str) {
-        self.preparing.output(&format!("{text}\n"));
+        self.preparing.warn(&format!("{text}\n"));
     }
 
     // --- The adapter ---

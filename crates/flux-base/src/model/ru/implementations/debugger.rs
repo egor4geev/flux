@@ -99,6 +99,18 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Проверьте подключение к интернету и попробуйте ещё раз.",
     ),
     (
+        "See why below, then try again.",
+        "Причина ниже. Устраните её и попробуйте ещё раз.",
+    ),
+    (
+        "There is no build of it for this system. Describe another debugger in .flux/debug.toml.",
+        "Для этой системы его не выпускают. Опишите другой отладчик в .flux/debug.toml.",
+    ),
+    (
+        "The debugger needs Python 3.8 or newer",
+        "Отладчику нужен Python 3.8 или новее",
+    ),
+    (
         "{0} isn’t on this computer",
         "На этом компьютере нет программы {0}",
     ),
@@ -256,6 +268,23 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     (
         "debugger inline values breakpoint",
         "отладчик значения переменных точка останова",
+    ),
+    // The console before the program runs.
+    (
+        "The program has no debug information: breakpoints won't stop in it. Build it with -g, and don't strip it",
+        "В программе нет отладочной информации: точки останова в ней не сработают. Соберите её с -g и не удаляйте символы",
+    ),
+    (
+        "The program has no debug information: breakpoints won't stop in it. Add debug = true to its profile in Cargo.toml",
+        "В программе нет отладочной информации: точки останова в ней не сработают. Добавьте debug = true в её профиль в Cargo.toml",
+    ),
+    (
+        "Cargo hasn't told the variables of the program: those of [env] and of build.rs may be missing",
+        "Cargo не сообщил переменные программы: заданных в [env] и в build.rs может не быть",
+    ),
+    (
+        "Chrome or Edge isn't installed: only the server is debugged, not the page",
+        "Chrome и Edge не установлены: отлаживается только сервер, без страницы",
     ),
     // The core's own phrases.
     ("[Output dropped]", "[Часть вывода пропущена]"),

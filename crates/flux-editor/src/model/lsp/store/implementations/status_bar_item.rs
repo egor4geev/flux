@@ -1,7 +1,7 @@
 //! The servers' state in the status bar: the most important one.
 
+use flux_lsp::Health;
 use flux_lsp::lsp_types::MessageType;
-use flux_lsp::{Health, install};
 
 use crate::lsp::status;
 use crate::model::lsp::store::{ServerSummary, Status, StatusLine, Tone};
@@ -159,22 +159,16 @@ pub fn status_line(servers: &[ServerSummary]) -> Option<StatusLine> {
     })
 }
 
-/// The installer's reasons (its constants), in the UI language; others — as they are.
+/// The installer's reasons in the UI language; words of others — as they are.
 pub fn install_reason(reason: &str) -> String {
-    match reason {
-        install::NEEDS_GO => tr("Needs Go").into(),
-        install::UNSUPPORTED => tr("Can't be installed on this system").into(),
-        install::NO_INSTALLER => tr("Flux can't install it").into(),
-        install::CANCELED => tr("Installation canceled").into(),
-        other => other.to_string(),
-    }
+    tr(reason).to_string()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::model::lsp::store::Progress;
-    use flux_lsp::ServerStatus;
+    use flux_lsp::{ServerStatus, install};
 
     fn summary<'a>(name: &'a str, status: &'a Status) -> ServerSummary<'a> {
         ServerSummary {

@@ -1,4 +1,5 @@
 use flux_dap::{DebugError, DebugStatus};
+use flux_lsp::install;
 
 use crate::debug::model::failures::{Failure, WayOut};
 use crate::i18n::{tr, trf};
@@ -18,12 +19,30 @@ pub(crate) fn failure(status: &DebugStatus) -> Option<Failure> {
                 None,
                 &[WayOut::EditConfiguration, WayOut::OpenSettings],
             ),
-            DebugError::NotInstalled { adapter, reason } => (
-                trf("The {0} debugger couldn’t be installed", &[adapter]),
-                "Check your internet connection and try again.",
-                Some(reason.clone()),
-                &[WayOut::TryAgain],
-            ),
+            DebugError::NotInstalled { adapter, reason } => {
+                let title = trf("The {0} debugger couldn’t be installed", &[adapter]);
+                let words = Some(reason.clone());
+                match reason.as_str() {
+                    install::OFFLINE => (
+                        title,
+                        "Check your internet connection and try again.",
+                        None,
+                        &[WayOut::TryAgain],
+                    ),
+                    install::UNSUPPORTED => (
+                        title,
+                        "There is no build of it for this system. Describe another debugger in .flux/debug.toml.",
+                        None,
+                        &[WayOut::OpenSettings],
+                    ),
+                    _ => (
+                        title,
+                        "See why below, then try again.",
+                        words,
+                        &[WayOut::TryAgain],
+                    ),
+                }
+            }
             DebugError::MissingProgram(program) => (
                 trf("{0} isn’t on this computer", &[program]),
                 "Install it, or name another program in the configuration.",
@@ -142,6 +161,30 @@ mod tests {
             said(DebugError::Run(RunError::InvalidWorkingDir("api".into()))),
             Some("No such working folder: api".into())
         );
+    }
+
+    #[test]
+    fn what_to_do_depends_on_why_it_isnt_installed() {
+        let said = |reason: &str| {
+            let (adapter, reason) = ("CodeLLDB".into(), reason.into());
+            failure(&DebugStatus::Failed(DebugError::NotInstalled {
+                adapter,
+                reason,
+            }))
+            .unwrap()
+        };
+        let offline = said(install::OFFLINE);
+        assert!(offline.advice.contains("internet"), "{offline:?}");
+        assert_eq!(
+            (offline.ways, offline.words),
+            (&[WayOut::TryAgain][..], None)
+        );
+        let unsupported = said(install::UNSUPPORTED);
+        assert_eq!(
+            (unsupported.ways, unsupported.words),
+            (&[WayOut::OpenSettings][..], None)
+        );
+        assert_eq!(said(install::NEEDS_GO).words, Some("Needs Go".into()));
     }
 
     #[test]

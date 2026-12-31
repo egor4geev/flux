@@ -139,8 +139,15 @@ impl Preparing {
     }
     /// Appends build output, subject to the same budget as program output.
     pub fn output(&self, text: &str) {
+        self.print(OutputKind::Build, text);
+    }
+    /// A line of Flux's own that the user has to see.
+    pub fn warn(&self, text: &str) {
+        self.print(OutputKind::Important, text);
+    }
+    fn print(&self, kind: OutputKind, text: &str) {
         let _ = self.events.send(DebugEvent::Output(DebugOutput {
-            kind: OutputKind::Build,
+            kind,
             text: text.into(),
             place: None,
             children: None,

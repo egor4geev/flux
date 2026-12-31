@@ -114,7 +114,9 @@ fn render_thread(
         false => (ui.success, tr("runs")),
     };
     let name = match (&thread.process, several) {
-        (Some(process), true) => format!("{process} · {}", thread.name),
+        (Some(process), true) if *process != thread.name => {
+            format!("{process} · {}", thread.name)
+        }
         _ => thread.name.clone(),
     };
     let chevron = match open {

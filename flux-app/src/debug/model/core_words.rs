@@ -4,6 +4,10 @@
 use crate::i18n::tr;
 
 const PHRASES: &[&str] = &[
+    "The program has no debug information: breakpoints won't stop in it. Build it with -g, and don't strip it",
+    "The program has no debug information: breakpoints won't stop in it. Add debug = true to its profile in Cargo.toml",
+    "Cargo hasn't told the variables of the program: those of [env] and of build.rs may be missing",
+    "Chrome or Edge isn't installed: only the server is debugged, not the page",
     "[Output dropped]",
     "Child debugger disconnected",
     "Child debugger timed out",
