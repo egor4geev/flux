@@ -24,13 +24,16 @@ const HEAD: f32 = 42.;
 
 const ROW: f32 = 28.;
 
+/// A window narrower than this leaves no room in the head for the words of its buttons.
+const NARROW: f32 = 480.;
+
 const ROW_GROUP: &str = "breakpoint-row";
 
 /// From the row's edge to its sign: the settings open under it.
 const SIGN: f32 = 28.;
 
-/// A breakpoint whose file is no more, or that is turned off.
-const PALE: f32 = 0.5;
+/// The sign of a breakpoint whose file is no more.
+const PALE: f32 = 0.7;
 
 impl BreakpointsList {
     /// Under the sign of a row, in the window.
@@ -44,7 +47,8 @@ impl BreakpointsList {
         )
     }
 
-    fn render_head(&self, ui: UiColors, cx: &mut Context<Self>) -> Div {
+    fn render_head(&self, ui: UiColors, window: &Window, cx: &mut Context<Self>) -> Div {
+        let narrow = self.compact || f32::from(window.viewport_size().width) < NARROW;
         let head = div()
             .flex_none()
             .h(px(HEAD))
@@ -87,30 +91,30 @@ impl BreakpointsList {
                 this.change(|breakpoints| breakpoints.mute(!muted), cx)
             }));
         let mute = (count > 0 || muted).then_some(mute);
+        let clear = (count > 0).then(|| {
+            let button = match narrow {
+                true => ui::icon_button("breakpoints-remove-all", IconName::Trash, ui)
+                    .tooltip(ui::tooltip(tr("Remove All"), None)),
+                false => ui::text_button("breakpoints-remove-all", tr("Remove All"), false, ui),
+            };
+            button.on_click(cx.listener(|this, _, _, cx| this.ask_to_clear(true, cx)))
+        });
         if self.compact {
-            let clear = (count > 0).then(|| {
-                ui::icon_button("breakpoints-remove-all", IconName::Trash, ui)
-                    .tooltip(ui::tooltip(tr("Remove All"), None))
-                    .on_click(cx.listener(|this, _, _, cx| this.ask_to_clear(true, cx)))
-            });
             return head.children(mute).child(div().flex_1()).children(clear);
         }
         head.child(
             div()
+                .min_w_0()
+                .truncate()
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(tr("Breakpoints")),
         )
         .when(count > 0, |head| {
-            head.child(div().text_color(ui.dim).child(count.to_string()))
+            head.child(div().text_color(ui.text_muted).child(count.to_string()))
         })
         .child(div().flex_1())
         .children(mute)
-        .when(count > 0, |head| {
-            head.child(
-                ui::text_button("breakpoints-remove-all", tr("Remove All"), false, ui)
-                    .on_click(cx.listener(|this, _, _, cx| this.ask_to_clear(true, cx))),
-            )
-        })
+        .children(clear)
     }
 
     fn render_rows(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
@@ -248,9 +252,11 @@ fn about_row(row: &BreakpointRow, missing: bool, muted: bool, ui: UiColors) -> D
     };
     // The sign of one that is off, or muted, is pale by itself.
     let pale_sign = missing && row.enabled && !muted;
+    // It doesn't stop anything: its name is as quiet as what is written in it, and still read.
+    let quiet = missing || !row.enabled;
     let line = || div().flex_1().min_w_0().flex().items_center().gap_2();
     let words = line()
-        .when(missing || !row.enabled, |line| line.opacity(PALE))
+        .when(quiet, |line| line.text_color(ui.text_muted))
         .child(div().flex_none().child(row.place.clone()))
         .when(!row.folder.is_empty(), |line| {
             line.child(small(ui.dim).flex_none().child(row.folder.clone()))
@@ -278,7 +284,7 @@ impl Render for BreakpointsList {
         let muted = self.debugger.read(cx).breakpoints().is_muted();
         let root = match self.compact && self.rows.is_empty() && !muted {
             true => root,
-            false => root.child(self.render_head(ui, cx)),
+            false => root.child(self.render_head(ui, window, cx)),
         };
         let root = match self.rows.is_empty() {
             true => {

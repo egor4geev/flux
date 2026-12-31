@@ -3,6 +3,20 @@ use crate::api::*;
 use std::collections::VecDeque;
 
 const MAX_BYTES: usize = 4 * 1024 * 1024;
+
+/// Why an expression failed, without the runtime's own frames under it: a dozen lines from inside Node
+/// push the reason itself out of sight.
+pub(in crate::model::state) fn reason(text: &str) -> String {
+    let inside = |line: &str| {
+        line.trim_start().starts_with("at ")
+            && (line.contains("<node_internals>") || line.contains("node:internal"))
+    };
+    let mut lines = text.lines();
+    let mut own: Vec<&str> = lines.next().into_iter().collect();
+    own.extend(lines.filter(|line| !inside(line)));
+    own.join("\n")
+}
+
 impl Console {
     /// Lines from oldest to newest.
     pub fn lines(&self) -> &VecDeque<ConsoleLine> {

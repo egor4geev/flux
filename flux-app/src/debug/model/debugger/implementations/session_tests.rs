@@ -110,6 +110,23 @@ fn a_session_goes_from_the_start_to_the_end() {
 }
 
 #[test]
+fn another_call_in_front_does_not_move_the_program() {
+    let mut it = session();
+    tell(&mut it, stands(5, StopReason::Breakpoint));
+    let _ = it.state.select_frame(FrameId(6));
+    assert_eq!(
+        it.execution().map(|(place, top)| (place.line, top)),
+        Some((20, false))
+    );
+    assert_eq!(it.stands_in().map(|place| place.line), Some(13));
+    it.hold();
+    it.pace = Pace::Held;
+    assert_eq!(it.stands_in().map(|place| place.line), Some(13));
+    it.pace = Pace::Pale;
+    assert_eq!(it.stands_in(), None);
+}
+
+#[test]
 fn a_stop_is_new_once() {
     let mut it = session();
     assert!(tell(&mut it, stands(5, StopReason::Breakpoint)));

@@ -20,9 +20,6 @@ use crate::i18n::{tr, trn};
 
 const ROW: f32 = 26.;
 
-/// A call that isn't of the project.
-const LIBRARY: f32 = 0.6;
-
 impl DebugPanel {
     pub(in crate::debug::ui::panel) fn render_stack(&self, cx: &mut Context<Self>) -> AnyElement {
         let (stack, rows) = self.stack_rows(cx);
@@ -124,7 +121,6 @@ fn render_thread(
         false => IconName::ChevronRight,
     };
     render_row(index, ui)
-        .when(!stands, |row| row.opacity(LIBRARY + 0.1))
         .child(div().flex_none().size(px(11.)).when(stands, |place| {
             place.child(icon(chevron, ui.dim).size(px(11.)))
         }))
@@ -136,7 +132,7 @@ fn render_thread(
                 .min_w_0()
                 .truncate()
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(ui.foreground)
+                .text_color(if stands { ui.foreground } else { ui.text_muted })
                 .tooltip(ui::tooltip(name.clone(), None))
                 .child(name),
         )
@@ -159,8 +155,11 @@ fn render_call(index: usize, frame: &StackFrame, ui: UiColors) -> Stateful<Div> 
     };
     render_row(index, ui)
         .pl(px(24.))
-        .when(frame.library, |row| row.opacity(LIBRARY))
-        .text_color(ui.text_soft)
+        // A call that isn't of the project is quieter.
+        .text_color(match frame.library {
+            true => ui.text_muted,
+            false => ui.foreground,
+        })
         .tooltip(ui::tooltip(about, None))
         .font_family(theme::code_font())
         .child(

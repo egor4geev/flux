@@ -22,6 +22,7 @@ use crate::editor::api::BreakpointEvent;
 use crate::editor::{Editor, breakpoints};
 use crate::i18n::tr;
 
+/// In a window that is wide enough.
 const WIDTH: f32 = 368.;
 
 const PADDING: f32 = 12.;
@@ -37,12 +38,17 @@ const FIELDS: [BreakpointField; 3] = [
     BreakpointField::Message,
 ];
 
+/// How wide the settings are: a narrow window, or one with large letters, has less room than they ask for.
+fn width(window: &Window) -> f32 {
+    WIDTH.min(f32::from(window.viewport_size().width) - 2. * ui::GAP)
+}
+
 /// The text of a segment, of the empty field, and under the field.
 fn words(field: BreakpointField) -> [&'static str; 3] {
     match field {
         BreakpointField::Condition => [
             tr("Condition"),
-            tr("e.g. retries > 2 && code != 0"),
+            tr("e.g. retries > 2 && failed"),
             tr("Stops only when the expression is true."),
         ],
         BreakpointField::Hits => [
@@ -292,9 +298,9 @@ impl BreakpointSettings {
             )
     }
 
-    /// What the field is about: a dot by those that are filled.
-    fn render_segments(&self, ui: UiColors, cx: &mut Context<Self>) -> Div {
-        let width = (WIDTH - 2. * PADDING - 2. - 8.) / FIELDS.len() as f32;
+    /// What the field is about: a dot by those that are filled. `width` — of the settings.
+    fn render_segments(&self, width: f32, ui: UiColors, cx: &mut Context<Self>) -> Div {
+        let width = (width - 2. * PADDING - 2. - 8.) / FIELDS.len() as f32;
         let parts = FIELDS.iter().zip(&self.inputs).map(|(field, input)| {
             let filled = !input.read(cx).text().trim().is_empty();
             div()
@@ -384,8 +390,9 @@ impl BreakpointSettings {
 impl Render for BreakpointSettings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::ui(cx);
+        let width = width(window);
         popup::panel(ui)
-            .w(px(WIDTH))
+            .w(px(width))
             .px(px(PADDING))
             .py(px(PADDING - 1.))
             .flex()
@@ -399,7 +406,7 @@ impl Render for BreakpointSettings {
             .on_action(cx.listener(Self::next_control))
             .on_mouse_down_out(cx.listener(|this, _, _, cx| this.save_and_close(cx)))
             .child(self.render_head(ui, cx))
-            .child(self.render_segments(ui, cx))
+            .child(self.render_segments(width, ui, cx))
             .child(self.inputs[self.index()].clone())
             .child(
                 div()

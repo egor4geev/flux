@@ -35,7 +35,7 @@ impl Workspace {
         let state = match session.status() {
             DebugStatus::Starting(_) => LiveRunState::Preparing,
             _ => LiveRunState::Debugging {
-                place: session.execution().map(|(place, _)| {
+                place: session.stands_in().map(|place| {
                     let file = place.path.file_name().unwrap_or_default();
                     format!("{}:{}", file.to_string_lossy(), place.line + 1)
                 }),
@@ -112,10 +112,11 @@ impl Workspace {
         }
     }
 
-    /// The panel, and the code when the program stands at a line of it.
+    /// The panel, and the code when the program stands at a line of it. The keyboard stays in the
+    /// console: the next key is for the strip's buttons, not for the file.
     fn show_agent_debugging(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.show_debug_panel(window, cx);
-        self.go_to_execution(true, window, cx);
+        self.go_to_execution(false, window, cx);
     }
 
     pub(super) fn take_over_debugging(&mut self, cx: &mut Context<Self>) {

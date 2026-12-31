@@ -74,7 +74,7 @@ fn written(breakpoint: &Breakpoint) -> Vec<String> {
     let details = &breakpoint.details;
     [
         (&details.condition, "Condition: {0}"),
-        (&details.hits, "Every pass: {0}"),
+        (&details.hits, "Hit Count: {0}"),
         (&details.message, "Message: {0}"),
     ]
     .into_iter()
@@ -109,13 +109,13 @@ mod tests {
         let mut asks = breakpoint("total > 3", ">= 3", "");
         assert_eq!(
             about(&asks, false, None),
-            "Condition: total > 3\nEvery pass: >= 3"
+            "Condition: total > 3\nHit Count: >= 3"
         );
-        assert_eq!(in_line(&asks), "Condition: total > 3 · Every pass: >= 3");
+        assert_eq!(in_line(&asks), "Condition: total > 3 · Hit Count: >= 3");
         asks.enabled = false;
         assert!(about(&asks, true, None).ends_with("\nThe breakpoint is off"));
         assert_eq!(in_line(&breakpoint("total > 3", "", "")), "total > 3");
-        assert_eq!(in_line(&breakpoint("", ">= 3", "")), "Every pass: >= 3");
+        assert_eq!(in_line(&breakpoint("", ">= 3", "")), "Hit Count: >= 3");
         assert_eq!(in_line(&breakpoint("", "", "")), "");
     }
 

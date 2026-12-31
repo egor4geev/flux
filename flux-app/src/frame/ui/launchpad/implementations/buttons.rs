@@ -44,6 +44,11 @@ pub(in crate::frame::ui::launchpad) fn tool_button(
     };
     let this = cx.weak_entity();
     let menu_id = id.clone();
+    // On the accent of an open tool a dot of the same color would be lost.
+    let dot = dot.map(|color| match open {
+        true => ui.mark_on(color, ui.accent),
+        false => color,
+    });
     let button = frame(part("tool"), icon, open, metrics, ui)
         .tooltip(ui::tooltip(label, keys))
         .on_click(move |_, window, cx| run(window, cx))

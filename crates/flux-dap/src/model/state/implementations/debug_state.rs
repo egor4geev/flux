@@ -1,4 +1,5 @@
 use super::super::{Console, DebugState, Tree, VariablePath, VariableRow, Watch};
+use super::console::reason;
 use crate::api::*;
 use std::collections::hash_map::Entry;
 
@@ -532,7 +533,7 @@ impl DebugState {
                             self.refresh_after_repl(id, out)
                         }
                     }
-                    Err(text) => self.console.result(&text, true),
+                    Err(text) => self.console.result(&reason(&text), true),
                 }
             }
             None => {}

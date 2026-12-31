@@ -239,6 +239,28 @@ fn console_keeps_numbers_and_partial_lines() {
 }
 
 #[test]
+fn a_failed_expression_says_why_without_the_frames_of_the_runtime() {
+    let mut state = DebugState::default();
+    state.evaluate("y");
+    let told = "Uncaught ReferenceError: y is not defined\n    at total (/p/orders.js:12:3)\n    \
+                at <anonymous> (<node_internals>/internal/modules/cjs/loader:1282:12)\n    \
+                at node:internal/main/run_main_module:36:49\n";
+    state.apply(vec![DebugEvent::Evaluated {
+        request: 1,
+        result: Err(told.into()),
+    }]);
+    let lines: Vec<&str> = state.console().lines().iter().map(|l| &*l.text).collect();
+    assert_eq!(
+        lines,
+        [
+            "> y",
+            "Uncaught ReferenceError: y is not defined",
+            "    at total (/p/orders.js:12:3)"
+        ]
+    );
+}
+
+#[test]
 fn output_batch_cost() {
     let mut s = DebugState::default();
     let mut samples = vec![];

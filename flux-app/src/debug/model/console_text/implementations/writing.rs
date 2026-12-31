@@ -12,11 +12,12 @@ const MUTED: &str = "\x1b[90m";
 impl Voice {
     pub(crate) fn of(line: &ConsoleLine) -> Self {
         match line.kind {
-            OutputKind::Stdout => Self::Program,
+            // A build that fails says why there, and not every one has colors of its own.
+            OutputKind::Stdout | OutputKind::Build => Self::Program,
             OutputKind::Stderr => Self::Error,
             OutputKind::Console if line.place.is_some() => Self::Message,
             OutputKind::Important => Self::Message,
-            OutputKind::Console | OutputKind::Build => Self::Aside,
+            OutputKind::Console => Self::Aside,
         }
     }
 
@@ -134,7 +135,7 @@ mod tests {
         for (kind, voice) in [
             (OutputKind::Stdout, Voice::Program),
             (OutputKind::Stderr, Voice::Error),
-            (OutputKind::Build, Voice::Aside),
+            (OutputKind::Build, Voice::Program),
             (OutputKind::Console, Voice::Message),
             (OutputKind::Console, Voice::Answer),
         ] {
@@ -191,9 +192,7 @@ mod tests {
         say(&mut state, OutputKind::Build, "Compiling");
         assert_eq!(
             next(&mut written, &state),
-            format!(
-                "{RED}bad{RESET}\r\nsum=3  {MUTED}web/a.js:12{RESET}\r\n{MUTED}Compiling{RESET}"
-            )
+            format!("{RED}bad{RESET}\r\nsum=3  {MUTED}web/a.js:12{RESET}\r\nCompiling")
         );
     }
 

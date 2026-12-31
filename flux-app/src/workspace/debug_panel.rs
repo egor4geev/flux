@@ -375,7 +375,7 @@ impl Workspace {
 
 fn debugged_here(session: &Session) -> DebuggedHere {
     let stands = session.looks_standing();
-    let line = session.execution().map(|(place, _)| place.line + 1);
+    let line = session.stands_in().map(|place| place.line + 1);
     let words = match (session.status(), line) {
         (DebugStatus::Starting(StartStep::Building), _) => tr("Building…").into(),
         (DebugStatus::Starting(StartStep::Installing { .. }), _) => tr("Installing…").into(),

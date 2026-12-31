@@ -8,7 +8,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Show Breakpoints", "Показать точки останова"),
     ("All Breakpoints", "Все точки останова"),
     ("Condition: {0}", "Условие: {0}"),
-    ("Every pass: {0}", "Каждый проход: {0}"),
+    ("Hit Count: {0}", "Счётчик: {0}"),
     ("Message: {0}", "Сообщение: {0}"),
     ("The breakpoint is off", "Выключена"),
     ("All breakpoints are muted", "Все точки приглушены"),
@@ -33,10 +33,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Для этого файла нет отладчика",
     ),
     ("Hit Count", "Счётчик"),
-    (
-        "e.g. retries > 2 && code != 0",
-        "Напр.: retries > 2 && code != 0",
-    ),
+    ("e.g. retries > 2 && failed", "Напр.: retries > 2 && failed"),
     ("e.g. >= 3 or % 10", "Напр.: >= 3 или % 10"),
     (
         "e.g. code={parsed.code}, ms={parsed.ms}",
@@ -76,6 +73,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("breakpoint", "точка останова"),
     ("step", "шаг"),
     ("by request", "по запросу"),
+    ("debugger statement", "строка debugger"),
     ("exception", "исключение"),
     ("start of the program", "начало программы"),
     ("Finished", "Завершено"),
