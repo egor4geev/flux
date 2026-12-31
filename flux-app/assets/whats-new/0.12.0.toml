@@ -12,6 +12,15 @@ ru.title = "Отладчик для вашего языка"
 ru.text = "Щёлкните рядом со строкой, чтобы поставить точку останова, и нажмите на жука в шапке окна. Flux сам соберёт программу и поставит отладчик, а потом покажет переменные, стек вызовов и консоль. JavaScript, TypeScript, Python, Rust, Go, C и C++, остальное добавляют плагины."
 
 [[items]]
+icon = "agents"
+color = "violet"
+action = "claude::ToggleClaude"
+title = "Agents run and debug your project"
+text = "Ask why a test fails: an agent runs it, stops where you ask, and reads the variables. Flux asks you before the first run. The agent console shows where the program stands, and you can take over at any moment."
+ru.title = "Агенты запускают и отлаживают"
+ru.text = "Спросите, почему падает тест: агент запустит его, остановится где нужно и прочитает переменные. Перед первым запуском Flux спросит разрешение. В пульте агентов видно, где стоит программа, и в любой момент можно продолжить самому."
+
+[[items]]
 icon = "play"
 color = "green"
 action = "run::OpenConfigPopover"
