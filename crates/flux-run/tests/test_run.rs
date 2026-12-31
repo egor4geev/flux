@@ -261,7 +261,7 @@ fn links_and_agent_context_do_not_follow_symlinks_out() {
     let id = TestId::new("test_a.py", ["test_sample"]);
     assert!(flux_run::locate_test(root, &id).is_none());
     assert!(
-        !flux_run::failure_snapshot(&result, &id, root)
+        !flux_run::failure_snapshot(&result.failure(&id), root)
             .text
             .contains("outside")
     );

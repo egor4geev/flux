@@ -2,6 +2,7 @@
 //! the message itself. The user stays with the tests; the chat is one click away in the panel.
 
 use flux_agent::UserInput;
+use flux_agent::session::{Entry, EntryKind, UserEntry};
 use gpui::{App, Context, Entity, EntityId, Subscription, Window};
 
 use super::Workspace;
@@ -129,7 +130,8 @@ impl Workspace {
     }
 
     /// The agent may refuse the message later, and stopping it gives back what still waited: then
-    /// the text is in the chat's field, and the panel doesn't say any more that it went.
+    /// the text is in the chat's field, and the panel doesn't say any more that it went. Nor does it
+    /// once the user takes the message out of the chat's queue.
     fn watch_returned(
         &mut self,
         message: &TestMessage,
@@ -138,20 +140,72 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Subscription {
         let message = message.clone();
-        cx.subscribe(session, move |this, _, event, cx| {
-            let SessionEvent::Unsent(inputs) = event else {
-                return;
-            };
-            if inputs.iter().any(|input| input.text.contains(&text)) {
-                let panel = &this.run.panel;
-                panel.update(cx, |panel, cx| panel.returned(&message, cx));
-                this.show_message(
-                    tr("The test wasn’t sent: its text is in the chat’s message field").into(),
-                    cx,
-                );
+        let before = session
+            .read(cx)
+            .model()
+            .entries
+            .iter()
+            .map(|it| it.id)
+            .max();
+        let mut waits = true;
+        cx.subscribe(session, move |this, session, event, cx| match event {
+            SessionEvent::Unsent(inputs) => {
+                if inputs.iter().any(|input| input.text.contains(&text)) {
+                    let panel = &this.run.panel;
+                    panel.update(cx, |panel, cx| panel.returned(&message, cx));
+                    this.show_message(
+                        tr("The test wasn’t sent: its text is in the chat’s message field").into(),
+                        cx,
+                    );
+                }
             }
+            SessionEvent::Changed if waits => {
+                let Some(user) = sent(&session.read(cx).model().entries, before, &text) else {
+                    return;
+                };
+                waits = user.queued || user.cancelled;
+                if user.cancelled {
+                    this.check_taken_back(&message, before, text.clone(), &session, cx);
+                }
+            }
+            _ => {}
         })
     }
+
+    /// The message left the chat's queue. «Send Now» takes it out as well and sends it again at once:
+    /// the chat's field does so while it hears of the same change.
+    fn check_taken_back(
+        &self,
+        message: &TestMessage,
+        before: Option<u64>,
+        text: String,
+        session: &Entity<AgentSession>,
+        cx: &mut Context<Self>,
+    ) {
+        let (panel, message) = (self.run.panel.downgrade(), message.clone());
+        let session = session.downgrade();
+        cx.defer(move |cx| {
+            let taken = session.read_with(cx, |session, _| {
+                let user = sent(&session.model().entries, before, &text);
+                user.is_some_and(|user| user.cancelled)
+            });
+            if taken.unwrap_or(false) {
+                panel
+                    .update(cx, |panel, cx| panel.returned(&message, cx))
+                    .ok();
+            }
+        });
+    }
+}
+
+/// The last message with `text` among those that came after `before`.
+fn sent<'a>(entries: &'a [Entry], before: Option<u64>, text: &str) -> Option<&'a UserEntry> {
+    let new = entries.iter().rev().filter(|entry| Some(entry.id) > before);
+    new.filter_map(|entry| match &entry.kind {
+        EntryKind::User(user) => Some(user),
+        _ => None,
+    })
+    .find(|user| user.text.contains(text))
 }
 
 /// The country check doesn't let the agent go.
