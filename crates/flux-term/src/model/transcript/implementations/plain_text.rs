@@ -28,6 +28,7 @@ impl PlainText {
     pub(in crate::model::transcript) fn begin(&mut self) {
         self.next_line();
         self.full_screen = false;
+        self.began = self.end();
     }
 
     /// Over the limit the oldest lines go, a quarter of it at once.
@@ -82,12 +83,13 @@ impl PlainText {
         }
     }
 
-    /// A line of ours about what can't be said by text.
-    fn note(&mut self, words: &str) {
+    /// The screen was wiped. Before the program's first word that is no news: the console of Windows
+    /// begins every program so.
+    fn note_cleared(&mut self) {
         self.next_line();
-        let already = self.kept.trim_end().ends_with(words);
-        if !self.kept.is_empty() && !already {
-            self.kept.push_str(words);
+        let already = self.kept.trim_end().ends_with(CLEARED);
+        if self.end() > self.began && !already {
+            self.kept.push_str(CLEARED);
             self.end_line();
         }
     }
@@ -159,7 +161,7 @@ impl Perform for PlainText {
             'C' => self.gap(first.max(1)),
             'G' => self.go_to_column(first),
             'A' | 'B' | 'E' | 'F' | 'H' | 'd' | 'f' => self.next_line(),
-            'J' if first >= 2 => self.note(CLEARED),
+            'J' if first >= 2 => self.note_cleared(),
             'K' if first != 1 => self.write_over(),
             _ => {}
         }
@@ -168,7 +170,7 @@ impl Perform for PlainText {
     fn esc_dispatch(&mut self, intermediates: &[u8], _: bool, byte: u8) {
         if byte == b'c' && intermediates.is_empty() {
             self.full_screen = false;
-            self.note(CLEARED);
+            self.note_cleared();
         }
     }
 }
@@ -227,6 +229,17 @@ mod tests {
             plain("ls\n\x1b[?1049h\x1b[2Jeditor\n\x1b[?1049lback\n"),
             format!("ls\n{FULL_SCREEN}\nback\n")
         );
+    }
+
+    #[test]
+    fn the_next_program_wipes_no_words_of_its_own() {
+        let mut to = text(10_000);
+        write(&mut to, "built");
+        to.begin();
+        write(&mut to, "\x1b[?25l\x1b[2J\x1b[m\x1b[H\x1b[?25hone\r\n");
+        assert_eq!(to.kept, "built\none\n");
+        write(&mut to, "\x1b[2J\x1b[Htwo\r\n");
+        assert_eq!(to.kept, format!("built\none\n{CLEARED}\ntwo\n"));
     }
 
     #[test]

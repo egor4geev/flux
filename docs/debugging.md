@@ -96,7 +96,8 @@ decide what runs, like `PATH` or `NODE_OPTIONS`, are shown with their values. **
 start. **Allow in This Session** holds until the chat ends: for the same configuration, for any tests
 started with the same program, folder and variables, for expressions until this debugging ends. If
 anything on the card changes while it waits, nothing starts. Plain breakpoints, steps and reading values
-need no answer. A condition or a message of a breakpoint is code, so Flux asks about it.
+need no answer. A condition or a message of a breakpoint is code, so Flux asks about it. With
+**Bypass permissions** on there is no card, unless the start would stop something the agent didn't start.
 
 **What you see.** The runs of agents open no panels and switch no tabs. The agent console shows what
 runs and the line the program stands at. **Take Over** gives the program to you: step yourself, the agent

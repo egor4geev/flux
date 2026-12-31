@@ -7,6 +7,8 @@ pub(in crate::model::transcript) struct PlainText {
     pub(in crate::model::transcript) gone: usize,
     /// More than this isn't kept.
     pub(in crate::model::transcript) limit: usize,
+    /// Where the text of the program that writes now begins.
+    pub(in crate::model::transcript) began: usize,
     /// Where the last line begins.
     pub(in crate::model::transcript) line: usize,
     /// Up to here it has been read: this can't be written over any more.

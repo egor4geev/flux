@@ -118,13 +118,11 @@ impl AgentChat {
             self.note_decisions(cx);
         }
         match event {
-            // A question takes the keyboard, unless the user is typing a message. Not in a
-            // subagent's view: the questions aren't drawn there. Nor in a chat out of sight: the
-            // user is typing elsewhere.
+            // A question takes only a keyboard nobody types with: the ↵ meant for a message, a file,
+            // the terminal or a search would answer it. Not in a subagent's view: the questions
+            // aren't drawn there.
             SessionEvent::PendingAdded(_)
-                if self.agents.is_empty()
-                    && self.composer.read(cx).is_empty(cx)
-                    && cx.entity_drawn(cx.entity_id()) =>
+                if self.agents.is_empty() && self.keyboard_is_idle(window, cx) =>
             {
                 cards::take_focus(&mut self.cards, session.read(cx).model(), window)
             }
@@ -427,6 +425,14 @@ impl AgentChat {
 
     pub fn contains_focus(&self, window: &Window, cx: &App) -> bool {
         self.focus_handle.contains_focused(window, cx)
+    }
+
+    /// The keyboard is in the conversation itself or in its empty message field.
+    fn keyboard_is_idle(&self, window: &Window, cx: &App) -> bool {
+        let composer = self.composer.read(cx);
+        composer.is_empty(cx)
+            && (composer.focus_handle(cx).is_focused(window)
+                || self.focus_handle.is_focused(window))
     }
 
     /// Starts the clock while Claude works, stops it when it doesn't.
