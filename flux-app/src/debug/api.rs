@@ -9,6 +9,7 @@ mod enums {
 }
 
 mod structs {
+    pub(super) mod agent_driver;
     pub(super) mod breakpoint_place;
     pub(super) mod saved_debug;
 }
@@ -17,5 +18,6 @@ pub(crate) use enums::breakpoint_field::BreakpointField;
 pub(crate) use enums::breakpoints_list_event::BreakpointsListEvent;
 pub(crate) use enums::debug_panel_event::DebugPanelEvent;
 pub(crate) use enums::debugger_event::DebuggerEvent;
+pub(crate) use structs::agent_driver::AgentDriver;
 pub(crate) use structs::breakpoint_place::BreakpointPlace;
 pub(crate) use structs::saved_debug::SavedDebug;

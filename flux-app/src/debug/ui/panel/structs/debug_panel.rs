@@ -6,6 +6,7 @@ use gpui::{Entity, FocusHandle, Subscription};
 
 use crate::base::components as ui;
 use crate::base::input::TextInput;
+use crate::debug::api::AgentDriver;
 use crate::debug::ui::panel::{ConsolePane, Panes, RowMenu, StackList, ValueList, WordsScreen};
 use crate::debug::{BreakpointsList, Debugger};
 
@@ -13,6 +14,8 @@ use crate::debug::{BreakpointsList, Debugger};
 pub(crate) struct DebugPanel {
     pub(in crate::debug::ui::panel) debugger: Entity<Debugger>,
     pub(in crate::debug::ui::panel) root: Option<PathBuf>,
+    /// The agent whose session it is.
+    pub(in crate::debug::ui::panel) driver: Option<AgentDriver>,
 
     // --- What is shown ---
     pub(in crate::debug::ui::panel) panes: Panes,

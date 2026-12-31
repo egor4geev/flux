@@ -1,8 +1,9 @@
 use std::path::Path;
 use std::time::Duration;
 
-use crate::api::CallEnd;
+use crate::api::{ApprovalRefusal, CallEnd};
 use crate::model::session::{AgentSession, SessionEvent, SessionOrigin};
+use crate::model::tools::runs_in_window;
 use flux_agent::{Answer, EntryKind, ToolOutput, ToolState};
 use gpui::Context;
 
@@ -31,6 +32,14 @@ impl AgentSession {
                 cx,
             );
             return;
+        }
+        if runs_in_window(tool) {
+            if self.is_flow() {
+                let refusal = ApprovalRefusal::Unattended.for_agent();
+                self.answer_tool(request_id, ToolOutput::error(refusal), cx);
+                return;
+            }
+            self.note_step(request_id, tool_use_id);
         }
         if self.plugin_tools.tool(tool).is_some() {
             if self.is_flow() {
@@ -101,6 +110,7 @@ impl AgentSession {
             self.cancel_remote_photo(CallEnd::Withdrawn, cx);
             return;
         }
+        self.withdraw_approvals(Some(request_id), cx);
         self.plugin_tools.withdraw(request_id, cx);
     }
 
@@ -112,6 +122,9 @@ impl AgentSession {
     ) {
         if plugin.is_none_or(|name| name == "flux.remote") {
             self.cancel_remote_photo(end, cx);
+        }
+        if plugin.is_none() {
+            self.withdraw_approvals(None, cx);
         }
         let ended = self.plugin_tools.end_calls(plugin, end, cx);
         let mut changes = Vec::new();

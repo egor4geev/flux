@@ -90,9 +90,7 @@ impl Workspace {
                     }
                 }
             },
-            AgentConsoleEvent::Stop(session) => {
-                session.update(cx, |session, cx| session.interrupt(cx));
-            }
+            AgentConsoleEvent::Stop(session) => session.update(cx, |it, cx| it.interrupt(cx)),
             AgentConsoleEvent::Archive(target) => self.archive_session(target, window, cx),
             AgentConsoleEvent::Review(session) => {
                 if let Some((chat, turn)) = self.last_turn_of(session, window, cx) {
@@ -103,6 +101,9 @@ impl Workspace {
                 if let Some((chat, turn)) = self.last_turn_of(session, window, cx) {
                     chat.update(cx, |chat, cx| chat.rollback_turn(turn, None, window, cx));
                 }
+            }
+            AgentConsoleEvent::LiveRun { run, action, .. } => {
+                self.on_live_run(*run, *action, window, cx)
             }
             AgentConsoleEvent::Hide => self.hide_console(window, cx),
             AgentConsoleEvent::Dismiss => self.focus_active(window, cx),

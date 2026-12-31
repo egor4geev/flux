@@ -21,6 +21,8 @@ pub(crate) fn specs_for(origin: &SessionOrigin) -> Vec<ToolSpec> {
         return vec![];
     }
     let mut specs = crate::tools::specs();
+    specs.extend(super::run_specs::specs());
+    specs.extend(super::debug_specs::specs());
     if matches!(origin, SessionOrigin::User) {
         specs.extend(NAMES.map(spec));
         specs.extend(super::board_specs::specs());

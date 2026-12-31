@@ -12,12 +12,15 @@ use gpui::{Context, Task};
 use super::ending;
 use crate::debug::api::DebuggerEvent;
 use crate::debug::model::debugger::{Debugger, Pace, Session};
+use crate::run::api::StartedBy;
 
 impl Session {
-    pub(super) fn new(number: u64, request: DebugRequest) -> Self {
+    pub(super) fn new(number: u64, request: DebugRequest, by: StartedBy) -> Self {
         Self {
             number,
             request,
+            by,
+            taken: false,
             adapter: None,
             state: Default::default(),
             empty_scopes: Default::default(),
@@ -48,15 +51,21 @@ impl Session {
 impl Debugger {
     /// Debugs `request`. What is debugged already ends first, and then `request` is asked for once
     /// more ([`DebuggerEvent::Again`]). `ready` — what the start waits for: the files being saved.
-    pub(crate) fn start(&mut self, request: DebugRequest, ready: Task<()>, cx: &mut Context<Self>) {
+    pub(crate) fn start(
+        &mut self,
+        request: DebugRequest,
+        by: StartedBy,
+        ready: Task<()>,
+        cx: &mut Context<Self>,
+    ) {
         if self.is_live() {
             // The files are written whatever becomes of the session.
             ready.detach();
-            return self.stop_and_start(request, cx);
+            return self.stop_and_start(request, by, cx);
         }
         self.let_go(cx);
         let number = ending::next_number(cx);
-        let mut session = Session::new(number, request);
+        let mut session = Session::new(number, request, by);
         session.adapter = self.adapter_for(&session.request.config).cloned();
         session.state.set_watches(self.watches.clone());
         let ended = session.ended.clone();

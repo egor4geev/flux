@@ -4,6 +4,7 @@ use crate::api::SessionToolHost;
 use crate::model::session::FlowSessionPolicy;
 #[cfg(test)]
 use crate::model::session::NoopSessionTools;
+use crate::model::tools::runs_in_window;
 use crate::services::session::path_stays_inside_worktree;
 
 pub(in crate::model::session) fn is_web_tool(name: &str) -> bool {
@@ -295,7 +296,8 @@ pub(in crate::model::session) fn flow_permission_decision(
                 Err(reason) => deny(&reason),
             };
         }
-        if flux_name != "open_file" && policy.allow_workspace_tools && !policy.tainted {
+        let for_the_user = flux_name == "open_file" || runs_in_window(flux_name);
+        if !for_the_user && policy.allow_workspace_tools && !policy.tainted {
             return allow(false);
         }
         return deny("Workspace tools are disabled in this automation run.");

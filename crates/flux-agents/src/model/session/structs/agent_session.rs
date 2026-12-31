@@ -8,7 +8,8 @@ use gpui::{App, Subscription, Task};
 use crate::api::{SessionDraft, SessionToolHost};
 use crate::model::mailbox::TurnInitiator;
 use crate::model::session::{
-    History, InterruptedBy, RegionWait, Restart, SessionOrigin, ShellRun, Stopping, TitleState,
+    History, InterruptedBy, RegionWait, Restart, SessionOrigin, ShellRun, Stopping, Taint,
+    TitleState, ToolApprovals,
 };
 
 pub struct AgentSession {
@@ -39,6 +40,10 @@ pub struct AgentSession {
     pub(in crate::model::session) plugin_tools: Box<dyn SessionToolHost>,
     /// At most one photo waiting for this chat's explicit, one-time approval.
     pub(in crate::model::session) remote_photo: Option<crate::model::session::RemotePhoto>,
+    /// What the user is asked before Flux's own tools run or evaluate something here.
+    pub(in crate::model::session) approvals: ToolApprovals,
+    /// Text of other people in the conversation closes those tools.
+    pub(in crate::model::session) taint: Taint,
     /// A plugin that stops ends its calls.
     pub(in crate::model::session) _plugin_events: Option<Subscription>,
     /// Whether the conversation is in memory, on disk only, or being read.

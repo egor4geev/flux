@@ -11,6 +11,7 @@ use flux_run::{RunConfig, TestId};
 
 use crate::base::telemetry::{DebugAdapterKind, EventValue};
 use crate::debug::model::debugger::{Pace, Session};
+use crate::run::api::StartedBy;
 
 const MAIN: ThreadId = ThreadId(1);
 
@@ -22,6 +23,7 @@ fn session() -> Session {
             config: config("orders"),
             tests: Vec::new(),
         },
+        StartedBy::Person,
     )
 }
 

@@ -61,8 +61,12 @@ impl Workspace {
             this.on_debugger_event(event, window, cx)
         })
         .detach();
-        // The capsule, the strip and the status bar show the session.
-        cx.observe(&debugger, |_, _, cx| cx.notify()).detach();
+        // The capsule, the strip and the status bar show the session, the console an agent's one.
+        cx.observe(&debugger, |this, _, cx| {
+            this.publish_live_runs(cx);
+            cx.notify()
+        })
+        .detach();
         cx.observe_global::<Contributions>(|this, cx| {
             this.debug
                 .debugger

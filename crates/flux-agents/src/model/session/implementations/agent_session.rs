@@ -19,8 +19,8 @@ use crate::api::{AgentPluginHost, CallEnd, SessionDraft, SessionEvent, SessionTo
 use crate::model::mailbox::TurnInitiator;
 use crate::model::session::{
     AgentPrompt, AgentSession, FlowSessionPolicy, HiddenContext, History, HistoryState,
-    NoopSessionTools, RegionWait, RenameAction, SessionOrigin, ShellRun, TitleState, UnloadFacts,
-    is_web_tool, keep, may_unload,
+    NoopSessionTools, RegionWait, RenameAction, SessionOrigin, ShellRun, Taint, TitleState,
+    ToolApprovals, UnloadFacts, ended_step, is_web_tool, keep, may_unload,
 };
 use crate::services::session::{matches_original, spawn_shell};
 use flux_base::i18n::tr;
@@ -257,6 +257,8 @@ impl AgentSession {
             launch: Default::default(),
             turn_read_foreign_text: false,
             remote_photo: None,
+            approvals: ToolApprovals::default(),
+            taint: Taint::default(),
             turn_initiator: TurnInitiator::User,
             interrupted_by: None,
             stopping: Default::default(),
@@ -501,6 +503,7 @@ impl AgentSession {
                     saved.changed_files.clear();
                 }
                 let changes = self.model.prepend_history(saved);
+                self.note_text_read_before(cx);
                 if let Some(custom) = self.titles.custom_title() {
                     self.model.info.title = Some(custom.to_string());
                 }
@@ -615,6 +618,7 @@ impl AgentSession {
 
     /// The window ran a Flux tool the agent called ([`SessionEvent::ToolCall`]).
     pub fn answer_tool(&mut self, request: &str, output: ToolOutput, _cx: &mut Context<Self>) {
+        self.forget_step(request);
         if let Some(conn) = &self.connection {
             let _ = conn.answer_tool(request, output);
         }
@@ -876,6 +880,9 @@ impl AgentSession {
         if self.has_remote_photo(request) {
             self.answer_remote_photo(request, answer, cx);
             return;
+        }
+        if self.approval(request).is_some() {
+            return self.answer_approval(request, &answer, cx);
         }
         if self.plugin_tools.card(request).is_some() {
             let choice = match answer {
@@ -1357,18 +1364,19 @@ impl AgentSession {
             };
         if matches!(event, AgentEvent::TurnFinished(_)) {
             self.cancel_remote_photo(CallEnd::Withdrawn, cx);
+            self.withdraw_approvals(None, cx);
         }
+        let ended = ended_step(&event);
         let mut changes = self.model.apply_event(event);
+        if let Some(step) = ended {
+            self.note_text_of_step(&step, cx);
+        }
         self.after_agent_event(is_ready, cx);
         if catalog {
             cx.emit(SessionEvent::Catalog);
         }
         if matches!(self.model.status, Status::Working { .. })
-            && self
-                .model
-                .pending
-                .iter()
-                .any(|p| self.has_remote_photo(&p.id) || self.plugin_tools.card(&p.id).is_some())
+            && self.model.pending.iter().any(|p| self.asks_itself(&p.id))
         {
             self.model.status = Status::WaitingForUser;
             changes.push(Change::Status);

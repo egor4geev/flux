@@ -1,5 +1,6 @@
 //! Russian translations by area of the UI.
 mod implementations {
+    pub(super) mod agent_runs;
     pub(super) mod agents;
     pub(super) mod app_log;
     pub(super) mod appearance;

@@ -16,8 +16,12 @@ const LONG: Duration = Duration::from_secs(120);
 impl Session {
     /// Counts it once; nothing — the program has never run.
     pub(in crate::debug::model::debugger) fn count(&mut self) {
-        if let Some((kind, value)) = self.take_count() {
-            telemetry::record_debug(kind, value);
+        let whose = match self.agent() {
+            Some(_) => Metric::DebugLaunchAgent,
+            None => Metric::DebugLaunchHuman,
+        };
+        if let Some((adapter, value)) = self.take_count() {
+            telemetry::record_debug(whose, adapter, value);
         }
     }
 

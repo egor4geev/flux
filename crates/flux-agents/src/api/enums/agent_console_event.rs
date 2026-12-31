@@ -2,7 +2,7 @@
 
 use gpui::Entity;
 
-use crate::api::SessionRef;
+use crate::api::{LiveRunAction, LiveRunId, SessionRef};
 use crate::session::AgentSession;
 
 /// What the console asks the window to do: everything that needs the editor's tabs, a dialog or a
@@ -40,6 +40,12 @@ pub enum AgentConsoleEvent {
         session: SessionRef,
         plugin: String,
         action: String,
+    },
+    /// A button of the strip about what the session's agent runs in the window.
+    LiveRun {
+        session: Entity<AgentSession>,
+        run: LiveRunId,
+        action: LiveRunAction,
     },
     /// The header's "Hide": the console goes.
     Hide,

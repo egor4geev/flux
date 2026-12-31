@@ -5,7 +5,7 @@ use gpui::{App, Context, Entity, EventEmitter, FocusHandle, Focusable, Window};
 
 use crate::base::components as ui;
 use crate::base::input::TextInput;
-use crate::debug::api::{BreakpointsListEvent, DebugPanelEvent, DebuggerEvent};
+use crate::debug::api::{AgentDriver, BreakpointsListEvent, DebugPanelEvent, DebuggerEvent};
 use crate::debug::ui::panel::{
     ConsolePane, DebugPanel, Pane, PanelFit, Panes, StackList, ValueList,
 };
@@ -47,6 +47,7 @@ impl DebugPanel {
         Self {
             debugger: debugger.clone(),
             root,
+            driver: None,
             panes: Panes::default(),
             stack: StackList {
                 open: Default::default(),
@@ -101,6 +102,13 @@ impl DebugPanel {
         self.console.screen = None;
     }
 
+    pub(crate) fn set_driver(&mut self, driver: Option<AgentDriver>, cx: &mut Context<Self>) {
+        if self.driver != driver {
+            self.driver = driver;
+            cx.notify();
+        }
+    }
+
     fn on_debugger_event(
         &mut self,
         _: Entity<Debugger>,
@@ -139,7 +147,7 @@ impl DebugPanel {
             DebuggerEvent::KeptChanged
             | DebuggerEvent::Moved
             | DebuggerEvent::Closed
-            | DebuggerEvent::Again(_) => {}
+            | DebuggerEvent::Again(..) => {}
         }
     }
 

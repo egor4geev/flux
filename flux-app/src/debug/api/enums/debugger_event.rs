@@ -1,5 +1,7 @@
 use flux_dap::DebugRequest;
 
+use crate::run::api::StartedBy;
+
 /// What happens to the debugger of a window.
 #[derive(Clone, Debug)]
 pub(crate) enum DebuggerEvent {
@@ -23,5 +25,5 @@ pub(crate) enum DebuggerEvent {
     /// There is no session any more.
     Closed,
     /// The session has ended to begin once more with this.
-    Again(Box<DebugRequest>),
+    Again(Box<DebugRequest>, StartedBy),
 }

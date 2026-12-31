@@ -72,11 +72,11 @@ pub fn record_value(kind: Metric, value: EventValue) {
     });
 }
 
-/// One debugging session: with which debugger and for how long.
-pub fn record_debug(adapter: DebugAdapterKind, value: EventValue) {
+/// One debugging session, `kind` says whose: with which debugger and for how long.
+pub fn record_debug(kind: Metric, adapter: DebugAdapterKind, value: EventValue) {
     record_event(Event {
         at: queue::now(),
-        kind: Metric::DebugLaunchHuman,
+        kind,
         value: Some(value),
         provider: None,
         reason: None,

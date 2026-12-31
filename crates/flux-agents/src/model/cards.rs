@@ -23,6 +23,7 @@ mod implementations {
     pub(super) mod picks;
     pub(super) mod preview;
     pub(super) mod replies;
+    pub(super) mod run_cards;
     pub(super) mod tasks;
 }
 
@@ -42,6 +43,9 @@ pub(crate) use implementations::options::{rows, short_path};
 pub(crate) use implementations::picks::{first_highlight, recommended_options, recommended_row};
 pub(crate) use implementations::preview::{line_counts, preview_lines};
 pub(crate) use implementations::replies::{message_answer, reply_to};
+#[allow(unused_imports)] // B4: the card draws them.
+pub(crate) use implementations::run_cards::{fact_label, grant_words};
+pub(crate) use implementations::run_cards::{is_run_card, run_rows, run_title};
 pub(crate) use implementations::tasks::{file_name, reason_text, task_call};
 pub(crate) use structs::card_state::CardState;
 pub(crate) use structs::decision::Decision;

@@ -22,6 +22,7 @@ mod implementations {
     mod commands;
     mod counting;
     mod debugger;
+    mod driving;
     mod empty_scopes;
     mod ending;
     mod events;

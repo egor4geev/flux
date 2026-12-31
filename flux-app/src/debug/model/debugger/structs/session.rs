@@ -8,12 +8,16 @@ use flux_dap::{Breakpoint, DebugAdapter, DebugRequest, DebugSession, DebugState,
 use gpui::Task;
 
 use crate::debug::model::debugger::{Awaited, EmptyScopes, Held, Pace};
+use crate::run::api::StartedBy;
 
 /// One debugging, from the click to the closed panel.
 pub(crate) struct Session {
     /// Of all the sessions of this Flux: what comes from another one isn't for it.
     pub(in crate::debug::model::debugger) number: u64,
     pub(in crate::debug::model::debugger) request: DebugRequest,
+    pub(in crate::debug::model::debugger) by: StartedBy,
+    /// An agent started it, and the user drives it now: the agent waits until they give it back.
+    pub(in crate::debug::model::debugger) taken: bool,
     pub(in crate::debug::model::debugger) adapter: Option<DebugAdapter>,
     pub(in crate::debug::model::debugger) state: DebugState,
     pub(in crate::debug::model::debugger) empty_scopes: EmptyScopes,
@@ -54,7 +58,7 @@ pub(crate) struct Session {
     pub(in crate::debug::model::debugger) ended: Arc<AtomicBool>,
     pub(in crate::debug::model::debugger) stopping: bool,
     /// What begins after it.
-    pub(in crate::debug::model::debugger) again: Option<Box<DebugRequest>>,
+    pub(in crate::debug::model::debugger) again: Option<(Box<DebugRequest>, StartedBy)>,
 
     // --- What telemetry counts ---
     /// The program runs since then.

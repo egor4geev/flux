@@ -7,7 +7,7 @@ use gpui::Context;
 
 use super::ending::GRACE;
 use crate::base::telemetry::{self, EventValue, Metric};
-use crate::run::api::{RunPanelEvent, RunRequest};
+use crate::run::api::{RunPanelEvent, RunRequest, StartedBy};
 use crate::run::ui::panel::RunPanel;
 
 /// The times on the screen go by seconds.
@@ -101,9 +101,11 @@ impl RunPanel {
         {
             return;
         }
-        let kind = match tab.is_test() {
-            true => Metric::TestRunHuman,
-            false => Metric::RunLaunchHuman,
+        let kind = match (tab.is_test(), tab.request.by) {
+            (true, StartedBy::Person) => Metric::TestRunHuman,
+            (true, StartedBy::Agent(_)) => Metric::TestRunAgent,
+            (false, StartedBy::Person) => Metric::RunLaunchHuman,
+            (false, StartedBy::Agent(_)) => Metric::RunLaunchAgent,
         };
         let value = match tab.time().as_secs() {
             0 => EventValue::RunLt1s,

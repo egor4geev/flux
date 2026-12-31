@@ -2,7 +2,7 @@ use std::path::Path;
 
 use flux_agent::session::{Pending, PendingKind};
 
-use crate::model::cards::{file_name, short_path};
+use crate::model::cards::{file_name, is_run_card, run_title, short_path};
 use flux_base::i18n::{tr, trf};
 use flux_base::icons::IconName;
 
@@ -30,6 +30,9 @@ pub(crate) fn request_title_for(pending: &Pending, agent_name: &str) -> String {
 /// What a tool card asks: its icon and the question.
 pub(crate) fn tool_title(pending: &Pending) -> (IconName, String) {
     let tool = pending.tool.as_str();
+    if let Some((icon, question)) = run_title(tool) {
+        return (icon, question.into());
+    }
     match tool {
         crate::model::tools::REMOTE_PHOTO => {
             (IconName::Plug, tr("Send this photo to Flux Remote?").into())
@@ -54,6 +57,7 @@ pub(crate) fn tool_details(pending: &Pending, cwd: &Path) -> (Option<String>, Op
     let text = |key: &str| input[key].as_str().map(str::to_string);
     match pending.tool.as_str() {
         crate::model::tools::REMOTE_PHOTO => (pending.description.clone(), None),
+        _ if is_run_card(pending) => (text("command"), pending.description.clone()),
         "Bash" => (text("command"), text("description")),
         "run_command" => {
             let command = text("CommandLine")

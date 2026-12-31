@@ -11,6 +11,7 @@ use gpui::{App, Context, Global};
 use crate::debug::api::DebuggerEvent;
 use crate::debug::model::debugger::{Debugger, Living};
 use crate::run::MovedConfig;
+use crate::run::api::StartedBy;
 
 /// gpui gives everything 100 ms when Flux quits (`SHUTDOWN_TIMEOUT`).
 const LAST_MOMENT: Duration = Duration::from_millis(50);
@@ -88,15 +89,16 @@ impl Debugger {
         }
     }
 
-    /// The same once more: after it has ended, if it still goes on.
+    /// The same once more: after it has ended, if it still goes on. It is a button's: whoever
+    /// started it before, a person does now.
     pub(crate) fn restart(&mut self, cx: &mut Context<Self>) {
         let Some(session) = &self.session else {
             return;
         };
         let request = session.request.clone();
         match session.is_over() {
-            true => cx.emit(DebuggerEvent::Again(Box::new(request))),
-            false => self.stop_and_start(request, cx),
+            true => cx.emit(DebuggerEvent::Again(Box::new(request), StartedBy::Person)),
+            false => self.stop_and_start(request, StartedBy::Person, cx),
         }
     }
 
@@ -106,7 +108,8 @@ impl Debugger {
         let Some(session) = &mut self.session else {
             return;
         };
-        for request in [Some(&mut session.request), session.again.as_deref_mut()] {
+        let again = session.again.as_mut().map(|(request, _)| request.as_mut());
+        for request in [Some(&mut session.request), again] {
             let Some(config) = request.map(|request| &mut request.config) else {
                 continue;
             };
@@ -121,13 +124,14 @@ impl Debugger {
     pub(in crate::debug::model::debugger) fn stop_and_start(
         &mut self,
         request: DebugRequest,
+        by: StartedBy,
         cx: &mut Context<Self>,
     ) {
         let Some(session) = &mut self.session else {
             return;
         };
         session.stopping = true;
-        session.again = Some(Box::new(request));
+        session.again = Some((Box::new(request), by));
         match &session.link {
             Some(link) => link.send(DebugCommand::Stop),
             // It hasn't begun: there is nothing to wait for.
@@ -147,11 +151,11 @@ impl Debugger {
             .session
             .as_mut()
             .and_then(|session| session.again.take());
-        let Some(request) = again else {
+        let Some((request, by)) = again else {
             return false;
         };
         self.let_go(cx);
-        cx.emit(DebuggerEvent::Again(request));
+        cx.emit(DebuggerEvent::Again(request, by));
         true
     }
 

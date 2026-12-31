@@ -3,6 +3,7 @@ use super::*;
 pub(in crate::model) const STRINGS: &[&[(&str, &str)]] = &[
     common::STRINGS,
     agents::STRINGS,
+    agent_runs::STRINGS,
     board_progress::STRINGS,
     board_notes::STRINGS,
     board_gallery::STRINGS,

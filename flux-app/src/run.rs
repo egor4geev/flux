@@ -19,6 +19,7 @@ pub(crate) use actions::{
     OpenConfigModal, OpenConfigPopover, ReloadConfigs, RestartActive, RunActive, StopActive,
 };
 pub(crate) use model::launching::explain;
+pub(crate) use model::tabs::RunTab;
 pub(crate) use model::toolbar::{MovedConfig, RunToolbarState, changes_configs};
 pub(crate) use ui::marks::RunMarks;
 pub(crate) use ui::panel::RunPanel;

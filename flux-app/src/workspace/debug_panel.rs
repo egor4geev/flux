@@ -16,6 +16,7 @@ use crate::debug::api::{DebugPanelEvent, DebuggerEvent};
 use crate::debug::{Debugger, Session};
 use crate::editor::api::Location;
 use crate::i18n::{tr, trf};
+use crate::run::api::StartedBy;
 use crate::run::{CapsuleDebug, DebuggedHere};
 
 pub(super) fn debug_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
@@ -107,13 +108,13 @@ impl Workspace {
             DebuggerEvent::Moved | DebuggerEvent::Ended => self.follow_execution(cx),
             DebuggerEvent::Printed => {}
             DebuggerEvent::Closed => self.close_debug_panel(window, cx),
-            DebuggerEvent::Again(request) => {
+            DebuggerEvent::Again(request, by) => {
                 let mut request = request.as_ref().clone();
                 // It may have been corrected since.
                 if let Some(now) = self.run.toolbar.as_it_is_now(&request.config) {
                     request.config = now.clone();
                 }
-                self.start_debugging(request, cx);
+                self.start_debugging(request, *by, cx);
             }
         }
     }
@@ -147,6 +148,9 @@ impl Workspace {
                 self.open_run_config_modal(Some(edited), window, cx)
             }
             DebugPanelEvent::OpenSettings => self.open_debug_settings(window, cx),
+            DebugPanelEvent::OpenChat(chat) => self.show_claude_session(*chat, window, cx),
+            DebugPanelEvent::TakeOver => self.take_over_debugging(cx),
+            DebugPanelEvent::GiveBack => self.give_back_debugging(cx),
         }
     }
 
@@ -200,7 +204,7 @@ impl Workspace {
         let going = debugger.session().filter(|_| debugger.is_live());
         let other = going.filter(|session| !session.is_of(&request.config, &request.tests));
         let Some(other) = other else {
-            return self.start_debugging(request, cx);
+            return self.start_debugging(request, StartedBy::Person, cx);
         };
         let next = match request.tests.as_slice() {
             [test] => test.name().to_string(),
@@ -216,19 +220,26 @@ impl Workspace {
             .show(window, cx);
         cx.spawn(async move |this, cx| {
             if answer.await == Some(0) {
-                this.update(cx, |this, cx| this.start_debugging(request, cx))
-                    .ok();
+                this.update(cx, |this, cx| {
+                    this.start_debugging(request, StartedBy::Person, cx)
+                })
+                .ok();
             }
         })
         .detach();
     }
 
     /// The files of the project are saved first: what runs reads them from the disk.
-    fn start_debugging(&mut self, request: DebugRequest, cx: &mut Context<Self>) {
+    pub(super) fn start_debugging(
+        &mut self,
+        request: DebugRequest,
+        by: StartedBy,
+        cx: &mut Context<Self>,
+    ) {
         let saved = self.save_project_files(cx);
         self.debug
             .debugger
-            .update(cx, |debugger, cx| debugger.start(request, saved, cx));
+            .update(cx, |debugger, cx| debugger.start(request, by, saved, cx));
     }
 
     /// ⌃D and the bug of the title bar: the configuration chosen there.
