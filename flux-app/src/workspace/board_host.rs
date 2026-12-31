@@ -482,7 +482,7 @@ impl Workspace {
         } else {
             self.chat_board_scope(&session, &id, cx)
         };
-        let access = crate::workspace::library::PageAccess::for_board(scope);
+        let access = crate::workspace::library::PageAccess::for_board(scope, cx);
         self.live_board = Some(LiveBoard {
             diagnostics: Default::default(),
             inspection_id: 0,
@@ -839,6 +839,7 @@ impl Workspace {
         use flux_base::telemetry::{Metric, activity};
         activity(match self.active_item() {
             _ if self.run.panel.read(cx).contains_focus(window, cx) => Metric::TimeDebugRun,
+            _ if self.debug.panel.read(cx).contains_focus(window, cx) => Metric::TimeDebugRun,
             _ if self.flows_open => Metric::TimeFlow,
             _ if self.live_board.is_some() || self.library.open() => Metric::TimeBoard,
             Some(TabItem::Editor(_)) => Metric::TimeEditor,

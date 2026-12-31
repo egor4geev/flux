@@ -76,13 +76,13 @@ fn	148	crates/flux-editor/src/model/lsp/store/implementations/status_bar_item.rs
 fn	110	crates/flux-editor/src/model/markdown_preview/implementations/parser.rs	Parser<'a>::html
 fn	182	crates/flux-editor/src/model/markdown_preview/implementations/parser.rs	Parser<'a>::line
 fn	143	crates/flux-editor/src/ui/code_actions/implementations/context_actions.rs	<ContextActions as Render>::render
-fn	491	crates/flux-editor/src/ui/element/implementations/editor_element.rs	<EditorElement as Element>::prepaint
+fn	461	crates/flux-editor/src/ui/element/implementations/editor_element.rs	<EditorElement as Element>::prepaint
 fn	102	crates/flux-editor/src/ui/lsp/status/implementations/servers_popup.rs	<ServersPopup as Render>::render
 fn	200	crates/flux-editor/src/ui/lsp/status/implementations/servers_popup.rs	ServersPopup::render_row
 fn	160	crates/flux-editor/src/ui/scrollbar/implementations/problems_widget.rs	widget
 fn	214	crates/flux-editor/src/ui/scrollbar/implementations/scrollbar_element.rs	<ScrollbarElement as Element>::prepaint
 file	1106	crates/flux-editor/src/ui/view/implementations/editor.rs
-fn	171	crates/flux-editor/src/ui/view/implementations/editor.rs	<Editor as Render>::render
+fn	169	crates/flux-editor/src/ui/view/implementations/editor.rs	<Editor as Render>::render
 file	4435	crates/flux-flow/src/model/engine/implementations/flow_engine.rs
 fn	259	crates/flux-flow/src/model/engine/implementations/flow_engine.rs	FlowEngine::check_still_paused
 fn	137	crates/flux-flow/src/model/engine/implementations/flow_engine.rs	FlowEngine::dry_run_with_options
@@ -154,7 +154,6 @@ fn	112	crates/flux-media/src/services/video/macos/implementations/player.rs	Play
 fn	221	crates/flux-media/tests/video.rs	main
 fn	102	crates/flux-plugin/src/model/manifest/implementations/api_version_checks.rs	check_api_05
 fn	152	crates/flux-plugin/src/model/manifest/implementations/language_checks.rs	check_languages
-fn	110	crates/flux-plugin/src/model/manifest/implementations/raw_manifest.rs	RawManifest::check
 fn	128	crates/flux-plugin/src/model/manifest/implementations/raw_setting.rs	RawSetting::check
 fn	120	crates/flux-plugin/src/services/host/automation/implementations/host_state.rs	HostState::emit
 fn	102	crates/flux-plugin/src/services/host/server/implementations/connection.rs	Connection::serve
@@ -175,14 +174,14 @@ fn	241	crates/flux-plugins/src/model/store/implementations/plugin_store.rs	Plugi
 fn	121	crates/flux-plugins/src/model/tools/implementations/tool_list.rs	list
 fn	112	crates/flux-plugins/src/ui/conversation/view/implementations/feed_items.rs	Conversation::render_item
 fn	110	crates/flux-plugins/src/ui/conversation/view/implementations/pictures.rs	render_picture
-fn	147	crates/flux-plugins/src/ui/manager/implementations/contributions.rs	contribution_sections
+fn	126	crates/flux-plugins/src/ui/manager/implementations/contributions.rs	contribution_sections
 fn	166	crates/flux-plugins/src/ui/view/implementations/plugin_view.rs	<PluginView as Render>::render
 fn	145	crates/flux-plugins/src/ui/view/implementations/rows.rs	PluginView::render_tree_card
 fn	186	crates/flux-plugins/src/ui/view/implementations/rows.rs	PluginView::render_tree_row
 fn	198	crates/flux-syntax/src/model/injection/implementations/injector.rs	Injector::inject
 fn	153	crates/flux-syntax/src/model/standard.rs	configs
 fn	125	crates/flux-syntax/tests/bench.rs	bench
-fn	155	crates/flux-terminal/src/ui/element/implementations/terminal_element.rs	<TerminalElement as Element>::prepaint
+fn	148	crates/flux-terminal/src/ui/element/implementations/terminal_element.rs	<TerminalElement as Element>::prepaint
 fn	106	examples/api-playground/src/api03.rs	Playground::sections_03
 file	1362	examples/api-playground/src/lib.rs
 fn	153	examples/api-playground/src/lib.rs	<Playground as Plugin>::on_event
@@ -205,7 +204,7 @@ file	1826	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs
 fn	163	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	<FileTreePanel as Render>::render
 fn	148	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	FileTreePanel::render_row
 fn	105	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	FileTreePanel::secondary_click
-fn	158	flux-app/src/workspace.rs	Workspace::new
+fn	156	flux-app/src/workspace.rs	Workspace::new
 fn	105	flux-app/src/workspace/chat_tabs.rs	Workspace::render_claude_tab
 fn	132	flux-app/src/workspace/plugin_agent_sessions.rs	new_session
 fn	133	flux-app/src/workspace/plugin_calls.rs	window_call

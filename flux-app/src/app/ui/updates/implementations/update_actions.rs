@@ -6,12 +6,11 @@ use gpui::App;
 
 #[cfg(doc)]
 use crate::app::ui::updates::Updates;
-use crate::app::ui::updates::{
-    active_workspace_window, in_active_workspace, updates, with_updates,
-};
+use crate::app::ui::updates::{active_workspace_window, updates, with_updates};
 use crate::app::update_notes;
 use crate::base::dialog::Dialog;
 use crate::i18n::tr;
+use crate::workspace::in_active_workspace;
 
 // --- The actions ---
 

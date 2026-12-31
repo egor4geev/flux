@@ -2,32 +2,63 @@ use crate::BoardAccess;
 use url::{Host, Url};
 
 impl BoardAccess {
-    pub fn new(sites: Vec<String>) -> Self {
-        Self { sites }
+    /// `sites` belong to the board, `shared` to every board (`None`: there is no common list).
+    pub fn new(sites: Vec<String>, shared: Option<Vec<String>>) -> Self {
+        Self { sites, shared }
     }
 
-    /// Whether an address may be loaded without a question: its site is in the list, name for name.
+    /// Whether an address may be loaded without a question: its site is in a list, name for name.
     pub fn permits(&self, address: &str) -> bool {
-        site_of(address).is_some_and(|site| self.sites.contains(&site))
+        site_of(address).is_some_and(|site| self.sites.contains(&site) || self.is_shared(&site))
     }
 
-    pub fn sites(&self) -> &[String] {
-        &self.sites
+    /// The board's own sites, without those every board may open.
+    pub fn own_sites(&self) -> Vec<String> {
+        let own = self.sites.iter().filter(|site| !self.is_shared(site));
+        own.cloned().collect()
+    }
+
+    pub fn shared_sites(&self) -> Option<&[String]> {
+        self.shared.as_deref()
+    }
+
+    fn is_shared(&self, site: &str) -> bool {
+        let mut shared = self.shared.iter().flatten();
+        shared.any(|known| known == site)
     }
 
     /// Only the user's answer to a question gets here (`RequestQueue::answer`).
     pub(in crate::model) fn allow(&mut self, site: &str) -> bool {
-        let new = !self.sites.iter().any(|known| known == site);
+        let list = self.shared.as_mut().unwrap_or(&mut self.sites);
+        let new = !list.iter().any(|known| known == site);
         if new {
-            self.sites.push(site.to_owned());
+            list.push(site.to_owned());
         }
         new
     }
 
     pub fn revoke(&mut self, site: &str) -> bool {
-        let before = self.sites.len();
-        self.sites.retain(|known| known != site);
-        self.sites.len() != before
+        let mut found = false;
+        for list in std::iter::once(&mut self.sites).chain(&mut self.shared) {
+            let before = list.len();
+            list.retain(|known| known != site);
+            found |= list.len() != before;
+        }
+        found
+    }
+
+    /// The common list as it is now. A site that has left it was revoked for every board, so this
+    /// board loses it too. Turning the list off or on revokes nothing.
+    pub fn set_shared(&mut self, shared: Option<Vec<String>>) -> bool {
+        if self.shared == shared {
+            return false;
+        }
+        if let (Some(before), Some(now)) = (&self.shared, &shared) {
+            self.sites
+                .retain(|site| !before.contains(site) || now.contains(site));
+        }
+        self.shared = shared;
+        true
     }
 }
 
@@ -128,7 +159,7 @@ mod tests {
 
     #[test]
     fn a_site_covers_its_own_addresses_and_nothing_similar() {
-        let access = BoardAccess::new(vec!["api.example.com".into()]);
+        let access = BoardAccess::new(vec!["api.example.com".into()], None);
         for address in [
             "https://api.example.com/",
             "https://api.example.com/v1/latest?base=USD",
@@ -168,11 +199,87 @@ mod tests {
         assert!(access.allow("api.example.com"));
         assert!(!access.allow("api.example.com"));
         assert!(access.allow("cdn.example.com"));
-        assert_eq!(access.sites(), ["api.example.com", "cdn.example.com"]);
+        assert_eq!(access.own_sites(), ["api.example.com", "cdn.example.com"]);
+        assert_eq!(access.shared_sites(), None);
         assert!(!access.revoke("example.com"));
         assert!(access.revoke("api.example.com"));
         assert!(!access.permits("https://api.example.com/"));
         assert!(access.permits("https://cdn.example.com/"));
+    }
+
+    fn sites(names: &[&str]) -> Vec<String> {
+        names.iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn a_common_list_works_beside_the_boards_own() {
+        let mut access = BoardAccess::new(
+            sites(&["own.example.com", "both.example.com"]),
+            Some(sites(&["both.example.com", "all.example.com"])),
+        );
+        for host in ["own", "both", "all"] {
+            assert!(access.permits(&format!("https://{host}.example.com/")));
+        }
+        assert!(!access.permits("https://other.example.com/"));
+        // Each site is shown once, where it opens most.
+        assert_eq!(access.own_sites(), ["own.example.com"]);
+        assert_eq!(
+            access.shared_sites().unwrap(),
+            ["both.example.com", "all.example.com"]
+        );
+
+        // «Always» is for every board now.
+        assert!(access.allow("new.example.com"));
+        assert!(!access.allow("new.example.com"));
+        assert!(!access.allow("all.example.com"));
+        assert_eq!(access.own_sites(), ["own.example.com"]);
+        assert!(
+            access
+                .shared_sites()
+                .unwrap()
+                .contains(&"new.example.com".into())
+        );
+
+        // A revoked site doesn't stay behind in the other list.
+        assert!(access.revoke("both.example.com"));
+        assert!(!access.permits("https://both.example.com/"));
+        assert!(access.revoke("own.example.com"));
+        assert_eq!(access.own_sites(), [""; 0]);
+    }
+
+    #[test]
+    fn the_common_list_changes_under_an_open_board() {
+        let own = sites(&["own.example.com", "both.example.com"]);
+        let mut access = BoardAccess::new(own.clone(), None);
+        let permits = |access: &BoardAccess, host: &str| {
+            access.permits(&format!("https://{host}.example.com/"))
+        };
+        assert!(!access.set_shared(None));
+
+        // Turned on: the common sites open, the board's own stay.
+        let both = sites(&["both.example.com", "all.example.com"]);
+        assert!(access.set_shared(Some(both.clone())));
+        assert!(!access.set_shared(Some(both.clone())));
+        assert!(["own", "both", "all"].iter().all(|h| permits(&access, h)));
+
+        // Allowed on another board.
+        let mut more = both.clone();
+        more.push("new.example.com".into());
+        assert!(access.set_shared(Some(more)));
+        assert!(permits(&access, "new"));
+
+        // Turned off and on again: what is common waits, nothing of the board's own is lost.
+        assert!(access.set_shared(None));
+        assert!(!permits(&access, "all") && !permits(&access, "new"));
+        assert_eq!(access.own_sites(), own);
+        assert!(access.set_shared(Some(both)));
+
+        // Revoked for every board: for this one too, though it had the site in its own list.
+        assert!(access.set_shared(Some(sites(&["all.example.com"]))));
+        assert!(!permits(&access, "both"));
+        assert!(permits(&access, "own") && permits(&access, "all"));
+        assert!(access.set_shared(None));
+        assert_eq!(access.own_sites(), ["own.example.com"]);
     }
 
     #[test]

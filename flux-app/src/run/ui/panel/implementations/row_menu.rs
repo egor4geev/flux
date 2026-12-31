@@ -2,12 +2,12 @@
 
 use flux_run::TestStatus;
 use gpui::prelude::*;
-use gpui::{Context, DismissEvent, Entity, Focusable, Pixels, Point, Window};
+use gpui::{App, Context, DismissEvent, Entity, Focusable, Pixels, Point, Window};
 
 use crate::base::context_menu::ContextMenu;
 use crate::base::icons::IconName;
 use crate::i18n::tr;
-use crate::run::actions::{CopyTestName, GoToTest, RunTest, SendTest};
+use crate::run::actions::{CopyTestName, DebugTest, GoToTest, RunTest, SendTest};
 use crate::run::ui::panel::implementations::choosing::{can_run_one, is_whole_file};
 use crate::run::ui::panel::{ListSpot, RowMenu, RunPanel};
 
@@ -24,7 +24,10 @@ impl RunPanel {
         };
         // Its commands go to the list.
         window.focus(&self.list_focus);
-        let menu = cx.new(|cx| self.fill_row_menu(id, &spot, ContextMenu::new(window, cx)));
+        let menu = cx.new(|cx| {
+            let menu = ContextMenu::new(window, cx);
+            self.fill_row_menu(id, &spot, menu, cx)
+        });
         let focus = menu.focus_handle(cx);
         let subscriptions = [
             cx.subscribe_in(&menu, window, |this, menu, _: &DismissEvent, window, cx| {
@@ -45,7 +48,7 @@ impl RunPanel {
     }
 
     /// What can't be done now isn't offered.
-    fn fill_row_menu(&self, id: u64, spot: &ListSpot, menu: ContextMenu) -> ContextMenu {
+    fn fill_row_menu(&self, id: u64, spot: &ListSpot, menu: ContextMenu, cx: &App) -> ContextMenu {
         let Some(tab) = self.tabs.get(id) else {
             return menu;
         };
@@ -64,6 +67,9 @@ impl RunPanel {
                 let mut menu = menu;
                 if can_run_one(tab) && !is_whole_file(test) {
                     menu = run(menu, tr("Run Test"));
+                }
+                if self.can_debug_one(tab, test, cx) {
+                    menu = menu.entry(tr("Debug Test"), DebugTest).icon(IconName::Bug);
                 }
                 if status == Some(TestStatus::Failed) {
                     menu = menu

@@ -11,6 +11,8 @@ pub struct ContextMenu {
     pub(in crate::ui::context_menu) items: Vec<Item>,
     /// The item selected with the arrow keys; the mouse highlights its own item on its own.
     pub(in crate::ui::context_menu) selected: Option<usize>,
+    /// ↵ with nothing selected runs the first item.
+    pub(in crate::ui::context_menu) enter_runs_first: bool,
     pub(in crate::ui::context_menu) open: Option<Open>,
     /// The submenu drawn in the last frame…
     pub(in crate::ui::context_menu) shown_child: Option<ShownChild>,

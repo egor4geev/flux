@@ -19,8 +19,10 @@
 /// `ui.conversation-transcript` / `conversation-transcript-clear`;
 /// 0.11 — generated images for remote agent sessions (`agent-images`);
 /// 0.12 (the plugins' windows in the look of the app) — `ui.set-styled-view`, large windows
-/// (`location = "window"`), `agent.open-chats` / `add-to-draft` and `always-ask` on `[[tools]]`.
-pub const API_VERSION: &str = "0.12";
+/// (`location = "window"`), `agent.open-chats` / `add-to-draft` and `always-ask` on `[[tools]]`;
+/// 0.13 (debugging) added keys of the manifest only — `[[debug-adapters]]`, `install` of whole
+/// archives and of Python packages — so its components are built with the 0.12 interfaces.
+pub const API_VERSION: &str = "0.13";
 
 /// The versions this Flux runs, oldest first: a plugin built for an older one keeps working (its
 /// calls are answered through `wit/v0.2` through `wit/v0.11`), and a plugin
@@ -36,6 +38,7 @@ pub const SUPPORTED_API_VERSIONS: &[&str] = &[
     "0.9",
     "0.10",
     "0.11",
+    "0.12",
     API_VERSION,
 ];
 
@@ -45,10 +48,12 @@ pub fn supports_api(api: &str) -> bool {
 }
 
 /// The version of the interfaces (`wit/v…`) the component of a plugin built for `api` imports:
-/// API 0.4 changed only the manifest, its components are built with the 0.3 interfaces.
+/// API 0.4 and 0.13 changed only the manifest, their components are built with the interfaces of the
+/// version before.
 pub fn wit_version(api: &str) -> &str {
     match api {
         "0.4" => "0.3",
+        "0.13" => "0.12",
         other => other,
     }
 }

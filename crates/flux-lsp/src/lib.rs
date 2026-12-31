@@ -26,7 +26,7 @@ mod services {
     pub mod install;
     pub mod pull;
     pub mod sync;
-    mod transport;
+    pub(super) mod transport;
     mod watch;
 }
 
@@ -39,4 +39,6 @@ pub use services::client::{ApplyEdit, LanguageServer, RequestError, ServerStatus
 pub use services::config::{Activation, ServerConfig, server_for_path, servers_for_path};
 #[cfg(test)]
 pub(crate) use services::fixtures;
+// The debug adapters' protocol has the same frames.
+pub use services::transport::{frame, read_message};
 pub use services::{config, install, pull, sync};

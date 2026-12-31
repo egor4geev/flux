@@ -224,6 +224,67 @@ fn a_project_in_a_folder_with_spaces() {
     }
 }
 
+/// The names in a trace that a space or a bracket would cut: a helper's folder, a copy of a module.
+#[test]
+fn files_with_spaces_and_brackets_in_their_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("shop");
+    let names = [
+        "my tests/helper.js",
+        "tests/helper.js",
+        "a (copy).test.mjs",
+        "it's/two  spaces.js",
+        "(shop)/cart.js",
+        "src (copy)/a.js",
+        "my lib (1)/deep/b.js",
+    ];
+    for name in names {
+        let file = root.join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, "").unwrap();
+    }
+    let mut config = RunConfig::new_project("test", "test");
+    config.command = "npx jest".into();
+    let launch = test_launch(&config, &root).unwrap().unwrap();
+    let paths = Paths::new(&launch);
+    let place = |text: &str| {
+        let place = paths.place(text, &paths.cwd, "src/a.test.js");
+        place.map(|place| (place.path, place.line))
+    };
+    for name in names {
+        let file = root.join(name);
+        for spelling in [
+            file.display().to_string(),
+            file.to_string_lossy().replace('\\', "/"),
+            flux_platform::path_style::file_url(&file),
+        ] {
+            for trace in [
+                format!("    at Object.toEqual ({spelling}:9:29)"),
+                format!("    at {spelling}:9:29"),
+            ] {
+                assert_eq!(place(&trace), Some((file.clone(), Some(9))), "{trace}");
+                let shown = parser(&launch).output(&trace);
+                let link = shown.split("\x1b\\").nth(1).unwrap_or_default();
+                assert!(link.starts_with(&spelling), "{shown:?}");
+                assert_eq!(clean(&shown, false), trace);
+            }
+        }
+    }
+    // Not from the disk itself: the longer name is tried once the shorter one names nothing.
+    for (trace, name) in [
+        (" ❯ a (copy).test.mjs:9:29", "a (copy).test.mjs"),
+        ("Error at it's/two  spaces.js:9", "it's/two  spaces.js"),
+        ("failed: (shop)/cart.js:9", "(shop)/cart.js"),
+    ] {
+        assert_eq!(place(trace), Some((root.join(name), Some(9))), "{trace}");
+    }
+    // The file is there or its line is left for another one.
+    let trace = "at a (webpack/none.js:3:1)\nat b (tests/helper.js:9:1)";
+    assert_eq!(place(trace), Some((root.join("tests/helper.js"), Some(9))));
+    let text = "see my tests/none.js:3 and 12.5:30";
+    assert_eq!(parser(&launch).output(text), text);
+}
+
 /// A library's assertion throws from its own folder, above the test's line in the trace.
 #[test]
 fn a_failure_is_in_the_project_and_not_in_a_library() {
@@ -296,6 +357,51 @@ fn filtered_duplicate_and_partial_results() {
     }
     assert_eq!(run.counts().failed, 1);
     assert_eq!(run.counts().known(), 1);
+}
+
+/// ▶ at a test that is skipped in the code: the runner leaves out the others with the same word.
+#[test]
+fn a_skipped_test_that_was_asked_for_is_in_the_list() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("x.test.ts"), "").unwrap();
+    let asked = TestId::new("x.test.ts", ["cart", "is empty"]);
+    let other = TestId::new("x.test.ts", ["cart", "adds"]);
+    let case = |test: &TestId| {
+        serde_json::json!({
+            "status": "skipped", "ancestorTitles": [test.path[0]], "title": test.path[1],
+        })
+    };
+    let report = serde_json::json!({ "testResults": [{
+        "name": "x.test.ts", "status": "passed", "assertionResults": [case(&asked), case(&other)],
+    }]});
+    for (command, output) in [
+        (
+            "npx vitest run",
+            "↓ x.test.ts > cart > is empty\n↓ x.test.ts > cart > adds",
+        ),
+        (
+            "npx jest",
+            "PASS x.test.ts\n  cart\n    ○ skipped is empty\n    ○ skipped adds",
+        ),
+    ] {
+        let mut config = RunConfig::new_project("test", "test");
+        config.command = format!("{command} -t 'cart is empty'");
+        let mut launch = test_launch(&config, dir.path()).unwrap().unwrap();
+        launch.tests = vec![asked.clone()];
+        for report in [None, Some(report.to_string())] {
+            let mut events = vec![];
+            let mut reader = parser(&launch);
+            for line in output.lines().filter(|_| report.is_none()) {
+                reader.line(line, Instant::now(), &mut events);
+            }
+            reader.end(report.as_deref(), &mut events);
+            let mut run = TestRun::new(&launch);
+            events.into_iter().for_each(|event| run.apply(event));
+            run.apply(TestEvent::State(RunState::Exited { code: Some(0) }));
+            assert_eq!(run.status(&asked), Some(TestStatus::Skipped), "{command}");
+            assert_eq!(run.counts().known(), 1, "{command}");
+        }
+    }
 }
 
 /// `npm test` doesn't show the filter of its script: the other tests keep their marks.

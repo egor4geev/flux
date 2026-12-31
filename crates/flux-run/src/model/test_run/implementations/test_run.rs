@@ -4,7 +4,7 @@ use std::time::Duration;
 use crate::api::{
     RunState, SourcePlace, TestCounts, TestEvent, TestId, TestLaunch, TestResult, TestStatus,
 };
-use crate::model::test_run::{OutputLog, TestCase, TestRun, TestStatuses};
+use crate::model::test_run::{Failure, OutputLog, TestCase, TestRun, TestStatuses};
 
 /// What is kept of the output of a run and of one test.
 const RUN_OUTPUT: usize = 4 * 1024 * 1024;
@@ -204,6 +204,29 @@ impl TestRun {
     pub fn test_output(&self, test: &TestId) -> Option<&OutputLog> {
         let output = &self.known(test)?.output;
         (!output.is_empty()).then_some(output)
+    }
+
+    /// What the run knows of a failed test, for [`failure_snapshot`](crate::failure_snapshot).
+    pub fn failure(&self, test: &TestId) -> Failure {
+        // Go reports a failing subtest and its parent. The useful trace is on the child.
+        let speaks = |case: &&TestCase| {
+            test.contains(&case.id)
+                && self.status(&case.id) == Some(TestStatus::Failed)
+                && !case.output.is_empty()
+        };
+        let detail = match self.test_output(test) {
+            Some(_) => test,
+            None => self.cases.iter().find(speaks).map_or(test, |case| &case.id),
+        };
+        Failure {
+            test: test.clone(),
+            detail: detail.clone(),
+            title: self.group_label(test),
+            command: self.command.clone(),
+            secrets: self.secrets.clone(),
+            place: self.place(detail).cloned(),
+            output: self.test_output(detail).cloned(),
+        }
     }
 
     /// What the whole run printed.

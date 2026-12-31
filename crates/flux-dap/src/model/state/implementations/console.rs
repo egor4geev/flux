@@ -1,0 +1,76 @@
+use super::super::{Console, ConsoleLine};
+use crate::api::*;
+use std::collections::VecDeque;
+
+const MAX_BYTES: usize = 4 * 1024 * 1024;
+impl Console {
+    /// Lines from oldest to newest.
+    pub fn lines(&self) -> &VecDeque<ConsoleLine> {
+        &self.lines
+    }
+    /// Whether an earlier portion was evicted.
+    pub fn dropped(&self) -> bool {
+        self.dropped
+    }
+    /// Removes visible lines while preserving the number sequence.
+    pub fn clear(&mut self) {
+        *self = Self {
+            next: self.next,
+            ..Self::default()
+        }
+    }
+    pub(in crate::model::state) fn append(&mut self, out: DebugOutput) {
+        for part in out.text.split_inclusive('\n') {
+            if !self.partial {
+                self.next += 1;
+                self.lines.push_back(ConsoleLine {
+                    number: self.next,
+                    kind: out.kind,
+                    text: String::new(),
+                    place: out.place.clone(),
+                    children: out.children,
+                });
+            }
+            self.partial = !part.ends_with('\n');
+            if let Some(line) = self.lines.back_mut() {
+                let fragment = part.strip_suffix('\n').unwrap_or(part);
+                line.text.push_str(fragment);
+                self.bytes += fragment.len();
+                if !self.partial && line.text.ends_with('\r') {
+                    line.text.pop();
+                    self.bytes -= 1
+                }
+            }
+            while self.lines.len() > 10000 || (self.bytes > MAX_BYTES && self.lines.len() > 1) {
+                if let Some(first) = self.lines.pop_front() {
+                    self.bytes -= first.text.len();
+                    self.dropped = true
+                }
+            }
+            if self.bytes > MAX_BYTES
+                && let Some(last) = self.lines.back_mut()
+            {
+                // Keep headroom for fragmented lines so single bytes do not copy four MiB each.
+                let cut = last
+                    .text
+                    .ceil_char_boundary((self.bytes - MAX_BYTES).max(64 * 1024));
+                last.text.drain(..cut);
+                self.bytes -= cut;
+                self.dropped = true
+            }
+        }
+    }
+    pub(in crate::model::state) fn result(&mut self, text: &str, failed: bool) {
+        self.partial = false;
+        self.append(DebugOutput {
+            kind: if failed {
+                OutputKind::Stderr
+            } else {
+                OutputKind::Console
+            },
+            text: format!("{text}\n"),
+            place: None,
+            children: None,
+        })
+    }
+}

@@ -1,4 +1,4 @@
-use flux_run::RunConfig;
+use flux_run::{RunConfig, TestId};
 use gpui::EntityId;
 
 use crate::run::api::{RunRequest, TestMessage};
@@ -9,6 +9,8 @@ use crate::terminal::api::TerminalLink;
 pub(crate) enum RunPanelEvent {
     /// To run once more from the panel itself: the files of the project are saved before that.
     Run(Box<RunRequest>),
+    /// The user wants to look into this test of the configuration.
+    Debug(Box<RunConfig>, TestId),
     /// A place in the code (a trace, a failed test), a folder or an address of the output.
     OpenLink(TerminalLink),
     /// Tests have other results: the marks in the code change.

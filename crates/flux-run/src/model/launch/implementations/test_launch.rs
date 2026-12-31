@@ -4,94 +4,71 @@ use super::{
     cargo,
     commands::{self, has},
     selection,
+    test_command::recognize,
 };
 use crate::api::{RunConfig, RunError, TestId, TestLaunch, TestRunner};
-use crate::model::command::resolve_spec;
 
 /// Recognizes the command and reads its manifests outside the UI thread.
 pub fn test_launch(config: &RunConfig, root: &Path) -> Result<Option<TestLaunch>, RunError> {
-    let mut spec = resolve_spec(config, root)?;
-    let mut report = None;
-    let mut script = Vec::new();
-    let mut script_selectable = true;
-    let runner = if let Some((runner, cargo)) = cargo::recognize(spec.clone()) {
-        spec = cargo;
-        runner
-    } else {
-        let Some((runner, offset, args, selectable)) = commands::recognize(&mut spec) else {
-            return Ok(None);
-        };
-        script_selectable = selectable;
-        if commands::script_start(&spec).is_some() {
-            script.clone_from(&args);
-        }
-        let mut flags = Vec::new();
-        match runner {
-            TestRunner::Go => {
-                if !has(&args, &["-json", "--json"]) {
-                    flags.push("-json".into())
-                }
-            }
-            TestRunner::Node => flags.push("--test-reporter=flux-reporter.cjs".into()),
-            TestRunner::Pytest | TestRunner::Vitest | TestRunner::Jest => {
-                // Reserve the name only. The process owns the actual file for the duration of a run.
-                let temp = tempfile::Builder::new()
-                    .prefix("flux-report-")
-                    .rand_bytes(24)
-                    .tempfile()
-                    .map_err(|e| RunError::Io(e.to_string()))?;
-                let path = temp.path().display();
-                match runner {
-                    TestRunner::Pytest => {
-                        flags.extend([
-                            "-v".into(),
-                            "-o".into(),
-                            "verbosity_test_cases=1".into(),
-                            format!("--junitxml={path}"),
-                        ]);
-                        if !has(&args, &["--color"]) {
-                            flags.push("--color=yes".into())
-                        }
-                    }
-                    TestRunner::Vitest => {
-                        if !args.iter().any(|a| a == "run" || a == "--run") {
-                            flags.push("--run".into())
-                        }
-                        if !args
-                            .iter()
-                            .any(|a| a == "--reporter=verbose" || a == "verbose")
-                        {
-                            flags.push("--reporter=verbose".into())
-                        }
-                        flags.extend([
-                            "--reporter=json".into(),
-                            format!("--outputFile.json={path}"),
-                        ]);
-                    }
-                    _ => flags.extend([
-                        "--verbose".into(),
-                        "--json".into(),
-                        format!("--outputFile={path}"),
-                        "--testLocationInResults".into(),
-                    ]),
-                }
-                report = Some(temp.path().to_owned());
-            }
-            TestRunner::Cargo => unreachable!(),
-        }
-        spec.args.splice(offset..offset, flags);
-        runner
+    let Some((mut launch, offset, args)) = recognize(config, root)? else {
+        return Ok(None);
     };
-    Ok(Some(TestLaunch {
-        runner,
-        script,
-        script_selectable,
-        root: root.to_owned(),
-        spec,
-        command: config.display_command(),
-        report,
-        tests: vec![],
-    }))
+    let mut flags = Vec::new();
+    match launch.runner {
+        TestRunner::Go => {
+            if !has(&args, &["-json", "--json"]) {
+                flags.push("-json".into())
+            }
+        }
+        TestRunner::Node => flags.push("--test-reporter=flux-reporter.cjs".into()),
+        TestRunner::Pytest | TestRunner::Vitest | TestRunner::Jest => {
+            // Reserve the name only. The process owns the actual file for the duration of a run.
+            let temp = tempfile::Builder::new()
+                .prefix("flux-report-")
+                .rand_bytes(24)
+                .tempfile()
+                .map_err(|e| RunError::Io(e.to_string()))?;
+            let path = temp.path().display();
+            match launch.runner {
+                TestRunner::Pytest => {
+                    flags.extend([
+                        "-v".into(),
+                        "-o".into(),
+                        "verbosity_test_cases=1".into(),
+                        format!("--junitxml={path}"),
+                    ]);
+                    if !has(&args, &["--color"]) {
+                        flags.push("--color=yes".into())
+                    }
+                }
+                TestRunner::Vitest => {
+                    if !args.iter().any(|a| a == "run" || a == "--run") {
+                        flags.push("--run".into())
+                    }
+                    if !args
+                        .iter()
+                        .any(|a| a == "--reporter=verbose" || a == "verbose")
+                    {
+                        flags.push("--reporter=verbose".into())
+                    }
+                    flags.extend([
+                        "--reporter=json".into(),
+                        format!("--outputFile.json={path}"),
+                    ]);
+                }
+                _ => flags.extend([
+                    "--verbose".into(),
+                    "--json".into(),
+                    format!("--outputFile={path}"),
+                    "--testLocationInResults".into(),
+                ]),
+            }
+            launch.report = Some(temp.path().to_owned());
+        }
+        TestRunner::Cargo => flags = cargo::reporting(&args),
+    }
+    launch.spec.args.splice(offset..offset, flags);
+    Ok(Some(launch))
 }
 
 impl TestLaunch {

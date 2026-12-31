@@ -34,6 +34,7 @@ mod implementations {
     pub(super) mod common;
     pub(super) mod completion;
     pub(super) mod conflicts;
+    pub(super) mod debugger;
     pub(super) mod dialog;
     pub(super) mod diff;
     pub(super) mod feedback;

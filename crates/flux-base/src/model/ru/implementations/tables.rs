@@ -69,6 +69,7 @@ pub(in crate::model) const STRINGS: &[&[(&str, &str)]] = &[
     telemetry_ui::STRINGS,
     beta2_tails::STRINGS,
     run_panel::STRINGS,
+    debugger::STRINGS,
     membership_ui::STRINGS,
     run_toolbar::STRINGS,
     appearance_common::STRINGS,
@@ -145,6 +146,7 @@ pub(in crate::model) const STRINGS: &[&[(&str, &str)]] = &[
 /// area, as the strings.
 pub(in crate::model) const PLURALS: &[&[(&str, [&str; 3])]] = &[
     common::PLURALS,
+    debugger::PLURALS,
     agents::PLURALS,
     board_gallery::PLURALS,
     git::PLURALS,

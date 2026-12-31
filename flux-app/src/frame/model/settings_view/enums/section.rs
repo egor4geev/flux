@@ -18,6 +18,8 @@ pub enum Section {
     Agents,
     /// One agent, by its id: its account, executable, model, country check.
     Agent(SharedString),
+    /// The sites agents' boards may open (release 0.12.0).
+    Boards,
     /// Soft wraps (part 10.5).
     Editor,
     LanguageServers,

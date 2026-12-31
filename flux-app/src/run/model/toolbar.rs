@@ -23,6 +23,7 @@ mod implementations {
     mod config_book_tests;
     pub(super) mod config_editor;
     pub(super) mod config_form;
+    mod moved_config;
     pub(super) mod run_toolbar_state;
 }
 

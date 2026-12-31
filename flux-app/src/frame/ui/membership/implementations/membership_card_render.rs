@@ -200,7 +200,10 @@ impl MembershipCard {
             ))
             .children(price_line(member))
             .children(error.map(|error| div().text_color(ui.error).child(error)));
-        let refresh = ui::text_button("membership-renew", tr("Refresh Status"), false, ui);
+        // In a tiny window the card is narrower than a label.
+        let refresh = ui::text_button("membership-renew", tr("Refresh Status"), false, ui)
+            .max_w_full()
+            .truncate();
         let refresh = self.side_button(refresh, true, ui, cx, |this, _, cx| {
             this.flow.update(cx, |flow, cx| flow.renew(cx))
         });
@@ -210,7 +213,9 @@ impl MembershipCard {
                 ui::busy_button("membership-unlink", label, false, ui).into_any_element()
             }
             _ => {
-                let button = ui::text_button("membership-unlink", tr("Unlink"), false, ui);
+                let button = ui::text_button("membership-unlink", tr("Unlink"), false, ui)
+                    .max_w_full()
+                    .truncate();
                 self.side_button(button, true, ui, cx, |this, window, cx| {
                     this.ask_to_unlink(window, cx)
                 })

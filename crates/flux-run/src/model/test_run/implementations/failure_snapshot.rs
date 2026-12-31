@@ -3,7 +3,7 @@ use super::{
     redaction::redact,
 };
 use crate::model::manifests::{read, relative};
-use crate::{FailureSnapshot, TestId, TestRun};
+use crate::{Failure, FailureSnapshot};
 use flux_platform::path_style::file_url;
 use std::path::Path;
 
@@ -22,9 +22,9 @@ fn clipped(text: &str, limit: usize) -> String {
 }
 
 /// Build the agent's context off the UI thread. Only read source files inside this project.
-pub fn failure_snapshot(run: &TestRun, test: &TestId, root: &Path) -> FailureSnapshot {
+pub fn failure_snapshot(failure: &Failure, root: &Path) -> FailureSnapshot {
     let clean = |text: &str| {
-        let mut text = redact(text, &run.secrets);
+        let mut text = redact(text, &failure.secrets);
         for path in flux_platform::path_style::canonicalize(root)
             .iter()
             .map(|p| p.as_path())
@@ -39,25 +39,12 @@ pub fn failure_snapshot(run: &TestRun, test: &TestId, root: &Path) -> FailureSna
         }
         text
     };
-    let mut file = test.scope.clone();
+    let mut file = failure.test.scope.clone();
     let mut code = String::new();
-    // Go reports a failing subtest and its parent. The useful trace is on the child.
-    let detail = if run.test_output(test).is_none() {
-        run.cases
-            .iter()
-            .find(|case| {
-                test.contains(&case.id)
-                    && run.status(&case.id) == Some(crate::TestStatus::Failed)
-                    && !case.output.is_empty()
-            })
-            .map_or(test, |case| &case.id)
-    } else {
-        test
-    };
-    let place = run
-        .place(detail)
-        .cloned()
-        .or_else(|| locate_test(root, detail));
+    let place = failure
+        .place
+        .clone()
+        .or_else(|| locate_test(root, &failure.detail));
     if let Some(place) = place
         && let Some(path) = project_path(root, &place.path)
         && let Some(name) = relative(root, &path)
@@ -66,7 +53,7 @@ pub fn failure_snapshot(run: &TestRun, test: &TestId, root: &Path) -> FailureSna
         if let Some(n) = place.line {
             file.push_str(&format!(":{n}"));
             if let Some(source) = read(root, &name) {
-                let source = redact(&source, &run.secrets);
+                let source = redact(&source, &failure.secrets);
                 for (i, line) in source
                     .lines()
                     .enumerate()
@@ -78,12 +65,11 @@ pub fn failure_snapshot(run: &TestRun, test: &TestId, root: &Path) -> FailureSna
             }
         }
     }
-    let title = clipped(&clean(&run.group_label(test)), 768);
+    let title = clipped(&clean(&failure.title), 768);
     let file = clipped(&redact(&file, &[]), 512);
-    let command = clipped(&clean(&run.command), 1024);
+    let command = clipped(&clean(&failure.command), 1024);
     let mut text = format!("test: {title}\nfile: {file}\ncmd:  {command}\ndiff: ");
-    let log = run.test_output(detail);
-    let output = match log {
+    let output = match &failure.output {
         Some(log) if log.inside_key => {
             clean(&format!("-----BEGIN PRIVATE KEY-----\n{}", log.text()))
         }
@@ -124,7 +110,7 @@ pub fn failure_snapshot(run: &TestRun, test: &TestId, root: &Path) -> FailureSna
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{RunConfig, TestEvent, test_launch};
+    use crate::{RunConfig, TestEvent, TestId, TestRun, test_launch};
     #[test]
     fn bounded_redacted_context_includes_the_declaration() {
         let dir = tempfile::tempdir().unwrap();
@@ -144,7 +130,7 @@ mod tests {
                 "sk-".to_owned() + &"tail".repeat(3000)
             ),
         });
-        let snapshot = failure_snapshot(&run, &test, root);
+        let snapshot = failure_snapshot(&run.failure(&test), root);
         assert!(snapshot.bytes <= 8192);
         assert_eq!(snapshot.bytes, snapshot.text.len());
         for hidden in ["fake", "sample key", "hidden", "tail", "private-value"] {
@@ -190,7 +176,7 @@ mod tests {
             text,
         });
         assert!(run.test_output(&id).unwrap().is_cut());
-        let snapshot = failure_snapshot(&run, &id, root);
+        let snapshot = failure_snapshot(&run.failure(&id), root);
         for expected in [
             "file: test_x.py:1",
             "cmd:  pytest test_x.py",

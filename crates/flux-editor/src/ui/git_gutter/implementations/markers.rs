@@ -8,6 +8,7 @@ use gpui::{
 
 use crate::Editor;
 use crate::element::LayoutCache;
+use crate::ui::breakpoints::stripe_room;
 use crate::ui::git_gutter::{GutterPaint, open_popup};
 use flux_base::theme::UiColors;
 
@@ -27,17 +28,24 @@ const HIT_WIDTH: f32 = 11.;
 
 const HIT_WEDGE: f32 = 6.;
 
-/// The click area of a block's marker.
-fn marker_area(hunk: &Hunk, layout: &LayoutCache, gutter_left: Pixels) -> Bounds<Pixels> {
+/// How far the click area reaches: with breakpoints beside the markers, no farther than up to them.
+fn hit_width(editor: &Editor) -> Pixels {
+    px(HIT_WIDTH).min(stripe_room(editor).unwrap_or(px(HIT_WIDTH)))
+}
+
+/// The click area of a block's marker, `width` wide.
+fn marker_area(
+    hunk: &Hunk,
+    layout: &LayoutCache,
+    gutter_left: Pixels,
+    width: Pixels,
+) -> Bounds<Pixels> {
     let top = layout.line_top(hunk.new.start as usize);
     let (top, bottom) = match hunk.kind() {
         HunkKind::Deleted => (top - px(HIT_WEDGE), top + px(HIT_WEDGE)),
         _ => (top, layout.bottom_before(hunk.new.end as usize)),
     };
-    Bounds::from_corners(
-        point(gutter_left, top),
-        point(gutter_left + px(HIT_WIDTH), bottom),
-    )
+    Bounds::from_corners(point(gutter_left, top), point(gutter_left + width, bottom))
 }
 
 /// Markers for the blocks that touch the visible lines, at the left edge of the gutter. A host (a
@@ -56,6 +64,7 @@ pub fn prepaint(
         return paint;
     }
     let left = gutter.left();
+    let width = hit_width(editor);
     let mouse = window.mouse_position();
     let first = layout.first_line as u32;
     let last = last_line as u32;
@@ -63,7 +72,7 @@ pub fn prepaint(
         if hunk.new.end < first || hunk.new.start > last {
             continue;
         }
-        let area = marker_area(hunk, layout, left);
+        let area = marker_area(hunk, layout, left, width);
         let hovered = gutter.contains(&mouse) && area.contains(&mouse);
         let top = layout.line_top(hunk.new.start as usize);
         match hunk.kind() {
@@ -123,11 +132,12 @@ pub fn mouse_down(
         return false;
     };
     let left = editor.git.gutter_left;
+    let width = hit_width(editor);
     let found = editor
         .git
         .hunks
         .iter()
-        .position(|hunk| marker_area(hunk, layout, left).contains(&event.position));
+        .position(|hunk| marker_area(hunk, layout, left, width).contains(&event.position));
     let Some(index) = found else {
         return false;
     };

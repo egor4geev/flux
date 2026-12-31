@@ -18,10 +18,11 @@ mod ui {
 pub(crate) use actions::{
     OpenConfigModal, OpenConfigPopover, ReloadConfigs, RestartActive, RunActive, StopActive,
 };
-pub(crate) use model::toolbar::{RunToolbarState, changes_configs};
+pub(crate) use model::launching::explain;
+pub(crate) use model::toolbar::{MovedConfig, RunToolbarState, changes_configs};
 pub(crate) use ui::marks::RunMarks;
 pub(crate) use ui::panel::RunPanel;
 pub(crate) use ui::toolbar::{
-    RunCapsuleCallbacks, RunConfigModal, RunConfigModalEvent, RunPopover, RunPopoverEvent,
-    capsule_anchor, render_run_capsule,
+    CapsuleDebug, DebuggedHere, RunActionCallback, RunCapsuleCallbacks, RunConfigModal,
+    RunConfigModalEvent, RunPopover, RunPopoverEvent, capsule_anchor, render_run_capsule,
 };

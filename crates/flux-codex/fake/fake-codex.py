@@ -1169,10 +1169,12 @@ class FakeAppServer:
         if delegation_prompt is not None:
             try:
                 reply = delegation(delegation_prompt, rpc, thread["cwd"])
+                # Told before the bridge ends, as ChatGPT does: the bridge is Flux itself, and while
+                # another Flux starts, macOS takes seconds to load it for a turn that asks nothing.
+                self._emit_agent_message(tid, turn_id, reply, recorded)
             finally:
                 proc.stdin.close()
                 proc.wait(timeout=5)
-            self._emit_agent_message(tid, turn_id, reply, recorded)
             return
 
         self.notify(
@@ -1201,9 +1203,6 @@ class FakeAppServer:
                 "params": {"name": "echo_tool", "arguments": {"msg": "hello-bridge"}},
             }
         )
-        proc.stdin.close()
-        proc.wait(timeout=5)
-
         result_payload = call_res.get("result") or {}
         completed = {
             "type": "mcpToolCall",
@@ -1220,6 +1219,8 @@ class FakeAppServer:
         tool_count = len((tools_res.get("result") or {}).get("tools") or [])
         first_text = ((result_payload.get("content") or [{}])[0]).get("text", "")
         self._emit_agent_message(tid, turn_id, f"mcp({tool_count}):{first_text}", recorded)
+        proc.stdin.close()
+        proc.wait(timeout=5)
 
 
 def main() -> int:

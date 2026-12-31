@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use flux_dap::DebugAdapter;
 use flux_lsp::config::ServerConfig;
 use gpui::App;
 
@@ -20,6 +21,13 @@ pub fn generation(cx: &App) -> u64 {
 pub fn servers(cx: &App) -> Vec<ServerConfig> {
     cx.try_global::<Contributions>()
         .map(|contributions| contributions.servers.clone())
+        .unwrap_or_default()
+}
+
+/// The debug adapters of the turned-on plugins, in their order.
+pub fn debug_adapters(cx: &App) -> Vec<DebugAdapter> {
+    cx.try_global::<Contributions>()
+        .map(|contributions| contributions.debug_adapters.clone())
         .unwrap_or_default()
 }
 

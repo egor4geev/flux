@@ -4,7 +4,8 @@ use std::ops::RangeInclusive;
 
 use crate::api::ToolWindowLocation;
 use crate::model::manifest::{
-    ClaudeActionSpec, HELPER_PLATFORMS, ManifestError, RawManifest, check_relative, unique,
+    ClaudeActionSpec, HELPER_PLATFORMS, ManifestError, RawManifest, check_install, check_relative,
+    unique,
 };
 
 /// The sides a large window may have, in points (API 0.12): one that small still holds a header and
@@ -22,6 +23,7 @@ pub(in crate::model::manifest) fn check_api_versions(
         check_api_08,
         check_api_09,
         check_api_12,
+        check_api_13,
     ]
     .into_iter()
     .try_for_each(|check| check(raw))
@@ -356,6 +358,33 @@ fn check_api_12(raw: &RawManifest) -> Result<(), ManifestError> {
     }
     if raw.keep_secrets && !new {
         return needs("keep-secrets");
+    }
+    Ok(())
+}
+
+/// The keys of API 0.13: `[[debug-adapters]]`, and `install` of whole archives and Python packages
+/// for a language server too.
+fn check_api_13(raw: &RawManifest) -> Result<(), ManifestError> {
+    let new = api_at_least(&raw.api, 0, 13);
+    let needs = |what: &str| {
+        Err(ManifestError(format!(
+            "{what} needs api = \"0.13\" or later"
+        )))
+    };
+    if !raw.debug_adapters.is_empty() && !new {
+        return needs("[[debug-adapters]]");
+    }
+    for server in &raw.language_servers {
+        let Some(install) = server.install.as_ref().filter(|install| install.is_whole()) else {
+            continue;
+        };
+        if !new {
+            return needs(&format!(
+                "language server \"{}\": this `install`",
+                server.id
+            ));
+        }
+        check_install(&server.id, install)?;
     }
     Ok(())
 }

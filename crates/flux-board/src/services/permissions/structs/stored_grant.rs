@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-/// One site the user always allows for one board. The board and the chat are opaque hashes.
+/// One site the user always allows for one board or for every board. The board and the chat are
+/// opaque hashes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(in crate::services::permissions) struct StoredGrant {
     pub scope_key: String,

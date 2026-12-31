@@ -6,6 +6,7 @@ impl Default for Sources {
             github_api: "https://api.github.com".into(),
             github: "https://github.com".into(),
             node_dist: "https://nodejs.org/dist".into(),
+            pypi: "https://pypi.org/pypi".into(),
         }
     }
 }

@@ -40,7 +40,8 @@ Behaviour:
   Write) are applied to the files, with the input the host sent (a changed edit lands as changed);
   a denial ends the turn: the denial's tool result, then the turn's `result`.
 - Host requests: `interrupt` ends the turn as the CLI does (a pending request is withdrawn with
-  `control_cancel_request`); the rest get canned answers.
+  `control_cancel_request`); `cancel_async_message` takes back a message whose turn hasn't begun;
+  the rest get canned answers.
 - Hooks the host registers in `initialize` run as the CLI runs them: PostToolUse after an allowed
   edit (the host's answer goes to the hook log), PreToolUse before a call of the host's MCP tool
   (a denial ends the call).
@@ -276,6 +277,17 @@ class Host:
             with self.answered:
                 self.answered.notify_all()
             return self.reply(request_id, {"still_queued": []})
+        if subtype == "cancel_async_message":
+            # As the recorded CLI (tests/fixtures/o_queue.jsonl): the lifecycle first, then the answer.
+            uuid = request.get("message_uuid")
+            with self.turn_ready:
+                waiting = [turn for turn in self.turns if turn.get("uuid") == uuid]
+                for turn in waiting:
+                    self.turns.remove(turn)
+            if waiting:
+                self.write({"type": "command_lifecycle", "command_uuid": uuid, "state": "cancelled",
+                            "uuid": "00000000-0000-4000-8000-000000000001", "session_id": "fake"})
+            return self.reply(request_id, {"cancelled": bool(waiting)})
         canned = {
             "get_context_usage": {"totalTokens": 28900, "maxTokens": 200000, "percentage": 14},
             "get_usage": {"rate_limits": {"five_hour": {"utilization": 12, "resets_at": "2030-01-01T00:00:00Z"},

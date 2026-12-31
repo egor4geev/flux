@@ -23,16 +23,13 @@ pub(crate) fn render_network_button(
     on_action: NetworkActionCallback,
 ) -> AnyElement {
     let pending = network.pending.is_some();
-    let granted = !network.sites.is_empty();
+    let allowed = network.allowed_count();
+    let granted = allowed > 0;
     let has_issue = network.last_issue.is_some();
     let tip: SharedString = if pending {
         tr("Board requests network access").into()
     } else if granted {
-        trf(
-            "Board network access ({0})",
-            &[&network.sites.len().to_string()],
-        )
-        .into()
+        trf("Board network access ({0})", &[&allowed.to_string()]).into()
     } else if has_issue {
         tr("Network request blocked").into()
     } else {
@@ -141,10 +138,12 @@ pub(crate) fn render_network_dialog(
         .flex()
         .flex_col()
         .gap(px(12.));
+    let nothing_allowed = network.allowed_count() == 0;
     if let Some(req) = &network.pending {
         body = body.child(render_pending_details(
             scope,
             req,
+            network.shared_sites.is_some(),
             reveal_full_url,
             width,
             ui,
@@ -154,24 +153,18 @@ pub(crate) fn render_network_dialog(
         body = body.child(render_drawer_header(scope, network, ui, on_action.clone()));
         // With allowed sites the page may load all the time: the line would come and go, and move
         // the buttons below it under the pointer.
-        if network.in_flight && network.sites.is_empty() {
+        if network.in_flight && nothing_allowed {
             body = body.child(render_in_flight(scope, ui));
         }
         if let Some(issue) = network.last_issue {
             body = body.child(render_issue(issue, ui));
         }
-        if network.sites.is_empty() && !network.in_flight && network.last_issue.is_none() {
+        if nothing_allowed && !network.in_flight && network.last_issue.is_none() {
             body = body.child(render_offline_help(ui));
         }
     }
-    if !network.sites.is_empty() && network.panel_open {
-        body = body.child(render_sites_section(
-            scope,
-            &network.sites,
-            compact,
-            ui,
-            on_action.clone(),
-        ));
+    if network.panel_open {
+        body = body.children(render_allowed(scope, network, compact, ui, &on_action));
     }
     let actions = network
         .pending
@@ -226,6 +219,7 @@ fn board_backdrop(
 fn render_pending_details(
     scope: &str,
     req: &PendingNetworkRequest,
+    for_every_board: bool,
     reveal_full_url: bool,
     width: f32,
     ui: UiColors,
@@ -238,6 +232,11 @@ fn render_pending_details(
     };
     let chunk =
         ((width.min(if width < 484. { 372. } else { 448. }) - 52.) / 7.5).clamp(10., 50.) as usize;
+    let always = if for_every_board {
+        "Always: any address on {0}, for every board. No cookies."
+    } else {
+        "Always: any address on {0}, for this board only. No cookies."
+    };
     div()
         .w_full()
         .min_w_0()
@@ -310,10 +309,7 @@ fn render_pending_details(
             div()
                 .text_size(px(theme::TEXT_SM))
                 .text_color(ui.text_soft)
-                .child(trf(
-                    "Always: any address on {0}, for this board only. No cookies.",
-                    &[&req.host],
-                )),
+                .child(trf(always, &[&req.host])),
         )
         .into_any_element()
 }
@@ -392,10 +388,10 @@ fn render_drawer_header(
     ui: UiColors,
     on_action: NetworkActionCallback,
 ) -> AnyElement {
-    let title = if network.sites.is_empty() {
-        tr("Network access is off")
+    let (title, color) = if network.allowed_count() == 0 {
+        (tr("Network access is off"), ui.text_muted)
     } else {
-        tr("Board network access")
+        (tr("Board network access"), ui.accent_text)
     };
     div()
         .w_full()
@@ -408,18 +404,7 @@ fn render_drawer_header(
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .child(
-                    icon(
-                        IconName::Globe,
-                        if network.sites.is_empty() {
-                            ui.text_muted
-                        } else {
-                            ui.accent_text
-                        },
-                    )
-                    .size(px(14.))
-                    .flex_none(),
-                )
+                .child(icon(IconName::Globe, color).size(px(14.)).flex_none())
                 .child(
                     div()
                         .text_size(px(theme::TEXT_SM))
@@ -472,7 +457,7 @@ fn render_issue(issue: NetworkIssue, ui: UiColors) -> AnyElement {
             tr("Last request was skipped: the board sends too many requests.")
         }
         NetworkIssue::FetchFailed => tr(
-            "The approved request could not be completed (network error, redirect, non-2xx status, or response over 32 KiB).",
+            "The approved request could not be completed: a network error, a redirect, a non-2xx status, or a response over 32 KiB.",
         ),
     };
     div()
@@ -507,12 +492,41 @@ fn render_issue(issue: NetworkIssue, ui: UiColors) -> AnyElement {
         .into_any_element()
 }
 
+/// What the board opens without a question: what every board may open, then its own sites.
+fn render_allowed(
+    scope: &str,
+    network: &BoardNetworkView,
+    compact: bool,
+    ui: UiColors,
+    on_action: &NetworkActionCallback,
+) -> Vec<AnyElement> {
+    // The common list may be long: under a question it would only be in the way.
+    let common = network.shared_sites.as_deref();
+    let common = common.filter(|_| network.pending.is_none());
+    let lists = [
+        (
+            "every",
+            tr("Allowed for every board"),
+            common.unwrap_or_default(),
+        ),
+        ("own", tr("Allowed for this board"), &network.sites),
+    ];
+    let lists = lists.into_iter().filter(|(_, _, sites)| !sites.is_empty());
+    lists
+        .map(|(key, title, sites)| {
+            let scope = format!("{scope}-{key}");
+            render_sites_section(&scope, title, sites, compact, ui, on_action)
+        })
+        .collect()
+}
+
 fn render_sites_section(
     scope: &str,
+    title: &'static str,
     sites: &[String],
     compact: bool,
     ui: UiColors,
-    on_action: NetworkActionCallback,
+    on_action: &NetworkActionCallback,
 ) -> AnyElement {
     let chunk = if compact { 28 } else { 48 };
     div()
@@ -526,7 +540,7 @@ fn render_sites_section(
                 .text_size(px(theme::TEXT_XS))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(ui.text_muted)
-                .child(tr("Allowed for this board")),
+                .child(title),
         )
         .children(sites.iter().enumerate().map(|(index, site)| {
             let revoked = site.clone();

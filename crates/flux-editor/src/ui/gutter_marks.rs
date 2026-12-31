@@ -10,5 +10,6 @@ mod implementations {
     pub(super) mod following;
 }
 
+pub(in crate::ui) use implementations::drawing::COLUMN;
 pub(crate) use implementations::drawing::{column_width, prepaint};
 pub(crate) use implementations::following::text_changed;

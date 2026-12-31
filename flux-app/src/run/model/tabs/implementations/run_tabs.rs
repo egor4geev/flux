@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use flux_run::{ConfigSource, RunConfig, RunState, TestId};
+use flux_run::{RunConfig, RunState, TestId};
 
 use crate::run::api::RunRequest;
 use crate::run::model::tabs::{RunTab, RunTabs};
@@ -151,20 +151,13 @@ impl RunTabs {
     /// The tab of a deleted configuration keeps what it ran, and leaves its place in the file to the
     /// one that has it now, maybe under the same name.
     pub(in crate::run) fn move_configs(&mut self, moved: &[MovedConfig]) {
-        // One made in the window had no id, and ran nowhere.
-        let same =
-            |a: &RunConfig, b: &RunConfig| !a.id.is_empty() && a.id == b.id && a.name == b.name;
         for tab in &mut self.list {
             for request in [Some(&mut tab.request), tab.again.as_mut()] {
                 let Some(request) = request else {
                     continue;
                 };
-                if let Some(it) = moved.iter().find(|it| same(&it.was, &request.config)) {
-                    request.config = it.now.clone();
+                if MovedConfig::follow(moved, &mut request.config) {
                     request.from_mark = false;
-                } else if moved.iter().any(|it| same(&it.now, &request.config)) {
-                    request.config.id = String::new();
-                    request.config.source = ConfigSource::Auto;
                 }
             }
         }
@@ -173,6 +166,8 @@ impl RunTabs {
 
 #[cfg(test)]
 mod tests {
+    use flux_run::{ConfigSource, TestEvent, TestResult, TestRun, TestStatus, test_launch};
+
     use super::*;
 
     fn configuration(id: &str, name: &str) -> RunRequest {
@@ -308,6 +303,31 @@ mod tests {
         tabs.open(group.with_only(vec![trims.clone()]));
         assert!(tabs.is_running(&trims));
         assert!(!tabs.is_running(&TestId::new("src/lib.rs", ["parser", "reads"])));
+    }
+
+    #[test]
+    fn a_run_whose_tests_were_all_skipped_has_not_passed() {
+        let mut tabs = RunTabs::default();
+        let (id, _) = tabs.open(configuration("proj-1", "Tests"));
+        let mut config = RunConfig::new_project("proj-1", "Tests");
+        config.command = "cargo test".into();
+        let launch = test_launch(&config, &std::env::temp_dir()).unwrap();
+        tabs.get_mut(id).unwrap().tests = launch.as_ref().map(TestRun::new);
+        let finish = |tabs: &mut RunTabs, name: &str, status| {
+            let run = tabs.get_mut(id).unwrap().tests.as_mut().unwrap();
+            run.apply(TestEvent::Finished(TestResult {
+                test: TestId::new("src/lib.rs", [name]),
+                status,
+                time: None,
+                place: None,
+            }));
+        };
+        finish(&mut tabs, "waits", TestStatus::Skipped);
+        assert!(!tabs.get(id).unwrap().is_skipped(), "it still runs");
+        tabs.end(id, RunState::Exited { code: Some(0) });
+        assert!(tabs.get(id).unwrap().is_skipped());
+        finish(&mut tabs, "reads", TestStatus::Passed);
+        assert!(!tabs.get(id).unwrap().is_skipped());
     }
 
     fn moved(was: &RunRequest, id: &str, name: &str, command: &str) -> MovedConfig {

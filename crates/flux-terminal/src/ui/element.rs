@@ -43,7 +43,7 @@ use implementations::text_shaping::{cell_at, run, shape, styled_font, text_runs}
 use structs::composition::Composition;
 use structs::cursor_glyph::CursorGlyph;
 use structs::decoration::Decoration;
-use structs::metrics::Metrics;
+pub(crate) use structs::metrics::Metrics;
 use structs::prepaint_state::PrepaintState;
 pub(crate) use structs::terminal_element::TerminalElement;
 pub(crate) use structs::terminal_layout::TerminalLayout;

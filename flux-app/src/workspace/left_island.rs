@@ -1,4 +1,4 @@
-use gpui::{App, Context, Entity, Focusable, SharedString, Window, prelude::*};
+use gpui::{App, Context, Entity, Focusable, SharedString, Subscription, Window, prelude::*};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -256,7 +256,7 @@ impl Workspace {
             FileTreeEvent::Open { path, focus } => self.open_file(path.clone(), *focus, window, cx),
             FileTreeEvent::FocusEditor => self.focus_active(window, cx),
             FileTreeEvent::Moved { from, to } => self.documents_moved(from, to, cx),
-            FileTreeEvent::Removed { paths } => self.documents_removed(paths, window, cx),
+            FileTreeEvent::Removed { paths } => self.files_deleted(paths, window, cx),
             FileTreeEvent::Error { title, body } => {
                 let notification = Notification::error(title.clone())
                     .body(body.clone())
@@ -271,6 +271,7 @@ impl Workspace {
                     self.reload_run_configs(cx);
                     self.run.marks.update(cx, |marks, cx| marks.look_again(cx));
                 }
+                self.debugger_files_changed(paths.as_deref(), cx);
                 self.sync_documents(paths.clone(), cx)
             }
         }
@@ -286,6 +287,7 @@ impl Workspace {
             Tool::Git => !self.covered() && self.bottom_tool() == Some(BottomTool::Git),
             Tool::Problems => self.problems_shown(),
             Tool::Run => self.run_panel_shown(),
+            Tool::Debug => self.debug_panel_shown(),
             Tool::Agents => !self.covered() && self.left.console_open(),
             Tool::Boards => self.library.open() && !self.home.open,
             Tool::Flows => self.flows_open && !self.home.open,
@@ -331,13 +333,21 @@ impl Workspace {
                     None
                 }
             }
+            Tool::Debug => (self.debug.debugger.read(cx).session())
+                .filter(|session| session.looks_standing())
+                .map(|_| ui.warning),
             _ => None,
         }
     }
 
-    /// Whether a launchpad tool is there: Claude only while it is on in the settings.
+    /// Whether a launchpad tool is there: Claude only while it is on in the settings, the debugger
+    /// while there is something of it to look at.
     pub(crate) fn tool_visible(&self, tool: Tool, cx: &App) -> bool {
-        tool != Tool::Agents || agents::enabled(cx)
+        match tool {
+            Tool::Agents => agents::enabled(cx),
+            Tool::Debug => self.debug.open || self.debug.debugger.read(cx).session().is_some(),
+            _ => true,
+        }
     }
 
     /// The badge of a tool is an alarm (the error color): unread error notifications or pending
@@ -354,6 +364,12 @@ impl Workspace {
             }
             _ => false,
         }
+    }
+
+    /// What goes on in Automations shows on their button.
+    pub(super) fn watch_flows(cx: &mut Context<Self>) -> Option<Subscription> {
+        let flows = crate::flows::service::global(cx)?;
+        Some(cx.observe(&flows, |_, _, cx| cx.notify()))
     }
 
     /// Toggles the full-content Automations workspace mode (⇧⌘2).

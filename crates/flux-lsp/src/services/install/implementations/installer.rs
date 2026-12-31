@@ -1,29 +1,24 @@
-use std::io::{self, BufRead, BufReader, Read};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use std::{env, fs, thread};
+use std::{fs, thread};
 
 use flux_platform::process::Background;
 use serde_json::{Value, json};
 
 use crate::config::{Install, ServerConfig, search_path_env};
 use crate::services::install::{
-    CANCELED, Installer, Lock, NEEDS_GO, NO_INSTALLER, NodePaths, Progress, Staging, UNSUPPORTED,
-    expand_asset, find_asset, find_binary, find_tool, github_arch, installed_in, is_executable,
-    last_line, latest_lts, lock_is_stale, make_executable, module_version, node_archive,
-    node_platform, npm_command, package_name, prepend_path, program_name, recipe_key, shasum_for,
-    unpack, verify_sha256, windows_asset, write_manifest,
+    CANCELED, Installer, Lock, NEEDS_GO, NO_INSTALLER, NodePaths, POLL, Progress, Staging,
+    UNSUPPORTED, asset_digest, expand_asset, find_asset, find_binary, find_tool, github_arch,
+    go_tags, installed_in, is_executable, latest_lts, lock_is_stale, make_executable,
+    module_version, node_archive, node_platform, npm_command, package_name, prepend_path,
+    program_name, recipe_key, shasum_for, system, unpack, verify_sha256, windows_asset,
+    write_manifest,
 };
-
 /// Leftovers of interrupted installs in `.tmp` older than this are removed.
 const TEMP_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
-
-const POLL: Duration = Duration::from_millis(150);
-
-const USER_AGENT: &str = concat!("Flux/", env!("CARGO_PKG_VERSION"));
 
 impl Installer<'_> {
     /// `force` — install even if this recipe is already installed (update).
@@ -59,6 +54,14 @@ impl Installer<'_> {
             Install::GitHubRelease { repo, asset, bin } => {
                 self.github(name, repo, asset, bin, &key)
             }
+            Install::GitHubArchive {
+                repo,
+                assets,
+                entry,
+            } => self.github_archive(name, repo, assets, entry, &key),
+            Install::PyPi { package, entry } => {
+                self.python_package(name, package, entry, &key, None)
+            }
             Install::GoInstall { package, bin } => self.go_install(name, package, bin, &key),
             Install::Rustup {
                 component,
@@ -72,14 +75,18 @@ impl Installer<'_> {
         }
     }
 
-    fn report(&self, text: impl Into<String>, fraction: Option<f32>) {
+    pub(in crate::services::install) fn report(
+        &self,
+        text: impl Into<String>,
+        fraction: Option<f32>,
+    ) {
         (self.progress)(Progress {
             text: text.into(),
             fraction,
         });
     }
 
-    fn check_cancel(&self) -> Result<(), String> {
+    pub(in crate::services::install) fn check_cancel(&self) -> Result<(), String> {
         match self.cancel.load(Ordering::Relaxed) {
             true => Err(CANCELED.into()),
             false => Ok(()),
@@ -156,7 +163,7 @@ impl Installer<'_> {
             "{}/repos/{repo}/releases/latest",
             self.sources.github_api
         ));
-        let (file, url, size, checksum, version) = match release {
+        let (file, url, size, digest, checksum, version) = match release {
             Ok(text) => {
                 let release: Value = serde_json::from_str(&text)
                     .map_err(|err| format!("Unexpected answer from GitHub: {err}"))?;
@@ -165,7 +172,8 @@ impl Installer<'_> {
                 let found = find_asset(&release, &file)
                     .ok_or_else(|| format!("No {file} in the latest {name} release"))?;
                 let checksum = find_asset(&release, &format!("{file}.sha256"));
-                (file, found.0, found.1, checksum.map(|c| c.0), tag)
+                let digest = asset_digest(&release, &file)?;
+                (file, found.0, found.1, digest, checksum.map(|c| c.0), tag)
             }
             // The API allows 60 requests an hour without a token; the "latest" link has no limit,
             // but works only for file names without the version in them.
@@ -175,13 +183,16 @@ impl Installer<'_> {
                     "{}/{repo}/releases/latest/download/{file}",
                     self.sources.github
                 );
-                (file, url, None, None, "latest".to_string())
+                (file, url, None, None, None, "latest".to_string())
             }
             Err(err) => return Err(err),
         };
         let staging = self.staging(name)?;
         let archive = staging.path().join(&file);
         self.download(&url, &archive, &format!("Downloading {name}"), size)?;
+        if let Some(digest) = digest {
+            verify_sha256(&archive, &digest)?;
+        }
         if let Some(checksum_url) = checksum {
             let text = self.fetch(&checksum_url)?;
             let expected = text.split_whitespace().next().unwrap_or_default();
@@ -217,7 +228,9 @@ impl Installer<'_> {
         let mut command = Command::new(&go);
         command
             .background()
-            .args(["install", &format!("{package}@latest")])
+            .arg("install")
+            .args(go_tags(package, system()))
+            .arg(format!("{package}@latest"))
             .current_dir(staging.path())
             .env("GOBIN", &bin_dir)
             .env("PATH", search_path_env());
@@ -329,146 +342,6 @@ impl Installer<'_> {
 
     // --- Steps ---
 
-    /// Downloads `url` to `to`, reporting the share done (by the file's size so far) and stopping
-    /// on cancel.
-    fn download(&self, url: &str, to: &Path, label: &str, size: Option<u64>) -> Result<(), String> {
-        self.check_cancel()?;
-        self.report(label, Some(0.));
-        let size = size.or_else(|| self.content_length(url));
-        let mut command = Command::new("curl");
-        command
-            .background()
-            .args([
-                "-fL",
-                "-sS",
-                "--retry",
-                "2",
-                "--connect-timeout",
-                "20",
-                "-A",
-                USER_AGENT,
-            ])
-            .arg("-o")
-            .arg(to)
-            .arg(url);
-        let report = || {
-            let done = fs::metadata(to).map_or(0, |m| m.len());
-            if let Some(size) = size.filter(|&size| size > 0) {
-                self.report(label, Some((done as f32 / size as f32).min(1.)));
-            }
-        };
-        self.run_with(&mut command, "Download", report)
-    }
-
-    /// The size of what `url` serves (after redirects), if the server says.
-    fn content_length(&self, url: &str) -> Option<u64> {
-        let output = Command::new("curl")
-            .background()
-            .args(["-sIL", "--connect-timeout", "20", "-A", USER_AGENT, url])
-            .stdin(Stdio::null())
-            .output()
-            .ok()?;
-        // The last one: the headers of every redirect come first.
-        String::from_utf8_lossy(&output.stdout)
-            .lines()
-            .rev()
-            .find_map(|line| {
-                let (name, value) = line.split_once(':')?;
-                name.trim()
-                    .eq_ignore_ascii_case("content-length")
-                    .then(|| value.trim().parse().ok())?
-            })
-    }
-
-    /// A small text resource (release info, checksums, Node.js index).
-    fn fetch(&self, url: &str) -> Result<String, String> {
-        self.check_cancel()?;
-        let output = Command::new("curl")
-            .background()
-            .args(["-fL", "-sS", "--retry", "2", "--connect-timeout", "20"])
-            .args(["--max-time", "60", "-A", USER_AGENT])
-            .args(["-H", "Accept: application/vnd.github+json", url])
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|err| format!("Can't run curl: {err}"))?;
-        if !output.status.success() {
-            let message = last_line(&String::from_utf8_lossy(&output.stderr));
-            return Err(format!("Download failed: {message}"));
-        }
-        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
-    }
-
-    fn run(&self, command: &mut Command, what: &str) -> Result<(), String> {
-        self.run_with(command, what, || {})
-    }
-
-    /// Runs `command`, calling `tick` while it works, killing it on cancel. Its output is collected
-    /// on threads (a chatty npm would otherwise fill the pipe and stall); the last line goes into
-    /// the error.
-    fn run_with(&self, command: &mut Command, what: &str, tick: impl Fn()) -> Result<(), String> {
-        command
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        let mut child = command
-            .spawn()
-            .map_err(|err| format!("Can't run {what}: {err}"))?;
-        let output = Arc::new(Mutex::new(String::new()));
-        let readers: Vec<_> = [
-            child
-                .stdout
-                .take()
-                .map(|out| Box::new(out) as Box<dyn Read + Send>),
-            child
-                .stderr
-                .take()
-                .map(|err| Box::new(err) as Box<dyn Read + Send>),
-        ]
-        .into_iter()
-        .flatten()
-        .map(|stream| {
-            let output = output.clone();
-            thread::spawn(move || {
-                for line in BufReader::new(stream).lines().map_while(Result::ok) {
-                    if let Ok(mut output) = output.lock()
-                        && !line.trim().is_empty()
-                    {
-                        output.push_str(&line);
-                        output.push('\n');
-                    }
-                }
-            })
-        })
-        .collect();
-        let status = loop {
-            if self.cancel.load(Ordering::Relaxed) {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(CANCELED.into());
-            }
-            match child.try_wait() {
-                Ok(Some(status)) => break status,
-                Ok(None) => {
-                    tick();
-                    thread::sleep(POLL);
-                }
-                Err(err) => return Err(format!("{what}: {err}")),
-            }
-        };
-        for reader in readers {
-            let _ = reader.join();
-        }
-        if status.success() {
-            return Ok(());
-        }
-        let output = output.lock().map(|o| o.clone()).unwrap_or_default();
-        let message = last_line(&output);
-        Err(match message.is_empty() {
-            true => format!("{what} failed ({status})"),
-            false => format!("{what} failed: {message}"),
-        })
-    }
-
     /// Waits for other installs of `name` (this or another Flux process), then holds the lock until
     /// dropped. A lock whose process is gone, or that is very old, is taken over.
     pub(in crate::services::install) fn lock(&self, name: &str) -> Result<Lock, String> {
@@ -505,7 +378,7 @@ impl Installer<'_> {
     }
 
     /// A fresh directory in `.tmp` for an install of `name`; removed unless committed.
-    fn staging(&self, name: &str) -> Result<Staging, String> {
+    pub(in crate::services::install) fn staging(&self, name: &str) -> Result<Staging, String> {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
@@ -526,7 +399,11 @@ impl Installer<'_> {
 
     /// Puts `from` in place of `<dir>/<name>` with renames: a reader sees the old install or the
     /// new one, never half of either.
-    fn commit_dir(&self, from: &Path, name: &str) -> Result<(), String> {
+    pub(in crate::services::install) fn commit_dir(
+        &self,
+        from: &Path,
+        name: &str,
+    ) -> Result<(), String> {
         self.check_cancel()?;
         let target = self.dir.join(name);
         let old = self.dir.join(".tmp").join(format!(
@@ -549,7 +426,7 @@ impl Installer<'_> {
     }
 
     /// Removes what interrupted installs left in `.tmp` long ago.
-    fn clean_temp(&self) {
+    pub(in crate::services::install) fn clean_temp(&self) {
         let Ok(entries) = fs::read_dir(self.dir.join(".tmp")) else {
             return;
         };

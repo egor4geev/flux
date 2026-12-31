@@ -53,7 +53,7 @@ pub(crate) use implementations::menus::{
     zone_name,
 };
 pub(in crate::frame::ui) use implementations::placement::{before, drop_place, zones};
-use implementations::placement::{has_buttons, home, pinned_zone};
+use implementations::placement::{has_buttons, home, pinned_zone, strip_height};
 pub(crate) use implementations::strip::{
     RestorePanelLayout, ToggleBoards, ToggleClaude, ToggleCommit, ToggleProblems, ToggleSidebar,
     ToggleTerminal, all_hidden, render,

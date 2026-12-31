@@ -42,9 +42,9 @@ const AUTOSCROLL_INTERVAL: Duration = Duration::from_millis(50);
 const AUTOSCROLL_MAX_LINES: i32 = 8;
 
 /// From the edges of the pane to the text.
-const PADDING_X: f32 = 16.;
+pub(super) const PADDING_X: f32 = 16.;
 
-const PADDING_Y: f32 = 7.;
+pub(super) const PADDING_Y: f32 = 7.;
 
 /// One wheel event sends at most this many wheel reports to a program.
 const MAX_WHEEL_REPORTS: u32 = 10;

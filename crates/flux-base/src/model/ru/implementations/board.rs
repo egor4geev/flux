@@ -30,6 +30,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Network access is off", "Доступ к сети закрыт"),
     ("Network request blocked", "Запрос в сеть заблокирован"),
     ("Allowed for this board", "Разрешено для этой доски"),
+    ("Allowed for every board", "Разрешено для всех досок"),
     ("Show full URL", "Показать полный URL"),
     ("Hide query parameters", "Скрыть параметры"),
     (
@@ -40,6 +41,32 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     (
         "Always: any address on {0}, for this board only. No cookies.",
         "Всегда — любые адреса {0}, только для этой доски. Без cookie.",
+    ),
+    (
+        "Always: any address on {0}, for every board. No cookies.",
+        "Всегда — любые адреса {0}, для всех досок. Без cookie.",
+    ),
+    // Settings → Boards.
+    (
+        "A board goes online only with your permission, site by site.",
+        "Доска выходит в сеть только с вашего разрешения, отдельно на каждый сайт.",
+    ),
+    (
+        "One list of sites for every board",
+        "Один список сайтов на все доски",
+    ),
+    (
+        "A site you always allow on one board opens on the others too.",
+        "Сайт, разрешённый навсегда на одной доске, открывается и на остальных.",
+    ),
+    (
+        "The globe on a board shows what that board may open.",
+        "Что можно открывать доске, показывает глобус в её заголовке.",
+    ),
+    ("No sites yet", "Пока ни одного сайта"),
+    (
+        "A site appears here when you choose “Always” in a board’s question.",
+        "Сайт появится здесь, когда вы ответите на вопрос доски «Всегда».",
     ),
     (
         "Last request was blocked: boards allow only public HTTPS GET without custom headers or credentials.",
@@ -54,8 +81,8 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Последний запрос пропущен: доска отправляет слишком много запросов.",
     ),
     (
-        "The approved request could not be completed (network error, redirect, non-2xx status, or response over 32 KiB).",
-        "Не удалось выполнить разрешённый запрос (ошибка сети, перенаправление, статус не 2xx или ответ больше 32 КиБ).",
+        "The approved request could not be completed: a network error, a redirect, a non-2xx status, or a response over 32 KiB.",
+        "Не удалось выполнить разрешённый запрос: ошибка сети, перенаправление, статус не 2xx или ответ больше 32 КиБ.",
     ),
     (
         "When this board calls window.fluxFetch(url) or fetch(url) for a public HTTPS GET without headers, the permission prompt appears right here.",

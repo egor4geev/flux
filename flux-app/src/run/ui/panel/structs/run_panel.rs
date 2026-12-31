@@ -4,11 +4,13 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use flux_run::{RunConfig, TestStatuses};
-use gpui::{EntityId, FocusHandle, ScrollHandle, Task};
+use gpui::{App, EntityId, FocusHandle, ScrollHandle, Task};
 
 use crate::base::components as ui;
 use crate::run::model::tabs::RunTabs;
 use crate::run::ui::panel::{Handoff, RowMenu, RunBody, TestsList};
+
+type CanDebug = Rc<dyn Fn(&RunConfig, &App) -> bool>;
 
 /// The run panel: the runs of the window's project and their processes.
 pub(crate) struct RunPanel {
@@ -28,6 +30,9 @@ pub(crate) struct RunPanel {
     /// The tests of the project, for the button of the empty panel; none — it has no such
     /// configuration.
     pub(in crate::run::ui::panel) project_tests: Option<RunConfig>,
+
+    /// Whether a test of the configuration can be debugged: the window knows.
+    pub(in crate::run::ui::panel) can_debug: Option<CanDebug>,
 
     // --- The tests ---
     pub(in crate::run::ui::panel) lists: HashMap<u64, TestsList>,

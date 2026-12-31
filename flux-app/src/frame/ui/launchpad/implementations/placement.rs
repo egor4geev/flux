@@ -12,6 +12,18 @@ pub(in crate::frame::ui) fn zones(right: bool) -> (ToolZone, ToolZone) {
     }
 }
 
+/// How high all there is in a strip is: its `room`, or more when so many `buttons` don't fit there.
+/// The scrolling isn't asked: it counts the marker of the drop, too, and the marker stands by this
+/// height.
+pub(in crate::frame::ui::launchpad) fn strip_height(
+    room: f32,
+    buttons: usize,
+    inset: f32,
+    pitch: f32,
+) -> f32 {
+    room.max(2. * inset + buttons as f32 * pitch)
+}
+
 /// Where a button held at `y` of a strip would land: between the nearest two, at the end the
 /// pointer is closer to.
 pub(in crate::frame::ui) fn drop_place(y: f32, shape: StripShape, right: bool) -> DropPlace {
@@ -98,6 +110,12 @@ mod tests {
 
     fn place(zone: ToolZone, index: usize) -> DropPlace {
         DropPlace { zone, index }
+    }
+
+    #[test]
+    fn a_low_strip_is_as_high_as_its_buttons() {
+        assert_eq!(strip_height(500., 8, 7., 37.), 500.);
+        assert_eq!(strip_height(200., 8, 7., 37.), 310.);
     }
 
     #[test]

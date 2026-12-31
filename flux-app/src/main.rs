@@ -5,6 +5,7 @@
 use flux_agents as agents;
 mod app;
 use flux_base as base;
+mod debug;
 use flux_editor as editor;
 use flux_flows as flows;
 mod frame;

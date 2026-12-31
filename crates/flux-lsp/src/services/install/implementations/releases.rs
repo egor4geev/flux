@@ -12,6 +12,19 @@ pub(in crate::services::install) fn github_arch() -> Option<&'static str> {
     }
 }
 
+/// This system as the archives of a recipe are named: `macos-aarch64`.
+pub(in crate::services::install) fn system() -> &'static str {
+    match (env::consts::OS, env::consts::ARCH) {
+        ("macos", "aarch64") => "macos-aarch64",
+        ("macos", "x86_64") => "macos-x86_64",
+        ("windows", "aarch64") => "windows-aarch64",
+        ("windows", "x86_64") => "windows-x86_64",
+        ("linux", "aarch64") => "linux-aarch64",
+        ("linux", "x86_64") => "linux-x86_64",
+        _ => "",
+    }
+}
+
 /// Node.js's names for this system: (`darwin`, `arm64`).
 pub(in crate::services::install) fn node_platform() -> Option<(&'static str, &'static str)> {
     let os = match env::consts::OS {
@@ -29,7 +42,11 @@ pub(in crate::services::install) fn node_platform() -> Option<(&'static str, &'s
 }
 
 pub(in crate::services::install) fn expand_asset(pattern: &str, arch: &str, tag: &str) -> String {
-    pattern.replace("{arch}", arch).replace("{tag}", tag)
+    // The version goes first: a tag is GitHub's text, and isn't read for places again.
+    let version = tag.strip_prefix('v').unwrap_or(tag);
+    (pattern.replace("{arch}", arch))
+        .replace("{version}", version)
+        .replace("{tag}", tag)
 }
 
 /// The download URL and size of the asset named `name` in a GitHub release.
@@ -43,6 +60,21 @@ pub(in crate::services::install) fn find_asset(
             Some((url, asset["size"].as_u64()))
         })?
     })
+}
+
+/// The SHA-256 GitHub says the asset `name` has; older releases have none.
+pub(in crate::services::install) fn asset_digest(
+    release: &Value,
+    name: &str,
+) -> Result<Option<String>, String> {
+    let assets = release["assets"].as_array().into_iter().flatten();
+    let asset = assets.into_iter().find(|asset| asset["name"] == name);
+    match asset.and_then(|asset| asset["digest"].as_str()) {
+        None => Ok(None),
+        Some(digest) => (digest.strip_prefix("sha256:"))
+            .map(|sum| Some(sum.to_string()))
+            .ok_or_else(|| format!("Unknown checksum of {name}")),
+    }
 }
 
 /// The newest LTS in Node.js's `index.json` with a tarball for `os`-`arch` (`darwin`, `arm64`).
@@ -88,6 +120,18 @@ pub(in crate::services::install) fn module_version(output: &str) -> Option<Strin
         let mut parts = line.split_whitespace();
         (parts.next()? == "mod").then(|| parts.nth(1).map(str::to_string))?
     })
+}
+
+/// The keys `go install` needs for `package` on `system`. Delve has Windows on ARM behind a tag of its
+/// build; without it the build ends with an error about the name of a package.
+pub(in crate::services::install) fn go_tags(
+    package: &str,
+    system: &str,
+) -> &'static [&'static str] {
+    match package.starts_with("github.com/go-delve/delve/") && system == "windows-aarch64" {
+        true => &["-tags", "exp.winarm64"],
+        false => &[],
+    }
 }
 
 /// The archive of a Node.js release: a `.tar.xz`, on Windows a `.zip`.
@@ -174,6 +218,14 @@ mod tests {
             Some("bbb")
         );
         assert_eq!(shasum_for(shasums, "node-v24.21.0-darwin-x64.tar.xz"), None);
+    }
+
+    #[test]
+    fn delve_is_built_for_windows_on_arm() {
+        let delve = "github.com/go-delve/delve/cmd/dlv";
+        assert_eq!(go_tags(delve, "windows-aarch64"), ["-tags", "exp.winarm64"]);
+        assert!(go_tags(delve, "windows-x86_64").is_empty());
+        assert!(go_tags("golang.org/x/tools/gopls", "windows-aarch64").is_empty());
     }
 
     #[test]

@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -11,5 +12,5 @@ pub(in crate::model::parsing) struct Paths {
     /// ends a path in a text.
     pub(in crate::model::parsing) spaced: Arc<[String]>,
     pub(in crate::model::parsing) stop: Option<Arc<std::sync::atomic::AtomicBool>>,
-    pub(in crate::model::parsing) checked: HashMap<PathBuf, Option<PathBuf>>,
+    pub(in crate::model::parsing) checked: RefCell<HashMap<PathBuf, Option<PathBuf>>>,
 }

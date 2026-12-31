@@ -25,6 +25,7 @@ impl Fixture {
             github_api: self.url("api"),
             github: self.url("github"),
             node_dist: self.url("node"),
+            pypi: self.url("pypi"),
         }
     }
 

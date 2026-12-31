@@ -10,14 +10,16 @@ does, turns keys like `TRACK-142` into its links wherever they appear, opens Cla
 with its context and keeps a task's tabs. Plugins look like Flux itself — they describe their windows
 with elements, and Flux draws them in its own design system.
 
-A plugin without code can add languages, their grammars and language servers: [Language plugins](languages.md);
+A plugin without code can add languages, their grammars, language servers and debug adapters:
+[Language plugins](languages.md);
 color themes: [Themes](themes.md); sets of file icons: [File icon sets](icon-themes.md).
 
 > [!NOTE]
-> The plugin API is version **0.12**. A manifest names the version it is built for; Flux keeps
-> running plugins built for **0.11**, **0.10**, **0.9**, **0.8**, **0.7**, **0.6**, **0.5**, **0.4**,
-> **0.3** and **0.2**, the version the [catalog](catalog.md) opened with
-> ([From 0.11 to 0.12](#from-011-to-012), [From 0.10 to 0.11](#from-010-to-011),
+> The plugin API is version **0.13**. A manifest names the version it is built for; Flux keeps
+> running plugins built for **0.12**, **0.11**, **0.10**, **0.9**, **0.8**, **0.7**, **0.6**, **0.5**,
+> **0.4**, **0.3** and **0.2**, the version the [catalog](catalog.md) opened with
+> ([From 0.12 to 0.13](#from-012-to-013),
+> [From 0.11 to 0.12](#from-011-to-012), [From 0.10 to 0.11](#from-010-to-011),
 > [From 0.9 to 0.10](#from-09-to-010), [From 0.8 to 0.9](#from-08-to-09),
 > [From 0.7 to 0.8](#from-07-to-08),
 > [From 0.6 to 0.7](#from-06-to-07), [From 0.5 to 0.6](#from-05-to-06),
@@ -31,7 +33,7 @@ A plugin is a **WebAssembly component** of the `flux:plugin` world, run by
 [`crates/flux-plugin/wit/v0.12/flux-plugin.wit`](../crates/flux-plugin/wit/v0.12/flux-plugin.wit) is
 the reference (`wit/v0.11`, `wit/v0.10`, `wit/v0.9`, `wit/v0.8`, `wit/v0.7`, `wit/v0.6`, `wit/v0.5`, `wit/v0.3` and
 `wit/v0.2` — the previous interfaces, which Flux still runs; API 0.4 kept the 0.3 interfaces and
-added keys of the manifest only); this guide summarizes it.
+API 0.13 the 0.12 ones: they added keys of the manifest only); this guide summarizes it.
 Plugins are written in Rust with the SDK ([`crates/flux-plugin-api`](../crates/flux-plugin-api)) and
 built for the `wasm32-wasip2` target.
 
@@ -250,7 +252,7 @@ default = "Hello!"
 | `id` | required | Lowercase letters and digits, words joined by `.` or `-`: `someone.hello-world`. The plugin's key everywhere: its folder, settings, notification group, secrets. |
 | `name` | required | Shown in the manager, the palette's chips, Settings. |
 | `version` | required | The plugin's version. |
-| `api` | required | The plugin API it is built for: `"0.12"`. Flux runs 0.12, 0.11, 0.10, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3 and 0.2 ([From 0.11 to 0.12](#from-011-to-012), [From 0.10 to 0.11](#from-010-to-011), [From 0.9 to 0.10](#from-09-to-010), [From 0.8 to 0.9](#from-08-to-09), [From 0.7 to 0.8](#from-07-to-08), [From 0.6 to 0.7](#from-06-to-07), [From 0.5 to 0.6](#from-05-to-06), [From 0.4 to 0.5](#from-04-to-05), [From 0.3 to 0.4](#from-03-to-04), [From 0.2 to 0.3](#from-02-to-03)); a plugin with code names the version of the SDK it was built with — Flux checks it against the component (a 0.4 plugin's component imports the 0.3 interfaces). |
+| `api` | required | The plugin API it is built for: `"0.13"`. Flux runs 0.13, 0.12, 0.11, 0.10, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3 and 0.2 ([From 0.12 to 0.13](#from-012-to-013), [From 0.11 to 0.12](#from-011-to-012), [From 0.10 to 0.11](#from-010-to-011), [From 0.9 to 0.10](#from-09-to-010), [From 0.8 to 0.9](#from-08-to-09), [From 0.7 to 0.8](#from-07-to-08), [From 0.6 to 0.7](#from-06-to-07), [From 0.5 to 0.6](#from-05-to-06), [From 0.4 to 0.5](#from-04-to-05), [From 0.3 to 0.4](#from-03-to-04), [From 0.2 to 0.3](#from-02-to-03)); a plugin with code names the version of the SDK it was built with — Flux checks it against the component (a 0.4 plugin's component imports the 0.3 interfaces, a 0.13 plugin's the 0.12 ones). |
 | `authors` | `[]` | |
 | `description` | `""` | Shown in the manager. |
 | `repository` | — | A link for the manager. |
@@ -1101,10 +1103,23 @@ Yandex Tracker and Calendar — is built of these pieces:
    `actions`, and a run of one in the project's window: item 3 asking nothing (the defaults of its
    form, Git's quiet calls), then item 6 — answered with `tasks::started`.
 
+## From 0.12 to 0.13
+
+API 0.13 adds keys of the manifest and nothing else: the interfaces are those of 0.12, so a plugin
+with code is built as before and may declare either version. A plugin that has what is below
+declares `api = "0.13"`.
+
+- **Debug adapters** — `[[debug-adapters]]`: a program that speaks the Debug Adapter Protocol, the
+  commands it debugs and the files that have breakpoints, without a line of code
+  ([Debug adapters](languages.md#debug-adapters)).
+- **Two more ways to install** a language server or a debug adapter — a GitHub release unpacked
+  whole, an archive for each system, and a Python package from PyPI
+  ([Installing a server](languages.md#installing-a-server)).
+
 ## From 0.11 to 0.12
 
-Plugins built with this SDK declare `api = "0.12"`. A plugin built for an earlier version runs and
-looks as it is: its elements are drawn in Flux's present style, its interfaces didn't change.
+A plugin that has what is below declares `api = "0.12"` or a later version. A plugin built for an
+earlier one runs and looks as it is: its elements are drawn in Flux's present style, its interfaces didn't change.
 
 **The parts of Flux's own windows.** An element can have a *look*: a column can be a side of the
 window, a page or a group of settings, a row of buttons — a choice, a text — a title or a note. The

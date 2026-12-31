@@ -10,4 +10,6 @@ pub enum BoardPermissionScope {
     Saved {
         saved_board_id: String,
     },
+    /// The common list of every board (Settings → Boards).
+    Shared,
 }

@@ -378,7 +378,7 @@ impl Workspace {
                 }
                 CommitPanelEvent::FocusEditor => this.focus_active(window, cx),
                 CommitPanelEvent::Push => this.open_push(window, cx),
-                CommitPanelEvent::Removed(paths) => this.documents_removed(paths, window, cx),
+                CommitPanelEvent::Removed(paths) => this.files_deleted(paths, window, cx),
                 // A file of a Claude changelist against its text before Claude (part 9.2).
                 CommitPanelEvent::OpenClaudeDiff {
                     path,

@@ -3,23 +3,37 @@ use crate::workspace::{Workspace, library::PageAccess};
 use flux_board::{
     AccessDecision, ApprovedGet, BoardAccess, BoardNetworkAction, BoardNetworkView,
     BoardPermissionScope, BoardPermissionsStore, NetworkIssue, PREVIEW_ID, PendingNetworkRequest,
-    Placement, RequestStep, redact_url_for_display,
+    Placement, RequestStep, SharedSites, redact_url_for_display,
 };
 use flux_web::{Command, NativePage};
 use gpui::{App, Context, Entity};
 use std::time::{Duration, Instant};
 
-/// A question that has just come by itself takes no answer for this long: the click was meant for
-/// what was there before, the question about another site too.
+/// A question that has just come by itself or changed its words takes no answer for this long: the
+/// click was meant for what was there before, the question about another site too.
 const ALLOW_COOLDOWN: Duration = Duration::from_millis(450);
 
 fn reply(page: &NativePage, id: u32, body: Option<&str>) {
     let _ = page.send(Command::FetchResult { id, body });
 }
 
+/// The user took the site away from a board: one saved board can be open in several windows.
+fn forget_site(scope: &BoardPermissionScope, site: &str, cx: &mut App) {
+    for window in cx.windows() {
+        if let Some(window) = window.downcast::<Workspace>() {
+            window
+                .update(cx, |workspace, _, cx| {
+                    workspace.forget_site(scope, site, cx)
+                })
+                .ok();
+        }
+    }
+}
+
 impl PageAccess {
-    /// Network access of a mounted non-preview page, with the sites always allowed for its board.
-    pub(in crate::workspace) fn for_board(scope: Option<BoardPermissionScope>) -> Self {
+    /// Network access of a mounted non-preview page, with the sites always allowed for its board and
+    /// for every board.
+    pub(in crate::workspace) fn for_board(scope: Option<BoardPermissionScope>, cx: &App) -> Self {
         let scope = scope.filter(BoardPermissionScope::is_allowed);
         let sites = scope
             .as_ref()
@@ -27,9 +41,15 @@ impl PageAccess {
             .unwrap_or_default();
         Self {
             scope,
-            access: BoardAccess::new(sites),
+            access: BoardAccess::new(sites, SharedSites::in_force(cx)),
             ..Self::default()
         }
+    }
+
+    /// A page of the board `scope` doesn't open `site` without a question any more. Whether this one
+    /// is of that board and did.
+    fn forget(&mut self, scope: &BoardPermissionScope, site: &str) -> bool {
+        self.scope.as_ref() == Some(scope) && self.access.revoke(site)
     }
 
     /// True while a request is awaiting user decision or running on the background thread.
@@ -43,6 +63,13 @@ impl PageAccess {
         if !self.panel_open {
             self.last_issue = None;
         }
+    }
+
+    /// The question has its answer: its window goes.
+    fn question_is_over(&mut self) {
+        self.panel_open = false;
+        self.shown = None;
+        self.allow_timer = None;
     }
 
     /// Projects current network access state into the secret-safe UI view rendered inside the board.
@@ -65,7 +92,8 @@ impl PageAccess {
             board_id,
             pending,
             in_flight: self.queue.is_loading(),
-            sites: self.access.sites().to_vec(),
+            sites: self.access.own_sites(),
+            shared_sites: self.access.shared_sites().map(<[String]>::to_vec),
             last_issue: self.last_issue,
             panel_open: self.panel_open,
         }
@@ -125,6 +153,34 @@ impl Workspace {
             return self.library.page.as_mut().map(|p| (&mut p.access, &p.page));
         }
         self.live_board.as_mut().map(|p| (&mut p.access, &p.page))
+    }
+
+    /// The common list changed, or the user turned it on or off: a page on screen follows at once.
+    pub(in crate::workspace) fn refresh_shared_sites(&mut self, cx: &mut Context<Self>) {
+        let shared = SharedSites::in_force(cx);
+        let solo = self.library.page.as_mut().map(|page| &mut page.access);
+        let live = self.live_board.as_mut().map(|live| &mut live.access);
+        let (mut changed, mut reads_anew) = (false, false);
+        for state in solo.into_iter().chain(live) {
+            let turned = state.access.shared_sites().is_some() != shared.is_some();
+            if !state.access.set_shared(shared.clone()) {
+                continue;
+            }
+            changed = true;
+            if state.queue.reconsider(&state.access) {
+                state.question_is_over();
+            } else if turned && state.shown.is_some() {
+                // «Always» means something else now: a click meant for the old text doesn't count.
+                state.shown = Some(Instant::now());
+                reads_anew = true;
+            }
+        }
+        if reads_anew {
+            self.arm_allow_timer(cx);
+        }
+        if changed {
+            self.advance_network(cx);
+        }
     }
 
     pub(in crate::workspace) fn sync_network_views(&mut self, cx: &mut Context<Self>) {
@@ -269,14 +325,34 @@ impl Workspace {
         let Some((state, _)) = self.network_mut() else {
             return;
         };
+        let shared = state.access.shared_sites().unwrap_or_default();
+        let for_every_board = shared.iter().any(|known| known == site);
         if !state.access.revoke(site) {
             return;
         }
-        if let Some(scope) = &state.scope {
-            BoardPermissionsStore::open_default().revoke(scope, site);
+        if for_every_board {
+            SharedSites::revoke(site, cx);
+        } else if let Some(scope) = state.scope.clone() {
+            BoardPermissionsStore::open_default().revoke(&scope, site);
+            let site = site.to_owned();
+            cx.defer(move |cx| forget_site(&scope, &site, cx));
         }
         self.sync_network_views(cx);
         cx.notify();
+    }
+
+    /// The pages of the board in this window don't open the site without a question any more.
+    fn forget_site(&mut self, scope: &BoardPermissionScope, site: &str, cx: &mut Context<Self>) {
+        let solo = self.library.page.as_mut().map(|page| &mut page.access);
+        let live = self.live_board.as_mut().map(|live| &mut live.access);
+        let mut found = false;
+        for state in solo.into_iter().chain(live) {
+            found |= state.forget(scope, site);
+        }
+        if found {
+            self.sync_network_views(cx);
+            cx.notify();
+        }
     }
 
     fn answer_network(&mut self, token: u64, choice: AccessDecision, cx: &mut Context<Self>) {
@@ -289,11 +365,13 @@ impl Workspace {
         let Some(answer) = state.queue.answer(token, choice, &mut state.access) else {
             return;
         };
-        state.panel_open = false;
-        state.shown = None;
-        state.allow_timer = None;
-        if let (Some(site), Some(scope)) = (&answer.new_site, &state.scope) {
-            BoardPermissionsStore::open_default().add(scope, site);
+        state.question_is_over();
+        if let Some(site) = &answer.new_site {
+            if state.access.shared_sites().is_some() {
+                SharedSites::allow(site, cx);
+            } else if let Some(scope) = &state.scope {
+                BoardPermissionsStore::open_default().add(scope, site);
+            }
         }
         for id in &answer.refused {
             reply(page, *id, None);
@@ -324,5 +402,32 @@ impl Workspace {
             });
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One saved board stands in two windows, another one in a third.
+    #[test]
+    fn a_site_taken_away_is_closed_for_every_page_of_its_board() {
+        const ADDRESS: &str = "https://example.com/data.json";
+        let saved = |id: &str| BoardPermissionScope::Saved {
+            saved_board_id: id.into(),
+        };
+        let page = |id: &str| PageAccess {
+            scope: Some(saved(id)),
+            access: BoardAccess::new(vec!["example.com".into()], None),
+            ..PageAccess::default()
+        };
+        let (mut same, mut other) = (page("a"), page("b"));
+        assert!(same.access.permits(ADDRESS));
+        assert!(same.forget(&saved("a"), "example.com"));
+        assert!(!same.access.permits(ADDRESS));
+        assert!(!same.forget(&saved("a"), "example.com"));
+        assert!(!other.forget(&saved("a"), "example.com"));
+        assert!(other.access.permits(ADDRESS));
+        assert!(!PageAccess::default().forget(&saved("a"), "example.com"));
     }
 }

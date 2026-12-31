@@ -10,6 +10,7 @@ mod structs {
 mod implementations {
     pub(super) mod agent_items;
     mod bell;
+    mod debug_item;
     pub(super) mod limits_popover;
     pub(super) mod membership_item;
     pub(super) mod status_bar;

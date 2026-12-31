@@ -31,9 +31,9 @@ mod services {
 }
 
 pub use api::{
-    ConfigSource, FileTargets, RunConfig, RunError, RunFile, RunKind, RunLanguage, RunSpec,
-    RunState, RunTarget, SourcePlace, TargetKind, TestCounts, TestEvent, TestFilter, TestId,
-    TestLaunch, TestResult, TestRow, TestRunner, TestStatus,
+    ConfigSource, FileTargets, RunConfig, RunDebug, RunError, RunFile, RunKind, RunLanguage,
+    RunSpec, RunState, RunTarget, SourcePlace, TargetKind, TestCommand, TestCounts, TestEvent,
+    TestFilter, TestId, TestLaunch, TestResult, TestRow, TestRunner, TestStatus,
 };
 pub use model::command::{login_shell_command, resolve_spec, split_command_line, terminal_command};
 pub use model::config::{
@@ -41,9 +41,9 @@ pub use model::config::{
     render_single_toml_preview, save_project_file, serialize_toml,
 };
 pub use model::detect::{detect_project, load_all};
-pub use model::launch::test_launch;
+pub use model::launch::{test_command, test_launch};
 pub use model::targets::{detect_targets, may_have_targets};
 pub use model::test_run::{
-    FailureSnapshot, OutputLog, TestRun, TestStatuses, failure_snapshot, locate_test,
+    Failure, FailureSnapshot, OutputLog, TestRun, TestStatuses, failure_snapshot, locate_test,
 };
 pub use services::test_process::TestProcess;

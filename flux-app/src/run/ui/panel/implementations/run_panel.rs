@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use flux_run::{RunConfig, RunKind, RunState, RunTarget, TestId, TestStatus};
 use gpui::{
@@ -44,6 +45,7 @@ impl RunPanel {
             resizing: false,
             focus_handle: cx.focus_handle(),
             project_tests: None,
+            can_debug: None,
             lists: Default::default(),
             list_focus: cx.focus_handle(),
             list_share: LIST_SHARE,
@@ -91,6 +93,11 @@ impl RunPanel {
             self.project_tests = tests.cloned();
             cx.notify();
         }
+    }
+
+    /// Asked of a configuration before its tests are offered to be debugged.
+    pub(crate) fn set_can_debug(&mut self, can: impl Fn(&RunConfig, &App) -> bool + 'static) {
+        self.can_debug = Some(Rc::new(can));
     }
 
     pub(crate) fn tabs(&self) -> &RunTabs {

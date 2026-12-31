@@ -139,6 +139,10 @@ fn parse_value(value: &Value) -> Settings {
             &value["memory"]["status_bar"],
             defaults.memory_in_status_bar,
         ),
+        shared_board_sites: flag(
+            &value["boards"]["shared_sites"],
+            defaults.shared_board_sites,
+        ),
         lsp: value["lsp"].as_object().cloned().unwrap_or_default(),
         agents: parse_agents(&value["agents"], &value["claude"]),
         ..defaults
@@ -280,6 +284,9 @@ fn parse_editor(value: &Value) -> EditorSettings {
         close_brackets_and_quotes: value["close_brackets_and_quotes"]
             .as_bool()
             .unwrap_or(defaults.close_brackets_and_quotes),
+        debug_values: value["debug_values"]
+            .as_bool()
+            .unwrap_or(defaults.debug_values),
     }
 }
 

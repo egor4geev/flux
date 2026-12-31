@@ -9,6 +9,7 @@ use super::Workspace;
 use crate::base::context_menu::ContextMenu;
 use crate::base::icons::IconName;
 use crate::base::theme::Theme;
+use crate::debug::actions::{DebugAtCaret, DebugMark};
 use crate::i18n::{tr, trf};
 use crate::run::actions::{ConfigureMark, RunAtCaret, RunFileTests, RunMark};
 use crate::run::api::{MarkClicked, RunRequest};
@@ -54,12 +55,23 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let green = Theme::ui(cx).success;
+        let debugger = self.debug.debugger.read(cx);
+        let can_debug = debugger.adapter_for(&clicked.target.config).is_some();
         let menu = cx.new(|cx| {
-            let menu = ContextMenu::new(window, cx);
+            let menu = ContextMenu::new(window, cx).enter_runs_first();
             let run = trf("Run “{0}”", &[&clicked.target.name]);
             let menu = match clicked.at_caret {
                 true => menu.entry_with_icon(run, IconName::Play, green, RunAtCaret),
                 false => menu.entry_with_icon(run, IconName::Play, green, RunMark),
+            };
+            let menu = match (can_debug, clicked.at_caret) {
+                (false, _) => menu,
+                (true, true) => menu
+                    .entry(trf("Debug “{0}”", &[&clicked.target.name]), DebugAtCaret)
+                    .icon(IconName::Bug),
+                (true, false) => menu
+                    .entry(trf("Debug “{0}”", &[&clicked.target.name]), DebugMark)
+                    .icon(IconName::Bug),
             };
             let menu = match clicked.all_tests {
                 Some(_) => menu

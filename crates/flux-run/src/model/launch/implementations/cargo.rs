@@ -1,19 +1,23 @@
 //! `cargo test`: every target is run whatever fails, and cargo names the program of each target.
 
-use crate::api::{RunSpec, TestId, TestRunner};
+use super::commands::has;
+use crate::api::{RunSpec, TestId};
 
-/// `cargo … test …`, with what makes its output complete.
-pub(super) fn recognize(mut spec: RunSpec) -> Option<(TestRunner, RunSpec)> {
+/// Where the keys of `cargo … test …` go.
+pub(super) fn recognize(spec: &RunSpec) -> Option<usize> {
     let program = spec.program.rsplit(['/', '\\']).next()?;
     if program.strip_suffix(".exe").unwrap_or(program) != "cargo" {
         return None;
     }
     let own = &spec.args[..own_arguments(&spec.args)];
     let command = subcommand(own).filter(|&at| own[at] == "test" || own[at] == "t")?;
-    let has = |name: &str| own.iter().any(|arg| arg.split('=').next() == Some(name));
-    if has("--no-run") || has("--help") || has("-h") {
-        return None;
-    }
+    let left = has(own, &["--no-run", "--help", "-h"]);
+    (!left).then_some(command + 1)
+}
+
+/// What makes the output complete.
+pub(super) fn reporting(args: &[String]) -> Vec<String> {
+    let has = |name: &str| has(&args[..own_arguments(args)], &[name]);
     let mut extra = Vec::new();
     if !has("--no-fail-fast") {
         extra.push("--no-fail-fast".to_string());
@@ -21,8 +25,7 @@ pub(super) fn recognize(mut spec: RunSpec) -> Option<(TestRunner, RunSpec)> {
     if !has("--message-format") {
         extra.push("--message-format=json-render-diagnostics".to_string());
     }
-    spec.args.splice(command + 1..command + 1, extra);
-    Some((TestRunner::Cargo, spec))
+    extra
 }
 
 /// Where cargo is told what to do: after its own keys and `+nightly`.

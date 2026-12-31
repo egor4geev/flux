@@ -68,6 +68,7 @@ fn target(file: &str, scope: &str, found: &Found, command: Command) -> RunTarget
             }),
             pre_launch: command.before,
             env: Vec::new(),
+            debug: None,
         },
     }
 }

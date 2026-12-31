@@ -26,6 +26,19 @@ impl RunToolbarState {
         known
     }
 
+    /// `config` as the project has it now; nothing — it isn't there any more. Its id goes by the place
+    /// in the file: under the id of one that is gone there may be another.
+    pub(crate) fn as_it_is_now(&self, config: &RunConfig) -> Option<&RunConfig> {
+        let mut own = self.configs.iter();
+        let own = own.find(|it| it.id == config.id && it.name == config.name);
+        let of_file = |it: &&RunConfig| it.source == ConfigSource::Project;
+        let named = || {
+            let mut named = self.configs.iter().filter(of_file);
+            named.find(|it| it.name == config.name)
+        };
+        own.or_else(|| Some(config).filter(of_file).and_then(|_| named()))
+    }
+
     /// The currently selected configuration, falling back to the first available one.
     pub(crate) fn active_config(&self) -> Option<&RunConfig> {
         if let Some(id) = self.selected_id.as_deref()
@@ -184,6 +197,40 @@ mod tests {
 
     fn run(runs: &mut RunTabs, config: &RunConfig) -> u64 {
         runs.open(RunRequest::configuration(config.clone())).0
+    }
+
+    #[test]
+    fn what_starts_again_is_what_the_file_says_now() {
+        let (a, b) = two_targets();
+        let mut state = RunToolbarState::default();
+        let mut fixed = a.clone();
+        fixed.command = "node server.js".into();
+        state.apply_configs(vec![fixed.clone(), b.clone()], None);
+        assert_eq!(state.as_it_is_now(&a), Some(&fixed));
+
+        // Another was written above it: the ids have moved, the names haven't.
+        let place = |config: &RunConfig, id: &str| RunConfig {
+            id: id.into(),
+            ..config.clone()
+        };
+        let mut new = place(&b, "proj-1");
+        new.name = "New".into();
+        state.apply_configs(vec![new.clone(), place(&fixed, "proj-2")], None);
+        let found = state.as_it_is_now(&a).unwrap();
+        assert_eq!(
+            (found.id.as_str(), &found.command),
+            ("proj-2", &fixed.command)
+        );
+
+        // It is gone, and what has its id now is something else.
+        state.apply_configs(vec![new], None);
+        assert_eq!(state.as_it_is_now(&a), None);
+        let mark = RunConfig {
+            source: ConfigSource::Auto,
+            ..place(&a, "")
+        };
+        state.apply_configs(vec![a.clone()], None);
+        assert_eq!(state.as_it_is_now(&mark), None);
     }
 
     #[test]

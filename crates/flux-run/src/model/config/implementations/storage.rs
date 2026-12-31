@@ -55,6 +55,7 @@ pub fn parse_toml(source: &str) -> Result<RunFile, RunError> {
             cwd: e.cwd,
             pre_launch: e.pre_launch,
             env: e.env.into_iter().collect(),
+            debug: e.debug,
             source: ConfigSource::Project,
             source_label: RUN_CONFIG_REL_PATH.into(),
         });
@@ -80,6 +81,7 @@ pub fn render_single_toml_preview(c: &RunConfig) -> String {
         cwd: c.cwd.clone(),
         pre_launch: c.pre_launch.clone(),
         env: c.env.iter().cloned().collect(),
+        debug: c.debug.clone(),
     };
     // A one-element array lets the serializer qualify nested tables as run.env.
     toml::to_string(&BTreeMap::from([("run", [entry])])).unwrap_or_default()
@@ -205,6 +207,7 @@ fn is_same(written: &RunConfig, asked: &RunConfig) -> bool {
     };
     text(written) == text(asked)
         && (written.kind, written.language) == (asked.kind, asked.language)
+        && written.debug == asked.debug
         && env(written) == env(asked)
 }
 

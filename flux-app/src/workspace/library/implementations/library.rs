@@ -38,6 +38,7 @@ fn folder() -> Option<PathBuf> {
 pub(in crate::workspace) fn init(cx: &mut App) {
     flux_board::gallery::init(cx);
     flux_board::standalone::init(cx);
+    flux_board::SharedSites::init(cx);
     let store = folder().map(BoardStore::new);
     let writer = store.clone().and_then(|store| {
         let (tx, rx) = mpsc::channel::<Job>();

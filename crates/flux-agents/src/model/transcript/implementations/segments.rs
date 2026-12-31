@@ -3,36 +3,35 @@ use flux_base::markdown::{fence_start, is_fence_end};
 use crate::model::transcript::Segment;
 
 /// The user's message as its bubble shows it: the fenced blocks of code, and between them the text
-/// with its mentions; an `@` in the code is no mention. A block that isn't closed goes to the end.
+/// with its mentions; an `@` in the code is no mention. Backticks that nothing closes are text as
+/// it was typed, and so is all that follows them.
 pub(crate) fn message_segments(text: &str) -> Vec<Segment<'_>> {
     let mut segments = Vec::new();
-    let mut fence = None;
+    // The fence of the open block, where the text before it ends and where its code begins.
+    let mut open = None;
     let (mut start, mut at) = (0, 0);
     for line in text.split_inclusive('\n') {
         let next = at + line.len();
-        match fence {
-            Some(open) if is_fence_end(line, open) => {
-                segments.push(Segment::Code(&text[start..at]));
-                (fence, start) = (None, next);
+        match open {
+            Some((fence, shown, code)) if is_fence_end(line, fence) => {
+                segments.extend(split_mentions(&text[start..shown]));
+                segments.push(Segment::Code(&text[code..at]));
+                (open, start) = (None, next);
             }
             Some(_) => {}
             None => {
-                if let Some((open, info)) = fence_start(line) {
+                if let Some((fence, info)) = fence_start(line) {
                     // More than a language after the backticks was written to be read.
-                    let words = info.contains(char::is_whitespace);
-                    let shown = if words { next } else { at };
-                    segments.extend(split_mentions(&text[start..shown]));
-                    (fence, start) = (Some(open), next);
+                    let shown = if is_language(info) { at } else { next };
+                    open = Some((fence, shown, next));
                 }
             }
         }
         at = next;
     }
     let rest = &text[start..];
-    match fence {
-        Some(_) => segments.push(Segment::Code(rest)),
-        None if start > 0 && rest.trim().is_empty() => {}
-        None => segments.extend(split_mentions(rest)),
+    if start == 0 || !rest.trim().is_empty() {
+        segments.extend(split_mentions(rest));
     }
     // No empty line at the bottom of the bubble.
     if let Some(Segment::Code(code)) = segments.last_mut() {
@@ -44,6 +43,12 @@ pub(crate) fn message_segments(text: &str) -> Vec<Segment<'_>> {
         segments.push(Segment::Text(text));
     }
     segments
+}
+
+/// `rust`, `c++`, `rust,ignore`.
+fn is_language(info: &str) -> bool {
+    info.chars()
+        .all(|c| c.is_ascii_alphanumeric() || "+#-_.,".contains(c))
 }
 
 /// The text of [`message_segments`]: what ⌘F looks through is what the bubble shows.
@@ -155,10 +160,18 @@ mod tests {
                 Segment::Text("and this\n"),
             ]
         );
-        // The last block has no empty line under it, and one that isn't closed goes to the end.
+        // The last block has no empty line under it.
         let last = [Segment::Text("so:\n"), Segment::Code("a\n\n  b")];
         assert_eq!(message_segments("so:\n```\na\n\n  b\n```\n"), last);
-        assert_eq!(message_segments("so:\n```\na\n\n  b\n"), last);
+        // Nothing closes the second one: the message goes on as text.
+        assert_eq!(
+            message_segments("```\na\n```\nso ``` is\n```\nand @a.rs"),
+            [
+                Segment::Code("a\n"),
+                Segment::Text("so ``` is\n```\nand "),
+                mention.clone()
+            ]
+        );
         // Shorter backticks inside don't close it; a block at the start keeps the mention after it.
         assert_eq!(
             message_segments("````\n```\n````\n@a.rs"),
@@ -168,6 +181,10 @@ mod tests {
         assert_eq!(
             message_segments("``` error: foo\nbar\n```"),
             [Segment::Text("``` error: foo\n"), Segment::Code("bar")]
+        );
+        assert_eq!(
+            message_segments("```ошибка\nbar\n```"),
+            [Segment::Text("```ошибка\n"), Segment::Code("bar")]
         );
         assert_eq!(message_segments("no `code`"), [Segment::Text("no `code`")]);
         assert!(message_segments("").is_empty());

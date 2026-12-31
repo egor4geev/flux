@@ -70,6 +70,9 @@ impl Workspace {
     ) {
         match event {
             RunPanelEvent::Run(request) => self.start_run(request.as_ref().clone(), window, cx),
+            RunPanelEvent::Debug(config, test) => {
+                self.debug_config(config.as_ref().clone(), vec![test.clone()], window, cx)
+            }
             RunPanelEvent::OpenLink(link) => self.open_terminal_link(link, window, cx),
             RunPanelEvent::TestsChanged => cx.notify(),
             RunPanelEvent::Configure(config) => {
@@ -106,7 +109,7 @@ impl Workspace {
     }
 
     /// Writes the changed documents of the project to the disk.
-    fn save_project_files(&self, cx: &mut Context<Self>) -> Task<()> {
+    pub(super) fn save_project_files(&self, cx: &mut Context<Self>) -> Task<()> {
         let changed = self.editors(cx).into_iter().filter(|editor| {
             let document = editor.read(cx).document();
             let inside = |path: &std::path::Path| {

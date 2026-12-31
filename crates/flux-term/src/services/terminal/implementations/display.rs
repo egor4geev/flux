@@ -49,6 +49,13 @@ impl Terminal {
         self.shared.wake();
     }
 
+    /// The rows the text of a display takes, seen or not: a wrapped line counts by its pieces.
+    pub fn text_rows(&self) -> usize {
+        let term = self.term.lock();
+        let end = term.grid().cursor.point.line.0.max(0) as usize;
+        term.history_size() + end + 1
+    }
+
     /// The grid takes the new size. Narrower rows wrap, and the grid makes room for them at its
     /// top, as suits a shell with its prompt at the bottom: text leaves the screen though there are
     /// empty rows under it. A display takes it back.

@@ -29,12 +29,12 @@ impl RunPanel {
 
     /// Reads the code of the test, so it goes off the UI thread.
     fn gather(&self, id: u64, test: &TestId, cx: &Context<Self>) -> Option<Task<FailureSnapshot>> {
-        let run = self.tabs.get(id)?.tests.clone()?;
+        let run = self.tabs.get(id)?.tests.as_ref()?;
         if run.status(test) != Some(TestStatus::Failed) {
             return None;
         }
-        let (root, test) = (self.root.clone()?, test.clone());
-        let gathering = async move { flux_run::failure_snapshot(&run, &test, &root) };
+        let (root, failure) = (self.root.clone()?, run.failure(test));
+        let gathering = async move { flux_run::failure_snapshot(&failure, &root) };
         Some(cx.background_executor().spawn(gathering))
     }
 

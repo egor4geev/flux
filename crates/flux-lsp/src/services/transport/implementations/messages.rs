@@ -3,8 +3,11 @@ use std::process::ChildStdin;
 use std::sync::mpsc::Receiver;
 use std::thread;
 
+/// A header that promises more isn't one: the room for it would take all the memory.
+const MAX_MESSAGE: usize = 512 * 1024 * 1024;
+
 /// A message with its header, ready to be written.
-pub(crate) fn frame(body: &[u8]) -> Vec<u8> {
+pub fn frame(body: &[u8]) -> Vec<u8> {
     let mut message = format!("Content-Length: {}\r\n\r\n", body.len()).into_bytes();
     message.extend_from_slice(body);
     message
@@ -13,7 +16,7 @@ pub(crate) fn frame(body: &[u8]) -> Vec<u8> {
 /// The next message body; `None` at the end of the stream between messages. Header lines other
 /// than `Content-Length` are ignored, and so is anything a server prints that doesn't look like a
 /// header (some print a log line to stdout before speaking the protocol).
-pub(crate) fn read_message(reader: &mut impl BufRead) -> io::Result<Option<Vec<u8>>> {
+pub fn read_message(reader: &mut impl BufRead) -> io::Result<Option<Vec<u8>>> {
     let mut length = None;
     let mut line = Vec::new();
     loop {
@@ -29,6 +32,9 @@ pub(crate) fn read_message(reader: &mut impl BufRead) -> io::Result<Option<Vec<u
         let text = text.trim_end_matches(['\r', '\n']);
         if text.is_empty() {
             if let Some(length) = length {
+                if length > MAX_MESSAGE {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
                 let mut body = vec![0; length];
                 reader.read_exact(&mut body)?;
                 return Ok(Some(body));
@@ -94,6 +100,8 @@ mod tests {
         let mut reader = io::Cursor::new(&b"Content-Length: 10\r\n\r\n{}"[..]);
         assert!(read_message(&mut reader).is_err());
         let mut reader = io::Cursor::new(&b"Content-Length: 10\r\n"[..]);
+        assert!(read_message(&mut reader).is_err());
+        let mut reader = io::Cursor::new(&b"Content-Length: 99999999999999\r\n\r\n{}"[..]);
         assert!(read_message(&mut reader).is_err());
     }
 }

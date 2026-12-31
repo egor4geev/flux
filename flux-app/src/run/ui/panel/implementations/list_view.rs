@@ -71,11 +71,8 @@ impl RunPanel {
         let failed = tab.tests.as_ref().map_or(0, |run| run.counts().failed);
         let names = [
             tr("All").to_string(),
-            match failed {
-                0 => tr("Failed tests").to_string(),
-                failed => trf("Failed ({0})", &[&failed]),
-            },
-            tr("Passed tests").to_string(),
+            trf("Failed ({0})", &[&failed]),
+            tr("Passed").to_string(),
         ];
         let parts = names.map(|name| div().px(px(6.)).child(name).into_any_element());
         let chosen = FILTERS.iter().position(|filter| *filter == list.filter);
@@ -85,7 +82,7 @@ impl RunPanel {
                 .update(cx, |this, cx| {
                     if let Some(list) = this.lists.get_mut(&id) {
                         list.choose_filter(FILTERS[index]);
-                        cx.notify();
+                        this.follow_sifting(cx);
                     }
                 })
                 .ok();

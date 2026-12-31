@@ -58,8 +58,8 @@ pub use enums::{
 };
 pub use implementations::client::{
     activity, default_share_usage, init, install_id, is_release_telemetry_compiled, last_sent_json,
-    record, record_cli_error, record_crash, record_event, record_milestone, record_value,
-    reset_install_id, short_install_id, status, update_environment, update_system_ui,
+    record, record_cli_error, record_crash, record_debug, record_event, record_milestone,
+    record_value, reset_install_id, short_install_id, status, update_environment, update_system_ui,
 };
 pub use implementations::official_plugins::is_official_plugin_id;
 use structs::{batch::Batch, client::Client};

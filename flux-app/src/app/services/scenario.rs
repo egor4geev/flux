@@ -18,6 +18,14 @@
 //!     event goes to the plugin as a click would send it: the mouse can't be fed); a tab of a
 //!     window with tabs (API 0.5) — `ui:<plugin>/<window>/<key>/<element>`;
 //!     `ui-submit:<plugin>/<window>/<element>=<text>` — ↵ in its text field with the text;
+//!   - `debug-place:<file>:<line>` — the program being debugged stands at a line (from 1) of an open
+//!     file, given by the end of its path; `:caller` after it — in a frame that called the one the
+//!     program is in; `debug-place:none` — it stands nowhere;
+//!     `debug-values:<line>=<text>` — what the variables of a line of the text in front hold, `*`
+//!     at the end — changed since the last stop; several with `;` between them, `_` for a space,
+//!     nothing — no values;
+//!     `debug-refuse:<line>=<reason>` — the debugger doesn't take the breakpoint of that line;
+//!     `debug-shift:<line>=<line>` — it takes it at another one; `debug-place:none` forgets both;
 //!   - `shot:name` — print `SHOT name` and wait for the window to be captured from outside;
 //!   - `open-project:/path` — open a project as a recent project on the start screen opens it
 //!     (`OpenProject`: this window or a new one, as the settings say — or asking);
@@ -34,6 +42,7 @@
 //!     `right-click:x,y` — the same with the right button: a context menu (FluxGram part 5) —
 //!     gpui's events to the scenario's window (AppKit's synthesized events carry no button);
 //!     `shift-click:x,y` — a left click with ⇧ held, the same way (selecting a run of messages);
+//!     `alt-click:x,y` — a left click with ⌥ held, the same way (turning a breakpoint off and on);
 //!     `double-click:x,y` — two left clicks in a row, the same way (renaming a terminal's tab);
 //!     `shift-drag:x1,y1,x2,y2` — a left-button drag with ⇧ held, the same way (the marquee of
 //!     the Automations canvas);
@@ -124,6 +133,7 @@ mod structs {
 /// memory report's and the hub's steps.
 mod implementations {
     pub(super) mod appkit_calls;
+    pub(super) mod debug_steps;
     pub(super) mod dialog_answers;
     pub(super) mod flows_steps;
     pub(super) mod gallery_step;
@@ -141,6 +151,7 @@ use implementations::appkit_calls::{
     keep_panels_off_the_keyboard, let_the_mouse_through, native_k, post_click, post_mouse,
     request_terminate,
 };
+use implementations::debug_steps::debug_step;
 use implementations::dialog_answers::{ANSWERS, SHOT_PAUSE, auto_prompt};
 use implementations::flows_steps::flows_step;
 use implementations::gallery_step::gallery_step;

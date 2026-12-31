@@ -1,10 +1,11 @@
-use gpui::{Window, font, px};
+use flux_term::TermSize;
+use gpui::{Pixels, Size, Window, font, px};
 
 use crate::ui::element::{Metrics, run};
 use flux_base::theme;
 
 impl Metrics {
-    pub(in crate::ui::element) fn new(window: &Window) -> Self {
+    pub(crate) fn new(window: &Window) -> Self {
         let font = font(theme::code_font());
         let font_size = px(theme::terminal_font_size());
         let line_height = px(theme::terminal_line_height());
@@ -24,6 +25,18 @@ impl Metrics {
             line_height,
             underline: baseline + descent * 0.618,
             strike: baseline - ascent * 0.3,
+        }
+    }
+
+    /// The columns and rows that fit into `size`.
+    pub(crate) fn grid(&self, size: Size<Pixels>) -> TermSize {
+        let columns = ((size.width / self.cell_width).floor() as usize).max(2);
+        let rows = ((size.height / self.line_height).floor() as usize).max(1);
+        TermSize {
+            columns: columns.min(u16::MAX as usize) as u16,
+            rows: rows.min(u16::MAX as usize) as u16,
+            cell_width: f32::from(self.cell_width).round() as u16,
+            cell_height: f32::from(self.line_height).round() as u16,
         }
     }
 }

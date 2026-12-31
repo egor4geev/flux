@@ -98,6 +98,13 @@ pub const WINDOWS_KEYS: &[(&str, &str, &[&str])] = &[
     ("run::RestartActive", "ctrl-r", &["ctrl-f5"]),
     ("run::PopoverQuickRun", "ctrl-r", &["ctrl-f5"]),
     ("run::RunAtCaret", "ctrl-shift-r", &["ctrl-shift-f10"]),
+    // JetBrains: Debug — Shift+F9, Debug Context Configuration — Ctrl+Shift+F9; ⌃D ends the
+    // input of a program in the terminal. The keys of the steps are the same on both systems.
+    ("debug::DebugActive", "ctrl-d", &["shift-f9"]),
+    ("debug::DebugAtCaret", "ctrl-shift-d", &["ctrl-shift-f9"]),
+    ("zed::NoAction", "ctrl-d", &[]),
+    ("debug::Restart", "ctrl-r", &["ctrl-f5"]),
+    ("debug_panel::TogglePanel", "cmd-5", &["alt-5"]),
     ("git::ToggleCommitWindow", "cmd-0", &["alt-0"]),
     // JetBrains: VCS Operations Popup (⌃V) — Alt+`. The terminal's ⌃V guard isn't needed then:
     // Ctrl+V pastes there.

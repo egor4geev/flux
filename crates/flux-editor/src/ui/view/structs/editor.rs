@@ -86,6 +86,8 @@ pub struct Editor {
     pub(crate) git: crate::git_gutter::GitState,
     /// What can be run in the file: buttons in the gutter. `None` — nothing ever can.
     pub(in crate::ui) gutter_marks: Option<Vec<crate::api::GutterMark>>,
+    /// Breakpoints and where the program being debugged stands.
+    pub(in crate::ui) debug: crate::ui::breakpoints::DebugMarks,
     /// The window's plugins, once they know of the document: the context menu shows their items
     /// (part 8.2).
     pub(crate) plugins: Option<editor_menu::PluginMenu>,
