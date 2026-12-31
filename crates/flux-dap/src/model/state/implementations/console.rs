@@ -1,5 +1,7 @@
 use super::super::{Console, ConsoleLine};
 use crate::api::*;
+use flux_platform::Printed;
+use flux_run::clean;
 use std::collections::VecDeque;
 
 const MAX_BYTES: usize = 4 * 1024 * 1024;
@@ -26,10 +28,26 @@ impl Console {
     pub fn dropped(&self) -> bool {
         self.dropped
     }
+    /// All that is kept as plain text; places in it are counted from the very beginning.
+    pub fn printed(&self) -> Printed {
+        let mut text = String::new();
+        for line in &self.lines {
+            text.push_str(&clean(&line.text, false));
+            text.push('\n');
+        }
+        if self.partial {
+            text.pop();
+        }
+        Printed {
+            text,
+            gone: self.gone,
+        }
+    }
     /// Removes visible lines while preserving the number sequence.
     pub fn clear(&mut self) {
         *self = Self {
             next: self.next,
+            gone: self.gone + self.printed().text.len(),
             ..Self::default()
         }
     }
@@ -57,6 +75,7 @@ impl Console {
             }
             while self.lines.len() > 10000 || (self.bytes > MAX_BYTES && self.lines.len() > 1) {
                 if let Some(first) = self.lines.pop_front() {
+                    self.gone += clean(&first.text, false).len() + 1;
                     self.bytes -= first.text.len();
                     self.dropped = true
                 }
@@ -68,7 +87,9 @@ impl Console {
                 let cut = last
                     .text
                     .ceil_char_boundary((self.bytes - MAX_BYTES).max(64 * 1024));
+                let before = clean(&last.text, false).len();
                 last.text.drain(..cut);
+                self.gone += before.saturating_sub(clean(&last.text, false).len());
                 self.bytes -= cut;
                 self.dropped = true
             }

@@ -19,7 +19,7 @@ pub use implementations::lifecycle::{
     spawn_process_group, terminate,
 };
 pub use implementations::process_tree::descendants;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 pub use implementations::process_tree::executable;
 #[cfg(any(windows, target_os = "macos"))]
 pub use implementations::process_tree::{list, started};

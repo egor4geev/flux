@@ -1161,13 +1161,25 @@ class FakeAppServer:
         )
         assert proc.stdin and proc.stdout
 
-        def rpc(obj: dict) -> dict:
+        def send(obj: dict) -> None:
             proc.stdin.write(json.dumps(obj) + "\n")
             proc.stdin.flush()
+
+        def rpc(obj: dict) -> dict:
+            send(obj)
             return json.loads(proc.stdout.readline())
+
+        # For what has no answer: a call to cancel and its cancellation.
+        rpc.send = send
 
         if delegation_prompt is not None:
             try:
+                if delegation_prompt == "run-tools-taint":
+                    # The chat has read a page before its first call.
+                    item = {"type": "webSearch", "id": item_id, "query": "demo", "results": [{}]}
+                    for phase in ("started", "completed"):
+                        self.notify(f"item/{phase}", {"threadId": tid, "turnId": turn_id, "item": item})
+                    time.sleep(0.25)
                 reply = delegation(delegation_prompt, rpc, thread["cwd"])
                 # Told before the bridge ends, as ChatGPT does: the bridge is Flux itself, and while
                 # another Flux starts, macOS takes seconds to load it for a turn that asks nothing.

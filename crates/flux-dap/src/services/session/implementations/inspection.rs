@@ -4,6 +4,7 @@ use crate::{
     api::*,
     services::wire::{self, list, optional, short},
 };
+use futures::channel::oneshot::Sender;
 use serde_json::{Value, json};
 use std::{
     collections::HashSet,
@@ -263,10 +264,18 @@ fn is_expected(peer: &Peer, refused: &Request) -> bool {
     let mut others = peer.pending.values().map(|(request, _)| request);
     match refused {
         Request::Threads | Request::Variables(..) | Request::Evaluate(..) => true,
-        Request::Stack(..) | Request::Scopes(_) | Request::Exception(_) => {
+        Request::Stack(..) | Request::Scopes(..) | Request::Exception(_) => {
             others.any(|request| matches!(request, Request::Resume(..)))
         }
         _ => false,
+    }
+}
+
+/// To whoever asked past the events, else to the events.
+fn deliver(world: &mut World, reply: Option<Sender<DebugEvent>>, event: DebugEvent) {
+    match reply {
+        Some(reply) => _ = reply.send(event),
+        None => world.events.push(event),
     }
 }
 
@@ -277,7 +286,7 @@ pub(in crate::services::session) fn response(
     body: &Value,
     error: Option<String>,
 ) {
-    if matches!(req, Request::Scopes(frame) if !peer.frames.contains_key(&frame)) {
+    if matches!(req, Request::Scopes(frame, _) if !peer.frames.contains_key(&frame)) {
         return;
     }
     if let Request::Resume(raw, rev) = req
@@ -301,16 +310,16 @@ pub(in crate::services::session) fn response(
         }
         Request::Threads => threads(peer, world, body),
         Request::Stack(thread, from) => stack(peer, world, thread, from, body),
-        Request::Scopes(frame) => {
+        Request::Scopes(frame, reply) => {
             if let Some(&(id, _)) = peer.frames.get(&frame) {
                 let scopes = list(&body["scopes"])
                     .iter()
                     .filter_map(|v| Some(wire::scope(v, children(peer, world, Some(id), v)?)))
                     .collect();
-                world.events.push(DebugEvent::Scopes { frame, scopes })
+                deliver(world, reply, DebugEvent::Scopes { frame, scopes })
             }
         }
-        Request::Variables(of, page) => {
+        Request::Variables(of, page, reply) => {
             let variables = if let Some(text) = error {
                 Err(text)
             } else if let Some(&(owner, _)) = peer.variables.get(&of) {
@@ -322,11 +331,15 @@ pub(in crate::services::session) fn response(
             } else {
                 Err("Variables expired".into())
             };
-            world.events.push(DebugEvent::Variables {
-                of,
-                page,
-                variables,
-            })
+            deliver(
+                world,
+                reply,
+                DebugEvent::Variables {
+                    of,
+                    page,
+                    variables,
+                },
+            )
         }
         Request::Evaluate(request, frame) => {
             let owner = frame.and_then(|id| peer.frames.get(&id).map(|v| v.0));

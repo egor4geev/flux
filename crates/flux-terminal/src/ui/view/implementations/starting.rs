@@ -29,6 +29,7 @@ impl TerminalView {
             cwd: spec.cwd.clone(),
             env: spec.env.clone(),
             palette: palette(Theme::get(cx)),
+            transcript: spec.transcript.clone(),
             ..TerminalOptions::default()
         };
         Terminal::spawn(options)

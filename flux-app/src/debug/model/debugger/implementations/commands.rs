@@ -38,9 +38,10 @@ impl Session {
         self.stopping
     }
 
-    /// It runs and can be asked to stand.
+    /// It runs, or was told to and hasn't begun, and can be asked to stand.
     pub(crate) fn can_pause(&self) -> bool {
-        *self.status() == DebugStatus::Running && !self.stopping && !self.state.threads().is_empty()
+        let goes = *self.status() == DebugStatus::Running || self.told_to_go.is_some();
+        goes && !self.stopping && !self.state.threads().is_empty()
     }
 }
 

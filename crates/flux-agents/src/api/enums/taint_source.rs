@@ -13,6 +13,11 @@ pub enum TaintSource {
     Page,
     /// A server of the user's own tools, by its name.
     Server(String),
+    /// A tool of the agent that Flux doesn't know or can't look into: whose text it shows can't be
+    /// told. Its name.
+    Tool(String),
+    /// What was in the conversation before can't be read, so it isn't known whether it had any.
+    Unread,
     /// Another agent that has read such text, by its chat's title.
     Agent(String),
 }

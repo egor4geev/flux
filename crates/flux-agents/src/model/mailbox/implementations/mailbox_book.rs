@@ -208,6 +208,7 @@ mod tests {
 
     fn env(from: &str, label: &str, body: &str, kind: EnvelopeKind) -> Envelope {
         Envelope {
+            foreign: None,
             from_session_id: from.into(),
             from_label: label.into(),
             body: body.into(),

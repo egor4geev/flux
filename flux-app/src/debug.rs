@@ -12,6 +12,7 @@ mod model {
     pub(super) mod counting;
     pub(crate) mod debugger;
     pub(super) mod failures;
+    pub(crate) mod for_agents;
     pub(crate) mod inline_values;
     pub(super) mod scope_names;
     pub(super) mod stack_rows;
@@ -29,6 +30,7 @@ mod ui {
 }
 
 pub(crate) use model::debugger::{Debugger, Pace, Session, Stack};
+pub(crate) use model::for_agents;
 pub(crate) use model::inline_values;
 pub(crate) use ui::breakpoint_settings::{BreakpointSettings, SETTINGS_HEIGHT};
 pub(crate) use ui::breakpoints_list::{BreakpointsList, BreakpointsWindow};

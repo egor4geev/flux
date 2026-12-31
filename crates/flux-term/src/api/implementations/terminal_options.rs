@@ -13,6 +13,7 @@ impl Default for TerminalOptions {
             size: TermSize::default(),
             scrollback: SCROLLBACK,
             palette: Palette::default(),
+            transcript: None,
         }
     }
 }

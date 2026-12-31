@@ -381,6 +381,8 @@ class Adapter:
             threading.Timer(0.1, self.messages.put, [dict(req, late=True)]).start()
             return
         record(cmd)
+        if self.scenario == "silent-points" and cmd == "setBreakpoints" and self.line:
+            return
         if self.scenario == "expired" and (cmd == "scopes" or self.expired and cmd in ("threads", "stackTrace")):
             self.expired.append(req)
             if cmd == "scopes":

@@ -97,6 +97,7 @@ mod tests {
 
     fn sample_envelope(body: &str) -> Envelope {
         Envelope {
+            foreign: None,
             from_session_id: "sender-1".into(),
             from_label: "Sender".into(),
             body: body.into(),

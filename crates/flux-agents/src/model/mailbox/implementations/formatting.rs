@@ -289,6 +289,7 @@ mod tests {
     #[test]
     fn formats_all_three_envelope_kinds() {
         let task = Envelope {
+            foreign: None,
             from_session_id: "p-1".into(),
             from_label: "Coordinator".into(),
             body: "Check parser tests".into(),
@@ -302,6 +303,7 @@ mod tests {
         );
 
         let follow_up = Envelope {
+            foreign: None,
             from_session_id: "p-1".into(),
             from_label: "Coordinator".into(),
             body: "Also check Windows CI".into(),
@@ -315,6 +317,7 @@ mod tests {
         );
 
         let reply = Envelope {
+            foreign: None,
             from_session_id: "c-7".into(),
             from_label: "Test Runner".into(),
             body: "All 42 tests passed.".into(),

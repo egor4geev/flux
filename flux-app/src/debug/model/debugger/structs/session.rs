@@ -1,10 +1,13 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
-use flux_dap::{Breakpoint, DebugAdapter, DebugRequest, DebugSession, DebugState, FrameId};
+use flux_dap::{
+    Breakpoint, DebugAdapter, DebugRequest, DebugSession, DebugState, Evaluation, FrameId,
+};
+use futures::channel::oneshot::Sender;
 use gpui::Task;
 
 use crate::debug::model::debugger::{Awaited, EmptyScopes, Held, Pace};
@@ -33,6 +36,9 @@ pub(crate) struct Session {
     pub(in crate::debug::model::debugger) awaited: HashSet<Awaited>,
     /// It was told to go on and hasn't said a word since.
     pub(in crate::debug::model::debugger) told_to_go: Option<Instant>,
+    /// The agents that wait for a value, by the number of the request.
+    pub(in crate::debug::model::debugger) evaluations:
+        HashMap<u64, Sender<Result<Evaluation, String>>>,
     /// The user made it go one step then, and it hasn't stood since.
     pub(in crate::debug::model::debugger) stepped: Option<Instant>,
     /// The user has chosen another call, and it isn't shown yet.

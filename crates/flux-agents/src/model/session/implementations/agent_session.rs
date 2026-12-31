@@ -514,6 +514,7 @@ impl AgentSession {
         if after.start || !after.inputs.is_empty() {
             self.start_and_send(after.inputs, cx);
         }
+        self.decide_after_history(cx);
         for waiter in after.waiters {
             let _ = waiter.send(());
         }
@@ -613,14 +614,6 @@ impl AgentSession {
         if self.connection.is_none() && !self.holds_sends() {
             self.resume_saved();
             self.start(cx);
-        }
-    }
-
-    /// The window ran a Flux tool the agent called ([`SessionEvent::ToolCall`]).
-    pub fn answer_tool(&mut self, request: &str, output: ToolOutput, _cx: &mut Context<Self>) {
-        self.forget_step(request);
-        if let Some(conn) = &self.connection {
-            let _ = conn.answer_tool(request, output);
         }
     }
 
@@ -795,14 +788,14 @@ impl AgentSession {
         agent_text: Option<AgentPrompt>,
         cx: &mut Context<Self>,
     ) {
+        self.note_attached_text(&input.text, cx);
         // The saved conversation first: the message goes once it is read.
         if self.history.state != HistoryState::InMemory {
             self.history.inputs.push((input, agent_text));
             return self.ensure_loaded(cx);
         }
         if !self.region_wait.inputs.is_empty() {
-            self.region_wait.inputs.push((input, agent_text));
-            return;
+            return self.region_wait.inputs.push((input, agent_text));
         }
         if self.holds_sends() {
             let changes = self.hold(input, agent_text);

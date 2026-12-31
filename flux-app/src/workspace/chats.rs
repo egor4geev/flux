@@ -528,6 +528,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.debug.debugger.update(cx, |debugger, cx| {
+            debugger.agent_left(session.entity_id(), cx)
+        });
         self.forget_claude_notifications(session.entity_id(), cx);
         let chat = self
             .claude_chats(cx)

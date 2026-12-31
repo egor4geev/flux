@@ -20,6 +20,10 @@ impl std::fmt::Debug for TestRun {
 }
 
 impl TestRun {
+    /// The tests heard of so far.
+    pub fn test_ids(&self) -> impl Iterator<Item = &TestId> {
+        self.cases.iter().map(|case| &case.id)
+    }
     /// Its tests can be run again one by one. Not after a file or suite failure, which has no exact
     /// test name to pass to the runner.
     pub fn can_select(&self) -> bool {

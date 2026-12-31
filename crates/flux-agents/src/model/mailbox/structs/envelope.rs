@@ -5,6 +5,8 @@ use crate::model::mailbox::EnvelopeKind;
 /// One inter-agent message stored in a session's FIFO mailbox queue.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Envelope {
+    /// First source chat of foreign text in this letter or batch.
+    pub foreign: Option<String>,
     /// Stable CLI session ID of the sending agent.
     pub from_session_id: String,
     /// Human-readable label of the sending agent (title or role).

@@ -12,6 +12,7 @@ impl EventEmitter<DebuggerEvent> for Debugger {}
 impl Debugger {
     /// The project of the window with what was kept about it; another project's goes.
     pub(crate) fn restore(&mut self, saved: SavedDebug, cx: &mut Context<Self>) {
+        self.owners.clear();
         self.breakpoints = BreakpointStore::restore(saved.breakpoints, saved.muted);
         self.watches = saved.watches;
         self.exceptions = saved.exceptions;
@@ -20,10 +21,16 @@ impl Debugger {
         self.breakpoints_changed(cx);
     }
 
-    /// What the project's state keeps.
+    /// What the project's state keeps: the agents' breakpoints aren't the project's.
     pub(crate) fn saved(&self) -> SavedDebug {
         SavedDebug {
-            breakpoints: self.breakpoints.all().to_vec(),
+            breakpoints: self
+                .breakpoints
+                .all()
+                .iter()
+                .filter(|breakpoint| !self.owners.contains_key(&breakpoint.id))
+                .cloned()
+                .collect(),
             muted: self.breakpoints.is_muted(),
             watches: self.watches.clone(),
             exceptions: self.exceptions.clone(),
@@ -73,7 +80,13 @@ impl Debugger {
         how: impl FnOnce(&mut BreakpointStore) -> bool,
         cx: &mut Context<Self>,
     ) {
+        let before = self.breakpoints.all().to_vec();
         if how(&mut self.breakpoints) {
+            // What the user has changed is theirs from now on.
+            self.owners.retain(|id, _| {
+                let now = self.breakpoints.get(*id);
+                now.is_some_and(|breakpoint| before.contains(breakpoint))
+            });
             self.send_breakpoints();
             self.breakpoints_changed(cx);
         }
@@ -109,7 +122,7 @@ impl Debugger {
         self.send_breakpoints();
     }
 
-    fn breakpoints_changed(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn breakpoints_changed(&mut self, cx: &mut Context<Self>) {
         cx.emit(DebuggerEvent::KeptChanged);
         cx.notify();
     }

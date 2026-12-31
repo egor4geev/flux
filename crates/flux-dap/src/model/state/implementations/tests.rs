@@ -420,3 +420,50 @@ fn long_unfinished_line_has_amortized_eviction() {
         assert!(elapsed < Duration::from_millis(2))
     }
 }
+
+#[test]
+fn the_console_as_plain_text_keeps_its_places() {
+    let mut state = DebugState::default();
+    state.apply(vec![output("\x1b[31mone\x1b[0m\r\ntwo\n"), output("thr")]);
+    let printed = state.console().printed();
+    assert_eq!((printed.gone, printed.text.as_str()), (0, "one\ntwo\nthr"));
+    state.clear_console();
+    state.apply(vec![output("ee\n")]);
+    let printed = state.console().printed();
+    assert_eq!((printed.gone, printed.text.as_str()), (11, "ee\n"));
+    // Whatever goes from the beginning, what stays is where it was.
+    let mut whole = String::from("one\ntwo\nthree\n");
+    for number in 0..10_050 {
+        let line = format!("\x1b[1m{number}\x1b[0m\n");
+        whole.push_str(&format!("{number}\n"));
+        state.apply(vec![output(&line)]);
+    }
+    let printed = state.console().printed();
+    assert!(printed.gone > 11);
+    assert_eq!(whole[printed.gone..], printed.text);
+}
+
+#[test]
+fn an_expression_is_evaluated_in_its_frame_and_seen_in_the_console() {
+    let mut state = DebugState::default();
+    state.apply(stop(7, "here"));
+    let (request, command) = state.evaluate_in(FrameId(8), "a + 1");
+    let DebugCommand::Evaluate { frame, context, .. } = command else {
+        panic!("{command:?}");
+    };
+    // The words of a console entry may be a command of the debugger itself.
+    assert_eq!((frame, context), (Some(FrameId(8)), EvaluateContext::Watch));
+    let result = Err("no such name".into());
+    state.apply(vec![DebugEvent::Evaluated { request, result }]);
+    let lines: Vec<_> = state
+        .console()
+        .lines()
+        .iter()
+        .map(|line| line.text.as_str())
+        .collect();
+    assert_eq!(lines, ["> a + 1", "no such name"]);
+    assert_eq!(
+        state.selected_frame().map(|frame| frame.id),
+        Some(FrameId(7))
+    );
+}

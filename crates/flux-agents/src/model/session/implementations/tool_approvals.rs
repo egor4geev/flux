@@ -3,6 +3,7 @@
 //! them: a card in the chat, answered there, in the console or from the phone.
 
 use std::collections::HashSet;
+use std::time::Duration;
 
 use flux_agent::{Answer, Change, EntryKind, ModeRole, Pending, PendingKind, Status, ToolState};
 use futures::channel::oneshot;
@@ -11,7 +12,7 @@ use serde_json::json;
 
 use crate::api::{ApprovalRefusal, TaintSource, ToolApproval};
 use crate::model::cards::feedback_of;
-use crate::model::session::{AgentSession, WaitingApproval};
+use crate::model::session::{AgentSession, HistoryState, WaitingApproval};
 
 /// The suggestion behind "Allow in this session".
 fn session_suggestion() -> serde_json::Value {
@@ -53,6 +54,36 @@ impl AgentSession {
         cx: &mut Context<Self>,
     ) -> oneshot::Receiver<Result<(), ApprovalRefusal>> {
         let (answer, answered) = oneshot::channel();
+        let asked = WaitingApproval {
+            request: request.to_owned(),
+            approval,
+            answer,
+        };
+        // Only the first read tells: what was read since is known here.
+        match self.history.state == HistoryState::InMemory || self.history.loads > 0 {
+            true => self.decide(asked, cx),
+            false => {
+                self.approvals.before_history.push(asked);
+                self.ensure_loaded(cx);
+            }
+        }
+        answered
+    }
+
+    /// The conversation of another day has been read: what was asked in the meantime is decided.
+    pub(in crate::model::session) fn decide_after_history(&mut self, cx: &mut Context<Self>) {
+        for asked in std::mem::take(&mut self.approvals.before_history) {
+            self.decide(asked, cx);
+        }
+    }
+
+    fn decide(&mut self, asked: WaitingApproval, cx: &mut Context<Self>) {
+        self.note_text_on_its_way(cx);
+        let WaitingApproval {
+            request,
+            approval,
+            answer,
+        } = asked;
         let known = match self.is_flow() || self.read_only_child() || self.history_only {
             true => Some(Err(ApprovalRefusal::Unattended)),
             false => decided(
@@ -69,9 +100,8 @@ impl AgentSession {
                 }
                 _ = answer.send(known);
             }
-            None => self.show_approval(request, approval, answer, cx),
+            None => self.show_approval(&request, approval, answer, cx),
         }
-        answered
     }
 
     /// Flux itself asked: the agent, which goes on as it knows, doesn't tell when the user is waited
@@ -145,7 +175,16 @@ impl AgentSession {
         }
     }
 
+    /// The window begins to work on the call `request`. The receiver ends when the agent takes the
+    /// call back, or its turn is over.
+    pub fn window_call(&mut self, request: &str) -> oneshot::Receiver<()> {
+        let (taken_back, ended) = oneshot::channel();
+        self.approvals.calls.insert(request.into(), taken_back);
+        ended
+    }
+
     pub(in crate::model::session) fn forget_step(&mut self, request: &str) {
+        self.approvals.calls.remove(request);
         self.approvals.steps.remove(request);
     }
 
@@ -187,10 +226,32 @@ impl AgentSession {
         request: Option<&str>,
         cx: &mut Context<Self>,
     ) {
-        let (gone, stay): (Vec<_>, Vec<_>) = std::mem::take(&mut self.approvals.waiting)
-            .into_iter()
-            .partition(|card| request.is_none_or(|request| card.request == request));
-        self.approvals.waiting = stay;
+        let is_gone = |id: &str| request.is_none_or(|request| id == request);
+        self.approvals.calls.retain(|id, _| !is_gone(id));
+        self.withdraw_questions(request, cx);
+    }
+
+    /// The question of a call goes while the call itself lives on: the time for an answer is over,
+    /// and a click that comes later allows nothing.
+    pub fn withdraw_question(&mut self, request: &str, cx: &mut Context<Self>) {
+        self.withdraw_questions(Some(request), cx);
+    }
+
+    /// How long the agent waits for one call of a tool, if it gives up at all.
+    pub fn tool_call_limit(&self) -> Option<Duration> {
+        self.factory.tool_call_limit()
+    }
+
+    fn withdraw_questions(&mut self, request: Option<&str>, cx: &mut Context<Self>) {
+        let is_gone = |id: &str| request.is_none_or(|request| id == request);
+        for asked in (self.approvals.before_history).extract_if(.., |asked| is_gone(&asked.request))
+        {
+            _ = asked.answer.send(Err(ApprovalRefusal::Withdrawn));
+        }
+        let waiting = &mut self.approvals.waiting;
+        let gone: Vec<_> = waiting
+            .extract_if(.., |card| is_gone(&card.request))
+            .collect();
         let denied = Answer::Deny {
             message: String::new(),
             interrupt: false,
@@ -315,10 +376,21 @@ mod tests {
             ModeRole::BypassPermissions,
             ModeRole::Custom,
         ] {
-            assert_eq!(
-                decided(&launch(false), mode, Some(&source), &granted()),
-                Some(Err(ApprovalRefusal::Tainted(source.clone())))
-            );
+            for tool in [
+                "run_execute",
+                "test_run",
+                "debug_launch",
+                "debug_attach",
+                "debug_evaluate",
+                "debug_set_breakpoint",
+            ] {
+                let mut approval = launch(false);
+                approval.tool = tool.into();
+                assert_eq!(
+                    decided(&approval, mode, Some(&source), &granted()),
+                    Some(Err(ApprovalRefusal::Tainted(source.clone())))
+                );
+            }
         }
     }
 

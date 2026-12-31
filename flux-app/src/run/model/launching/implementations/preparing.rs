@@ -8,7 +8,11 @@ use crate::terminal::api::SpawnSpec;
 
 /// What `request` starts in the project `root`. Reads its files: not for the UI thread.
 pub(crate) fn prepare(request: &RunRequest, root: &Path) -> Result<Prepared, RunError> {
-    let config = current(&request.config, root);
+    let config = if request.by.agent().is_some() {
+        request.config.clone()
+    } else {
+        current(&request.config, root)
+    };
     if let Some(mut launch) = flux_run::test_launch(&config, root)? {
         match request.only.is_empty() {
             true => launch.tests = request.asked.iter().cloned().collect(),

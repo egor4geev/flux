@@ -34,7 +34,9 @@ impl RunPanel {
         if let Some(id) = running {
             // The files are written whatever becomes of the run.
             ready.detach();
-            self.activate(id, cx);
+            if request.by.agent().is_none() {
+                self.activate(id, cx);
+            }
             return self.ask_to_stop(id, Some(request), cx);
         }
         let (id, closed) = self.tabs.open(request.clone());
@@ -175,8 +177,8 @@ impl RunPanel {
     fn begin_program(
         &mut self,
         id: u64,
-        before: Option<SpawnSpec>,
-        main: SpawnSpec,
+        mut before: Option<SpawnSpec>,
+        mut main: SpawnSpec,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), RunError> {
@@ -184,6 +186,9 @@ impl RunPanel {
             return Ok(());
         };
         tab.tests = None;
+        for program in before.iter_mut().chain([&mut main]) {
+            program.transcript = Some(tab.output.clone());
+        }
         let (first, next, state) = match before {
             Some(before) => (before, Some(main), RunState::Building),
             None => (main, None, RunState::Running),

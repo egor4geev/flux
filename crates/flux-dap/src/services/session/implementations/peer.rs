@@ -1,4 +1,4 @@
-use super::super::{Adapter, Peer, Request, World};
+use super::super::{Adapter, Motion, Peer, Request, World};
 use super::{inspection, points};
 use crate::{
     api::*,
@@ -9,6 +9,12 @@ use std::{
     sync::mpsc::SyncSender,
     time::{Duration, Instant},
 };
+
+/// The program waits for its breakpoints to be set, but not longer than this.
+pub(in crate::services::session) const POINTS_GRACE: Duration = Duration::from_secs(2);
+
+/// What the console says then; the panel knows the phrase (`core_words.rs` of the window).
+const POINTS_UNANSWERED: &str = "The debugger hasn't confirmed the breakpoints in 2 seconds: the program goes on, and may pass them";
 
 impl Peer {
     pub(in crate::services::session) fn open(
@@ -100,7 +106,9 @@ impl Peer {
         let seq = self.link.request(command, args);
         let timeout = match request {
             Request::Launch => None,
-            Request::Initialize | Request::Evaluate(..) => Some(15),
+            Request::Initialize => Some(15),
+            // As long as an agent waits for a value.
+            Request::Evaluate(..) => Some(30),
             Request::Disconnect | Request::Terminate => Some(2),
             _ => Some(10),
         };
@@ -118,16 +126,23 @@ impl Peer {
     }
     /// Lets the program go on, once the breakpoints it was given are set: js-debug is still at them
     /// when it takes the next request, and the program would pass their lines.
-    pub(in crate::services::session) fn go(&mut self) {
+    ///
+    /// An adapter that says nothing about them for [`POINTS_GRACE`] doesn't keep the program.
+    pub(in crate::services::session) fn go(&mut self, world: &mut World) {
         let mut pending = self.pending.values();
-        if pending.any(|(request, _)| matches!(request, Request::Points(..))) {
+        let unanswered = pending.any(|(request, _)| matches!(request, Request::Points(..)));
+        let ready = |motion: &mut Motion| !unanswered || motion.asked.elapsed() >= POINTS_GRACE;
+        let Some(motion) = self.motion.take_if(ready) else {
+            return;
+        };
+        if !self.threads.contains_key(&motion.thread) {
             return;
         }
-        let motion = self.motion.take();
-        if let Some((verb, thread)) = motion.filter(|(_, it)| self.threads.contains_key(it)) {
-            let request = Request::Resume(thread, self.revision);
-            self.ask(verb, json!({"threadId":thread}), request);
+        if unanswered {
+            world.error(POINTS_UNANSWERED.into());
         }
+        let request = Request::Resume(motion.thread, self.revision);
+        self.ask(motion.verb, json!({"threadId":motion.thread}), request);
     }
     pub(in crate::services::session) fn exceptions(&mut self, world: &World) {
         let caps = wire::capabilities(&self.caps);
@@ -325,7 +340,7 @@ impl Peer {
                 }
             }
         }
-        self.go();
+        self.go(world);
         inspection::publish(self, world);
     }
 }

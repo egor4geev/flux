@@ -2,6 +2,8 @@ use structs::adapter::Adapter;
 use structs::batch::Batch;
 use structs::control::Control;
 pub use structs::debug_session::DebugSession;
+use structs::motion::Motion;
+use structs::order::Order;
 use structs::paths::Paths;
 use structs::pause::Pause;
 use structs::peer::Peer;
@@ -13,6 +15,8 @@ mod structs {
     pub(super) mod batch;
     pub(super) mod control;
     pub(super) mod debug_session;
+    pub(super) mod motion;
+    pub(super) mod order;
     pub(super) mod paths;
     pub(super) mod pause;
     pub(super) mod peer;

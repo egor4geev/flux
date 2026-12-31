@@ -11,6 +11,15 @@ use gpui::Context;
 const EDIT_HOOK_WAIT: Duration = Duration::from_secs(4);
 
 impl AgentSession {
+    /// The window ran a Flux tool the agent called ([`SessionEvent::ToolCall`]).
+    pub fn answer_tool(&mut self, request: &str, output: ToolOutput, cx: &mut Context<Self>) {
+        self.note_text_of_answer(request, &output, cx);
+        self.forget_step(request);
+        if let Some(conn) = &self.connection {
+            let _ = conn.answer_tool(request, output);
+        }
+    }
+
     pub(in crate::model::session) fn handle_mcp(
         &mut self,
         request_id: &str,
@@ -70,6 +79,7 @@ impl AgentSession {
                     }
                 })
             });
+            self.expect_text_of_call(request_id, tool);
             let session = cx.weak_entity();
             let started = self.plugin_tools.start_call(
                 request_id,
@@ -80,6 +90,7 @@ impl AgentSession {
                 cx,
             );
             if let Err(error) = started {
+                self.taint.expected.remove(request_id);
                 self.answer_tool(request_id, ToolOutput::error(error), cx);
             }
         } else {
@@ -93,6 +104,7 @@ impl AgentSession {
                 );
                 return;
             }
+            self.expect_text_of_call(request_id, tool);
             cx.emit(SessionEvent::ToolCall {
                 request: request_id.to_owned(),
                 tool: tool.to_owned(),
@@ -110,6 +122,7 @@ impl AgentSession {
             self.cancel_remote_photo(CallEnd::Withdrawn, cx);
             return;
         }
+        self.taint.expected.remove(request_id);
         self.withdraw_approvals(Some(request_id), cx);
         self.plugin_tools.withdraw(request_id, cx);
     }
@@ -129,6 +142,7 @@ impl AgentSession {
         let ended = self.plugin_tools.end_calls(plugin, end, cx);
         let mut changes = Vec::new();
         for (request, card) in ended {
+            self.taint.expected.remove(&request);
             if card {
                 changes.extend(self.model.resolve(
                     &request,

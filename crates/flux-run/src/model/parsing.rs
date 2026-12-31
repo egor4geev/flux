@@ -30,7 +30,7 @@ mod implementations {
 }
 
 pub(crate) use implementations::choosing::parser;
-pub(crate) use implementations::terminal::clean;
+pub use implementations::terminal::clean;
 use structs::cargo_parser::CargoParser;
 use structs::go_parser::GoParser;
 use structs::js_parser::JsParser;

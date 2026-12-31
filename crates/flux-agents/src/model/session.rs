@@ -55,6 +55,7 @@ mod structs {
 mod implementations {
     pub(super) mod agent_prompt;
     mod agent_session;
+    pub(super) mod agent_tools;
     pub(super) mod attachments;
     mod board;
     mod connection;
@@ -87,8 +88,8 @@ use enums::stop_press::StopPress;
 use enums::subagent_launch::SubagentLaunch;
 pub(crate) use implementations::agent_prompt::SUBAGENT_CONTEXT;
 pub(crate) use implementations::agent_prompt::restore_mailbox_prompts;
+use implementations::agent_tools::is_web_tool;
 pub use implementations::attachments::*;
-use implementations::permissions::is_web_tool;
 use implementations::shell_output::keep;
 use implementations::stopping::of_the_user;
 use implementations::taint::ended_step;

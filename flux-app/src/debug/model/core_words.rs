@@ -1,5 +1,5 @@
-//! The phrases the core says by itself. They come among the words of the debugger and the program,
-//! which are shown as they are, whatever they coincide with.
+//! The phrases the core and the window's debugger say by themselves. They come among the words of the
+//! adapter and the program, which are shown as they are, whatever they coincide with.
 
 use crate::i18n::tr;
 
@@ -26,6 +26,8 @@ const PHRASES: &[&str] = &[
     "Unknown child adapter host",
     "Request refused",
     "Request timed out",
+    "The debugger hasn't confirmed the breakpoints in 2 seconds: the program goes on, and may pass them",
+    ".flux/debug.toml has changed since the start was approved",
     "Launching in a terminal is unavailable. Use the internal console.",
     "This client does not support the requested operation",
 ];

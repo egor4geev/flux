@@ -25,7 +25,7 @@ use crate::model::content::{
 use crate::model::links::{self, Link};
 use crate::model::search::{self, SearchError, SearchOptions, SearchResults};
 use crate::services::terminal::{
-    Listener, Shared, Terminal, TerminalEvents, cell_colors, clamp, grid_point,
+    Listener, Shared, TappedPty, Terminal, TerminalEvents, cell_colors, clamp, grid_point,
 };
 use crate::services::{process, shell};
 
@@ -57,6 +57,7 @@ impl Terminal {
         let shell_pid = pty.child_watcher().pid().map_or(0, |pid| pid.get());
 
         shared.program.set(shell_pid).ok();
+        let pty = TappedPty::new(pty, options.transcript);
         // The end of the output is read when the program ends: a pane may stay for it.
         let event_loop = EventLoop::new(term.clone(), listener, pty, true, false)?;
         let sender = event_loop.channel();

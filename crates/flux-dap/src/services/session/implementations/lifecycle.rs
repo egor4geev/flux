@@ -1,5 +1,5 @@
-use super::super::{Peer, Request, World};
-use super::commands;
+use super::super::{Order, Peer, Request, World};
+use super::{commands, peer::POINTS_GRACE};
 use crate::{api::*, services::wire::Packet};
 use serde_json::json;
 use std::{
@@ -17,7 +17,7 @@ const EXIT_GRACE: Duration = Duration::from_millis(300);
 pub(in crate::services::session) fn run(
     launch: &DebugLaunch,
     world: &mut World,
-    commands: Receiver<DebugCommand>,
+    commands: Receiver<Order>,
 ) -> Result<DebugStatus, DebugError> {
     world.paths = super::super::Paths::new(&launch.root);
     world.page = launch.page.clone();
@@ -39,9 +39,9 @@ pub(in crate::services::session) fn run(
             break;
         }
         let mut dispatched = 0;
-        for cmd in commands.try_iter().take(32) {
+        for order in commands.try_iter().take(32) {
             dispatched += 1;
-            commands::dispatch(&mut peers, world, cmd)
+            commands::dispatch(&mut peers, world, order)
         }
         let packet = rx.try_recv().ok();
         let busy = packet.is_some() || dispatched == 32;
@@ -127,6 +127,9 @@ fn deadline(peers: &BTreeMap<u64, Peer>, now: Instant, timers: [Option<Instant>;
             && !p.reported
         {
             due = due.min(p.began + EXIT_GRACE)
+        }
+        if let Some(motion) = &peer.motion {
+            due = due.min(motion.asked + POINTS_GRACE)
         }
         for (_, timeout) in peer.pending.values() {
             if let Some(at) = timeout {

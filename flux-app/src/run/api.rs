@@ -4,6 +4,7 @@
 mod enums {
     pub(super) mod run_panel_event;
     pub(super) mod started_by;
+    pub(super) mod stopped_by;
     pub(super) mod test_receiver;
 }
 
@@ -22,6 +23,7 @@ mod implementations {
 
 pub(crate) use enums::run_panel_event::RunPanelEvent;
 pub(crate) use enums::started_by::StartedBy;
+pub(crate) use enums::stopped_by::StoppedBy;
 pub(crate) use enums::test_receiver::TestReceiver;
 pub(crate) use structs::agent_target::AgentTarget;
 pub(crate) use structs::mark_clicked::MarkClicked;

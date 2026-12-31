@@ -539,6 +539,23 @@ impl DebugState {
             None => {}
         }
     }
+    /// Evaluates an expression in `frame`, whichever is selected, in sight of the console: the number
+    /// of the request and the command. Not as a console entry: those may be commands of the debugger
+    /// itself.
+    pub fn evaluate_in(&mut self, frame: FrameId, expression: &str) -> (u64, DebugCommand) {
+        self.console.result(&format!("> {expression}"), false);
+        self.next += 1;
+        self.requests.insert(self.next, None);
+        // It may have changed the values in sight.
+        self.repl.insert(self.next, frame);
+        let command = DebugCommand::Evaluate {
+            request: self.next,
+            expression: expression.into(),
+            frame: Some(frame),
+            context: EvaluateContext::Watch,
+        };
+        (self.next, command)
+    }
     /// Evaluates a console entry in the selected frame.
     pub fn evaluate(&mut self, expression: &str) -> Vec<DebugCommand> {
         self.console.result(&format!("> {expression}"), false);

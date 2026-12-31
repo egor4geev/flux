@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use flux_agent::config::SettingField;
 use flux_agent::types::{AgentDescriptor, Capabilities, EffortOption, ModeOption};
 
@@ -25,6 +27,8 @@ pub struct AcpProfile {
     /// Whether this agent supports Antigravity CLI extensions (`agy models`, `agy -p /usage`,
     /// `agy conversations clean --yes <id>`, `agy --conversation <id>`).
     pub antigravity_cli: bool,
+    /// How long the CLI waits for an MCP tool, if it gives up at all.
+    pub tool_call_limit: Option<Duration>,
     /// Optional explicit MCP bridge command override `(program, prefix_args)` used by tests;
     /// `None` uses `std::env::current_exe()` (`flux --mcp-bridge <endpoint>`).
     pub mcp_bridge_override: Option<(String, Vec<String>)>,

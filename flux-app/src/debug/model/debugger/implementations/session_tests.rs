@@ -4,13 +4,16 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use flux_dap::{
-    DebugError, DebugEvent, DebugRequest, DebugStatus, DebugThread, FrameId, Place, Scope,
-    ScopeKind, StackFrame, StartStep, Stop, StopReason, ThreadId, Variable, VariablesRef,
+    AdapterRegistry, DebugError, DebugEvent, DebugRequest, DebugStatus, DebugThread, FrameId,
+    Place, Scope, ScopeKind, StackFrame, StartStep, Stop, StopReason, ThreadId, Variable,
+    VariablesRef,
 };
 use flux_run::{RunConfig, TestId};
+use gpui::EntityId;
 
 use crate::base::telemetry::{DebugAdapterKind, EventValue};
 use crate::debug::model::debugger::{Pace, Session};
+use crate::debug::model::for_agents::StopReport;
 use crate::run::api::StartedBy;
 
 const MAIN: ThreadId = ThreadId(1);
@@ -107,6 +110,73 @@ fn a_session_goes_from_the_start_to_the_end() {
     tell(&mut it, status(DebugStatus::Ended { code: Some(3) }));
     assert!(it.is_over() && !it.looks_standing());
     assert_eq!(it.words(), "Finished · code 3");
+}
+
+/// What an agent is told; nothing — it waits on.
+fn told(session: &Session, previous: Option<FrameId>, late: bool) -> Option<String> {
+    StopReport::of(session, previous, late).map(|report| report.text)
+}
+
+#[test]
+fn an_agent_hears_of_a_stop_once_whenever_it_comes() {
+    let mut it = session();
+    tell(&mut it, stands(5, StopReason::Breakpoint));
+    let previous = it.stands_at();
+    assert_eq!(told(&it, previous, false), None);
+    // It has come before the agent began to wait.
+    tell(&mut it, stands(7, StopReason::Step));
+    let text = told(&it, previous, false).unwrap();
+    assert!(
+        text.contains("reason: step\n") && text.contains("\nat: frame_id: 7 "),
+        "{text}"
+    );
+    let previous = it.stands_at();
+    tell(&mut it, status(DebugStatus::Running));
+    assert_eq!(told(&it, previous, false), None);
+    assert!(
+        told(&it, previous, true)
+            .unwrap()
+            .contains("state: running. ")
+    );
+    tell(&mut it, stands(9, StopReason::Exception));
+    let text = told(&it, previous, false).unwrap();
+    assert!(text.contains("reason: exception\nexception: "), "{text}");
+    assert!(it.call_to_read(Some(7)).is_err());
+    // The user looks at another call: the agent's is still the innermost one.
+    let _ = it.state.select_frame(FrameId(10));
+    assert_eq!(it.call_to_read(None), Ok(FrameId(9)));
+    assert_eq!(it.state.selected_frame().unwrap().id, FrameId(10));
+}
+
+#[test]
+fn a_debugger_that_does_not_move_the_program_is_told_of() {
+    let mut it = session();
+    tell(&mut it, stands(5, StopReason::Breakpoint));
+    let previous = it.stands_at();
+    it.told_to_go = Some(Instant::now());
+    assert_eq!(told(&it, previous, false), None);
+    assert_eq!(it.stands_at(), None);
+    it.told_to_go = Instant::now().checked_sub(Duration::from_secs(6));
+    let text = told(&it, previous, false).unwrap();
+    assert!(text.contains("didn't move the program"), "{text}");
+    it.told_to_go = None;
+    assert!(
+        told(&it, previous, true)
+            .unwrap()
+            .contains("didn't move the program")
+    );
+}
+
+#[test]
+fn what_an_agent_has_left_is_the_users() {
+    let agent = EntityId::from(7);
+    let mut it = session();
+    it.by = StartedBy::Agent(agent);
+    tell(&mut it, stands(5, StopReason::Breakpoint));
+    assert!(it.set_taken(true) && it.is_taken());
+    assert!(!it.is_left_by(EntityId::from(8)));
+    assert!(it.is_left_by(agent));
+    assert_eq!((it.agent(), it.is_taken()), (None, false));
 }
 
 #[test]
@@ -302,6 +372,30 @@ fn a_group_without_variables_is_not_shown() {
     tell(&mut it, vec![holds(20, &["sum"]), holds(21, &["COUNT"])]);
     tell(&mut it, vec![holds(22, &[])]);
     assert_eq!(names(&it), ["Local", "sum", "Static", "COUNT", "Registers"]);
+}
+
+#[test]
+fn a_command_of_the_debugger_is_told_from_an_expression() {
+    let with = |id: &str| {
+        let mut it = session();
+        it.adapter = AdapterRegistry::default().get(id).cloned();
+        assert!(it.adapter.is_some(), "{id}");
+        it
+    };
+    let mut projects = with("debugpy");
+    if let Some(adapter) = &mut projects.adapter {
+        adapter.command = "/opt/go/bin/dlv".into();
+    }
+    let delve = [with("delve"), projects];
+    for it in &delve {
+        assert!(it.takes_for_command("dlv help"));
+        assert!(it.takes_for_command(" \tdlv  config -list"));
+        for expression in ["dlv", "dlvs + 1", "total(dlv )", "j.id + 1"] {
+            assert!(!it.takes_for_command(expression), "{expression}");
+        }
+    }
+    assert!(!with("debugpy").takes_for_command("dlv + 1"));
+    assert!(!session().takes_for_command("dlv help"));
 }
 
 #[test]

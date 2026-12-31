@@ -7,8 +7,13 @@
 mod enums {
     pub(super) mod query;
 }
+/// Structures, one per file.
+mod structs {
+    pub(super) mod answer_page;
+}
 /// Methods, trait implementations and free functions.
 mod implementations {
+    mod answer_page;
     pub(super) mod board_specs;
     pub(super) mod debug_specs;
     pub(super) mod diagnostics;
@@ -53,3 +58,4 @@ pub use implementations::subagent_tools::{
     agent_status, delegation, is_subagent_tool, messages, owns_child,
 };
 pub use implementations::symbols::{format_symbols, symbol_query};
+pub use structs::answer_page::AnswerPage;

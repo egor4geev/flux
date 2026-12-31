@@ -1,5 +1,6 @@
 use crate::api::SessionEvent;
 use crate::model::session::{AfterRead, AgentSession, History, HistoryState};
+use crate::services::chat_taint;
 use crate::services::session::load_session;
 use flux_agent::AgentError;
 use gpui::{AppContext, Context};
@@ -125,6 +126,7 @@ impl AgentSession {
                         crate::services::chat_progress::load(&cwd, agent.as_str(), &session_id)
                     })
                     .flatten(),
+                chat_taint::load(&cwd, agent.as_str(), &session_id),
                 load_session(factory, settings, cwd, session_id, parent),
                 board,
             )
@@ -132,7 +134,7 @@ impl AgentSession {
         #[cfg(feature = "scenario")]
         let since = std::time::Instant::now();
         self._load = Some(cx.spawn(async move |this, cx| {
-            let (report, loaded, board) = read.await;
+            let (report, source, loaded, board) = read.await;
             this.update(cx, |this, cx| {
                 if report.is_some() && this.history.report.is_none() && this.keeps_chat_boards() {
                     this.history.report = report;
@@ -144,6 +146,9 @@ impl AgentSession {
                 {
                     this.board = board;
                     cx.notify();
+                }
+                if let Some(source) = source {
+                    this.note_foreign_text(source, cx);
                 }
                 this.loaded(loaded, cx);
                 #[cfg(feature = "scenario")]

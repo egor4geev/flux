@@ -82,6 +82,7 @@ impl Debugger {
     /// once, its adapter ends out of sight.
     pub(crate) fn close(&mut self, cx: &mut Context<Self>) {
         if self.session.is_some() {
+            self.keep_points_of(None, cx);
             self.let_go(cx);
             cx.emit(DebuggerEvent::Moved);
             cx.emit(DebuggerEvent::Closed);

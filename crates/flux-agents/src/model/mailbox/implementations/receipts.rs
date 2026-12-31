@@ -121,6 +121,9 @@ impl MailboxBook {
                 if let Some(next) = state.queue.pop_front() {
                     first.body.push_str("\n\n");
                     first.body.push_str(&format_envelope_prompt(&next));
+                    if first.foreign.is_none() {
+                        first.foreign = next.foreign;
+                    }
                     first.answer = None;
                 }
             }
@@ -138,6 +141,7 @@ mod tests {
 
     fn report(index: usize, text: &str) -> Envelope {
         Envelope {
+            foreign: None,
             from_session_id: "child".into(),
             from_label: "Review".into(),
             body: text.into(),
@@ -145,6 +149,19 @@ mod tests {
             created_at: SystemTime::now(),
             kind: EnvelopeKind::SubagentReply,
         }
+    }
+
+    #[test]
+    fn replies_preserve_the_origin_of_external_text() {
+        let mut book = MailboxBook::default();
+        let mut second = report(2, "Second");
+        second.foreign = Some("Research".into());
+        book.entries
+            .entry("parent".into())
+            .or_default()
+            .enqueue(second);
+        let batch = book.batch_replies("parent", report(1, "First"));
+        assert_eq!(batch.foreign.as_deref(), Some("Research"));
     }
 
     #[test]

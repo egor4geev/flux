@@ -112,6 +112,10 @@ impl AgentFactory for AcpFactory {
         self.profile.default_efforts.clone()
     }
 
+    fn tool_call_limit(&self) -> Option<Duration> {
+        self.profile.tool_call_limit
+    }
+
     fn probe(&self, settings: &AgentSettings) -> AgentStatus {
         let Some(cli) = self.locate_cli(settings) else {
             self.clear_auth_cache();
