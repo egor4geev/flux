@@ -56,6 +56,7 @@ impl Peer {
             running: false,
             pending: Default::default(),
             points: Default::default(),
+            motion: None,
             threads: Default::default(),
             frames: Default::default(),
             variables: Default::default(),
@@ -114,6 +115,19 @@ impl Peer {
             ),
         );
         seq
+    }
+    /// Lets the program go on, once the breakpoints it was given are set: js-debug is still at them
+    /// when it takes the next request, and the program would pass their lines.
+    pub(in crate::services::session) fn go(&mut self) {
+        let mut pending = self.pending.values();
+        if pending.any(|(request, _)| matches!(request, Request::Points(..))) {
+            return;
+        }
+        let motion = self.motion.take();
+        if let Some((verb, thread)) = motion.filter(|(_, it)| self.threads.contains_key(it)) {
+            let request = Request::Resume(thread, self.revision);
+            self.ask(verb, json!({"threadId":thread}), request);
+        }
     }
     pub(in crate::services::session) fn exceptions(&mut self, world: &World) {
         let caps = wire::capabilities(&self.caps);
@@ -311,6 +325,7 @@ impl Peer {
                 }
             }
         }
+        self.go();
         inspection::publish(self, world);
     }
 }

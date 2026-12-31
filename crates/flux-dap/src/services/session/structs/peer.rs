@@ -19,6 +19,8 @@ pub(in crate::services::session) struct Peer {
     pub(in crate::services::session) running: bool,
     pub(in crate::services::session) pending: BTreeMap<u64, (Request, Option<Instant>)>,
     pub(in crate::services::session) points: Points,
+    /// How the program goes on, and which of its threads: told to, but not sent yet.
+    pub(in crate::services::session) motion: Option<(&'static str, i64)>,
     pub(in crate::services::session) threads: BTreeMap<i64, DebugThread>,
     pub(in crate::services::session) frames: HashMap<FrameId, (ThreadId, i64)>,
     pub(in crate::services::session) variables: HashMap<VariablesRef, (Option<ThreadId>, i64)>,

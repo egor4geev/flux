@@ -376,6 +376,10 @@ class Adapter:
                 record("reverse message")
             record("reverse %s %s" % (cmd, req["success"]))
             return
+        if self.scenario == "slow-points" and cmd == "setBreakpoints" and self.line and not req.get("late"):
+            # As js-debug: it sets them while it takes the next requests.
+            threading.Timer(0.1, self.messages.put, [dict(req, late=True)]).start()
+            return
         record(cmd)
         if self.scenario == "expired" and (cmd == "scopes" or self.expired and cmd in ("threads", "stackTrace")):
             self.expired.append(req)
@@ -495,7 +499,7 @@ class Adapter:
             self.reply(req, False)
 
     def serve(self, source):
-        messages = queue.Queue()
+        messages = self.messages = queue.Queue()
         threading.Thread(target=read_messages, args=(source, messages), daemon=True).start()
         while True:
             try:

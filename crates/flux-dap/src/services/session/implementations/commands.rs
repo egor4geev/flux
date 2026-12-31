@@ -85,13 +85,12 @@ pub(in crate::services::session) fn dispatch(
                     } else if world.stepping == Some(thread) {
                         world.stepping = None
                     }
-                    let verb = motion(command);
-                    let request = if verb == "pause" {
-                        Request::Pause
+                    if let DebugCommand::Pause(_) = command {
+                        peer.ask("pause", json!({"threadId":raw}), Request::Pause);
                     } else {
-                        Request::Resume(raw, peer.revision)
-                    };
-                    peer.ask(verb, json!({"threadId":raw}), request);
+                        peer.motion = Some((motion(command), raw));
+                        peer.go()
+                    }
                     return;
                 }
             }
@@ -109,7 +108,6 @@ pub(in crate::services::session) fn stack(peer: &mut Peer, raw: i64, id: ThreadI
 
 fn motion(command: DebugCommand) -> &'static str {
     match command {
-        DebugCommand::Pause(_) => "pause",
         DebugCommand::Step(_, Step::Into) => "stepIn",
         DebugCommand::Step(_, Step::Out) => "stepOut",
         DebugCommand::Step(_, Step::Over) => "next",
