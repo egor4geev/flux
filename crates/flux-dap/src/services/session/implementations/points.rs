@@ -3,6 +3,9 @@ use crate::{api::*, services::wire};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
+/// js-debug hasn't loaded the file yet: a name of a message, where the text of it should be.
+const PROVISIONAL: &str = "breakpoint.provisionalBreakpoint";
+
 pub(in crate::services::session) fn sync(peer: &mut Peer, world: &mut World) {
     let mut groups = HashMap::<_, Vec<_>>::new();
     for bp in world.points.iter().filter(|bp| bp.enabled) {
@@ -124,6 +127,26 @@ impl Points {
             }
         }
     }
+    /// The program has stopped at the breakpoints with these numbers of the adapter: they are set,
+    /// whatever was said before. An adapter that joins a program may never say it otherwise.
+    pub(in crate::services::session) fn hit(
+        &self,
+        world: &mut World,
+        peer: u64,
+        numbers: &[Value],
+    ) -> Vec<BreakpointId> {
+        let own = |number: &Value| self.ids.get(&number.as_i64()?);
+        let hit: Vec<_> = numbers.iter().filter_map(own).flatten().copied().collect();
+        for id in &hit {
+            let answer = world.answers.entry((peer, *id)).or_default();
+            if !answer.verified {
+                answer.verified = true;
+                answer.message = None;
+                world.answer(*id);
+            }
+        }
+        hit
+    }
 }
 fn answer(item: &Value, line: usize) -> BreakpointAnswer {
     BreakpointAnswer {
@@ -132,6 +155,6 @@ fn answer(item: &Value, line: usize) -> BreakpointAnswer {
             .as_u64()
             .map(|n| n.saturating_sub(1) as usize)
             .filter(|n| *n != line),
-        message: wire::optional(&item["message"]),
+        message: wire::optional(&item["message"]).filter(|text| text != PROVISIONAL),
     }
 }

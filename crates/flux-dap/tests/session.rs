@@ -544,6 +544,17 @@ fn exception_and_relocation() {
     r.stop()
 }
 #[test]
+fn a_stop_says_that_the_breakpoint_is_set() {
+    let mut r = Run::open("provisional", false, vec![point(1), point(3)]);
+    r.until(|r| r.state.answer(point(3).id).is_some());
+    // What the adapter calls its message is no reason for the user.
+    assert_eq!(r.state.answer(point(3).id), Some(&Default::default()));
+    r.paused();
+    assert!(r.state.answer(point(1).id).unwrap().verified);
+    assert!(!r.state.answer(point(3).id).unwrap().verified);
+    r.stop()
+}
+#[test]
 fn rejects_unsupported_options() {
     let mut points = vec![point(0), point(1), point(2), point(3)];
     points[0].details.condition = Some("true".into());

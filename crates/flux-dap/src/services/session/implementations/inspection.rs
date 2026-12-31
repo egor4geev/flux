@@ -71,12 +71,8 @@ pub(in crate::services::session) fn stopped(peer: &mut Peer, world: &mut World, 
         Some("pause") => StopReason::Pause,
         _ => StopReason::Other(short(&body["reason"])),
     };
-    let breakpoints = list(&body["hitBreakpointIds"])
-        .iter()
-        .filter_map(|v| peer.points.ids.get(&v.as_i64()?))
-        .flatten()
-        .copied()
-        .collect();
+    let numbers = list(&body["hitBreakpointIds"]);
+    let breakpoints = peer.points.hit(world, peer.id, numbers);
     let stop = Stop {
         reason,
         breakpoints,

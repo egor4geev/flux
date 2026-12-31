@@ -260,7 +260,10 @@ class Adapter:
         for point in items:
             self.last_id += 1
             point["id"] = self.last_id
-            answers.append(dict(id=self.last_id, verified=self.scenario != "move", line=point["line"]))
+            answers.append(dict(id=self.last_id, verified=self.scenario not in ("move", "provisional"),
+                                line=point["line"]))
+            if self.scenario == "provisional":
+                answers[-1]["message"] = "breakpoint.provisionalBreakpoint"
         self.reply(req, breakpoints=answers)
         if self.scenario == "move":
             for item in answers:
