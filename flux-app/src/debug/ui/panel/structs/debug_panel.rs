@@ -6,9 +6,8 @@ use gpui::{Entity, FocusHandle, Subscription};
 
 use crate::base::components as ui;
 use crate::base::input::TextInput;
-use crate::debug::ui::panel::{ConsolePane, Panes, RowMenu, StackList, ValueList};
+use crate::debug::ui::panel::{ConsolePane, Panes, RowMenu, StackList, ValueList, WordsScreen};
 use crate::debug::{BreakpointsList, Debugger};
-use crate::terminal::TerminalView;
 
 /// The debug panel of a window.
 pub(crate) struct DebugPanel {
@@ -24,8 +23,7 @@ pub(crate) struct DebugPanel {
     pub(in crate::debug::ui::panel) menu: Option<RowMenu>,
     /// The text of the exception, to select and copy.
     pub(in crate::debug::ui::panel) exception: Entity<TextInput>,
-    /// The debugger's words about a failure and the screen with them, to select and copy.
-    pub(in crate::debug::ui::panel) words: Option<(String, Entity<TerminalView>)>,
+    pub(in crate::debug::ui::panel) words: Option<WordsScreen>,
 
     // --- The frame ---
     pub(in crate::debug::ui::panel) height: ui::BottomIslandHeight,

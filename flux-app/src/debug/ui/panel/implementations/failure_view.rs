@@ -10,13 +10,16 @@ use crate::base::theme::{self, Theme};
 use crate::debug::api::DebugPanelEvent;
 use crate::debug::model::core_words::core_words;
 use crate::debug::model::failures::{Failure, WayOut, failure};
-use crate::debug::ui::panel::DebugPanel;
+use crate::debug::ui::panel::{DebugPanel, WordsScreen};
 use crate::i18n::tr;
 use crate::terminal::TerminalView;
 
-/// A line of the debugger's words, and how many of them are seen at once.
-const LINE: f32 = 18.;
+/// How much of the debugger's words is seen at once.
 const LINES: usize = 7;
+
+/// What is said is easier to read when it isn't wider, and doesn't touch the edges.
+const WIDEST: f32 = 620.;
+const MARGIN: f32 = 16.;
 
 impl DebugPanel {
     /// The program doesn't run yet.
@@ -120,15 +123,28 @@ impl DebugPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let words = self.failure(cx).and_then(|failure| failure.words);
-        if self.words.as_ref().map(|(words, _)| words) == words.as_ref() {
+        let Some(words) = self.failure(cx).and_then(|failure| failure.words) else {
+            self.words = None;
+            return;
+        };
+        // The frame's line is a point on each side.
+        let width = self.width.get().min(WIDEST) - 2. * (MARGIN + 1.);
+        let columns = TerminalView::columns_in(width, window);
+        let drawn = |it: &WordsScreen| it.words == words && it.columns == columns;
+        if self.words.as_ref().is_some_and(drawn) {
             return;
         }
-        self.words = words.map(|words| {
-            let screen = TerminalView::display(self.root.clone(), window, cx);
-            let lines: Vec<_> = words.lines().map(core_words).collect();
-            screen.read(cx).feed(&lines.join("\r\n"));
-            (words, screen)
+        // In another width they are written anew: what a screen wraps by itself leaves its sight.
+        let screen = TerminalView::display(self.root.clone(), window, cx);
+        let lines: Vec<_> = words.lines().map(core_words).collect();
+        let rows = screen.update(cx, |screen, cx| {
+            screen.show_text(&lines.join("\n"), columns, LINES, cx)
+        });
+        self.words = Some(WordsScreen {
+            words,
+            screen,
+            columns,
+            rows,
         });
     }
 
@@ -136,21 +152,22 @@ impl DebugPanel {
     pub(in crate::debug::ui::panel) fn render_failure(
         &self,
         failure: &Failure,
+        window: &Window,
         cx: &Context<Self>,
     ) -> AnyElement {
         let ui = Theme::ui(cx);
-        let words = self.words.as_ref().map(|(words, screen)| {
-            let lines = words.lines().count().clamp(1, LINES);
+        let words = self.words.as_ref().map(|words| {
+            let place = TerminalView::place_for(words.columns, words.rows, window);
             div()
-                .w_full()
-                // The screen has margins of its own.
-                .h(px(LINE * lines as f32 + 18.))
+                .flex_none()
+                .w(place.width + px(2.))
+                .h(place.height + px(2.))
                 .rounded(px(ui::RADIUS_SM))
                 .border_1()
                 .border_color(ui.divider)
                 .bg(ui.editor)
                 .overflow_hidden()
-                .child(screen.clone())
+                .child(words.screen.clone())
         });
         div()
             .id("debug-failure")
@@ -160,9 +177,9 @@ impl DebugPanel {
                 div()
                     .min_h_full()
                     .w_full()
-                    .max_w(px(620.))
+                    .max_w(px(WIDEST))
                     .mx_auto()
-                    .p_4()
+                    .p(px(MARGIN))
                     .flex()
                     .flex_col()
                     .items_center()

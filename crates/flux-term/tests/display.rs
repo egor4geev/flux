@@ -124,6 +124,26 @@ fn a_narrower_screen_keeps_the_beginning_while_there_is_room() {
 }
 
 #[test]
+fn the_rows_of_a_text_are_counted_as_it_wraps() {
+    let (terminal, _events) = display(10);
+    assert_eq!(terminal.text_rows(), 1);
+    // The first line takes two rows, the second fills its row to the last column.
+    terminal.feed("panicked at one two\nexactly 10");
+    assert_eq!(terminal.text_rows(), 3);
+    // More than the screen has.
+    terminal.feed(&"\nleft".repeat(20));
+    assert_eq!(terminal.text_rows(), 23);
+    terminal.resize(TermSize {
+        columns: 10,
+        rows: 2,
+        ..TermSize::default()
+    });
+    assert_eq!(terminal.text_rows(), 23);
+    terminal.reset();
+    assert_eq!(terminal.text_rows(), 1);
+}
+
+#[test]
 fn a_marked_place_opens_at_its_line() {
     let (terminal, _events) = display(40);
     terminal.feed(

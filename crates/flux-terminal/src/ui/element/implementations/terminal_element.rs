@@ -1,4 +1,4 @@
-use flux_term::{CursorShape, TermSize};
+use flux_term::CursorShape;
 use gpui::{
     App, BorderStyle, Bounds, Element, ElementId, ElementInputHandler, Entity, GlobalElementId,
     Hsla, InspectorElementId, IntoElement, LayoutId, Pixels, Style, Window, fill, outline, point,
@@ -66,15 +66,8 @@ impl Element for TerminalElement {
         let colors = theme.terminal;
         let metrics = Metrics::new(window);
 
-        let columns = ((bounds.size.width / metrics.cell_width).floor() as usize).max(2);
-        let rows = ((bounds.size.height / metrics.line_height).floor() as usize).max(1);
         let view = self.view.read(cx);
-        view.terminal.resize(TermSize {
-            columns: columns.min(u16::MAX as usize) as u16,
-            rows: rows.min(u16::MAX as usize) as u16,
-            cell_width: f32::from(metrics.cell_width).round() as u16,
-            cell_height: f32::from(metrics.line_height).round() as u16,
-        });
+        view.terminal.resize(metrics.grid(bounds.size));
         let content = view.terminal.content();
         let focused = view.focus_handle.is_focused(window) && window.is_window_active();
         // While a composition is shown and after the shell exited, there is no cursor.

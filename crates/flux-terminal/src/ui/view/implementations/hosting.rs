@@ -3,12 +3,14 @@
 
 use std::path::PathBuf;
 
-use flux_term::{Terminal, TerminalOptions};
-use gpui::{App, Context, Entity, Window};
+use flux_term::{ScrollDelta, TermSize, Terminal, TerminalOptions};
+use gpui::{App, Context, Entity, Pixels, Size, Window, px, size};
 
+use super::terminal_view::{PADDING_X, PADDING_Y};
 use crate::actions::Clear;
 use crate::api::SpawnSpec;
 use crate::model::palette::palette;
+use crate::ui::element::Metrics;
 use crate::ui::view::TerminalView;
 use flux_base::theme::Theme;
 
@@ -40,6 +42,46 @@ impl TerminalView {
         self.links = Default::default();
         self.terminal.reset();
         cx.notify();
+    }
+
+    /// The columns a terminal has in a place `width` wide.
+    pub fn columns_in(width: f32, window: &Window) -> usize {
+        let inner = size(px(width - 2. * PADDING_X), px(0.));
+        Metrics::new(window).grid(inner).columns.into()
+    }
+
+    /// Shows the beginning of `text` in a [`display`](Self::display) with so many `columns`, where
+    /// longer lines wrap, and with as many rows as the text takes, up to `most`: the rest is
+    /// scrolled to. Returns the rows; its place has to be [`place_for`](Self::place_for) them.
+    pub fn show_text(
+        &mut self,
+        text: &str,
+        columns: usize,
+        most: usize,
+        cx: &mut Context<Self>,
+    ) -> usize {
+        self.reset(cx);
+        let grid = |rows: usize| TermSize {
+            columns: columns.min(u16::MAX as usize) as u16,
+            rows: rows.min(u16::MAX as usize) as u16,
+            ..TermSize::default()
+        };
+        self.terminal.resize(grid(most));
+        self.terminal.feed(text);
+        let rows = self.terminal.text_rows().min(most);
+        self.terminal.resize(grid(rows));
+        self.terminal.scroll(ScrollDelta::Top);
+        rows
+    }
+
+    /// The size of the place where a terminal has so many `columns` and `rows`.
+    pub fn place_for(columns: usize, rows: usize, window: &Window) -> Size<Pixels> {
+        let metrics = Metrics::new(window);
+        // With something to spare: the layout rounds, and a column less would wrap the text anew.
+        size(
+            metrics.cell_width * (columns as f32 + 0.5) + px(2. * PADDING_X),
+            metrics.line_height * rows as f32 + px(2. * PADDING_Y + 2.),
+        )
     }
 
     /// ⌘K: what a shown text is, its owner decides.

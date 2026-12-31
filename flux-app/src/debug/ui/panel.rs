@@ -18,6 +18,7 @@ mod structs {
     pub(super) mod row_menu;
     pub(super) mod stack_list;
     pub(super) mod value_list;
+    pub(super) mod words_screen;
 }
 
 mod implementations {
@@ -51,3 +52,4 @@ use structs::panes::Panes;
 use structs::row_menu::RowMenu;
 use structs::stack_list::StackList;
 use structs::value_list::ValueList;
+use structs::words_screen::WordsScreen;

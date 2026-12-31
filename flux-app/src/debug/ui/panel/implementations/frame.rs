@@ -46,8 +46,11 @@ impl DebugPanel {
         let exception = exception.unwrap_or_default();
         // The field has it in one line.
         if self.exception.read(cx).text() != single_line(&exception) {
-            self.exception
-                .update(cx, |line, cx| line.begin_with(&exception, cx));
+            self.exception.update(cx, |line, cx| {
+                line.begin_with(&exception, cx);
+                // A narrow window shows the beginning of a longer one.
+                line.select_range(0..0, cx);
+            });
         }
         self.keep_focus(window, cx);
     }
@@ -76,7 +79,7 @@ impl DebugPanel {
         }
     }
 
-    fn render_body(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_body(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         if self.debugger.read(cx).session().is_none() {
             return self.render_idle(cx);
         }
@@ -91,7 +94,7 @@ impl DebugPanel {
                 .into_any_element();
         }
         if let Some(failure) = failure {
-            return self.render_failure(&failure, cx);
+            return self.render_failure(&failure, window, cx);
         }
         if self.is_starting(cx) {
             return self.render_starting(cx);
@@ -394,7 +397,7 @@ impl Render for DebugPanel {
         let height = self.height.get_within(max_height);
         let height_cell = self.height.clone();
         let center = ui::resize_handle_center(ui::style(cx));
-        let body = self.render_body(cx);
+        let body = self.render_body(window, cx);
         let root = div()
             .key_context("DebugPanel")
             .track_focus(&self.focus_handle)
