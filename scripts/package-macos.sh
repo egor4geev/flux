@@ -86,7 +86,12 @@ python3 "$HERE/dmg/layout.py" "$MOUNT"
 python3 "$HERE/dmg/layout.py" "$MOUNT" --check >"$WORK/layout.txt"
 rm -rf "$MOUNT/.fseventsd" "$MOUNT/.Trashes"
 sync
-again hdiutil detach -quiet "$MOUNT"
+# Spotlight can hold the volume for longer than that. All of it is on the disk by now, so the last
+# try doesn't ask.
+again hdiutil detach -quiet "$MOUNT" || {
+    sync
+    hdiutil detach -quiet -force "$MOUNT"
+}
 MOUNT=
 rm -f "$DMG"
 again hdiutil convert "$WORK/rw.dmg" -quiet -format ULMO -ov -o "$DMG"
