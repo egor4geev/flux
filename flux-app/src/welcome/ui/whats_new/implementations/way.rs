@@ -15,6 +15,7 @@ impl Way {
             "panels" => Section::Panels,
             "system" => Section::System,
             "agents" => Section::Agents,
+            "boards" => Section::Boards,
             "plugins" => Section::Plugins,
             _ => return None,
         };
