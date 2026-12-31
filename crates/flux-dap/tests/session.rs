@@ -307,7 +307,8 @@ fn crash_includes_stderr() {
         matches!(r.state.status(),DebugStatus::Failed(DebugError::Lost(s)) if s.contains("simulated failure"))
     )
 }
-/// The program prints where the adapter does, and its last line has no end.
+/// The program prints where the adapter does: not the adapter's words before that, and all of its own,
+/// after the last answer as well.
 #[test]
 fn what_the_adapter_prints_may_be_the_programs() {
     let said = |r: &Run, kind: OutputKind| -> String {
@@ -324,7 +325,7 @@ fn what_the_adapter_prints_may_be_the_programs() {
     r.send(DebugCommand::Continue(r.thread()));
     r.end();
     assert_eq!(r.state.status(), &DebugStatus::Ended { code: Some(17) });
-    assert_eq!(said(&r, OutputKind::Stdout), "started\nпока");
+    assert_eq!(said(&r, OutputKind::Stdout), "started\nдо свидания\u{fffd}");
 }
 #[test]
 fn the_last_words_of_a_program_are_not_the_reason_of_a_loss() {

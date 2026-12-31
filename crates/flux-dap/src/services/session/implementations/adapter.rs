@@ -9,7 +9,11 @@ use std::{
     io::{self, Read},
     net::{SocketAddr, TcpStream},
     process::{Command, Stdio},
-    sync::{Arc, Mutex, atomic::Ordering, mpsc::SyncSender},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+        mpsc::SyncSender,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -78,6 +82,12 @@ impl Adapter {
             }
         }
         .map_err(spawn_error)?;
+        if launch.shares_output
+            && let Some(adapter) = &adapter
+        {
+            // Not before: nobody takes the program's words out of the inbox yet.
+            adapter.lent.store(true, Ordering::Release);
+        }
         Ok((adapter, link))
     }
     fn spawn(
@@ -101,11 +111,8 @@ impl Adapter {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         let mut adapter = Self::track(&mut cmd, control)?;
-        adapter.shares_output = launch.shares_output;
-        let program = |category| {
-            let inbox = launch.shares_output.then(|| inbox.clone())?;
-            Some(program_output(id, category, inbox))
-        };
+        let lent = adapter.lent.clone();
+        let program = |category| program_output(id, category, lent.clone(), inbox.clone());
         if let Some(stderr) = adapter.child.stderr.take() {
             drain(stderr, adapter.tail.clone(), program("stderr"))?
         }
@@ -131,7 +138,7 @@ impl Adapter {
             tail: Default::default(),
             saved: Default::default(),
             released: false,
-            shares_output: false,
+            lent: Default::default(),
         };
         let birth = process::started(pid);
         control
@@ -150,7 +157,7 @@ impl Adapter {
     pub(in crate::services::session) fn lost(&self) -> DebugError {
         // A pipe EOF and the last stderr chunk can reach different readers in either order.
         let began = Instant::now();
-        while Arc::strong_count(&self.tail) > 1 && began.elapsed() < Duration::from_millis(50) {
+        while !self.drained() && began.elapsed() < Duration::from_millis(50) {
             thread::sleep(Duration::from_millis(2));
         }
         DebugError::Lost(
@@ -160,6 +167,10 @@ impl Adapter {
                 .trim()
                 .to_owned(),
         )
+    }
+    /// Whether everything it has printed is read: its output is closed.
+    pub(in crate::services::session) fn drained(&self) -> bool {
+        Arc::strong_count(&self.tail) == 1
     }
     pub(in crate::services::session) fn remember(&mut self) {
         if !self.dead() {
@@ -225,44 +236,57 @@ fn spawn_error(e: io::Error) -> DebugError {
     DebugError::Spawn(e.to_string())
 }
 /// Tells the session what the program prints, in the words of an adapter that passes it on itself.
+/// False — the words aren't the program's, or not yet.
 fn program_output(
     peer: u64,
     category: &'static str,
+    lent: Arc<AtomicBool>,
     inbox: SyncSender<Packet>,
-) -> impl Fn(&str) + Send + 'static {
+) -> impl Fn(&str) -> bool + Send + 'static {
     let actor = thread::current();
     move |text| {
+        if !lent.load(Ordering::Acquire) {
+            return false;
+        }
         let body = json!({"category": category, "output": text});
         let message = Some(json!({"type": "event", "event": "output", "body": body}));
         // After the end of the session nobody listens.
         let _ = inbox.send(Packet { peer, message });
         actor.unpark();
+        true
     }
 }
 
-/// Keeps the last words of the adapter; `program` gets all of them.
+/// Keeps the last words of the adapter: they tell why it is lost. What `program` takes isn't among
+/// them.
 fn drain(
     mut pipe: impl Read + Send + 'static,
     tail: Arc<Mutex<String>>,
-    program: Option<impl Fn(&str) + Send + 'static>,
+    program: impl Fn(&str) -> bool + Send + 'static,
 ) -> io::Result<()> {
     thread::Builder::new()
         .name("dap-log".into())
         .spawn(move || {
             let mut buffer = [0; 8192];
             let mut bytes = Vec::new();
-            loop {
+            let mut open = true;
+            while open {
                 match pipe.read(&mut buffer) {
-                    Ok(0) => break,
-                    Ok(read) => bytes.extend_from_slice(&buffer[..read]),
-                    Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                    Err(_) => break,
+                    Ok(read) => {
+                        bytes.extend_from_slice(&buffer[..read]);
+                        open = read > 0;
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                    Err(_) => open = false,
                 }
-                let begun = bytes.split_off(whole(&bytes));
+                let begun = match open {
+                    true => bytes.split_off(whole(&bytes)),
+                    false => Vec::new(),
+                };
                 let text = String::from_utf8_lossy(&bytes).into_owned();
                 bytes = begun;
-                if let Some(program) = &program {
-                    program(&text)
+                if text.is_empty() || program(&text) {
+                    continue;
                 }
                 let mut tail = tail.lock().unwrap_or_else(|e| e.into_inner());
                 tail.push_str(&text);

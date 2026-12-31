@@ -307,7 +307,7 @@ class Adapter:
         if self.line > len(self.lines):
             self.running = False
             if self.scenario == "shared-output":
-                self.output("пока")
+                self.output("до свид")
             if self.scenario in ("terminated", "reverse-exit"):
                 self.event("terminated")
             if self.scenario != "terminated":
@@ -477,6 +477,11 @@ class Adapter:
                 "stuck-parent", "stuck-end", "silent-family", "silent-child", "silent-start")
             if self.scenario != "stubborn" and not silent:
                 self.reply(req)
+                if cmd == "disconnect" and self.scenario == "shared-output":
+                    # The last words may come after the answer, and the very last without an end.
+                    sys.stdout.buffer.write("ания…".encode()[:-1])
+                    sys.stdout.buffer.flush()
+                    os._exit(0)
                 if cmd == "disconnect":
                     return True
                 if self.scenario == "cleanup":
@@ -517,6 +522,9 @@ if __name__ == "__main__":
     if options.scenario == "shared-start":
         print("no debugger here", file=sys.stderr, flush=True)
         os._exit(1)
+    if options.scenario == "shared-output":
+        for number in range(4000):
+            print("the adapter says a lot before it listens: %d" % number, file=sys.stderr, flush=True)
     if options.port:
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", options.port))

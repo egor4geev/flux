@@ -138,6 +138,10 @@ impl Points {
         let own = |number: &Value| self.ids.get(&number.as_i64()?);
         let hit: Vec<_> = numbers.iter().filter_map(own).flatten().copied().collect();
         for id in &hit {
+            // It may have been taken away a moment ago.
+            if !world.points.iter().any(|point| point.id == *id) {
+                continue;
+            }
             let answer = world.answers.entry((peer, *id)).or_default();
             if !answer.verified {
                 answer.verified = true;

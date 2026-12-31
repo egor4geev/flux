@@ -297,17 +297,25 @@ fn shutdown(
     }
 }
 
-/// The program's last words may come another way than the adapter's answers, and after them.
+/// The last words of a program that prints where the adapter does come another way than the adapter's
+/// answers, and may come after them.
 fn hear_out(peers: &mut BTreeMap<u64, Peer>, world: &mut World, rx: &Receiver<Packet>) {
     let start = Instant::now();
-    while start.elapsed() < EXIT_GRACE
-        && let Ok(packet) = rx.recv_timeout(TICK)
-    {
-        if let Some(peer) = peers.get_mut(&packet.peer)
-            && let Some(msg) = packet.message
-            && msg["event"] == "output"
-        {
-            super::inspection::output(peer, world, &msg["body"])
+    while start.elapsed() < EXIT_GRACE {
+        // Asked before the inbox: then nothing comes into an empty one any more.
+        let mut adapters = peers.values().filter_map(|peer| peer.adapter.as_ref());
+        let drained = adapters.all(|it| !it.lent.load(Ordering::Acquire) || it.drained());
+        match rx.try_recv() {
+            Ok(packet) => {
+                if let Some(peer) = peers.get_mut(&packet.peer)
+                    && let Some(msg) = packet.message
+                    && msg["event"] == "output"
+                {
+                    super::inspection::output(peer, world, &msg["body"])
+                }
+            }
+            Err(_) if drained => return,
+            Err(_) => std::thread::park_timeout(TICK),
         }
     }
 }
