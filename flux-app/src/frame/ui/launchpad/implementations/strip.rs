@@ -127,6 +127,8 @@ fn strip(
         .flex_none()
         .w(px(metrics.strip))
         .h_full()
+        // A low window (a large scale) doesn't hold all the buttons.
+        .overflow_y_scroll()
         .py(px(INSET))
         .flex()
         .flex_col()
