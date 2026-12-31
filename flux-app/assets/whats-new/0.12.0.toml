@@ -3,6 +3,15 @@ version = "0.12.0"
 date = "2026-12-29"
 
 [[items]]
+icon = "bug"
+color = "orange"
+action = "debug::ShowBreakpoints"
+title = "A debugger for your language"
+text = "Click beside a line to set a breakpoint, then press 🐞. Flux builds the program, gets the debugger, and shows the variables, the call stack, and a console. JavaScript, TypeScript, Python, Rust, Go, C, and C++; plugins add more."
+ru.title = "Отладчик для вашего языка"
+ru.text = "Щёлкните рядом со строкой, чтобы поставить точку останова, и нажмите 🐞. Flux сам соберёт программу и поставит отладчик, а потом покажет переменные, стек вызовов и консоль. JavaScript, TypeScript, Python, Rust, Go, C и C++, остальное добавляют плагины."
+
+[[items]]
 icon = "play"
 color = "green"
 action = "run::OpenConfigPopover"
@@ -28,6 +37,15 @@ title = "Save project run configurations"
 text = "Create and edit custom targets in .flux/run.toml with arguments, working directory, a pre-launch build step, environment variables, and a live TOML preview."
 ru.title = "Проектные конфигурации в .flux/run.toml"
 ru.text = "Создавайте и редактируйте собственные цели запуска с аргументами, рабочей папкой, шагом сборки перед запуском, переменными окружения и живым предпросмотром TOML."
+
+[[items]]
+icon = "globe"
+color = "blue"
+settings = "boards"
+title = "One list of sites for every board"
+text = "Turn it on in Settings → Boards, and a site you always allow on one board opens on the others too."
+ru.title = "Один список сайтов на все доски"
+ru.text = "Включите его в «Настройки → Доски», и сайт, который вы разрешили навсегда на одной доске, откроется и на остальных."
 
 [[items]]
 icon = "shield"
