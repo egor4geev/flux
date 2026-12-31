@@ -28,6 +28,7 @@ pub(in crate::ui::element) fn line_numbers(
         .frame_decorations
         .as_ref()
         .and_then(|decorations| decorations.numbers.clone());
+    let stands = editor.execution().map(|mark| mark.line);
     let mut numbers = Vec::with_capacity(layout.lines.len());
     for rows in &layout.lines {
         if rows.row < layout.first_row {
@@ -38,11 +39,12 @@ pub(in crate::ui::element) fn line_numbers(
         let color = match (diagnostics.number_color(line), mark) {
             (_, Some((_, color))) => *color,
             (Some(color), None) => color,
+            (None, None) if stands == Some(line) => ui.foreground,
             (None, None) if line == caret_line && !editor.is_hosted() => ui.foreground,
             (None, None) => ui.dim,
         };
         let mut font = font(theme::code_font());
-        if mark.is_some() {
+        if mark.is_some() || stands == Some(line) {
             font.weight = FontWeight::SEMIBOLD;
         }
         let number = (line + 1).to_string();

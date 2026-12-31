@@ -55,7 +55,7 @@ impl Workspace {
     ) {
         let green = Theme::ui(cx).success;
         let menu = cx.new(|cx| {
-            let menu = ContextMenu::new(window, cx);
+            let menu = ContextMenu::new(window, cx).enter_runs_first();
             let run = trf("Run “{0}”", &[&clicked.target.name]);
             let menu = match clicked.at_caret {
                 true => menu.entry_with_icon(run, IconName::Play, green, RunAtCaret),

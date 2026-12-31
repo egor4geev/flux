@@ -10,7 +10,7 @@ use gpui::{App, Context, SharedString, Window};
 use crate::base::notification_center::NotificationGroup;
 use crate::base::notifications::Notification;
 use crate::i18n::{tr, trn};
-use crate::workspace::Workspace;
+use crate::workspace::{Workspace, in_active_workspace};
 use crate::{base::settings, frame::settings_view, plugins::catalog};
 
 use crate::plugins::actions::{CheckForUpdates, ShowPluginUpdates, UpdatePlugins};
@@ -124,23 +124,5 @@ fn register_actions(cx: &mut App) {
     cx.on_action(|_: &ShowPluginUpdates, cx| in_active_workspace(cx, show_updates));
     cx.on_action(|_: &CheckForUpdates, cx| {
         in_active_workspace(cx, |workspace, _, cx| check(workspace, true, cx))
-    });
-}
-
-/// Runs `f` on the workspace of the active window (or the first one), after the current update.
-fn in_active_workspace(
-    cx: &mut App,
-    f: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static,
-) {
-    let window = cx
-        .active_window()
-        .into_iter()
-        .chain(cx.windows())
-        .find_map(|window| window.downcast::<Workspace>());
-    let Some(window) = window else {
-        return;
-    };
-    cx.defer(move |cx| {
-        window.update(cx, f).ok();
     });
 }

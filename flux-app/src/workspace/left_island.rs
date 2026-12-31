@@ -256,7 +256,7 @@ impl Workspace {
             FileTreeEvent::Open { path, focus } => self.open_file(path.clone(), *focus, window, cx),
             FileTreeEvent::FocusEditor => self.focus_active(window, cx),
             FileTreeEvent::Moved { from, to } => self.documents_moved(from, to, cx),
-            FileTreeEvent::Removed { paths } => self.documents_removed(paths, window, cx),
+            FileTreeEvent::Removed { paths } => self.files_deleted(paths, window, cx),
             FileTreeEvent::Error { title, body } => {
                 let notification = Notification::error(title.clone())
                     .body(body.clone())

@@ -125,6 +125,7 @@ impl Editor {
             message: None,
             git: Default::default(),
             gutter_marks: None,
+            debug: Default::default(),
             plugins: None,
             blame: Default::default(),
             menu: Default::default(),
@@ -247,6 +248,7 @@ impl Editor {
         crate::hover::text_changed(self);
         crate::git_gutter::text_changed(self, changes, cx);
         crate::ui::gutter_marks::text_changed(self, changes);
+        crate::ui::breakpoints::text_changed(self, changes, cx);
         crate::blame::text_changed(self, changes, cx);
         if let Some(recorded) = &mut self.recorded_changes {
             recorded.extend(changes.iter().cloned());
@@ -1076,9 +1078,7 @@ impl Render for Editor {
                             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
                             .on_mouse_down(
                                 MouseButton::Right,
-                                cx.listener(|this, event, window, cx| {
-                                    editor_menu::secondary_click(this, event, window, cx)
-                                }),
+                                cx.listener(editor_menu::secondary_click),
                             )
                             .on_mouse_up(
                                 MouseButton::Left,

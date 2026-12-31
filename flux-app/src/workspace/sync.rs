@@ -120,15 +120,26 @@ impl Workspace {
         }
     }
 
-    /// Files were moved to the Trash: their tabs are closed. Modified ones stay open, so edits are
-    /// not lost; saving will recreate the file.
-    pub(super) fn documents_removed(
+    /// The user moved files to the Trash: their breakpoints go with them. Those of a file that git
+    /// took away wait for it ([`Self::documents_removed`]): it comes back with its branch.
+    pub(super) fn files_deleted(
         &mut self,
         paths: &[PathBuf],
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.breakpoints_deleted(paths, cx);
+        self.documents_removed(paths, window, cx);
+    }
+
+    /// Files are gone: their tabs are closed. Modified ones stay open, so edits are not lost; saving
+    /// will recreate the file.
+    pub(super) fn documents_removed(
+        &mut self,
+        paths: &[PathBuf],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // Closing a tab activates the adjacent one and moves focus into it, but here the deletion
         // came from the tree, so focus must stay there (unless it was in the closed tab).
         let mut keep_focus = window.focused(cx);

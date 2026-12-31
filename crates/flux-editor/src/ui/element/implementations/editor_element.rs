@@ -8,7 +8,9 @@ use gpui::{
 };
 
 use crate::ui::blame;
+use crate::ui::breakpoints::DebugPaint;
 use crate::ui::element::gutter;
+use crate::ui::element::implementations::current_line::current_line;
 use crate::ui::element::implementations::line_numbers::line_numbers;
 use crate::ui::element::implementations::sharing::share_layout;
 use crate::ui::element::{EditorElement, LayoutCache, LineRows, PrepaintState, RowLayout};
@@ -349,23 +351,7 @@ impl Element for EditorElement {
             lines,
         };
 
-        // The caret's line, all its rows; a host's, while the keyboard is in it.
-        let marks_line = match editor.is_hosted() {
-            true => {
-                !editor.behind && !wrap.hides(head_line) && editor.focus_handle.is_focused(window)
-            }
-            false => editor.message.is_none(),
-        };
-        let current_line = (selection.len() == 1 && primary.is_empty() && marks_line).then(|| {
-            let top = layout.line_top(head_line);
-            fill(
-                Bounds::from_corners(
-                    point(bounds.left(), top),
-                    point(bounds.right(), layout.line_bottom(head_line)),
-                ),
-                ui.current_line,
-            )
-        });
+        let current_line = current_line(editor, &layout, head_line, bounds, &ui, window);
 
         let mut highlights = Vec::new();
         let newline_width = em * 0.5;
@@ -536,6 +522,7 @@ impl Element for EditorElement {
             &ui,
         );
         let marks = crate::ui::gutter_marks::prepaint(&self.editor, &layout, last_line, window, cx);
+        let debug = DebugPaint::prepaint(&self.editor, &layout, bounds, window, cx);
 
         PrepaintState {
             layout: Some(layout),
@@ -546,6 +533,7 @@ impl Element for EditorElement {
             diagnostics,
             git,
             marks,
+            debug,
             blame,
             decorations,
             placeholder,
@@ -586,6 +574,7 @@ impl Element for EditorElement {
         if let Some(quad) = state.current_line.take() {
             window.paint_quad(quad);
         }
+        state.debug.paint_line(window);
         for (number, origin) in &state.gutter {
             number.paint(*origin, line_height, window, cx).ok();
         }
@@ -595,6 +584,7 @@ impl Element for EditorElement {
         for mark in &mut state.marks {
             mark.paint(window, cx);
         }
+        state.debug.paint_gutter(&self.editor, window, cx);
 
         let mask = ContentMask {
             bounds: layout.text_bounds,
@@ -614,6 +604,7 @@ impl Element for EditorElement {
             for (sign, origin) in &state.wrap_signs {
                 sign.paint(*origin, line_height, window, cx).ok();
             }
+            state.debug.paint_values(window, cx);
             state.diagnostics.paint_underlines(window);
             if show_cursors {
                 for cursor in state.cursors.drain(..) {

@@ -100,7 +100,7 @@ impl DiffView {
             subscriptions.push(cx.subscribe_in(
                 editor,
                 window,
-                |this, editor, event, window, cx| {
+                |this, editor, event: &EditorEvent, window, cx| {
                     if *event == EditorEvent::Edited {
                         this.right_edited(editor, window, cx);
                     }

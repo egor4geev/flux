@@ -11,7 +11,7 @@ use flux_base::icons::{IconName, icon};
 use flux_base::theme::{Theme, UiColors};
 
 /// The column between the numbers and the text.
-const COLUMN: f32 = 24.;
+pub(in crate::ui) const COLUMN: f32 = 24.;
 
 const BUTTON: f32 = 20.;
 
@@ -116,7 +116,12 @@ fn button(
     below: Point<Pixels>,
     ui: UiColors,
 ) -> AnyElement {
-    let editor = editor.downgrade();
+    let left = editor.downgrade();
+    let right = left.clone();
+    let clicked = move || EditorEvent::GutterMarkClicked {
+        index,
+        position: below,
+    };
     sign.id(("gutter-mark", index))
         .cursor_pointer()
         .hover(move |button| button.bg(ui.hover))
@@ -124,11 +129,13 @@ fn button(
         // The press is the mark's, not the text's: the selection stays.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(move |_, _, cx| {
-            let clicked = EditorEvent::GutterMarkClicked {
-                index,
-                position: below,
-            };
-            editor.update(cx, |_, cx| cx.emit(clicked)).ok();
+            left.update(cx, |_, cx| cx.emit(clicked())).ok();
+        })
+        // The same menu, and not the gutter's own: its press would take the focus from the menu.
+        .on_mouse_down(MouseButton::Right, move |_, window, cx| {
+            window.prevent_default();
+            cx.stop_propagation();
+            right.update(cx, |_, cx| cx.emit(clicked())).ok();
         })
         .into_any_element()
 }

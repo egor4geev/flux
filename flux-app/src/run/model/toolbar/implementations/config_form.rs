@@ -74,6 +74,8 @@ impl ConfigForm {
             env: env
                 .map(|row| (row.key.trim().to_string(), row.value_of(original)))
                 .collect(),
+            // The window doesn't show it: it is written in the file by hand.
+            debug: original.debug.clone(),
         }
     }
 
@@ -151,6 +153,10 @@ mod tests {
         config.command = "tool".into();
         config.args = vec!["a\tb".into(), "".into()];
         config.env = vec![("TEXT".into(), "one\ntwo".into())];
+        config.debug = Some(flux_run::RunDebug {
+            adapter: Some("debugpy".into()),
+            ..Default::default()
+        });
         config
     }
 
@@ -164,6 +170,7 @@ mod tests {
         assert_eq!(saved.name, "Client");
         assert_eq!(saved.args, original.args);
         assert_eq!(saved.env, original.env);
+        assert_eq!(saved.debug, original.debug);
         assert_eq!(saved.cwd, None, "no folder was named, and none appears");
         form.env[0].value = "three".into();
         form.cwd = "web".into();

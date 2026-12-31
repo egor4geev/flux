@@ -56,6 +56,8 @@ const SECTIONS: &[KeySection] = &[
             ("code_actions::ShowContextActions", "Context Actions"),
             ("editor::DeleteLine", "Delete Line"),
             ("editor::ToggleSoftWrap", "Soft-Wrap"),
+            ("debug::ToggleBreakpoint", "Breakpoint"),
+            ("debug::ShowBreakpoints", "All Breakpoints"),
         ],
     },
     KeySection {

@@ -14,6 +14,12 @@ impl Editor {
         }
     }
 
+    /// Whether a line can show one more thing in the marks' place.
+    pub(in crate::ui) fn has_free_mark_place(&self, line: usize) -> bool {
+        (self.gutter_marks())
+            .is_some_and(|marks| !self.preview && marks.iter().all(|mark| mark.line != line))
+    }
+
     /// The marks as they stand now: where the edits have moved them.
     pub fn gutter_marks(&self) -> Option<&[GutterMark]> {
         self.gutter_marks.as_deref()

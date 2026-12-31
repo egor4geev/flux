@@ -6,6 +6,7 @@ use gpui::{App, Pixels, Window, font, px};
 
 use crate::Editor;
 use crate::scrollbar::lane_width;
+use crate::ui::breakpoints::slot_width;
 use crate::ui::gutter_marks::column_width;
 use crate::wrap::WrapParams;
 
@@ -20,22 +21,37 @@ pub(in crate::ui) fn em(window: &Window) -> Pixels {
         .unwrap_or(px(8.))
 }
 
+/// The characters before the longest number, unless breakpoints have their place there.
+const LEAD: usize = 2;
+
 /// How many characters wide the gutter is: the longest number (three digits at least), two before
 /// it and one after.
 fn columns(lines: usize) -> usize {
-    digits(lines).max(3) + 3
+    LEAD + digits(lines).max(3) + 1
 }
 
 fn digits(number: usize) -> usize {
     number.to_string().len()
 }
 
-/// The gutter's width without the annotations: the numbers, and the marks after them. A message field
-/// has none.
-pub(in crate::ui::element) fn width(editor: &Editor, em: Pixels) -> Pixels {
+/// The gutter's width without the annotations: the numbers, the breakpoints before them and the marks
+/// after them. A message field has none.
+pub(in crate::ui) fn width(editor: &Editor, em: Pixels) -> Pixels {
     match editor.message {
         Some(_) => px(0.),
-        None => em * columns(editor.document.text().len_lines()) as f32 + column_width(editor),
+        None => {
+            let lines = editor.document.text().len_lines();
+            numbers_width(lines, slot_width(editor), em) + column_width(editor)
+        }
+    }
+}
+
+/// The numbers with what is before them: the breakpoints' place, or characters left empty.
+fn numbers_width(lines: usize, slot: Option<Pixels>, em: Pixels) -> Pixels {
+    let columns = columns(lines);
+    match slot {
+        Some(slot) => slot + em * (columns - LEAD) as f32,
+        None => em * columns as f32,
     }
 }
 
@@ -61,7 +77,11 @@ pub(in crate::ui) fn wrap_params(width: Pixels, em: Pixels, cx: &App) -> WrapPar
 /// the annotations.
 pub(in crate::ui) fn number_left(editor: &Editor, number: usize, em: Pixels) -> Pixels {
     let columns = columns(editor.document.text().len_lines());
-    em * columns.saturating_sub(1 + digits(number)) as f32
+    let before = columns.saturating_sub(1 + digits(number));
+    match slot_width(editor) {
+        Some(slot) => slot + em * before.saturating_sub(LEAD) as f32,
+        None => em * before as f32,
+    }
 }
 
 #[cfg(test)]
@@ -73,5 +93,15 @@ mod tests {
         for lines in [1, 38, 999, 1000, 123_456] {
             assert_eq!(columns(lines) - 1 - digits(lines).max(3), 2);
         }
+    }
+
+    #[test]
+    fn breakpoints_have_their_place_instead_of_the_empty_characters() {
+        let em = px(8.);
+        // Without a debugger — as it was: two characters, the number, one more.
+        assert_eq!(numbers_width(40, None, em), px(6. * 8.));
+        assert_eq!(numbers_width(12_345, None, em), px(8. * 8.));
+        assert_eq!(numbers_width(40, Some(px(26.)), em), px(26. + 4. * 8.));
+        assert_eq!(numbers_width(12_345, Some(px(26.)), em), px(26. + 6. * 8.));
     }
 }

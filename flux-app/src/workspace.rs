@@ -149,13 +149,13 @@ use tab_face::{
     tab_name, tab_shell, terminal_details,
 };
 use tabs::{Tab, TabItem, TabMenu};
+pub(crate) use windows::{
+    in_active_workspace, open_project_window, open_project_window_in_background,
+    open_startup_windows, open_window, project_window, quit_to_update, remember_open_projects,
+};
 use windows::{
     last_window_quits, other_project_windows, quit, quit_requested, record_recent, save_windows,
     start_quit,
-};
-pub(crate) use windows::{
-    open_project_window, open_project_window_in_background, open_startup_windows, open_window,
-    project_window, quit_to_update, remember_open_projects,
 };
 
 /// Actions that only make sense while an operation is in progress or something conflicts: the

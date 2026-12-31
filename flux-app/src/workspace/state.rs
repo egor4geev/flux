@@ -563,6 +563,12 @@ impl Workspace {
         self.saved_state = Some(state);
     }
 
+    /// The project closes: its state is saved, without what its texts didn't save.
+    pub(super) fn save_last_state(&mut self, cx: &mut Context<Self>) {
+        self.let_go_of_edits(cx);
+        self.save_state(cx);
+    }
+
     /// Saves the state in a moment: the tabs or the islands changed.
     pub(super) fn schedule_state_save(&mut self, cx: &mut Context<Self>) {
         if self.root.is_none() || self.restoring {
@@ -578,7 +584,7 @@ impl Workspace {
     /// among the open ones — unless this is the last window, whose closing quits Flux: its project
     /// opens again at the next launch.
     pub(super) fn window_closing(&mut self, window: &Window, cx: &mut Context<Self>) {
-        self.save_state(cx);
+        self.save_last_state(cx);
         let closing = window.window_handle().window_id();
         if other_project_windows(window, cx) {
             cx.defer(move |cx| remember_open_projects(Some(closing), cx));

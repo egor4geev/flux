@@ -15,6 +15,7 @@ mod structs {
 }
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
+    pub(super) mod current_line;
     pub(super) mod editor_element;
     pub(in crate::ui) mod gutter;
     pub(super) mod layout_cache;

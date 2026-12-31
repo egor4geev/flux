@@ -306,6 +306,7 @@ impl Workspace {
         self.run
             .marks
             .update(cx, |marks, cx| marks.follow(&editor, cx));
+        self.follow_breakpoints(&editor, window, cx);
         editor
     }
 
