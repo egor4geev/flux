@@ -2,7 +2,10 @@ use crate::base::icon_themes::IconThemeInfo;
 use crate::base::theme::ThemeInfo;
 use crate::i18n::{tr, trf};
 use crate::model::manager::Shown;
-use flux_plugin::manifest::{GrammarSourceSpec, InstallSpec, LanguageSpec, Manifest};
+use flux_dap::AdapterRegistry;
+use flux_plugin::manifest::{
+    DebugAdapterSpec, GrammarSourceSpec, InstallSpec, LanguageSpec, Manifest,
+};
 
 /// Formats a language's files and grammar on the window thread.
 pub(crate) fn language_label(
@@ -64,6 +67,20 @@ pub(crate) fn icon_theme_names(plugin: &Shown, icons: Vec<IconThemeInfo>) -> Vec
         .collect()
 }
 
+/// A debug adapter: its name, `how` it gets here, and whose place it takes: a plugin calls its own by
+/// any name.
+pub(crate) fn debugger_label(
+    adapter: &DebugAdapterSpec,
+    translate: &dyn Fn(&str) -> String,
+    how: &str,
+) -> String {
+    let label = format!("{} · {how}", translate(&adapter.name));
+    match AdapterRegistry::is_own(&adapter.id) {
+        true => trf("{0} · replaces Flux’s own {1}", &[&label, &adapter.id]),
+        false => label,
+    }
+}
+
 /// How Flux installs a language server or a debug adapter, in a few words.
 pub(crate) fn install_label(install: &InstallSpec) -> String {
     match install {
@@ -108,6 +125,28 @@ wasm = "grammars/rust.wasm"
                 bin: "gopls".into()
             }),
             "installs with go install: example/gopls"
+        );
+    }
+
+    #[test]
+    fn a_debugger_says_whose_place_it_takes() {
+        let label = |id: &str| {
+            let adapter = format!(
+                "\n[[debug-adapters]]\nid = \"{id}\"\nname = \"Mine\"\nprograms = [\"php\"]\n\
+                 extensions = [\"php\"]\ncommand = \"php\"\n"
+            );
+            let hello = HELLO.replace("api = \"0.2\"", "api = \"0.13\"");
+            let manifest = Manifest::parse(&format!("{hello}{adapter}")).unwrap();
+            debugger_label(
+                &manifest.debug_adapters[0],
+                &str::to_owned,
+                "uses the one on this Mac",
+            )
+        };
+        assert_eq!(label("php"), "Mine · uses the one on this Mac");
+        assert_eq!(
+            label("debugpy"),
+            "Mine · uses the one on this Mac · replaces Flux’s own debugpy"
         );
     }
 

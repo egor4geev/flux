@@ -32,6 +32,11 @@ def record(text):
             file.write((text + "\n").encode())
 
 
+def logged(text):
+    with open(options.log, encoding="utf-8") as file:
+        return text in file.read()
+
+
 def read_messages(stream, messages):
     try:
         while True:
@@ -91,7 +96,8 @@ class Adapter:
         full = self.scenario != "limited"
         self.reply(req, supportsConfigurationDoneRequest=self.scenario != "legacy", supportsLogPoints=full,
                    supportsConditionalBreakpoints=full, supportsHitConditionalBreakpoints=full,
-                   supportsTerminateRequest=True, supportsExceptionInfoRequest=True,
+                   supportsTerminateRequest=not self.scenario.startswith("silent-"),
+                   supportsExceptionInfoRequest=True,
                    exceptionBreakpointFilters=[{"filter": "uncaught", "label": "Uncaught", "default": True}])
 
     def launch(self, req, args):
@@ -205,6 +211,27 @@ class Adapter:
             self.send(type="request", command="startDebugging",
                       arguments=dict(request="launch", configuration=dict(scenario="idle", program=self.program)))
             return
+        if self.scenario == "silent-family":
+            # As js-debug: the parent hears of the end, and nobody answers after it.
+            self.send(type="request", command="startDebugging", arguments=dict(
+                request="launch", configuration=dict(program=self.program, scenario="silent-child")))
+
+            def follow():
+                while not logged("child ended"):
+                    time.sleep(0.01)
+                self.event("terminated")
+
+            threading.Thread(target=follow, daemon=True).start()
+            return
+        if self.scenario == "silent-child":
+            self.output("last words\n")
+            self.event("exited", exitCode=0)
+            self.event("terminated")
+            record("child ended")
+            return
+        if self.scenario == "silent-start":
+            record("started without a word")
+            return
         if self.scenario in ("children", "stuck-parent"):
             for name in ("alpha", "beta"):
                 config = dict(program=self.program, scenario="child", name=name)
@@ -297,6 +324,10 @@ class Adapter:
         if self.scenario == "slow-stack":
             self.held = (req, frames)
             return
+        if self.scenario == "canceled-stack" and start:
+            self.expired.append(req)
+            record("stack held")
+            return
         self.reply(req, stackFrames=frames[start:start + args["levels"]], totalFrames=4)
 
     def variables(self, args):
@@ -347,8 +378,10 @@ class Adapter:
         elif cmd == "configurationDone":
             self.configured(req)
         elif cmd == "threads":
-            if self.scenario == "single":
+            if self.scenario in ("single", "silent-start", "silent-family"):
                 self.reply(req, threads=[])
+            elif self.scenario == "refused-threads":
+                self.reply(req, False, error=dict(id=1, format="disconnected unexpectedly"))
             elif self.scenario == "slow-threads":
                 self.held_threads = req
             else:
@@ -399,6 +432,10 @@ class Adapter:
                     self.reply(old, False)
                 self.output("sent refusals\n")
                 return
+            if self.scenario == "canceled-stack":
+                for old in self.expired:
+                    self.reply(old, False, error=dict(id=3, format="Internal debugger error: canceled"))
+                self.expired = []
             if self.scenario == "step-wait":
                 self.event("continued", threadId=1, allThreadsContinued=False)
                 self.reply(req)
@@ -419,7 +456,9 @@ class Adapter:
                 self.advance(True)
         elif cmd in ("terminate", "disconnect"):
             record("terminateDebuggee %s" % args.get("terminateDebuggee"))
-            if self.scenario != "stubborn" and (cmd, self.scenario) != ("disconnect", "stuck-parent"):
+            silent = cmd == "disconnect" and self.scenario in (
+                "stuck-parent", "stuck-end", "silent-family", "silent-child", "silent-start")
+            if self.scenario != "stubborn" and not silent:
                 self.reply(req)
                 if cmd == "disconnect":
                     return True

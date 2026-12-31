@@ -337,7 +337,7 @@ debugs and what it is told.
 
 | Key | | |
 |---|---|---|
-| `id` | required | The adapter's key: `adapter = "php"` in a run configuration, its folder among what Flux installed. An adapter with the `id` of another plugin's or of Flux's own takes its place. |
+| `id` | required | The adapter's key: `adapter = "php"` in a run configuration, its folder among what Flux installed. An adapter with the `id` of another plugin's or of Flux's own takes its place; the plugin's page says so of Flux's own. With `install` it can't be `node` or `shellcheck`: Flux keeps its own tools there. |
 | `name` | the `id` | What the user reads. |
 | `programs` | | The programs whose commands it debugs, without folders and `.exe`: `["php"]` — `php artisan serve`. |
 | `languages` | | The languages of the run configurations it debugs, by `id` — of this plugin or any other. One of `programs`, `languages` is required. |

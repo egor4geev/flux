@@ -30,6 +30,11 @@ impl AdapterRegistry {
         self.adapters.iter().find(|adapter| adapter.id == id)
     }
 
+    /// `id` is of one of Flux's own, whoever has changed it since.
+    pub fn is_own(id: &str) -> bool {
+        ["js-debug", "debugpy", "codelldb", "delve"].contains(&id)
+    }
+
     /// The adapter whose breakpoints the file has: a plugin's or a project's before Flux's own.
     pub fn for_file(&self, path: &Path) -> Option<&DebugAdapter> {
         let extension = path.extension()?.to_str()?;
@@ -59,6 +64,12 @@ mod tests {
         assert_eq!(id(&registry, "/p/main.go").as_deref(), Some("delve"));
         assert_eq!(id(&registry, "/p/README.md"), None);
         assert_eq!(id(&registry, "/p/Makefile"), None);
+        assert!(
+            registry
+                .all()
+                .iter()
+                .all(|adapter| AdapterRegistry::is_own(&adapter.id))
+        );
     }
 
     #[test]

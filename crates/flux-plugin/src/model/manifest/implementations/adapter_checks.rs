@@ -19,6 +19,9 @@ const SYSTEMS: &[&str] = &[
 /// Where `install` has put the adapter.
 const FOLDER: &str = "{adapter-dir}";
 
+/// The folders next to it that Flux keeps its own tools in.
+const TAKEN: &[&str] = &["node", "shellcheck"];
+
 /// Checks the adapters of a manifest: who they are, what they debug, how they are started.
 pub(in crate::model::manifest) fn check_adapters(
     raw: Vec<RawDebugAdapter>,
@@ -53,6 +56,9 @@ fn check(raw: RawDebugAdapter) -> Result<DebugAdapterSpec, ManifestError> {
         return error("`programs` are names, without folders and arguments (\"php\")");
     }
     match &raw.install {
+        Some(_) if TAKEN.contains(&id.as_str()) => {
+            return error("Flux installs a tool of its own under this id, take another one");
+        }
         Some(install) => check_install(&id, install)?,
         None if (raw.args.iter().chain([&raw.command])).any(|text| text.contains(FOLDER)) => {
             return error("`{adapter-dir}` is where `install` puts the adapter, and there is none");
@@ -233,6 +239,14 @@ install = { github = "xdebug/vscode-php-debug", assets = { any = "php-debug-{ver
             )),
             "two of debug adapter \"php\""
         );
+        // Flux's own Node.js lies in this folder; without `install` nothing is written there.
+        let node = PHP.replace("id = \"php\"", "id = \"node\"");
+        assert_eq!(
+            error(&node),
+            "debug adapter \"node\": Flux installs a tool of its own under this id, take another one"
+        );
+        let kept = node.replace(install, "").replace("{adapter-dir}", "a.js");
+        assert_eq!(Manifest::parse(&kept).unwrap().debug_adapters[0].id, "node");
         assert_eq!(
             error(&PHP.replace("command = \"node\"", "comand = \"node\"")),
             "unknown field `comand`"

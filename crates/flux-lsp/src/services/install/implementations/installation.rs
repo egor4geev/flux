@@ -3,8 +3,8 @@ use std::{fs, io};
 
 use crate::config::{Install, ServerConfig};
 use crate::services::install::{
-    Installer, Progress, Sources, WINDOWS, dir, find_tool, github_arch, node_platform,
-    windows_asset,
+    Installer, Progress, Sources, WINDOWS, dir, find_python, find_tool, github_arch, node_platform,
+    system, windows_asset,
 };
 
 /// `check` messages, short enough for the status bar; the app may translate them.
@@ -13,6 +13,17 @@ pub const NEEDS_GO: &str = "Needs Go";
 pub const UNSUPPORTED: &str = "Can't be installed on this system";
 
 pub const NO_INSTALLER: &str = "Flux can't install it";
+
+/// A package of PyPI needs a Python to run it.
+pub const NEEDS_PYTHON: &str = "Needs Python";
+
+/// A download had no connection, or lost it.
+pub const OFFLINE: &str = "No connection. Check the network and try again";
+
+/// The app hasn't said where to install ([`set_dir`]).
+///
+/// [`set_dir`]: crate::services::install::set_dir
+pub(in crate::services::install) const NO_DIRECTORY: &str = "No directory for language servers";
 
 /// `install` was canceled.
 pub const CANCELED: &str = "Installation canceled";
@@ -27,7 +38,7 @@ pub fn check(config: &ServerConfig) -> Result<(), String> {
     }
 }
 
-fn check_recipe(recipe: &Install) -> Result<(), String> {
+pub(in crate::services::install) fn check_recipe(recipe: &Install) -> Result<(), String> {
     match recipe {
         Install::Npm { .. } => node_platform().map(|_| ()).ok_or(UNSUPPORTED.into()),
         Install::GitHubRelease { asset, .. } => {
@@ -35,7 +46,11 @@ fn check_recipe(recipe: &Install) -> Result<(), String> {
             let supported = system && github_arch().is_some();
             supported.then_some(()).ok_or(UNSUPPORTED.into())
         }
-        Install::GitHubArchive { .. } | Install::PyPi { .. } => Err(UNSUPPORTED.into()),
+        Install::GitHubArchive { assets, .. } => {
+            let supported = assets.contains_key(system()) || assets.contains_key("any");
+            supported.then_some(()).ok_or(UNSUPPORTED.into())
+        }
+        Install::PyPi { .. } => find_python().map(|_| ()).ok_or(NEEDS_PYTHON.into()),
         Install::GoInstall { .. } => find_tool("go").map(|_| ()).ok_or(NEEDS_GO.into()),
         Install::Rustup { fallback, .. } => match find_tool("rustup") {
             Some(_) => Ok(()),
@@ -56,7 +71,7 @@ pub fn install(
     if config.resolve_command().is_some() {
         return Ok(());
     }
-    let dir = dir().ok_or("No directory for language servers")?;
+    let dir = dir().ok_or(NO_DIRECTORY)?;
     Installer {
         dir,
         sources: Sources::default(),
@@ -74,7 +89,7 @@ pub fn update(
     cancel: &AtomicBool,
 ) -> Result<(), String> {
     check(config)?;
-    let dir = dir().ok_or("No directory for language servers")?;
+    let dir = dir().ok_or(NO_DIRECTORY)?;
     Installer {
         dir,
         sources: Sources::default(),
@@ -87,7 +102,7 @@ pub fn update(
 /// Removes what Flux installed for the server (its own Node.js and tools stay: other servers use
 /// them). Waits for an install of the same server in progress.
 pub fn uninstall(config: &ServerConfig) -> Result<(), String> {
-    let dir = dir().ok_or("No directory for language servers")?;
+    let dir = dir().ok_or(NO_DIRECTORY)?;
     uninstall_in(&dir, config)
 }
 

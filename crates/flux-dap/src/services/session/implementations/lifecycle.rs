@@ -260,16 +260,19 @@ fn shutdown(
         }
     }
     let start = Instant::now();
-    let mut alone = None;
+    let mut hopeless = None;
     while !waiting.is_empty()
         && start.elapsed() < Duration::from_secs(2)
         && !world.control.force.load(Ordering::Acquire)
     {
-        // The parent of the programs runs none itself, and js-debug's may never answer once one of
-        // them has ended.
-        if peers.len() > 1
-            && waiting.keys().eq([&0])
-            && alone.get_or_insert_with(Instant::now).elapsed() >= Duration::from_millis(500)
+        let family = peers.len() > 1;
+        let silent = |id| {
+            peers
+                .get(id)
+                .is_none_or(|p| may_be_silent(p, family, terminate))
+        };
+        if waiting.keys().all(silent)
+            && hopeless.get_or_insert_with(Instant::now).elapsed() >= Duration::from_millis(300)
         {
             break;
         }
@@ -301,6 +304,13 @@ fn shutdown(
             }
         }
     }
+}
+
+/// Whether there may be nobody left to answer. js-debug says nothing in a connection whose program
+/// has ended or hasn't shown a thread yet, and in the parent of the programs, which runs none itself.
+fn may_be_silent(peer: &Peer, family: bool, terminate: bool) -> bool {
+    let unseen = peer.start == StartKind::Launch && peer.threads.is_empty();
+    peer.ended.is_some() || family && peer.id == 0 || unseen && !terminate
 }
 
 fn sample(peers: &mut BTreeMap<u64, Peer>, sampled: &mut Option<Instant>, now: Instant) {

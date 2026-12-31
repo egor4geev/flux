@@ -245,3 +245,66 @@ fn a_silent_parent_does_not_delay_the_end() {
     assert!(at.elapsed() < Duration::from_millis(1900));
     assert_eq!(r.log().matches("disconnect\n").count(), 3);
 }
+
+#[test]
+fn an_adapter_silent_after_the_program_does_not_delay_the_end() {
+    let mut r = Run::open("stuck-end", false, vec![]);
+    r.until(|r| r.log().contains("disconnect\n"));
+    let at = Instant::now();
+    r.until(|r| matches!(r.state.status(), DebugStatus::Ended { code: Some(17) }));
+    assert!(at.elapsed() < Duration::from_millis(1900));
+}
+
+#[test]
+fn programs_that_have_ended_are_not_waited_for() {
+    let mut r = Run::open("silent-family", false, vec![]);
+    r.until(|r| r.log().contains("child ended\n"));
+    let at = Instant::now();
+    r.until(|r| matches!(r.state.status(), DebugStatus::Ended { .. }));
+    assert!(at.elapsed() < Duration::from_millis(1900));
+    let mut lines = r.state.console().lines().iter();
+    assert!(lines.any(|line| line.text == "last words"));
+}
+
+#[test]
+fn a_stop_right_after_the_start_is_quick() {
+    let mut r = Run::open("silent-start", false, vec![]);
+    r.until(|r| r.log().contains("started without a word\n"));
+    let at = Instant::now();
+    r.stop();
+    assert!(at.elapsed() < Duration::from_millis(1900));
+}
+
+#[test]
+fn a_stack_dropped_by_a_step_is_not_an_error_for_the_person() {
+    let mut r = start("canceled-stack");
+    r.paused();
+    r.send(DebugCommand::Frames {
+        thread: r.thread(),
+        from: 4,
+    });
+    r.until(|r| r.log().contains("stack held\n"));
+    let place = |r: &Run| r.state.execution().map(|(place, _)| place.clone());
+    let before = place(&r);
+    r.send(DebugCommand::Step(r.thread(), Step::Over));
+    r.until(|r| r.state.status() == &DebugStatus::Paused && place(r) != before);
+    assert!(
+        !r.seen
+            .iter()
+            .any(|e| matches!(e, DebugEvent::Output(o) if o.kind == OutputKind::Important))
+    );
+    r.stop()
+}
+
+#[test]
+fn a_refused_list_of_threads_is_not_an_error_for_the_person() {
+    let mut r = start("refused-threads");
+    r.paused();
+    assert!(r.log().contains("threads\n"));
+    assert!(
+        !r.seen
+            .iter()
+            .any(|e| matches!(e, DebugEvent::Output(o) if o.kind == OutputKind::Important))
+    );
+    r.stop()
+}

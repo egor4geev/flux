@@ -127,6 +127,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_examples_of_the_guide_are_read() {
+        let guide = include_str!("../../../../../../docs/debugging.md");
+        let blocks = guide.split("```toml\n").skip(1);
+        let blocks: Vec<&str> = blocks.filter_map(|rest| rest.split("```").next()).collect();
+        for block in &blocks {
+            if block.contains("[[adapters]]") {
+                let registry = AdapterRegistry::default().with_settings(block);
+                assert!(registry.is_ok(), "{registry:?}");
+            } else {
+                let runs = flux_run::parse_toml(block).unwrap().configs;
+                assert!(runs.iter().all(|run| run.debug.is_some()), "{block}");
+            }
+        }
+        assert_eq!(blocks.len(), 3);
+    }
+
+    #[test]
     fn a_project_brings_an_adapter_of_its_own() {
         let registry = AdapterRegistry::default()
             .with_settings(

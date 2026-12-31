@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::config::{Install, ServerConfig};
 use crate::services::install::{
-    NodePaths, Source, WINDOWS, is_executable, npm_command, program_name,
+    NodePaths, Source, WINDOWS, entry_in, is_executable, is_there, npm_command, program_name,
 };
 
 /// Tools that servers run, installed by Flux next to them; added to every server's `PATH`.
@@ -22,7 +22,8 @@ pub fn set_dir(dir: PathBuf) {
     }
 }
 
-pub(in crate::services::install) fn dir() -> Option<PathBuf> {
+/// The folder of [`set_dir`].
+pub fn dir() -> Option<PathBuf> {
     DIR.read().ok()?.clone()
 }
 
@@ -91,8 +92,13 @@ fn installed_home(dir: &Path, config: &ServerConfig) -> Option<(PathBuf, PathBuf
         manifest["recipe"].as_str().map(str::to_string)
     };
     let home = dir.join(&config.name);
+    if matches!(recipe, Install::PyPi { .. }) {
+        let command = entry_in(dir, &config.name, recipe, None)?;
+        let folder = command.strip_prefix(dir).ok()?.components().next()?;
+        return Some((dir.join(folder), command));
+    }
     let path = command_path(dir, &config.name, recipe);
-    if is_executable(&path) && recipe_of(&home).as_deref() == Some(recipe_key(recipe).as_str()) {
+    if is_there(recipe, &path) && recipe_of(&home).as_deref() == Some(recipe_key(recipe).as_str()) {
         return Some((home, path));
     }
     let Install::Npm { packages, bin } = recipe else {
@@ -136,15 +142,32 @@ pub(in crate::services::install) fn package_name(spec: &str) -> &str {
 }
 
 /// Where `recipe` puts the server's executable under `dir`.
-fn command_path(dir: &Path, name: &str, recipe: &Install) -> PathBuf {
+pub(in crate::services::install) fn command_path(
+    dir: &Path,
+    name: &str,
+    recipe: &Install,
+) -> PathBuf {
     let home = dir.join(name);
     match recipe {
         Install::Npm { bin, .. } => npm_command(&home, bin, WINDOWS),
         Install::GitHubRelease { bin, .. } | Install::GoInstall { bin, .. } => {
             home.join("bin").join(program_name(bin, WINDOWS))
         }
-        Install::GitHubArchive { entry, .. } | Install::PyPi { entry, .. } => home.join(entry),
+        Install::GitHubArchive { entry, .. } | Install::PyPi { entry, .. } => {
+            recipe_entry(&home, entry)
+        }
         Install::Rustup { fallback, .. } => command_path(dir, name, fallback),
+    }
+}
+
+/// The entry of an unpacked archive; on Windows a program is written in the recipe without its
+/// `.exe`, one recipe for every system.
+pub(in crate::services::install) fn recipe_entry(home: &Path, entry: &str) -> PathBuf {
+    let path = home.join(entry);
+    let program = home.join(format!("{entry}.exe"));
+    match WINDOWS && !path.exists() && program.is_file() {
+        true => program,
+        false => path,
     }
 }
 

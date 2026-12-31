@@ -2570,6 +2570,7 @@ dependencies = [
  "flux-agents",
  "flux-base",
  "flux-core",
+ "flux-dap",
  "flux-editor",
  "flux-git",
  "flux-git-ui",

@@ -260,6 +260,20 @@ fn children(
     peer.variables.insert(id, (owner, raw));
     Some(id)
 }
+
+/// Whether a refusal says nothing new. The threads are looked up for the list alone, and the program
+/// may have ended just then; what was asked of a place is dropped when the program leaves it.
+fn is_expected(peer: &Peer, refused: &Request) -> bool {
+    let mut others = peer.pending.values().map(|(request, _)| request);
+    match refused {
+        Request::Threads | Request::Variables(..) | Request::Evaluate(..) => true,
+        Request::Stack(..) | Request::Scopes(_) | Request::Exception(_) => {
+            others.any(|request| matches!(request, Request::Resume(..)))
+        }
+        _ => false,
+    }
+}
+
 pub(in crate::services::session) fn response(
     peer: &mut Peer,
     world: &mut World,
@@ -281,7 +295,7 @@ pub(in crate::services::session) fn response(
         world.stepping = None;
     }
     if let Some(text) = &error
-        && !matches!(req, Request::Variables(..) | Request::Evaluate(..))
+        && !is_expected(peer, &req)
     {
         world.error(text.clone())
     }

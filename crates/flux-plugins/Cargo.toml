@@ -12,6 +12,7 @@ flux-agent.workspace = true
 flux-agents.workspace = true
 flux-base.workspace = true
 flux-core.workspace = true
+flux-dap.workspace = true
 flux-editor.workspace = true
 flux-git.workspace = true
 flux-git-ui.workspace = true

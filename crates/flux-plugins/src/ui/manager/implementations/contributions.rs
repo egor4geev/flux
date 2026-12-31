@@ -7,7 +7,7 @@ use crate::base::icons::{IconName, icon};
 use crate::base::keymap::keystroke_label;
 use crate::base::theme::UiColors;
 use crate::i18n::{tr, trf, trn};
-use crate::model::manager::{ContributionNames, install_label, language_label};
+use crate::model::manager::{ContributionNames, debugger_label, install_label, language_label};
 
 /// What a plugin adds, from its manifest (the Contributions tab of the Installed and of the
 /// Marketplace): commands, tool windows, context menus, status bar items, languages, language
@@ -168,7 +168,7 @@ fn language_sections(
     }
     if !manifest.debug_adapters.is_empty() {
         let rows = manifest.debug_adapters.iter().map(|adapter| {
-            let text = format!("{} · {}", translate(&adapter.name), how(&adapter.install));
+            let text = debugger_label(adapter, translate, &how(&adapter.install));
             contribution_row(IconName::Bug, text, None, ui)
         });
         sections.push(contribution_section(tr("Debug Adapters"), rows, ui));
