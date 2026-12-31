@@ -20,7 +20,9 @@ impl TestsList {
                 .icon(IconName::Search)
                 .compact()
         });
-        let typing = cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify());
+        let typing = cx.subscribe(&search, |panel, _, _: &InputEvent, cx| {
+            panel.follow_sifting(cx)
+        });
         Self {
             filter: TestFilter::All,
             search,

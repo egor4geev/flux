@@ -44,6 +44,12 @@ impl RunTab {
         self.stopped_at.is_some() && !self.is_active()
     }
 
+    /// None of its tests ran: they were all skipped.
+    pub(crate) fn is_skipped(&self) -> bool {
+        let of_tests = self.tests.as_ref().and_then(|run| run.counts().status());
+        !self.is_active() && !self.is_failed() && of_tests == Some(TestStatus::Skipped)
+    }
+
     /// How long it has been going, or took.
     pub(crate) fn time(&self) -> Duration {
         self.took

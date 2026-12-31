@@ -106,6 +106,33 @@ impl RunPanel {
         }
     }
 
+    /// The search or a filter changed. With the chosen test gone from the list, the first one that is
+    /// left is chosen: the output beside the list is always of something in it.
+    pub(in crate::run::ui::panel) fn follow_sifting(&mut self, cx: &mut Context<Self>) {
+        cx.notify();
+        let Some((tab, run)) = self
+            .tabs
+            .active()
+            .and_then(|tab| Some((tab, tab.tests.as_ref()?)))
+        else {
+            return;
+        };
+        let Some(list) = self.lists.get_mut(&tab.id) else {
+            return;
+        };
+        let shown = tab.shown.as_ref();
+        list.update(run, shown, tab.started_at, self.changes, cx);
+        if ListSpot::of(shown).line(&list.rows).is_some() {
+            return;
+        }
+        let first = list.rows.iter().find(|row| row.group.is_none());
+        let first = first.map(|row| row.id.clone());
+        list.group = None;
+        list.shown = first.clone();
+        let id = tab.id;
+        self.show_test(id, first, cx);
+    }
+
     /// The other of the two in a narrow panel: the output or the tests.
     pub(in crate::run::ui::panel) fn bring_output(
         &mut self,

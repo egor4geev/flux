@@ -244,7 +244,7 @@ fn state_dot(tab: &RunTab, ui: UiColors) -> AnyElement {
             return ui::pulse_dot(("run-tab-dot", tab.id as usize), 6., ui.accent);
         }
         _ if tab.is_failed() => ui.error,
-        _ if tab.is_stopped() => ui.text_muted,
+        _ if tab.is_stopped() || tab.is_skipped() => ui.text_muted,
         _ => ui.success,
     };
     div()

@@ -27,6 +27,7 @@ impl RunPanel {
             None if tab.is_active() => Some(TestStatus::Running),
             None if tab.is_stopped() => Some(TestStatus::Skipped),
             None if tab.is_failed() => Some(TestStatus::Failed),
+            None if tab.is_skipped() => Some(TestStatus::Skipped),
             None => Some(TestStatus::Passed),
         };
         let state = match test {

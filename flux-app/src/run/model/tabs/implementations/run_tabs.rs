@@ -173,6 +173,8 @@ impl RunTabs {
 
 #[cfg(test)]
 mod tests {
+    use flux_run::{TestEvent, TestResult, TestRun, TestStatus, test_launch};
+
     use super::*;
 
     fn configuration(id: &str, name: &str) -> RunRequest {
@@ -308,6 +310,31 @@ mod tests {
         tabs.open(group.with_only(vec![trims.clone()]));
         assert!(tabs.is_running(&trims));
         assert!(!tabs.is_running(&TestId::new("src/lib.rs", ["parser", "reads"])));
+    }
+
+    #[test]
+    fn a_run_whose_tests_were_all_skipped_has_not_passed() {
+        let mut tabs = RunTabs::default();
+        let (id, _) = tabs.open(configuration("proj-1", "Tests"));
+        let mut config = RunConfig::new_project("proj-1", "Tests");
+        config.command = "cargo test".into();
+        let launch = test_launch(&config, &std::env::temp_dir()).unwrap();
+        tabs.get_mut(id).unwrap().tests = launch.as_ref().map(TestRun::new);
+        let finish = |tabs: &mut RunTabs, name: &str, status| {
+            let run = tabs.get_mut(id).unwrap().tests.as_mut().unwrap();
+            run.apply(TestEvent::Finished(TestResult {
+                test: TestId::new("src/lib.rs", [name]),
+                status,
+                time: None,
+                place: None,
+            }));
+        };
+        finish(&mut tabs, "waits", TestStatus::Skipped);
+        assert!(!tabs.get(id).unwrap().is_skipped(), "it still runs");
+        tabs.end(id, RunState::Exited { code: Some(0) });
+        assert!(tabs.get(id).unwrap().is_skipped());
+        finish(&mut tabs, "reads", TestStatus::Passed);
+        assert!(!tabs.get(id).unwrap().is_skipped());
     }
 
     fn moved(was: &RunRequest, id: &str, name: &str, command: &str) -> MovedConfig {

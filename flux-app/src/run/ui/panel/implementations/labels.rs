@@ -68,6 +68,7 @@ pub(in crate::run::ui::panel) fn run_state(tab: &RunTab) -> String {
         _ if tab.is_stopped() => trf("Stopped{0}", &[&time]),
         _ if tab.is_failed() && tests => trf("Tests failed{0}", &[&time]),
         _ if tab.is_failed() => trf("Ended with an error{0}", &[&time]),
+        _ if tab.is_skipped() => trf("Tests skipped{0}", &[&time]),
         _ if tests => trf("Tests passed{0}", &[&time]),
         _ => trf("Ended{0}", &[&time]),
     }
