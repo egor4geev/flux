@@ -22,6 +22,29 @@ fn stepping_keeps_selection_across_a_partial_resume() {
 }
 
 #[test]
+fn the_program_goes_on_when_its_breakpoints_are_set() {
+    let mut r = start("slow-points");
+    r.paused();
+    // Up to a line: the breakpoint and the command come at once.
+    r.send(DebugCommand::Breakpoints(vec![point(1), point(3)]));
+    r.send(DebugCommand::Continue(r.thread()));
+    r.until(|r| r.state.execution().is_some_and(|(p, _)| p.line == 3));
+    // The line is forgotten where the program stands, and a step waits as well.
+    r.send(DebugCommand::Breakpoints(vec![point(1)]));
+    r.send(DebugCommand::Step(r.thread(), Step::Over));
+    r.until(|r| r.state.execution().is_some_and(|(p, _)| p.line == 4));
+    r.stop();
+    let log = r.log();
+    let sent: Vec<_> = (log.lines())
+        .filter(|line| line.starts_with("points") || matches!(*line, "continue" | "next"))
+        .collect();
+    assert_eq!(
+        sent,
+        ["points 1", "points 2", "continue", "points 1", "next"]
+    );
+}
+
+#[test]
 fn a_stop_of_another_thread_interrupts_a_step() {
     for reason in [
         "breakpoint",

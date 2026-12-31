@@ -181,7 +181,7 @@ fn	186	crates/flux-plugins/src/ui/view/implementations/rows.rs	PluginView::rende
 fn	198	crates/flux-syntax/src/model/injection/implementations/injector.rs	Injector::inject
 fn	153	crates/flux-syntax/src/model/standard.rs	configs
 fn	125	crates/flux-syntax/tests/bench.rs	bench
-fn	155	crates/flux-terminal/src/ui/element/implementations/terminal_element.rs	<TerminalElement as Element>::prepaint
+fn	148	crates/flux-terminal/src/ui/element/implementations/terminal_element.rs	<TerminalElement as Element>::prepaint
 fn	106	examples/api-playground/src/api03.rs	Playground::sections_03
 file	1362	examples/api-playground/src/lib.rs
 fn	153	examples/api-playground/src/lib.rs	<Playground as Plugin>::on_event
