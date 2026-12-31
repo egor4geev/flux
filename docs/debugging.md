@@ -91,7 +91,7 @@ brings one for everybody and lets Flux install it: [Debug adapters](languages.md
 project describes its own in `.flux/debug.toml`, with the same keys and
 [placeholders](languages.md#debug-adapters), except `install`: the adapter has to be on the machine.
 
-PHP, with [vscode-php-debug](https://github.com/xdebug/vscode-php-debug) unpacked into `tools/php-debug`
+PHP, with [its debug adapter](https://github.com/xdebug/vscode-php-debug) unpacked into `tools/php-debug`
 of the project and Xdebug in PHP:
 
 ```toml
@@ -120,6 +120,8 @@ arguments = { justMyCode = false }
   waits. What it asks for has to come from its arguments, its variables or a file. On macOS and Linux
   CodeLLDB is told so in `preRunCommands`: if you set them, keep
   `settings set target.input-path /dev/null` among them.
+- macOS may ask for your password the first time you debug Rust, C or C++: a debugger needs its
+  permission to look into another program.
 - On Windows, C and C++ hold back what a program prints with `printf` until it ends or there is a lot of
   it: `fflush(stdout)` shows it at once.
 - CodeLLDB has no build for Windows on ARM: Rust, C and C++ aren't debugged there. Delve's support of

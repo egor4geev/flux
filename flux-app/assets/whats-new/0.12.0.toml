@@ -7,9 +7,9 @@ icon = "bug"
 color = "orange"
 action = "debug::ShowBreakpoints"
 title = "A debugger for your language"
-text = "Click beside a line to set a breakpoint, then press 🐞. Flux builds the program, gets the debugger, and shows the variables, the call stack, and a console. JavaScript, TypeScript, Python, Rust, Go, C, and C++; plugins add more."
+text = "Click beside a line to set a breakpoint, then click the bug in the title bar. Flux builds the program, gets the debugger, and shows the variables, the call stack, and a console. JavaScript, TypeScript, Python, Rust, Go, C, and C++; plugins add more."
 ru.title = "Отладчик для вашего языка"
-ru.text = "Щёлкните рядом со строкой, чтобы поставить точку останова, и нажмите 🐞. Flux сам соберёт программу и поставит отладчик, а потом покажет переменные, стек вызовов и консоль. JavaScript, TypeScript, Python, Rust, Go, C и C++, остальное добавляют плагины."
+ru.text = "Щёлкните рядом со строкой, чтобы поставить точку останова, и нажмите на жука в шапке окна. Flux сам соберёт программу и поставит отладчик, а потом покажет переменные, стек вызовов и консоль. JavaScript, TypeScript, Python, Rust, Go, C и C++, остальное добавляют плагины."
 
 [[items]]
 icon = "play"
