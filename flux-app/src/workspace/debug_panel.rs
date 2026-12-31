@@ -97,13 +97,13 @@ impl Workspace {
             DebuggerEvent::Stood { aside, followed } => {
                 match !followed && self.is_busy_elsewhere(window, cx) {
                     true => self.follow_execution(cx),
-                    false => self.go_to_execution(window, cx),
+                    false => self.go_to_execution(false, window, cx),
                 }
                 if !aside {
                     come_in_front(window, cx);
                 }
             }
-            DebuggerEvent::Looked => self.go_to_execution(window, cx),
+            DebuggerEvent::Looked => self.go_to_execution(false, window, cx),
             DebuggerEvent::Moved | DebuggerEvent::Ended => self.follow_execution(cx),
             DebuggerEvent::Printed => {}
             DebuggerEvent::Closed => self.close_debug_panel(window, cx),
@@ -129,7 +129,7 @@ impl Workspace {
             DebugPanelEvent::Hide => self.hide_debug_panel(window, cx),
             DebugPanelEvent::OpenCode => {
                 self.focus_active(window, cx);
-                self.go_to_execution(window, cx);
+                self.go_to_execution(true, window, cx);
             }
             DebugPanelEvent::Open(place) => {
                 let location = Location {
@@ -286,7 +286,7 @@ impl Workspace {
         match self.debug.shown.is_some() {
             true => {
                 self.focus_active(window, cx);
-                self.go_to_execution(window, cx)
+                self.go_to_execution(true, window, cx)
             }
             false => self.show_debug_panel(window, cx),
         }

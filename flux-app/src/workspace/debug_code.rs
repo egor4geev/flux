@@ -14,9 +14,14 @@ use crate::editor::api::{ExecutionMark, InlineValue};
 use crate::i18n::tr;
 
 impl Workspace {
-    /// The file with the line of the call in front opens at that line. Whoever types elsewhere goes
-    /// on typing there; from an editor, the caret comes to the line.
-    pub(super) fn go_to_execution(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// The file with the line of the call in front opens at that line. The caret comes to it when the
+    /// user has `asked` for the code itself; else whoever types beside the file goes on typing there.
+    pub(super) fn go_to_execution(
+        &mut self,
+        asked: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.follow_execution(cx);
         let Some((place, _)) = self.debug.shown.clone() else {
             return;
@@ -27,8 +32,7 @@ impl Workspace {
         if !open && !place.path.is_file() {
             return;
         }
-        let editor = self.active_editor();
-        let writes = editor.is_some_and(|editor| editor.read(cx).is_focused(window));
+        let writes = asked || self.keyboard_goes_to(&place.path, window, cx);
         self.open_and(place.path.clone(), writes, window, cx, move |this, cx| {
             let Some(editor) = this.active_editor() else {
                 return;
@@ -44,6 +48,25 @@ impl Workspace {
         });
     }
 
+    /// The keyboard comes along with the file: from an editor, and from what the file hides — a chat, a
+    /// terminal, automations. It would stay out of sight there.
+    fn keyboard_goes_to(&self, path: &Path, window: &Window, cx: &App) -> bool {
+        if self.covered() {
+            return true;
+        }
+        match self.active_editor() {
+            Some(editor) => editor.read(cx).is_focused(window),
+            None => self.typing_in_active_tab(window, cx) && self.hides_active_tab(path, cx),
+        }
+    }
+
+    /// The file comes over the tab in front, not beside it in another area.
+    fn hides_active_tab(&self, path: &Path, cx: &App) -> bool {
+        let front = self.tabs.get(self.active).map(|tab| tab.area);
+        self.index_of_text(path, cx)
+            .is_none_or(|there| self.areas.folded() || Some(self.tabs[there].area) == front)
+    }
+
     /// The file would come over what the user is busy with: a chat, a terminal, automations — what they
     /// type would be lost. The capsule and the panel tell of the stop.
     pub(super) fn is_busy_elsewhere(&self, window: &Window, cx: &App) -> bool {
@@ -57,11 +80,9 @@ impl Workspace {
         if !tab.item.contains_focused(window, cx) {
             return false;
         }
-        // The file is beside it in another area, or opens over it.
         let session = self.debug.debugger.read(cx).session();
         let place = session.and_then(|session| session.execution());
-        let there = place.and_then(|(place, _)| self.index_of_text(&place.path, cx));
-        there.is_none_or(|there| self.areas.folded() || self.tabs[there].area == tab.area)
+        place.is_none_or(|(place, _)| self.hides_active_tab(&place.path, cx))
     }
 
     /// Brings the lines and the values in the code up to the session.

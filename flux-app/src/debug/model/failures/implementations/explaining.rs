@@ -111,7 +111,8 @@ fn not_installed(
         _ => (
             title,
             "See why below, then try again.",
-            Some(reason.into()),
+            // Flux's own words, not the program's.
+            Some(tr(reason).into()),
             &[WayOut::TryAgain],
         ),
     }

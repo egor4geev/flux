@@ -363,3 +363,48 @@ pub(super) const PLURALS: &[(&str, [&str; 3])] = &[
         ],
     ),
 ];
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use crate::model::ru::STRINGS;
+
+    /// What the core and the installer say is data: the check of the sources doesn't see it.
+    #[test]
+    fn the_core_and_the_installer_speak_russian() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let read = |path: &str| std::fs::read_to_string(root.join(path)).unwrap();
+        let known = |text: &str| {
+            let mut entries = STRINGS.iter().flat_map(|table| table.iter());
+            entries.any(|(english, _)| *english == text)
+        };
+
+        let words = read("flux-app/src/debug/model/core_words.rs");
+        let (_, phrases) = words.split_once("const PHRASES").unwrap();
+        let (phrases, _) = phrases.split_once("];").unwrap();
+        let phrases = phrases.lines().filter_map(|line| {
+            let line = line.trim().strip_prefix('"')?;
+            line.strip_suffix("\",")
+        });
+        let mut checked = 0;
+        for phrase in phrases {
+            assert!(known(phrase), "no Russian for {phrase:?}");
+            checked += 1;
+        }
+        assert!(checked > 20, "{checked} phrases of the core");
+
+        let installer = "crates/flux-lsp/src/services/install/implementations/installation.rs";
+        let reasons = read(installer);
+        let reasons = reasons.split("\npub const ").skip(1).filter_map(|rest| {
+            let (_, text) = rest.split_once('"')?;
+            Some(text.split_once('"')?.0)
+        });
+        let mut checked = 0;
+        for reason in reasons {
+            assert!(known(reason), "no Russian for {reason:?}");
+            checked += 1;
+        }
+        assert!(checked > 5, "{checked} reasons of the installer");
+    }
+}
