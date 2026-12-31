@@ -24,6 +24,7 @@ impl JsParser {
         Self {
             paths: Paths::new(launch),
             filtered,
+            asked: launch.tests.clone(),
             vitest: launch.runner == TestRunner::Vitest,
             suite: None,
             groups: vec![],
@@ -32,6 +33,12 @@ impl JsParser {
             located: false,
             broken: Default::default(),
         }
+    }
+
+    /// A filter leaves tests out as skipped ones: only a test the run was asked for is skipped by
+    /// its own code.
+    fn is_left_out(&self, test: &TestId) -> bool {
+        self.filtered && !self.asked.iter().any(|asked| asked.contains(test))
     }
 
     /// Both reporters prepend a project label. Try complete filenames first,
@@ -147,9 +154,13 @@ impl JsParser {
                 return None;
             }
         };
-        if self.filtered && status == TestStatus::Skipped {
-            return None;
-        }
+        let test = self.named(depth, rest)?;
+        let left_out = status == TestStatus::Skipped && self.is_left_out(&test);
+        (!left_out).then_some((test, status))
+    }
+
+    /// The test a line of the verbose reporter is about: `rest` follows the sign of its status.
+    fn named(&mut self, depth: usize, rest: &str) -> Option<TestId> {
         if self.vitest {
             let (file, name) = rest.split_once(" > ")?;
             let name = name
@@ -159,20 +170,13 @@ impl JsParser {
                         .is_some_and(|s| s.parse::<f64>().is_ok())
                 })
                 .map_or(name, |p| p.0);
-            Some((
-                TestId::new(self.verbose_scope(file)?, name.split(" > ").take(128)),
-                status,
-            ))
+            let scope = self.verbose_scope(file)?;
+            Some(TestId::new(scope, name.split(" > ").take(128)))
         } else {
             self.groups.truncate(depth);
             let name = without_time(rest.strip_prefix("skipped ").unwrap_or(rest));
-            Some((
-                TestId::new(
-                    self.suite.as_ref()?,
-                    self.groups.iter().map(String::as_str).chain([name]),
-                ),
-                status,
-            ))
+            let groups = self.groups.iter().map(String::as_str);
+            Some(TestId::new(self.suite.as_ref()?, groups.chain([name])))
         }
     }
 
@@ -180,7 +184,7 @@ impl JsParser {
         let status = match value["status"].as_str()? {
             "passed" => TestStatus::Passed,
             "failed" => TestStatus::Failed,
-            "skipped" | "pending" | "todo" | "disabled" if !self.filtered => TestStatus::Skipped,
+            "skipped" | "pending" | "todo" | "disabled" => TestStatus::Skipped,
             _ => return None,
         };
         let groups = value["ancestorTitles"]
@@ -189,6 +193,9 @@ impl JsParser {
             .filter_map(Value::as_str)
             .take(128);
         let test = TestId::new(scope, groups.chain([value["title"].as_str()?]));
+        if status == TestStatus::Skipped && self.is_left_out(&test) {
+            return None;
+        }
         let time = value["duration"]
             .as_f64()
             .and_then(|ms| Duration::try_from_secs_f64(ms / 1000.).ok());

@@ -8,6 +8,7 @@ mod structs {
     pub(super) mod cargo_parser;
     pub(super) mod go_parser;
     pub(super) mod js_parser;
+    pub(super) mod named_place;
     pub(super) mod node_parser;
     pub(super) mod paths;
     pub(super) mod pytest_parser;
@@ -33,6 +34,7 @@ pub(crate) use implementations::terminal::clean;
 use structs::cargo_parser::CargoParser;
 use structs::go_parser::GoParser;
 use structs::js_parser::JsParser;
+use structs::named_place::NamedPlace;
 use structs::node_parser::NodeParser;
 use structs::paths::Paths;
 use structs::pytest_parser::PytestParser;
