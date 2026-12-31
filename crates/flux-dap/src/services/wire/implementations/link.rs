@@ -77,6 +77,13 @@ impl Link {
         })
     }
 
+    /// Nothing more will be asked: an adapter that waits for the next one may go.
+    pub(crate) fn hang_up(&self) {
+        if let Some(socket) = &self.socket {
+            let _ = socket.shutdown(Shutdown::Write);
+        }
+    }
+
     fn send(&mut self, mut message: Value) -> u64 {
         self.seq += 1;
         message["seq"] = json!(self.seq);

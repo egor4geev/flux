@@ -300,11 +300,19 @@ fn shutdown(
 /// The last words of a program that prints where the adapter does come another way than the adapter's
 /// answers, and may come after them.
 fn hear_out(peers: &mut BTreeMap<u64, Peer>, world: &mut World, rx: &Receiver<Packet>) {
+    let lends = |peer: &Peer| {
+        let adapter = peer.adapter.as_ref();
+        adapter.is_some_and(|it| it.lent.load(Ordering::Acquire))
+    };
+    // LLDB's doesn't end, and doesn't close its output, while it may be asked for something else.
+    for peer in peers.values().filter(|peer| lends(peer)) {
+        peer.link.hang_up();
+    }
     let start = Instant::now();
     while start.elapsed() < EXIT_GRACE {
         // Asked before the inbox: then nothing comes into an empty one any more.
-        let mut adapters = peers.values().filter_map(|peer| peer.adapter.as_ref());
-        let drained = adapters.all(|it| !it.lent.load(Ordering::Acquire) || it.drained());
+        let mut adapters = peers.values().filter(|peer| lends(peer));
+        let drained = adapters.all(|peer| peer.adapter.as_ref().is_none_or(|it| it.drained()));
         match rx.try_recv() {
             Ok(packet) => {
                 if let Some(peer) = peers.get_mut(&packet.peer)

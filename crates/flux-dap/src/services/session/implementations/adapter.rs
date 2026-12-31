@@ -11,7 +11,7 @@ use std::{
     process::{Command, Stdio},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, Ordering, fence},
         mpsc::SyncSender,
     },
     thread,
@@ -170,7 +170,10 @@ impl Adapter {
     }
     /// Whether everything it has printed is read: its output is closed.
     pub(in crate::services::session) fn drained(&self) -> bool {
-        Arc::strong_count(&self.tail) == 1
+        let closed = Arc::strong_count(&self.tail) == 1;
+        // What the readers have sent before they let the tail go is seen from here on.
+        fence(Ordering::Acquire);
+        closed
     }
     pub(in crate::services::session) fn remember(&mut self) {
         if !self.dead() {

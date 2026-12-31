@@ -325,6 +325,7 @@ fn what_the_adapter_prints_may_be_the_programs() {
     r.send(DebugCommand::Continue(r.thread()));
     r.end();
     assert_eq!(r.state.status(), &DebugStatus::Ended { code: Some(17) });
+    // The last character is cut: it is told only when the adapter has closed its output.
     assert_eq!(said(&r, OutputKind::Stdout), "started\nдо свидания\u{fffd}");
 }
 #[test]

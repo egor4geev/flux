@@ -70,6 +70,7 @@ class Adapter:
         self.held = None
         self.held_threads = None
         self.expired = []
+        self.leaving = False
 
     def send(self, **packet):
         self.seq += 1
@@ -481,7 +482,8 @@ class Adapter:
                     # The last words may come after the answer, and the very last without an end.
                     sys.stdout.buffer.write("ания…".encode()[:-1])
                     sys.stdout.buffer.flush()
-                    os._exit(0)
+                    self.leaving = True
+                    return False
                 if cmd == "disconnect":
                     return True
                 if self.scenario == "cleanup":
@@ -501,6 +503,9 @@ class Adapter:
             except queue.Empty:
                 self.advance()
                 continue
+            if request is None and self.leaving:
+                # As LLDB's: it ends when nobody can ask it any more.
+                os._exit(0)
             if request is None or self.handle(request):
                 return
 
