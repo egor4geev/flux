@@ -20,9 +20,14 @@ def record(text):
     if not options.log:
         return
     with recording, open(options.log + ".lock", "ab") as lock:
-        if os.name == "nt":
+        while os.name == "nt":
             import msvcrt
-            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                # The waiting kind of lock looks again only in a second.
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                break
+            except OSError:
+                time.sleep(0.001)
         with open(options.log, "ab") as file:
             file.write((text + "\n").encode())
 

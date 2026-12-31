@@ -269,7 +269,7 @@ fn shutdown(
         // them has ended.
         if peers.len() > 1
             && waiting.keys().eq([&0])
-            && alone.get_or_insert_with(Instant::now).elapsed() >= Duration::from_millis(300)
+            && alone.get_or_insert_with(Instant::now).elapsed() >= Duration::from_millis(500)
         {
             break;
         }
