@@ -166,6 +166,7 @@ pub fn indicator_name(id: &str) -> &'static str {
         "branch" => tr("Git Branch"),
         "problems" => tr("Problems"),
         "server" => tr("Language Server"),
+        "debug" => tr("Debugger"),
         "region" => tr("Region Check"),
         "agents" => tr("Agent at Work"),
         "limits" => tr("Subscription Limits"),

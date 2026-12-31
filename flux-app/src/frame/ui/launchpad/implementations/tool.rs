@@ -1,6 +1,7 @@
 use gpui::Action;
 
 use crate::base::icons::IconName;
+use crate::debug;
 use crate::editor::diagnostics;
 use crate::flows::view;
 use crate::frame::ui::launchpad::{
@@ -28,6 +29,7 @@ impl Tool {
             "git" => Tool::Git,
             "problems" => Tool::Problems,
             "run" => Tool::Run,
+            "debug" => Tool::Debug,
             "notifications" => Tool::Notifications,
             "settings" => Tool::Settings,
             _ => return None,
@@ -43,6 +45,7 @@ impl Tool {
             Tool::Git => IconName::GitLog,
             Tool::Problems => IconName::Warning,
             Tool::Run => IconName::Flask,
+            Tool::Debug => IconName::Bug,
             Tool::Agents => IconName::Agents,
             Tool::Boards => IconName::Gallery,
             Tool::Flows => IconName::Flows,
@@ -60,6 +63,7 @@ impl Tool {
             Tool::Git => tr("Git"),
             Tool::Problems => tr("Problems"),
             Tool::Run => tr("Run & Tests"),
+            Tool::Debug => tr("Debug"),
             Tool::Agents => tr("Agents"),
             Tool::Boards => tr("Boards"),
             Tool::Flows => tr("Automations"),
@@ -78,6 +82,7 @@ impl Tool {
             Tool::Git => Box::new(git::ToggleGitWindow),
             Tool::Problems => Box::new(ToggleProblems),
             Tool::Run => Box::new(run::actions::SwitchPanel),
+            Tool::Debug => Box::new(debug::actions::SwitchPanel),
             Tool::Agents => Box::new(ToggleClaude),
             Tool::Boards => Box::new(ToggleBoards),
             Tool::Flows => Box::new(view::Toggle),
@@ -93,6 +98,7 @@ impl Tool {
             Tool::Terminal => Box::new(TogglePanel),
             Tool::Problems => Box::new(diagnostics::ToggleProblems),
             Tool::Run => Box::new(run::actions::TogglePanel),
+            Tool::Debug => Box::new(debug::actions::TogglePanel),
             Tool::Agents => Box::new(crate::agents::ToggleClaude),
             tool => tool.action(),
         }

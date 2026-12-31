@@ -13,6 +13,7 @@ fn editor_json(editor: &EditorSettings) -> Value {
         "soft_wrap_extra_indent": editor.soft_wrap_extra_indent,
         "soft_wrap_signs_current_line_only": editor.soft_wrap_signs_current_line_only,
         "close_brackets_and_quotes": editor.close_brackets_and_quotes,
+        "debug_values": editor.debug_values,
     })
 }
 

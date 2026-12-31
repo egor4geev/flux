@@ -1,12 +1,12 @@
 //! What is chosen in the list of tests, with the mouse and the keys, and what is done with it.
 
 use flux_run::{RunState, SourcePlace, TestId, TestRun, TestStatus};
-use gpui::{ClipboardItem, Context, Div, Focusable, Window, prelude::*};
+use gpui::{App, ClipboardItem, Context, Div, Focusable, Window, prelude::*};
 
 use crate::i18n::tr;
 use crate::run::actions::{
-    BackToList, CloseGroup, CopyTestName, FindTest, GoToTest, LeaveSearch, OpenGroup, RunTest,
-    SelectNext, SelectPrevious, SendTest,
+    BackToList, CloseGroup, CopyTestName, DebugTest, FindTest, GoToTest, LeaveSearch, OpenGroup,
+    RunTest, SelectNext, SelectPrevious, SendTest,
 };
 use crate::run::api::{RunPanelEvent, RunRequest};
 use crate::run::model::tabs::RunTab;
@@ -262,6 +262,32 @@ impl RunPanel {
         }
     }
 
+    /// The test can be debugged by itself.
+    pub(in crate::run::ui::panel) fn can_debug_one(
+        &self,
+        tab: &RunTab,
+        test: &TestId,
+        cx: &App,
+    ) -> bool {
+        can_run_one(tab)
+            && !is_whole_file(test)
+            && (self.can_debug.as_ref()).is_some_and(|can| can(&tab.request.config, cx))
+    }
+
+    pub(in crate::run::ui::panel) fn debug_test(
+        &mut self,
+        id: u64,
+        test: &TestId,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(tab) = self.tabs.get(id)
+            && self.can_debug_one(tab, test, cx)
+        {
+            let config = Box::new(tab.request.config.clone());
+            cx.emit(RunPanelEvent::Debug(config, test.clone()));
+        }
+    }
+
     pub(in crate::run::ui::panel) fn copy_name(
         &self,
         id: u64,
@@ -330,6 +356,11 @@ impl RunPanel {
             .on_action(cx.listener(|this, _: &RunTest, _, cx| {
                 if let Some((id, spot)) = this.spot() {
                     this.run_spot(id, &spot, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &DebugTest, _, cx| {
+                if let Some((id, ListSpot::Test(test))) = this.spot() {
+                    this.debug_test(id, &test, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &CopyTestName, _, cx| {

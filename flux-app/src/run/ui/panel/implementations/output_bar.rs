@@ -77,6 +77,7 @@ impl RunPanel {
             .children(state.map(|state| ui::badge(state, color)))
             .child(div().flex_1())
             .children(test.and_then(|test| self.render_run_one(tab, test, cx)))
+            .children(test.and_then(|test| self.render_debug_one(tab, test, cx)))
             .children(failed.map(|test| self.render_handoff(tab, test, cx)))
     }
 
@@ -104,6 +105,20 @@ impl RunPanel {
             .tooltip(ui::tooltip(about, None))
             .on_click(cx.listener(move |this, _, _, cx| this.run_spot(id, &spot, cx)));
         Some(button)
+    }
+
+    fn render_debug_one(
+        &self,
+        tab: &RunTab,
+        test: &TestId,
+        cx: &Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        let (id, debugged) = (tab.id, test.clone());
+        self.can_debug_one(tab, test, cx).then(|| {
+            ui::icon_button("debug-one", IconName::Bug, Theme::ui(cx))
+                .tooltip(ui::tooltip(tr("Debug Test"), None))
+                .on_click(cx.listener(move |this, _, _, cx| this.debug_test(id, &debugged, cx)))
+        })
     }
 
     /// The button that gives a failed test to the agent, with the arrow that shows what goes; once

@@ -1,7 +1,8 @@
 //! The title bar: the mark, the project and its branch, the file search, the buttons.
 
+use flux_run::RunState;
 use gpui::prelude::*;
-use gpui::{Action, AnyElement, Context, Stateful, Window, div, point, px};
+use gpui::{Action, AnyElement, App, Context, Stateful, Window, div, point, px};
 
 use crate::base::components::{self as ui, RADIUS_SM, TITLE_BAR_HEIGHT};
 use crate::base::context_menu::ContextMenu;
@@ -14,6 +15,7 @@ use crate::frame::launchpad::{self, ToggleSidebar};
 use crate::frame::settings_view;
 use crate::frame::title_bar::{self, HeaderFit};
 use crate::i18n::tr;
+use crate::run::CapsuleDebug;
 use crate::search::{command_palette, file_finder, project_search};
 use crate::workspace::{ShowHome, ShowMainMenu, ToggleAppearance, Workspace};
 
@@ -72,18 +74,31 @@ impl Workspace {
             + window_buttons_width
             + button(menu_shown)
             + button(launchpad::all_hidden(self, cx));
-        let run_extra = self.root.is_some().then(|| match &self.run.toolbar.state {
-            flux_run::RunState::Building => HeaderFit::RUN_EXTRA_BUILDING,
-            flux_run::RunState::Running => HeaderFit::RUN_EXTRA_RUNNING,
-            flux_run::RunState::Exited { code } if *code != Some(0) => HeaderFit::RUN_EXTRA_ERROR,
-            flux_run::RunState::Failed { .. } => HeaderFit::RUN_EXTRA_ERROR,
-            flux_run::RunState::Idle | flux_run::RunState::Exited { .. } => {
-                HeaderFit::RUN_EXTRA_IDLE
-            }
-        });
+        let run_extra = self.root.is_some().then(|| self.capsule_extra(cx));
         let fit = HeaderFit::with_run(window.viewport_size().width.into(), taken, run_extra);
         self.project_header(bar, fit, os, ui, cx)
             .children(window_buttons)
+    }
+
+    /// What the capsule has beyond a name and ▶.
+    fn capsule_extra(&self, cx: &App) -> f32 {
+        let run = match &self.run.toolbar.state {
+            RunState::Building => HeaderFit::RUN_EXTRA_BUILDING,
+            RunState::Running => HeaderFit::RUN_EXTRA_RUNNING,
+            RunState::Exited { code } if *code != Some(0) => HeaderFit::RUN_EXTRA_ERROR,
+            RunState::Failed { .. } => HeaderFit::RUN_EXTRA_ERROR,
+            RunState::Idle | RunState::Exited { .. } => HeaderFit::RUN_EXTRA_IDLE,
+        };
+        let going = matches!(
+            self.run.toolbar.state,
+            RunState::Building | RunState::Running
+        );
+        match self.capsule_debug(cx) {
+            CapsuleDebug::Going(here) if here.stands => HeaderFit::RUN_EXTRA_PAUSED,
+            CapsuleDebug::Going(_) => HeaderFit::RUN_EXTRA_DEBUGGED,
+            CapsuleDebug::Ready if !going => run + HeaderFit::RUN_EXTRA_BUG,
+            CapsuleDebug::Ready | CapsuleDebug::Absent => run,
+        }
     }
 
     /// Over a project: where we are, what to find, what to turn on and off.

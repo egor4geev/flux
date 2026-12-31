@@ -44,6 +44,7 @@ impl BreakpointsList {
             selected,
             missing: Default::default(),
             looking: None,
+            compact: false,
             asks_to_clear: false,
             settings: None,
             scroll: Default::default(),
@@ -53,6 +54,11 @@ impl BreakpointsList {
         this.show_selected();
         this.look_for_files(cx);
         this
+    }
+
+    pub(crate) fn compact(mut self) -> Self {
+        self.compact = true;
+        self
     }
 
     /// The breakpoints changed: the one next to a removed one is selected.

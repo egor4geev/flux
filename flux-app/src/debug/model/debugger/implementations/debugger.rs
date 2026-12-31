@@ -1,8 +1,11 @@
+use std::path::Path;
+
 use flux_dap::{BreakpointAnswer, BreakpointId, BreakpointStore};
 use gpui::{Context, EventEmitter};
 
 use crate::debug::Debugger;
 use crate::debug::api::{DebuggerEvent, SavedDebug};
+use crate::debug::model::debugger::Session;
 
 impl EventEmitter<DebuggerEvent> for Debugger {}
 
@@ -10,7 +13,10 @@ impl Debugger {
     /// The project of the window with what was kept about it; another project's goes.
     pub(crate) fn restore(&mut self, saved: SavedDebug, cx: &mut Context<Self>) {
         self.breakpoints = BreakpointStore::restore(saved.breakpoints, saved.muted);
+        self.watches = saved.watches;
+        self.exceptions = saved.exceptions;
         self.answers.clear();
+        self.on_disk.clear();
         self.breakpoints_changed(cx);
     }
 
@@ -19,7 +25,14 @@ impl Debugger {
         SavedDebug {
             breakpoints: self.breakpoints.all().to_vec(),
             muted: self.breakpoints.is_muted(),
+            watches: self.watches.clone(),
+            exceptions: self.exceptions.clone(),
         }
+    }
+
+    /// What is debugged, or was until its panel is closed.
+    pub(crate) fn session(&self) -> Option<&Session> {
+        self.session.as_ref()
     }
 
     pub(crate) fn breakpoints(&self) -> &BreakpointStore {
@@ -37,10 +50,7 @@ impl Debugger {
     }
 
     /// The debugger said this of a breakpoint.
-    #[cfg_attr(
-        not(feature = "scenario"),
-        expect(dead_code, reason = "the sessions will call it")
-    )]
+    #[cfg(feature = "scenario")]
     pub(crate) fn answered(
         &mut self,
         id: BreakpointId,
@@ -51,11 +61,7 @@ impl Debugger {
         cx.notify();
     }
 
-    /// The debugging is over: what was said of the breakpoints isn't true any more.
-    #[cfg_attr(
-        not(feature = "scenario"),
-        expect(dead_code, reason = "the sessions will call it")
-    )]
+    #[cfg(feature = "scenario")]
     pub(crate) fn forget_answers(&mut self, cx: &mut Context<Self>) {
         self.answers.clear();
         cx.notify();
@@ -68,12 +74,43 @@ impl Debugger {
         cx: &mut Context<Self>,
     ) {
         if how(&mut self.breakpoints) {
+            self.send_breakpoints();
             self.breakpoints_changed(cx);
         }
     }
 
+    /// Edits have moved the breakpoints of a file. The program was built from the file as it was: the
+    /// session hears of it when the file is saved.
+    pub(crate) fn lines_moved(
+        &mut self,
+        path: &Path,
+        lines: &[(BreakpointId, usize)],
+        cx: &mut Context<Self>,
+    ) {
+        for breakpoint in self.breakpoints.in_file(path) {
+            self.on_disk.entry(breakpoint.id).or_insert(breakpoint.line);
+        }
+        if self.breakpoints.follow(path, lines) {
+            // One that has gone with its line is gone for the program too.
+            self.send_breakpoints();
+            self.breakpoints_changed(cx);
+        }
+    }
+
+    /// The file on the disk is what its text is now.
+    pub(crate) fn file_saved(&mut self, path: &Path) {
+        let there: Vec<_> = (self.breakpoints.in_file(path))
+            .map(|breakpoint| breakpoint.id)
+            .collect();
+        self.on_disk.retain(|id, _| !there.contains(id));
+        if let Some(session) = self.session.as_mut().filter(|it| it.link.is_some()) {
+            session.saved.insert(path.to_path_buf());
+        }
+        self.send_breakpoints();
+    }
+
     fn breakpoints_changed(&mut self, cx: &mut Context<Self>) {
-        cx.emit(DebuggerEvent::BreakpointsChanged);
+        cx.emit(DebuggerEvent::KeptChanged);
         cx.notify();
     }
 }

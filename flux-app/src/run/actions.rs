@@ -48,6 +48,7 @@ actions!(
         LeaveSearch,
         BackToList,
         RunTest,
+        DebugTest,
         SendTest,
         CopyTestName,
         // The card with what goes to the agent.

@@ -68,11 +68,13 @@ impl Workspace {
         }
     }
 
-    /// What the island under the editor shows: the Problems panel over the run panel over the Git
-    /// window over the terminals.
+    /// What the island under the editor shows: the Problems panel over the debug panel over the
+    /// run panel over the Git window over the terminals.
     pub(in crate::workspace) fn bottom_tool(&self) -> Option<BottomTool> {
         if self.problems_open {
             Some(BottomTool::Problems)
+        } else if self.debug.open {
+            Some(BottomTool::Debug)
         } else if self.run.open {
             Some(BottomTool::Run)
         } else if self.git_open && self.git_window.is_some() {
@@ -87,12 +89,18 @@ impl Workspace {
         self.problems_open = tool == BottomTool::Problems;
         match tool {
             BottomTool::Problems => {}
-            BottomTool::Run => self.run.open = true,
+            BottomTool::Debug => self.debug.open = true,
+            BottomTool::Run => {
+                self.debug.open = false;
+                self.run.open = true;
+            }
             BottomTool::Git => {
+                self.debug.open = false;
                 self.run.open = false;
                 self.git_open = true;
             }
             BottomTool::Terminal => {
+                self.debug.open = false;
                 self.run.open = false;
                 self.git_open = false;
                 self.terminal_open = true;
@@ -112,6 +120,7 @@ impl Workspace {
     ) -> Option<AnyElement> {
         let view: AnyView = match tool {
             BottomTool::Problems => self.problems.clone().into(),
+            BottomTool::Debug => self.debug.panel.clone().into(),
             BottomTool::Run => self.run.panel.clone().into(),
             BottomTool::Git => self.git_window.as_ref()?.window.clone().into(),
             BottomTool::Terminal => self.terminal_panel.clone().into(),
@@ -247,7 +256,7 @@ impl Workspace {
                 // The theme's background of the terminal, which may differ from the code's.
                 let background = match frame.tool {
                     BottomTool::Terminal | BottomTool::Run => Theme::get(cx).terminal.background,
-                    BottomTool::Problems => ui.editor,
+                    BottomTool::Problems | BottomTool::Debug => ui.editor,
                     // The commits and the diffs lay the code's background themselves.
                     BottomTool::Git => ui.island,
                 };

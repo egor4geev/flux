@@ -41,6 +41,8 @@ const SECTIONS: &[KeySection] = &[
             ("terminal::TogglePanel", "Terminal"),
             ("git::ToggleGitWindow", "Git"),
             ("diagnostics::ToggleProblems", "Problems"),
+            ("run_panel::TogglePanel", "Run & Tests"),
+            ("debug_panel::TogglePanel", "Debug"),
         ],
     },
     KeySection {
@@ -56,8 +58,24 @@ const SECTIONS: &[KeySection] = &[
             ("code_actions::ShowContextActions", "Context Actions"),
             ("editor::DeleteLine", "Delete Line"),
             ("editor::ToggleSoftWrap", "Soft-Wrap"),
+        ],
+    },
+    KeySection {
+        title: "Running and Debugging",
+        keys: &[
+            ("run::RunActive", "Run"),
+            ("run::RunAtCaret", "Run at the Caret"),
+            ("run::StopActive", "Stop"),
+            ("debug::DebugActive", "Start Debugging"),
+            ("debug::DebugAtCaret", "Debug at the Caret"),
             ("debug::ToggleBreakpoint", "Breakpoint"),
             ("debug::ShowBreakpoints", "All Breakpoints"),
+            ("debug::Continue", "Continue"),
+            ("debug::Pause", "Pause"),
+            ("debug::StepOver", "Step Over"),
+            ("debug::StepInto", "Step Into"),
+            ("debug::StepOut", "Step Out"),
+            ("debug::RunToCaret", "Run to the Caret"),
         ],
     },
     KeySection {

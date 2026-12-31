@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use flux_run::{ConfigSource, RunConfig, RunState, TestId};
+use flux_run::{RunConfig, RunState, TestId};
 
 use crate::run::api::RunRequest;
 use crate::run::model::tabs::{RunTab, RunTabs};
@@ -151,20 +151,13 @@ impl RunTabs {
     /// The tab of a deleted configuration keeps what it ran, and leaves its place in the file to the
     /// one that has it now, maybe under the same name.
     pub(in crate::run) fn move_configs(&mut self, moved: &[MovedConfig]) {
-        // One made in the window had no id, and ran nowhere.
-        let same =
-            |a: &RunConfig, b: &RunConfig| !a.id.is_empty() && a.id == b.id && a.name == b.name;
         for tab in &mut self.list {
             for request in [Some(&mut tab.request), tab.again.as_mut()] {
                 let Some(request) = request else {
                     continue;
                 };
-                if let Some(it) = moved.iter().find(|it| same(&it.was, &request.config)) {
-                    request.config = it.now.clone();
+                if MovedConfig::follow(moved, &mut request.config) {
                     request.from_mark = false;
-                } else if moved.iter().any(|it| same(&it.now, &request.config)) {
-                    request.config.id = String::new();
-                    request.config.source = ConfigSource::Auto;
                 }
             }
         }
@@ -173,7 +166,7 @@ impl RunTabs {
 
 #[cfg(test)]
 mod tests {
-    use flux_run::{TestEvent, TestResult, TestRun, TestStatus, test_launch};
+    use flux_run::{ConfigSource, TestEvent, TestResult, TestRun, TestStatus, test_launch};
 
     use super::*;
 

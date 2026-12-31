@@ -17,6 +17,10 @@ use crate::i18n::{tr, trf};
 use crate::run::actions::{RunActive, StopActive};
 use crate::run::model::launching::explain;
 use crate::run::model::toolbar::RunToolbarState;
+use crate::run::ui::toolbar::enums::capsule_debug::CapsuleDebug;
+use crate::run::ui::toolbar::implementations::capsule_debugging::{
+    debug_button, debugging_buttons, debugging_pill,
+};
 use crate::run::ui::toolbar::implementations::language_icon::language_icon;
 use crate::run::ui::toolbar::implementations::run_popover::POPOVER_WIDTH;
 use crate::run::ui::toolbar::structs::run_capsule_callbacks::{
@@ -52,6 +56,7 @@ pub(crate) fn capsule_anchor(window: &Window) -> Point<Pixels> {
 /// Renders the compact 28 px Run capsule in the window title bar.
 pub(crate) fn render_run_capsule(
     state: &RunToolbarState,
+    debug: &CapsuleDebug,
     name_max: f32,
     callbacks: RunCapsuleCallbacks,
     cx: &App,
@@ -59,7 +64,9 @@ pub(crate) fn render_run_capsule(
     let ui = Theme::ui(cx);
     let inner = match state.displayed_config() {
         None => render_empty_capsule(name_max, callbacks.on_open_modal, ui),
-        Some(config) => render_configured_capsule(state, config, name_max, callbacks, ui, cx),
+        Some(config) => {
+            render_configured_capsule(state, config, debug, name_max, callbacks, ui, cx)
+        }
     };
     div()
         .flex_none()
@@ -110,6 +117,7 @@ fn render_empty_capsule(
 fn render_configured_capsule(
     state: &RunToolbarState,
     config: &RunConfig,
+    debug: &CapsuleDebug,
     name_max: f32,
     callbacks: RunCapsuleCallbacks,
     ui: UiColors,
@@ -118,24 +126,46 @@ fn render_configured_capsule(
     let selector = render_selector(
         config,
         name_max,
-        callbacks.is_popover_open,
-        callbacks.on_toggle_popover,
+        callbacks.is_popover_open.clone(),
+        callbacks.on_toggle_popover.clone(),
         ui,
     );
     let tight = name_max < MIN_VISIBLE_NAME_WIDTH;
-    let status = render_status_pill(state, tight, callbacks.on_open_output, ui);
-    // The key is about the chosen configuration; what goes on here may be another one.
-    let chosen = state.active_config().map(|active| &active.id) == Some(&config.id);
-    let restart_key = ui::shortcut_for(&RunActive, cx).filter(|_| chosen);
-    let actions = render_action_buttons(
-        &state.state,
-        callbacks.on_run,
-        callbacks.on_stop,
-        callbacks.on_restart,
-        restart_key,
-        ui,
-        cx,
-    );
+    let (status, actions) = match debug {
+        CapsuleDebug::Going(here) => (
+            Some(debugging_pill(
+                here,
+                tight,
+                callbacks.on_show_debug.clone(),
+                ui,
+            )),
+            debugging_buttons(here, &callbacks, ui, cx),
+        ),
+        CapsuleDebug::Absent | CapsuleDebug::Ready => {
+            // The key is about the chosen configuration; what goes on here may be another one.
+            let chosen = state.active_config().map(|active| &active.id) == Some(&config.id);
+            let restart_key = ui::shortcut_for(&RunActive, cx).filter(|_| chosen);
+            let can_debug = matches!(debug, CapsuleDebug::Ready)
+                && !matches!(state.state, RunState::Building | RunState::Running);
+            let bug = can_debug.then(|| {
+                debug_button(callbacks.on_debug.clone(), callbacks.debug_keys.clone(), ui)
+            });
+            let mut actions = render_action_buttons(
+                &state.state,
+                callbacks.on_run,
+                callbacks.on_stop,
+                callbacks.on_restart,
+                restart_key,
+                ui,
+                cx,
+            );
+            actions.extend(bug);
+            (
+                render_status_pill(state, tight, callbacks.on_open_output, ui),
+                actions,
+            )
+        }
+    };
     div()
         .id("run-capsule")
         .flex_none()
@@ -266,7 +296,11 @@ fn render_status_pill(
     }
 }
 
-fn status_pill_frame(id: &'static str, color: Hsla, ui: UiColors) -> Stateful<gpui::Div> {
+pub(super) fn status_pill_frame(
+    id: &'static str,
+    color: Hsla,
+    ui: UiColors,
+) -> Stateful<gpui::Div> {
     div()
         .id(id)
         .flex_none()
@@ -342,7 +376,7 @@ fn render_action_buttons(
     }
 }
 
-fn capsule_action_button(
+pub(super) fn capsule_action_button(
     id: &'static str,
     glyph: IconName,
     color: Hsla,

@@ -1,7 +1,7 @@
 //! What the status bar shows, from left to right, and what a narrow window leaves out.
 
 /// The items at the left end, before the message or the path of what is open.
-pub(in crate::workspace::chrome) const LEFT: [&str; 3] = ["branch", "problems", "server"];
+pub(in crate::workspace::chrome) const LEFT: [&str; 4] = ["branch", "problems", "server", "debug"];
 
 /// The items at the right end. "plugins" is the items of all the plugins.
 pub(in crate::workspace::chrome) const RIGHT: [&str; 11] = [
@@ -29,6 +29,7 @@ pub(in crate::workspace::chrome) fn has_room(id: &str, width: f32) -> bool {
         "server" => 900.,
         "plugins" => 860.,
         "memory" => 800.,
+        "debug" => 760.,
         "limits" => 720.,
         "agents" | "branch" => 660.,
         "language" => 600.,

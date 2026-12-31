@@ -10,6 +10,7 @@ use gpui::{
 use crate::ui::blame;
 use crate::ui::breakpoints::DebugPaint;
 use crate::ui::element::gutter;
+use crate::ui::element::implementations::autoscrolling::vertical_autoscroll;
 use crate::ui::element::implementations::current_line::current_line;
 use crate::ui::element::implementations::line_numbers::line_numbers;
 use crate::ui::element::implementations::sharing::share_layout;
@@ -151,28 +152,12 @@ impl Element for EditorElement {
         let destination = glide.map_or(shown, |glide| glide.to.clamp(0., max_scroll));
         scroll.y = destination;
 
-        // Vertical autoscroll: keep the cursor in the viewport with a margin of a few rows, and
-        // when jumping to a match, put a row that is out of view in the middle.
-        let top = head_row as f32 * lh;
-        match autoscroll {
-            Some(Autoscroll::Fit) => {
-                let margin = (theme::SCROLL_MARGIN_LINES as f32 * lh)
-                    .min((height - lh) / 2.)
-                    .max(0.);
-                if top - margin < scroll.y {
-                    scroll.y = top - margin;
-                } else if top + lh + margin > scroll.y + height {
-                    scroll.y = top + lh + margin - height;
-                }
-            }
-            Some(Autoscroll::Center) if top < scroll.y || top + lh > scroll.y + height => {
-                scroll.y = top - (height - lh) / 2.;
-            }
-            // In the middle, but with a whole top row: the preview doesn't start with a clipped
-            // row.
-            Some(Autoscroll::Middle) => scroll.y = ((top - (height - lh) / 2.) / lh).round() * lh,
-            Some(Autoscroll::Center) | None => {}
-        }
+        let to_execution = autoscroll == Some(Autoscroll::Execution);
+        let row = match editor.execution().filter(|_| to_execution) {
+            Some(mark) => wrap.line_to_row(mark.line.min(total_lines - 1)),
+            None => head_row,
+        };
+        scroll.y = vertical_autoscroll(autoscroll, row as f32 * lh, height, scroll.y);
         scroll.y = scroll.y.clamp(0., max_scroll);
         // A jump glides from what is on screen to its place; anything else that moved the view
         // (the caret, typing) takes it there at once; otherwise a glide goes on. Not on the first
@@ -291,7 +276,7 @@ impl Element for EditorElement {
             let destination_x = gliding_x.map_or(scroll.x, |glide| glide.to);
             scroll.x = destination_x;
             let mut widest = f32::from(max_width).max(editor.reach);
-            if autoscroll.is_some() {
+            if autoscroll.is_some() && !to_execution {
                 // The caret's line may not be on screen yet: a gliding jump starts a screen away.
                 let head = lines.binary_search_by_key(&head_line, |entry| entry.line);
                 let x = match head.ok().map(|index| &lines[index]) {

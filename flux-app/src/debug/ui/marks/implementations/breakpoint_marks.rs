@@ -1,13 +1,13 @@
 use std::path::{Path, PathBuf};
 
-use flux_dap::{AdapterRegistry, BreakpointId};
+use flux_dap::BreakpointId;
 use gpui::{App, Context, Entity, EntityId};
 
 use crate::debug::Debugger;
 use crate::debug::model::breakpoint_texts::{about, sign};
 use crate::debug::ui::marks::{BreakpointMarks, MarkedFile};
 use crate::editor::Editor;
-use crate::editor::api::{BreakpointEvent, BreakpointMark};
+use crate::editor::api::{BreakpointEvent, BreakpointMark, EditorEvent};
 
 impl BreakpointMarks {
     pub(crate) fn new(debugger: &Entity<Debugger>, cx: &mut Context<Self>) -> Self {
@@ -15,20 +15,22 @@ impl BreakpointMarks {
             .detach();
         Self {
             debugger: debugger.clone(),
-            adapters: AdapterRegistry::default(),
             files: Default::default(),
         }
-    }
-
-    /// There is a debugger for the file.
-    pub(crate) fn knows(&self, path: &Path) -> bool {
-        self.adapters.for_file(path).is_some()
     }
 
     /// The gutter of `editor` has breakpoints from now on, until it closes.
     pub(crate) fn follow(&mut self, editor: &Entity<Editor>, cx: &mut Context<Self>) {
         let id = editor.entity_id();
         let events = [
+            cx.subscribe(editor, move |this, _, event: &EditorEvent, cx| {
+                if *event == EditorEvent::Saved
+                    && let Some(path) = this.path(id)
+                {
+                    this.debugger
+                        .update(cx, |debugger, _| debugger.file_saved(&path));
+                }
+            }),
             cx.subscribe(editor, move |this, _, event: &BreakpointEvent, cx| {
                 match event {
                     BreakpointEvent::Clicked { line, alt } => this.clicked(id, *line, *alt, cx),
@@ -48,7 +50,7 @@ impl BreakpointMarks {
             cx.observe_release(editor, move |this, editor, cx| {
                 this.files.remove(&id);
                 if let Some((path, marks)) = without_edits(editor) {
-                    this.stand(&path, &marks, cx);
+                    this.stand_without_edits(&path, &marks, cx);
                 }
             }),
         ];
@@ -67,7 +69,7 @@ impl BreakpointMarks {
         for (_, file) in std::mem::take(&mut self.files) {
             let editor = file.editor.upgrade();
             if let Some((path, marks)) = editor.and_then(|editor| without_edits(editor.read(cx))) {
-                self.stand(&path, &marks, cx);
+                self.stand_without_edits(&path, &marks, cx);
             }
         }
     }
@@ -107,7 +109,7 @@ impl BreakpointMarks {
         let path = editor.read(cx).document().path().map(Path::to_path_buf);
         let marks = path
             .as_deref()
-            .filter(|path| self.knows(path))
+            .filter(|path| self.debugger.read(cx).knows(path))
             .map(|path| self.marks(path, cx));
         if let Some(file) = self.files.get_mut(&id) {
             file.path = path;
@@ -176,9 +178,14 @@ impl BreakpointMarks {
             .iter()
             .map(|mark| (BreakpointId(mark.id), mark.line))
             .collect();
-        self.debugger.update(cx, |debugger, cx| {
-            debugger.change_breakpoints(|breakpoints| breakpoints.follow(path, &lines), cx)
-        });
+        self.debugger
+            .update(cx, |debugger, cx| debugger.lines_moved(path, &lines, cx));
+    }
+
+    fn stand_without_edits(&self, path: &Path, marks: &[BreakpointMark], cx: &mut Context<Self>) {
+        self.stand(path, marks, cx);
+        self.debugger
+            .update(cx, |debugger, _| debugger.file_saved(path));
     }
 
     fn path(&self, id: EntityId) -> Option<PathBuf> {

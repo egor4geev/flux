@@ -7,14 +7,27 @@ use serde_json::{Map, Value, json};
 
 use crate::debug::api::SavedDebug;
 
-/// The breakpoints and whether they are muted; what isn't a breakpoint is left out.
+/// The breakpoints and whether they are muted, the watches, the exceptions to stop at; what isn't
+/// any of these is left out.
 pub(in crate::project::services::state::implementations) fn parse_debug(
     value: &Value,
 ) -> SavedDebug {
     let breakpoints = value["breakpoints"].as_array().into_iter().flatten();
+    let texts = |list: &Value| -> Vec<String> {
+        let texts = list.as_array().into_iter().flatten();
+        texts
+            .filter_map(|it| it.as_str().map(str::to_string))
+            .collect()
+    };
+    let exceptions = value["exceptions"].as_object().into_iter().flatten();
     SavedDebug {
         breakpoints: breakpoints.filter_map(parse_breakpoint).collect(),
         muted: value["muted"].as_bool().unwrap_or(false),
+        watches: texts(&value["watches"]),
+        exceptions: exceptions
+            .filter(|(_, chosen)| chosen.is_array())
+            .map(|(adapter, chosen)| (adapter.clone(), texts(chosen)))
+            .collect(),
     }
 }
 
@@ -44,7 +57,14 @@ pub(in crate::project::services::state::implementations) fn debug_json(
         return Value::Null;
     }
     let breakpoints: Vec<Value> = debug.breakpoints.iter().map(breakpoint_json).collect();
-    json!({ "breakpoints": breakpoints, "muted": debug.muted })
+    let mut value = json!({ "breakpoints": breakpoints, "muted": debug.muted });
+    if !debug.watches.is_empty() {
+        value["watches"] = json!(debug.watches);
+    }
+    if !debug.exceptions.is_empty() {
+        value["exceptions"] = json!(debug.exceptions);
+    }
+    value
 }
 
 fn breakpoint_json(breakpoint: &Breakpoint) -> Value {
@@ -93,6 +113,12 @@ mod tests {
                 breakpoint(9, false, conditional),
             ],
             muted: true,
+            watches: vec!["total > 3".into(), "list[0]".into()],
+            exceptions: [
+                ("debugpy".into(), vec!["raised".into()]),
+                ("js-debug".into(), Vec::new()),
+            ]
+            .into(),
         };
         let mut value = debug_json(&saved);
         assert_eq!(parse_debug(&value), saved);
@@ -100,7 +126,15 @@ mod tests {
         list.push(json!({ "path": "relative.py", "line": 1 }));
         list.push(json!({ "path": path, "line": -1 }));
         list.push(json!("a.py:3"));
+        value["watches"].as_array_mut().unwrap().push(json!(5));
+        value["exceptions"]["delve"] = json!("all");
         assert_eq!(parse_debug(&value), saved);
+    }
+
+    #[test]
+    fn what_was_kept_before_the_sessions_is_read() {
+        let old = parse_debug(&json!({ "breakpoints": [], "muted": true }));
+        assert!(old.muted && old.watches.is_empty() && old.exceptions.is_empty());
     }
 
     #[test]

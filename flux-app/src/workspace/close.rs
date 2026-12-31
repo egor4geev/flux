@@ -249,6 +249,7 @@ impl Workspace {
             .iter()
             .flat_map(|group| group.read(cx).running_processes(cx))
             .chain(self.run.panel.read(cx).running())
+            .chain(self.debugged_program(cx))
             .collect()
     }
 

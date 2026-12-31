@@ -560,6 +560,11 @@ pub(super) fn record_recent(root: &Path, cx: &App) -> Vec<PathBuf> {
     recent::record(root)
 }
 
+/// The recent projects for a new window, its own first.
+pub(super) fn recent_projects(root: Option<&Path>, cx: &App) -> Vec<PathBuf> {
+    root.map_or_else(recent::load, |root| record_recent(root, cx))
+}
+
 /// Runs `f` on the workspace of the active window (or the first one), after the current update.
 pub(crate) fn in_active_workspace(
     cx: &mut App,

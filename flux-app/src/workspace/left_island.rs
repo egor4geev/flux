@@ -271,6 +271,7 @@ impl Workspace {
                     self.reload_run_configs(cx);
                     self.run.marks.update(cx, |marks, cx| marks.look_again(cx));
                 }
+                self.debugger_files_changed(paths.as_deref(), cx);
                 self.sync_documents(paths.clone(), cx)
             }
         }
@@ -286,6 +287,7 @@ impl Workspace {
             Tool::Git => !self.covered() && self.bottom_tool() == Some(BottomTool::Git),
             Tool::Problems => self.problems_shown(),
             Tool::Run => self.run_panel_shown(),
+            Tool::Debug => self.debug_panel_shown(),
             Tool::Agents => !self.covered() && self.left.console_open(),
             Tool::Boards => self.library.open() && !self.home.open,
             Tool::Flows => self.flows_open && !self.home.open,
@@ -331,13 +333,21 @@ impl Workspace {
                     None
                 }
             }
+            Tool::Debug => (self.debug.debugger.read(cx).session())
+                .filter(|session| session.looks_standing())
+                .map(|_| ui.warning),
             _ => None,
         }
     }
 
-    /// Whether a launchpad tool is there: Claude only while it is on in the settings.
+    /// Whether a launchpad tool is there: Claude only while it is on in the settings, the debugger
+    /// while there is something of it to look at.
     pub(crate) fn tool_visible(&self, tool: Tool, cx: &App) -> bool {
-        tool != Tool::Agents || agents::enabled(cx)
+        match tool {
+            Tool::Agents => agents::enabled(cx),
+            Tool::Debug => self.debug.open || self.debug.debugger.read(cx).session().is_some(),
+            _ => true,
+        }
     }
 
     /// The badge of a tool is an alarm (the error color): unread error notifications or pending

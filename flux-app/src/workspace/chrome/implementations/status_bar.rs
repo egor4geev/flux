@@ -199,6 +199,7 @@ impl Workspace {
                     },
                 ))
             }
+            "debug" => self.debug_item(cx),
             "region" => self.render_region_status(cx),
             "agents" => self.agents_item(cx),
             "limits" => self.limits_item(cx),

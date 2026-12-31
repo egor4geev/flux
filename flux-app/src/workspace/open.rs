@@ -401,7 +401,7 @@ impl Workspace {
     }
 
     /// The tab of a file's text, if it is open (compared by canonical paths).
-    fn index_of_text(&self, path: &Path, cx: &App) -> Option<usize> {
+    pub(super) fn index_of_text(&self, path: &Path, cx: &App) -> Option<usize> {
         let target = canonical(path);
         self.tabs.iter().position(|tab| {
             let editor = tab.item.editor();

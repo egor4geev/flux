@@ -9,4 +9,6 @@ pub enum Autoscroll {
     /// Put the cursor line in the middle of the viewport even if it is visible: the project search
     /// preview.
     Middle,
+    /// As `Center`, but to the line where the program being debugged stands: the cursor stays.
+    Execution,
 }

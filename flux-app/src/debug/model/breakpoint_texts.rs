@@ -2,6 +2,7 @@
 
 use flux_dap::{Breakpoint, BreakpointAnswer, BreakpointKind};
 
+use crate::debug::model::core_words::core_words;
 use crate::editor::api::BreakpointSign;
 use crate::i18n::{tr, trf};
 
@@ -40,7 +41,7 @@ pub(in crate::debug) fn about(
     }
     if let Some(answer) = answer.filter(|answer| !answer.verified) {
         lines.push(match &answer.message {
-            Some(reason) => trf("The debugger didn’t set it: {0}", &[reason]),
+            Some(reason) => trf("The debugger didn’t set it: {0}", &[&core_words(reason)]),
             None => tr("The debugger hasn’t set it yet").to_string(),
         });
     }

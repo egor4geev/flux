@@ -15,6 +15,8 @@ pub enum Tool {
     Problems,
     /// The run panel: the island under the editor, over the Git window and the terminals.
     Run,
+    /// The debug panel: the same island, over the run panel.
+    Debug,
     /// The agents console: the left island, in place of the tree.
     Agents,
     /// Full-content Automations workspace (ADR-045, ⇧⌘2).

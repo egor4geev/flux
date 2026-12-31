@@ -50,6 +50,11 @@ impl HeaderFit {
     pub const RUN_EXTRA_ERROR: f32 = 56.;
     pub const RUN_EXTRA_BUILDING: f32 = 78.;
     pub const RUN_EXTRA_RUNNING: f32 = 86.;
+    /// The bug beside ▶.
+    pub const RUN_EXTRA_BUG: f32 = 26.;
+    /// The configuration is debugged: its pill and up to three buttons.
+    pub const RUN_EXTRA_DEBUGGED: f32 = 126.;
+    pub const RUN_EXTRA_PAUSED: f32 = 146.;
 
     /// For a window of this width whose own buttons, and whatever else comes and goes in the bar,
     /// take `taken`.
@@ -59,7 +64,8 @@ impl HeaderFit {
     }
 
     /// Computes title bar item widths accounting for the Run capsule when `run_extra` is `Some`
-    /// (`RUN_EXTRA_IDLE`, `RUN_EXTRA_BUILDING`, `RUN_EXTRA_RUNNING`, or `RUN_EXTRA_ERROR`).
+    /// (`RUN_EXTRA_IDLE`, `RUN_EXTRA_BUILDING`, `RUN_EXTRA_RUNNING`, `RUN_EXTRA_ERROR`; those
+    /// of debugging).
     /// In narrow windows (e.g. `720×620`), the branch chip hides and search collapses to an icon
     /// button first so the Run capsule stays visible without overflowing.
     pub fn with_run(width: f32, taken: f32, run_extra: Option<f32>) -> Self {
@@ -172,6 +178,9 @@ mod tests {
             HeaderFit::RUN_EXTRA_ERROR,
             HeaderFit::RUN_EXTRA_BUILDING,
             HeaderFit::RUN_EXTRA_RUNNING,
+            HeaderFit::RUN_EXTRA_ERROR + HeaderFit::RUN_EXTRA_BUG,
+            HeaderFit::RUN_EXTRA_DEBUGGED,
+            HeaderFit::RUN_EXTRA_PAUSED,
         ] {
             for width in [720., 840., 960., 1240., 1600.] {
                 let fit = HeaderFit::with_run(width, MAC, Some(extra));
@@ -199,6 +208,9 @@ mod tests {
             HeaderFit::RUN_EXTRA_ERROR,
             HeaderFit::RUN_EXTRA_BUILDING,
             HeaderFit::RUN_EXTRA_RUNNING,
+            HeaderFit::RUN_EXTRA_ERROR + HeaderFit::RUN_EXTRA_BUG,
+            HeaderFit::RUN_EXTRA_DEBUGGED,
+            HeaderFit::RUN_EXTRA_PAUSED,
         ] {
             let fit = HeaderFit::with_run(360., MAC, Some(extra));
             assert_eq!(fit.run_name_max, 0., "extra={extra}");

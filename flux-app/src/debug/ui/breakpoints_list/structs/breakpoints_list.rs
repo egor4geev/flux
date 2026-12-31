@@ -16,6 +16,8 @@ pub(crate) struct BreakpointsList {
     /// The files that aren't on the disk any more, looked for in the background.
     pub(in crate::debug::ui::breakpoints_list) missing: HashSet<PathBuf>,
     pub(in crate::debug::ui::breakpoints_list) looking: Option<Task<()>>,
+    /// In a column of the debug panel, under a tab that names it: there is little room.
+    pub(in crate::debug::ui::breakpoints_list) compact: bool,
     /// "Remove All" was pressed: the question is in its place.
     pub(in crate::debug::ui::breakpoints_list) asks_to_clear: bool,
     pub(in crate::debug::ui::breakpoints_list) settings: Option<OpenSettings>,

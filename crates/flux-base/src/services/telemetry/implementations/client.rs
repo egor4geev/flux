@@ -1,7 +1,7 @@
 use super::super::enums::command::Command;
 use super::super::{
-    AgentProvider, BlockReason, Client, ErrorReason, Event, EventValue, Metric, TelemetryMode,
-    TelemetrySink, TelemetryStatus,
+    AgentProvider, BlockReason, Client, DebugAdapterKind, ErrorReason, Event, EventValue, Metric,
+    TelemetryMode, TelemetrySink, TelemetryStatus,
 };
 use super::{guard, profile, queue, storage};
 use crate::settings::{self, Settings};
@@ -69,6 +69,18 @@ pub fn record_value(kind: Metric, value: EventValue) {
         provider: None,
         reason: None,
         adapter: None,
+    });
+}
+
+/// One debugging session: with which debugger and for how long.
+pub fn record_debug(adapter: DebugAdapterKind, value: EventValue) {
+    record_event(Event {
+        at: queue::now(),
+        kind: Metric::DebugLaunchHuman,
+        value: Some(value),
+        provider: None,
+        reason: None,
+        adapter: Some(adapter),
     });
 }
 

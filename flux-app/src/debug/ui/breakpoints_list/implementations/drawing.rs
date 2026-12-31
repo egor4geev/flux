@@ -73,6 +73,28 @@ impl BreakpointsList {
                 );
         }
         let muted = self.debugger.read(cx).breakpoints().is_muted();
+        let mute = div()
+            .id("breakpoints-mute")
+            .flex()
+            .items_center()
+            .gap(px(7.))
+            .cursor_pointer()
+            .text_size(px(12.5))
+            .text_color(ui.text_soft)
+            .child(tr("Mute All"))
+            .child(ui::switch("breakpoints-mute-switch", muted, ui))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.change(|breakpoints| breakpoints.mute(!muted), cx)
+            }));
+        let mute = (count > 0 || muted).then_some(mute);
+        if self.compact {
+            let clear = (count > 0).then(|| {
+                ui::icon_button("breakpoints-remove-all", IconName::Trash, ui)
+                    .tooltip(ui::tooltip(tr("Remove All"), None))
+                    .on_click(cx.listener(|this, _, _, cx| this.ask_to_clear(true, cx)))
+            });
+            return head.children(mute).child(div().flex_1()).children(clear);
+        }
         head.child(
             div()
                 .font_weight(FontWeight::SEMIBOLD)
@@ -82,23 +104,7 @@ impl BreakpointsList {
             head.child(div().text_color(ui.dim).child(count.to_string()))
         })
         .child(div().flex_1())
-        .when(count > 0 || muted, |head| {
-            head.child(
-                div()
-                    .id("breakpoints-mute")
-                    .flex()
-                    .items_center()
-                    .gap(px(7.))
-                    .cursor_pointer()
-                    .text_size(px(12.5))
-                    .text_color(ui.text_soft)
-                    .child(tr("Mute All"))
-                    .child(ui::switch("breakpoints-mute-switch", muted, ui))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.change(|breakpoints| breakpoints.mute(!muted), cx)
-                    })),
-            )
-        })
+        .children(mute)
         .when(count > 0, |head| {
             head.child(
                 ui::text_button("breakpoints-remove-all", tr("Remove All"), false, ui)
@@ -268,25 +274,34 @@ impl Render for BreakpointsList {
             .flex()
             .flex_col()
             .track_focus(&self.focus)
-            .text_color(ui.foreground)
-            .child(self.render_head(ui, cx));
+            .text_color(ui.foreground);
+        let muted = self.debugger.read(cx).breakpoints().is_muted();
+        let root = match self.compact && self.rows.is_empty() && !muted {
+            true => root,
+            false => root.child(self.render_head(ui, cx)),
+        };
         let root = match self.rows.is_empty() {
             true => {
                 let keys = ui::shortcut_for(&ToggleBreakpoint, cx).unwrap_or_default();
+                let how = trf("Click left of a line’s number or press {0}.", &[&keys]);
+                if self.compact {
+                    let hint = div()
+                        .px(px(10.))
+                        .py(px(12.))
+                        .line_height(px(18.))
+                        .text_color(ui.text_muted)
+                        .child(format!("{}. {how}", tr("No breakpoints yet")));
+                    return self.with_keys(root.child(hint), cx);
+                }
                 root.child(
-                    ui::empty_state(
-                        IconName::Dot,
-                        tr("No breakpoints yet"),
-                        trf("Click left of a line’s number or press {0}.", &[&keys]),
-                        ui,
-                    )
-                    .flex_1()
-                    .px_4(),
+                    ui::empty_state(IconName::Dot, tr("No breakpoints yet"), how, ui)
+                        .flex_1()
+                        .px_4(),
                 )
             }
             false => root
                 .child(self.render_rows(window, cx))
-                .child(self.render_keys(ui, cx)),
+                .children((!self.compact).then(|| self.render_keys(ui, cx))),
         };
         let settings = self.settings.as_ref().map(|open| {
             deferred(

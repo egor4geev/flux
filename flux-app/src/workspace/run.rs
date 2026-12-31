@@ -8,13 +8,40 @@ use gpui::prelude::*;
 use gpui::{AnyElement, App, Context, Div, Entity, Window};
 
 use super::Workspace;
+use crate::base::components as ui;
+use crate::debug::Debugger;
+use crate::debug::actions::{Continue, DebugActive};
 use crate::i18n::tr;
 use crate::run::api::RunRequest;
 use crate::run::{
-    OpenConfigModal, OpenConfigPopover, ReloadConfigs, RestartActive, RunActive,
+    OpenConfigModal, OpenConfigPopover, ReloadConfigs, RestartActive, RunActionCallback, RunActive,
     RunCapsuleCallbacks, RunConfigModal, RunConfigModalEvent, RunPopover, RunPopoverEvent,
     StopActive, capsule_anchor, render_run_capsule,
 };
+
+/// A button of the capsule: what it does in the window.
+fn tells(
+    cx: &Context<Workspace>,
+    what: fn(&mut Workspace, &mut Window, &mut Context<Workspace>),
+) -> RunActionCallback {
+    let workspace = cx.weak_entity();
+    Rc::new(move |window, cx| {
+        workspace.update(cx, |ws, cx| what(ws, window, cx)).ok();
+    })
+}
+
+/// A button of the capsule about the program being debugged.
+fn tells_debugger(
+    cx: &Context<Workspace>,
+    what: fn(&mut Debugger, &mut Context<Debugger>),
+) -> RunActionCallback {
+    let workspace = cx.weak_entity();
+    Rc::new(move |_, cx| {
+        workspace
+            .update(cx, |ws, cx| ws.debug.debugger.update(cx, what))
+            .ok();
+    })
+}
 
 impl Workspace {
     /// Registers Run toolbar actions on the workspace root element.
@@ -81,49 +108,31 @@ impl Workspace {
     ) -> Option<AnyElement> {
         self.root.as_ref()?;
         let ws_open = cx.weak_entity();
-        let ws_toggle = cx.weak_entity();
-        let ws_run = cx.weak_entity();
-        let ws_stop = cx.weak_entity();
-        let ws_restart = cx.weak_entity();
-        let ws_modal = cx.weak_entity();
-        let ws_output = cx.weak_entity();
         let callbacks = RunCapsuleCallbacks {
             is_popover_open: Rc::new(move |cx| {
                 ws_open
                     .upgrade()
                     .is_some_and(|ws| ws.read(cx).modal_is::<RunPopover>())
             }),
-            on_toggle_popover: Rc::new(move |window, cx| {
-                ws_toggle
-                    .update(cx, |ws, cx| ws.open_run_popover(window, cx))
-                    .ok();
+            on_toggle_popover: tells(cx, |ws, window, cx| ws.open_run_popover(window, cx)),
+            on_run: tells(cx, |ws, window, cx| ws.run_active_config(window, cx)),
+            on_stop: tells(cx, |ws, _, cx| ws.stop_shown_run(cx)),
+            on_restart: tells(cx, |ws, window, cx| ws.restart_active_run(window, cx)),
+            on_open_modal: tells(cx, |ws, window, cx| {
+                ws.open_run_config_modal(None, window, cx)
             }),
-            on_run: Rc::new(move |window, cx| {
-                ws_run
-                    .update(cx, |ws, cx| ws.run_active_config(window, cx))
-                    .ok();
-            }),
-            on_stop: Rc::new(move |_, cx| {
-                ws_stop.update(cx, |ws, cx| ws.stop_shown_run(cx)).ok();
-            }),
-            on_restart: Rc::new(move |window, cx| {
-                ws_restart
-                    .update(cx, |ws, cx| ws.restart_active_run(window, cx))
-                    .ok();
-            }),
-            on_open_modal: Rc::new(move |window, cx| {
-                ws_modal
-                    .update(cx, |ws, cx| ws.open_run_config_modal(None, window, cx))
-                    .ok();
-            }),
-            on_open_output: Rc::new(move |window, cx| {
-                ws_output
-                    .update(cx, |ws, cx| ws.show_run_output(window, cx))
-                    .ok();
-            }),
+            on_open_output: tells(cx, |ws, window, cx| ws.show_run_output(window, cx)),
+            on_debug: tells(cx, |ws, window, cx| ws.debug_active_config(window, cx)),
+            debug_keys: ui::shortcut_for(&DebugActive, cx),
+            on_show_debug: tells(cx, |ws, window, cx| ws.show_debugged(window, cx)),
+            on_continue_debug: tells_debugger(cx, |debugger, _| debugger.go_on()),
+            continue_keys: ui::shortcut_for(&Continue, cx),
+            on_restart_debug: tells_debugger(cx, |debugger, cx| debugger.restart(cx)),
+            on_stop_debug: tells_debugger(cx, |debugger, cx| debugger.close(cx)),
         };
         Some(render_run_capsule(
             &self.run.toolbar,
+            &self.capsule_debug(cx),
             name_max,
             callbacks,
             cx,
@@ -142,6 +151,9 @@ impl Workspace {
     /// ⌘F2: stops what is in sight — the run in front of the panel, or the one the capsule shows;
     /// without them, what a mark in the code started. Its output stays in the panel.
     fn stop_active_run(&mut self, cx: &mut Context<Self>) {
+        if self.stop_debugging_first(cx) {
+            return;
+        }
         let (seen, capsule) = (self.run_panel_shown(), self.run.toolbar.shown_run);
         self.run.panel.update(cx, |panel, cx| {
             if let Some(run) = panel.tabs().to_stop(seen, capsule) {
@@ -249,6 +261,9 @@ impl Workspace {
                 this.run
                     .panel
                     .update(cx, |panel, cx| panel.configs_saved(&saved.moved, cx));
+                this.debug
+                    .debugger
+                    .update(cx, |debugger, cx| debugger.configs_saved(&saved.moved, cx));
                 this.set_run_configs(saved.configs.clone(), saved.selected_id.clone(), cx)
             })
             .detach();

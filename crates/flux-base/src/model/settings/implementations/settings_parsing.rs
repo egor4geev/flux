@@ -284,6 +284,9 @@ fn parse_editor(value: &Value) -> EditorSettings {
         close_brackets_and_quotes: value["close_brackets_and_quotes"]
             .as_bool()
             .unwrap_or(defaults.close_brackets_and_quotes),
+        debug_values: value["debug_values"]
+            .as_bool()
+            .unwrap_or(defaults.debug_values),
     }
 }
 

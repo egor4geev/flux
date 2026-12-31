@@ -3,10 +3,10 @@
 use flux_core::{ChangeSet, Rope, TextChange};
 use gpui::{Context, EventEmitter, SharedString};
 
-use crate::Editor;
 use crate::api::{BreakpointEvent, BreakpointMark, ExecutionMark, InlineValue};
 use crate::model::rename::difference;
 use crate::ui::breakpoints::DebugMarks;
+use crate::{Autoscroll, Editor};
 
 /// A value is no longer than this: a line on screen has no room for more.
 const LONGEST_VALUE: usize = 400;
@@ -68,6 +68,15 @@ impl Editor {
 
     pub fn execution(&self) -> Option<ExecutionMark> {
         self.debug.execution
+    }
+
+    /// Brings that line into sight, to the middle if it isn't there; the caret stays where it is.
+    pub fn show_execution(&mut self, cx: &mut Context<Self>) {
+        if self.debug.execution.is_some() {
+            self.autoscroll = Some(Autoscroll::Execution);
+            self.glide_next = true;
+            cx.notify();
+        }
     }
 
     /// What the variables of the lines hold, one for a line.

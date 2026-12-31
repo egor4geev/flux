@@ -17,6 +17,8 @@ mod chats;
 mod chrome;
 mod close;
 mod debug;
+mod debug_code;
+mod debug_panel;
 mod editor_actions;
 mod frame;
 mod git_actions;
@@ -154,8 +156,8 @@ pub(crate) use windows::{
     open_startup_windows, open_window, project_window, quit_to_update, remember_open_projects,
 };
 use windows::{
-    last_window_quits, other_project_windows, quit, quit_requested, record_recent, save_windows,
-    start_quit,
+    last_window_quits, other_project_windows, quit, quit_requested, recent_projects, record_recent,
+    save_windows, start_quit,
 };
 
 /// Actions that only make sense while an operation is in progress or something conflicts: the
@@ -324,12 +326,11 @@ impl Workspace {
             cx,
         ));
         subscriptions.extend(Self::watch_flows(cx));
-        let recent = root
-            .as_ref()
-            .map_or_else(recent::load, |root| record_recent(root, cx));
+        let recent = recent_projects(root.as_deref(), cx);
+        let run = Self::build_run(root.clone(), &bottom_height, window, cx);
         let mut workspace = Self {
-            run: Self::build_run(root.clone(), &bottom_height, window, cx),
-            debug: Self::build_debug(cx),
+            debug: Self::build_debug(root.clone(), &run.panel, &bottom_height, window, cx),
+            run,
             root,
             tabs: Vec::new(),
             active: 0,
@@ -511,6 +512,7 @@ impl Workspace {
         }
         self.reset_problems(cx);
         self.reset_runs(cx);
+        self.reset_debug(cx);
         self.reveal_active(cx);
         cx.notify();
     }
@@ -728,6 +730,7 @@ impl Render for Workspace {
         let root = self.register_actions(root, claude_chat, cx);
         let root = self.run_actions(root, cx);
         let root = run_gutter::run_gutter_actions(run_panel::run_panel_actions(root, cx), cx);
+        let root = debug_panel::debug_actions(root, cx);
         if self.tab_drop.is_some() && !cx.has_active_drag() {
             self.tab_drop = None;
         }

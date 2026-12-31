@@ -9,19 +9,20 @@ use gpui::{App, Bounds, Context, Entity, Pixels, Window};
 
 use super::structs::debug_tool::DebugTool;
 use super::{Workspace, in_active_workspace};
+use crate::base::components as ui;
 use crate::base::context_menu::ContextMenu;
+use crate::base::contributions::Contributions;
 use crate::base::popup::Anchor;
 use crate::debug::actions::{self, SetBreakpoint, ShowBreakpoints, ToggleBreakpoint};
-use crate::debug::api::{
-    BreakpointField, BreakpointPlace, BreakpointsListEvent, DebuggerEvent, SavedDebug,
-};
+use crate::debug::api::{BreakpointField, BreakpointPlace, BreakpointsListEvent, SavedDebug};
 use crate::debug::{
-    BreakpointMarks, BreakpointSettings, BreakpointsList, BreakpointsWindow, Debugger,
+    BreakpointMarks, BreakpointSettings, BreakpointsList, BreakpointsWindow, DebugPanel, Debugger,
     SETTINGS_HEIGHT,
 };
 use crate::editor::Editor;
 use crate::editor::api::{BreakpointEvent, Location};
 use crate::i18n::tr;
+use crate::run::RunPanel;
 
 /// The actions of breakpoints and their keys, once per process: they are about the text in front,
 /// wherever the focus is.
@@ -46,15 +47,55 @@ fn register_actions(cx: &mut App) {
 }
 
 impl Workspace {
-    pub(super) fn build_debug(cx: &mut Context<Self>) -> DebugTool {
+    pub(super) fn build_debug(
+        root: Option<PathBuf>,
+        runs: &Entity<RunPanel>,
+        height: &ui::BottomIslandHeight,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> DebugTool {
         register_actions(cx);
         let debugger = cx.new(|_| Debugger::default());
-        cx.subscribe(&debugger, |this, _, event, cx| match event {
-            DebuggerEvent::BreakpointsChanged => this.schedule_state_save(cx),
+        debugger.update(cx, |debugger, cx| debugger.set_root(root.clone(), cx));
+        cx.subscribe_in(&debugger, window, |this, _, event, window, cx| {
+            this.on_debugger_event(event, window, cx)
+        })
+        .detach();
+        // The capsule, the strip and the status bar show the session.
+        cx.observe(&debugger, |_, _, cx| cx.notify()).detach();
+        cx.observe_global::<Contributions>(|this, cx| {
+            this.debug
+                .debugger
+                .update(cx, |debugger, cx| debugger.look_for_adapters(cx))
+        })
+        .detach();
+        cx.on_app_quit(|this, cx| {
+            this.debug.debugger.read(cx).ask_to_end();
+            async {}
         })
         .detach();
         let marks = cx.new(|cx| BreakpointMarks::new(&debugger, cx));
-        DebugTool { debugger, marks }
+        let panel = cx.new(|cx| DebugPanel::new(&debugger, root, height.clone(), window, cx));
+        cx.subscribe_in(&panel, window, |this, _, event, window, cx| {
+            this.on_debug_panel_event(event, window, cx)
+        })
+        .detach();
+        let known = debugger.downgrade();
+        runs.update(cx, |runs, _| {
+            runs.set_can_debug(move |config, cx| {
+                known
+                    .upgrade()
+                    .is_some_and(|debugger| debugger.read(cx).adapter_for(config).is_some())
+            })
+        });
+        DebugTool {
+            debugger,
+            marks,
+            panel,
+            open: false,
+            shown: None,
+            real_paths: Default::default(),
+        }
     }
 
     /// What the project of the window kept; nothing — it is new here.
@@ -94,6 +135,8 @@ impl Workspace {
         self.debug
             .marks
             .update(cx, |marks, cx| marks.follow(editor, cx));
+        // The program may stand in it already.
+        self.mark_execution(editor, cx);
         cx.subscribe_in(
             editor,
             window,
@@ -201,8 +244,8 @@ impl Workspace {
         let Some(editor) = self.active_editor() else {
             return;
         };
-        let place =
-            caret_place(&editor, cx).filter(|place| self.debug.marks.read(cx).knows(&place.path));
+        let place = caret_place(&editor, cx)
+            .filter(|place| self.debug.debugger.read(cx).knows(&place.path));
         match place {
             Some(place) => self.debug.debugger.update(cx, |debugger, cx| {
                 debugger.change_breakpoints(
@@ -251,7 +294,7 @@ impl Workspace {
 }
 
 /// The caret's line in its file.
-fn caret_place(editor: &Entity<Editor>, cx: &App) -> Option<BreakpointPlace> {
+pub(super) fn caret_place(editor: &Entity<Editor>, cx: &App) -> Option<BreakpointPlace> {
     let document = editor.read(cx).document();
     let head = document.selection().primary().head;
     Some(BreakpointPlace {

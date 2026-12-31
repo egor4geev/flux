@@ -839,6 +839,7 @@ impl Workspace {
         use flux_base::telemetry::{Metric, activity};
         activity(match self.active_item() {
             _ if self.run.panel.read(cx).contains_focus(window, cx) => Metric::TimeDebugRun,
+            _ if self.debug.panel.read(cx).contains_focus(window, cx) => Metric::TimeDebugRun,
             _ if self.flows_open => Metric::TimeFlow,
             _ if self.live_board.is_some() || self.library.open() => Metric::TimeBoard,
             Some(TabItem::Editor(_)) => Metric::TimeEditor,
