@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use flux_agent::config::{SettingField, SettingKind};
 use flux_agent::types::{AgentDescriptor, AgentIcon, AgentId, Capabilities, InstallOption};
 
@@ -61,6 +63,7 @@ impl AcpProfile {
                 one_shot_ask: true,
                 mcp_tools: true,
                 mid_turn_steer: true,
+                reads_with_shell: false,
             },
             settings_schema: vec![
                 SettingField {
@@ -89,6 +92,9 @@ impl AcpProfile {
             default_modes: gemini_default_modes(),
             default_efforts: gemini_default_efforts(),
             antigravity_cli: true,
+            // `timeoutSeconds` of an MCP server, https://antigravity.google/docs/mcp: ACP has no
+            // field for another one.
+            tool_call_limit: Some(Duration::from_secs(180)),
             mcp_bridge_override: None,
         }
     }

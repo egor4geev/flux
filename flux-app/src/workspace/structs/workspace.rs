@@ -23,6 +23,8 @@ use crate::search::project_search::ProjectSearch;
 use crate::terminal::TerminalPanel;
 #[cfg(doc)]
 use crate::workspace::ModalKind;
+use crate::workspace::structs::debug_tool::DebugTool;
+use crate::workspace::structs::run_tool::RunTool;
 use crate::workspace::{
     AreaViews, BottomTool, CommitPanelHandle, GitWindowHandle, Home, IslandGlide, LayoutKey,
     LeftIsland, LeftTool, Modal, RightTool, Tab, TabAreas, TabDrop, TabItem, TabMenu, TreePanel,
@@ -115,7 +117,11 @@ pub struct Workspace {
     /// Terminals: an island under the editor (⌥F12).
     pub(in crate::workspace) terminal_panel: Entity<TerminalPanel>,
     pub(in crate::workspace) terminal_open: bool,
-    /// The island under the editor shows the terminals or the Git window; they share its height.
+    /// Running: the capsule, the panel under the editor, the marks in the code.
+    pub(in crate::workspace) run: RunTool,
+    /// Debugging: the breakpoints of the project.
+    pub(in crate::workspace) debug: DebugTool,
+    /// The tool windows of the island under the editor share its height.
     pub(in crate::workspace) bottom_height: ui::BottomIslandHeight,
     /// The Git window (⌘9): the log and histories; made when first shown, recreated with the git
     /// hub.

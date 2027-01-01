@@ -17,7 +17,7 @@ actions!(
 );
 
 /// The key context of a dialog, beside its own.
-pub(in crate::ui::sheet) const SHEET: &str = "Sheet";
+pub const SHEET: &str = "Sheet";
 
 /// The key context of a control Tab stops at.
 const CONTROL: &str = "SheetControl";
@@ -38,7 +38,7 @@ pub fn init(cx: &mut App) {
 }
 
 /// The dialog's `frame` with Tab and ⇧Tab walking around its controls and never out of it.
-pub(in crate::ui::sheet) fn walked(frame: Div, dialog: &FocusHandle) -> Div {
+pub fn walked(frame: Div, dialog: &FocusHandle) -> Div {
     let (next, previous) = (dialog.clone(), dialog.clone());
     frame
         .on_action(move |_: &FocusNext, window, cx| walk(&next, true, window, cx))
@@ -64,7 +64,7 @@ fn walk(dialog: &FocusHandle, forward: bool, window: &mut Window, cx: &mut App) 
 }
 
 /// `control` as a stop of Tab: with the ring while it has the focus, which only the keyboard gives it.
-pub(in crate::ui::sheet) fn stop(control: Stateful<Div>, ui: UiColors) -> Stateful<Div> {
+pub fn stop(control: Stateful<Div>, ui: UiColors) -> Stateful<Div> {
     control
         .key_context(CONTROL)
         .tab_index(0)

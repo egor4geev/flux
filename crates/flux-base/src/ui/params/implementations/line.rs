@@ -8,6 +8,10 @@ use crate::ui::params::{Corners, Line, Place};
 /// How wide the icon before a name is.
 const ICON: f32 = 14.;
 
+/// In a window narrower than this a picture stands over the name: before it, it would leave the
+/// text no room.
+const PICTURE_OVER: f32 = 480.;
+
 impl Line {
     pub fn new(label: impl Into<SharedString>) -> Self {
         Self {
@@ -87,7 +91,13 @@ impl RenderOnce for Line {
                 .into_any_element(),
             None => name.into_any_element(),
         };
+        let tiny = !self.level && window.viewport_size().width < px(PICTURE_OVER);
+        let (over, before) = match self.before {
+            Some((picture, width)) if tiny && width > ICON => (Some(picture), None),
+            before => (None, before),
+        };
         let text = div()
+            .children(over.map(|picture| div().flex().pb(px(8.)).child(picture)))
             .child(name)
             .children(self.hint.map(|text| hint(ui).child(text)));
         let place = self.place.map(|id| Place {
@@ -99,7 +109,7 @@ impl RenderOnce for Line {
             false => row(text, self.control, false, window),
         };
         row.children(place)
-            .when_some(self.before, |row, (before, width)| {
+            .when_some(before, |row, (before, width)| {
                 row.pl(px(PADDING + width + PADDING)).child(
                     div()
                         .absolute()

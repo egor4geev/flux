@@ -8,7 +8,8 @@
 # The version is the bundle's (CFBundleShortVersionString), the processor its binary's (aarch64 or
 # x86_64). The zip is made by ditto, which keeps what the signature covers (extended attributes,
 # symlinks, modes); the disk image is compressed (ULMO, readable since macOS 10.15) and opens as
-# "Flux <version>": Flux, an arrow, Applications over the mountains (scripts/dmg). Prints the two paths.
+# "Flux <version>": Flux, an arrow and Applications on an island of glass (scripts/dmg, drawn by
+# scripts/installer-art.swift). Prints the two paths.
 set -euo pipefail
 
 if [ $# -ne 2 ]; then
@@ -42,9 +43,9 @@ DMG=$OUT/$NAME.dmg
 VOLUME="Flux $VERSION"
 HERE=$(cd "$(dirname "$0")" && pwd)
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/flux-dmg.XXXXXX")
-MOUNT=
+DISK=
 cleanup() {
-    [ -z "$MOUNT" ] || hdiutil detach -quiet -force "$MOUNT" || true
+    [ -z "$DISK" ] || hdiutil detach -quiet -force "$DISK" || true
     rm -rf "$WORK"
 }
 trap cleanup EXIT
@@ -56,7 +57,7 @@ again() {
         "$@" && return 0
         sleep "$try"
     done
-    echo "error: $* failed" >&2
+    echo "failed 6 times: $*" >&2
     return 1
 }
 
@@ -65,8 +66,7 @@ mkdir -p "$STAGE/.background"
 ditto "$APP" "$STAGE/Flux.app"
 ln -s /Applications "$STAGE/Applications"
 cp "$HERE/dmg/background.tiff" "$STAGE/.background/"
-ICON=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$APP/Contents/Info.plist")
-cp "$APP/Contents/Resources/${ICON%.icns}.icns" "$STAGE/.VolumeIcon.icns"
+cp "$HERE/dmg/volume.icns" "$STAGE/.VolumeIcon.icns"
 # The place for the window's layout: the image is made as large as its files.
 mkfile 64k "$STAGE/.DS_Store"
 
@@ -76,8 +76,12 @@ again hdiutil attach "$WORK/rw.dmg" -nobrowse -noautoopen -readwrite -plist >"$W
     cat "$WORK/attach.txt" >&2
     exit 1
 }
-MOUNT=$(python3 -c 'import plistlib, sys
-print(next(e["mount-point"] for e in plistlib.load(open(sys.argv[1], "rb"))["system-entities"] if "mount-point" in e))' "$WORK/mounted.plist")
+# The disk of the image (/dev/disk5, its volume is /dev/disk5s1): the image is detached by it. The
+# mount point is gone as soon as the volume is unmounted, while the image can still be attached.
+IFS=$'\t' read -r DISK MOUNT < <(python3 -c 'import plistlib, sys
+entities = plistlib.load(open(sys.argv[1], "rb"))["system-entities"]
+disk = min((e["dev-entry"] for e in entities), key=len)
+print(disk, next(e["mount-point"] for e in entities if "mount-point" in e), sep="\t")' "$WORK/mounted.plist")
 if [ "$MOUNT" != "/Volumes/$VOLUME" ]; then
     echo "error: another volume named «$VOLUME» is mounted: eject it" >&2
     exit 1
@@ -86,8 +90,14 @@ python3 "$HERE/dmg/layout.py" "$MOUNT"
 python3 "$HERE/dmg/layout.py" "$MOUNT" --check >"$WORK/layout.txt"
 rm -rf "$MOUNT/.fseventsd" "$MOUNT/.Trashes"
 sync
-again hdiutil detach -quiet "$MOUNT"
-MOUNT=
+# Spotlight can hold the volume for longer than that. All of it is on the disk by now, so the last
+# try doesn't ask, and says why when it can't.
+again hdiutil detach -quiet "$DISK" || {
+    echo "the image is still in use: detaching it by force" >&2
+    sync
+    hdiutil detach -force "$DISK" >&2
+}
+DISK=
 rm -f "$DMG"
 again hdiutil convert "$WORK/rw.dmg" -quiet -format ULMO -ov -o "$DMG"
 

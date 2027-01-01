@@ -5,6 +5,38 @@ use super::super::enums::event_category::EventCategory;
 /// Returns the canonical wire string for an `EventKind`.
 pub fn event_kind_as_str(kind: EventKind) -> &'static str {
     match kind {
+        EventKind::TimeDebugRun => "time_debug_run",
+        EventKind::AppFirstLaunch => "app_first_launch",
+        EventKind::OnboardingCompleted => "onboarding_completed",
+        EventKind::OnboardingSkipped => "onboarding_skipped",
+        EventKind::FirstProjectOpened => "first_project_opened",
+        EventKind::FirstAgentConnected => "first_agent_connected",
+        EventKind::FirstAgentTurnCompleted => "first_agent_turn_completed",
+        EventKind::FirstBoardShown => "first_board_shown",
+        EventKind::FirstDiffReviewed => "first_diff_reviewed",
+        EventKind::FirstCommitMade => "first_commit_made",
+        EventKind::FirstRunOrDebug => "first_run_or_debug",
+        EventKind::SessionStart => "session_start",
+        EventKind::SessionDurationBucket => "session_duration_bucket",
+        EventKind::UpdateApplied => "update_applied",
+        EventKind::AgentInterrupt => "agent_interrupt",
+        EventKind::EditAccept => "edit_accept",
+        EventKind::EditRollback => "edit_rollback",
+        EventKind::BoardLivePreview => "board_live_preview",
+        EventKind::BoardInspectorSend => "board_inspector_send",
+        EventKind::BoardNetworkAllow => "board_network_allow",
+        EventKind::GitCommit => "git_commit",
+        EventKind::GitPush => "git_push",
+        EventKind::GitMerge => "git_merge",
+        EventKind::RunLaunchHuman => "run_launch_human",
+        EventKind::RunLaunchAgent => "run_launch_agent",
+        EventKind::TestRunHuman => "test_run_human",
+        EventKind::TestRunAgent => "test_run_agent",
+        EventKind::TestSendToAgent => "test_send_to_agent",
+        EventKind::DebugLaunchHuman => "debug_launch_human",
+        EventKind::DebugLaunchAgent => "debug_launch_agent",
+        EventKind::StartupMsBucket => "startup_ms_bucket",
+        EventKind::PeakRamBucket => "peak_ram_bucket",
         EventKind::TimeEditor => "time_editor",
         EventKind::TimeChat => "time_chat",
         EventKind::TimeGit => "time_git",
@@ -39,21 +71,10 @@ pub fn event_category(kind: EventKind) -> EventCategory {
         | EventKind::TimeBoard
         | EventKind::TimeFlow
         | EventKind::TimeTerminal
+        | EventKind::TimeDebugRun
         | EventKind::TimeOther => EventCategory::TimeBucket,
         EventKind::Crash | EventKind::CliError => EventCategory::Error,
-        EventKind::AgentClaude
-        | EventKind::AgentGemini
-        | EventKind::AgentChatgpt
-        | EventKind::AgentOther
-        | EventKind::Subagent
-        | EventKind::BoardShow
-        | EventKind::BoardSave
-        | EventKind::FlowSuccess
-        | EventKind::FlowFail
-        | EventKind::FlowTaint
-        | EventKind::FlowRemote
-        | EventKind::RegionBlock
-        | EventKind::PluginOfficial => EventCategory::Feature,
+        _ => EventCategory::Feature,
     }
 }
 

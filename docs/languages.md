@@ -296,7 +296,7 @@ files, or stops.
 When a file needs a server that isn't on the Mac, Flux installs it — into
 `~/Library/Application Support/flux/servers/<id>/`, with the progress in the status bar — unless the
 user turned that off (Settings → Language Servers, where installed servers are updated and deleted
-too). Four recipes:
+too). Six recipes:
 
 ```toml
 # npm packages — the server first, then what it needs — with a Node.js of Flux's own (the latest LTS,
@@ -313,9 +313,68 @@ install = { go = "golang.org/x/tools/gopls", bin = "gopls" }
 
 # `rustup component add <component>` (needs rustup), otherwise another recipe.
 install = { rustup = "rust-analyzer", fallback = { github = "rust-lang/rust-analyzer", asset = "rust-analyzer-{arch}-apple-darwin.gz", bin = "rust-analyzer" } }
+
+# API 0.13: the latest GitHub release unpacked whole, for what is more than one file. `assets` — the
+# archive (.zip, .vsix, .tar.gz, .tar.xz) for each system: macos-aarch64, macos-x86_64,
+# windows-aarch64, windows-x86_64, linux-aarch64, linux-x86_64, or `any` for all of them; {tag} is
+# the release's tag, {version} — the same without its `v`. `entry` is the file in it that is started.
+install = { github = "vadimcn/codelldb", assets = { macos-aarch64 = "codelldb-darwin-arm64.vsix", windows-x86_64 = "codelldb-win32-x64.vsix" }, entry = "extension/adapter/codelldb" }
+
+# API 0.13: a Python package without compiled parts, the newest one the project's Python runs;
+# `entry` is the file or the folder in it that is started.
+install = { pypi = "debugpy", entry = "debugpy/adapter" }
 ```
 
-A changed recipe reinstalls the server the next time it is needed.
+A changed recipe reinstalls the server the next time it is needed. What GitHub and PyPI say about a
+file's SHA-256 is always checked.
+
+## Debug adapters
+
+Flux debugs JavaScript and TypeScript, Python, Rust, C, C++ and Go by itself. A
+`[[debug-adapters]]` table (API 0.13) adds another language: a program that speaks the
+[Debug Adapter Protocol](https://microsoft.github.io/debug-adapter-protocol/), the commands it
+debugs and what it is told.
+
+| Key | | |
+|---|---|---|
+| `id` | required | The adapter's key: `adapter = "php"` in a run configuration, its folder among what Flux installed. An adapter with the `id` of another plugin's or of Flux's own takes its place; the plugin's page says so of Flux's own. With `install` it can't be `node` or `shellcheck`: Flux keeps its own tools there. |
+| `name` | the `id` | What the user reads. |
+| `programs` | | The programs whose commands it debugs, without folders and `.exe`: `["php"]` — `php artisan serve`. |
+| `languages` | | The languages of the run configurations it debugs, by `id` — of this plugin or any other. One of `programs`, `languages` is required. |
+| `extensions` | the files of `languages` | The files with breakpoints, by their extensions without the dot. One of `languages`, `extensions` is required. |
+| `command` | required | The adapter's program: a name looked up on the `PATH` as a language server's, or a path. |
+| `args` | | Its arguments. With `{port}` in one of them the adapter listens on that port of `127.0.0.1`; without it Flux talks to the adapter through its input and output. |
+| `env` | | More variables for the adapter. |
+| `attach` | `false` | `true`: the adapter joins a program that runs already; Flux starts nothing. |
+| `arguments` | | What the adapter is told in its `launch` (or `attach`) request, as a TOML table. |
+| `install` | | How Flux installs it when it isn't on the machine: a recipe of [Installing a server](#installing-a-server). |
+
+```toml
+[[debug-adapters]]
+id = "php"
+name = "PHP · Xdebug"
+programs = ["php"]
+languages = ["php"]
+command = "node"
+args = ["{adapter-dir}/extension/out/phpDebug.js", "--server={port}"]
+arguments = { program = "{program}", args = "{args}", cwd = "{cwd}", env = "{env}", port = 0 }
+install = { github = "xdebug/vscode-php-debug", assets = { any = "php-debug-{version}.vsix" }, entry = "extension/out/phpDebug.js" }
+```
+
+`{adapter-dir}` in `command` and `args` is the folder Flux installed the adapter in; `install` is
+required then. In `arguments` a string may have:
+
+| | |
+|---|---|
+| `{program}` | The file to debug: the first argument of the command that is a file, otherwise its program. |
+| `{args}` | The arguments after it. Alone in a string it is a list. |
+| `{command}`, `{command-args}` | The command as it is written: its program and its arguments, a list as well. |
+| `{cwd}`, `{env}` | The folder the command runs in; the configuration's variables, a table when alone. |
+| `{root}` | The project's folder. |
+| `{port}` | The port of `args`, a number when alone. |
+
+A project changes an adapter, or brings its own, in `.flux/debug.toml`: the same keys in
+`[[adapters]]` tables, without `install`. A run configuration has the last word in its `debug` table.
 
 ## Icons
 

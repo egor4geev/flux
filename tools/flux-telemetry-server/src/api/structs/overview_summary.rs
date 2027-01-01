@@ -7,6 +7,6 @@ pub struct OverviewSummary {
     pub wau: u64,
     pub mau: u64,
     pub total_installs: u64,
-    pub window_active_installs: u64,
-    pub total_active_minutes: u64,
+    pub engaged_installs: u64,
+    pub active_minutes: u64,
 }

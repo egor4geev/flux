@@ -29,7 +29,7 @@ pub use enums::page::Page;
 pub(crate) use enums::place::Place;
 pub(crate) use enums::tab::Tab;
 pub(crate) use implementations::contributions::{
-    icon_theme_names, install_label, language_label, theme_names,
+    debugger_label, icon_theme_names, install_label, language_label, theme_names,
 };
 use implementations::groups::is_on;
 pub(crate) use implementations::groups::{

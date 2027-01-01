@@ -200,6 +200,9 @@ fn over(background: Hsla, veil: Hsla) -> Hsla {
 /// How much an unavailable button is dimmed ([`available`]).
 pub const UNAVAILABLE_OPACITY: f32 = 0.45;
 
+/// How much of its color an unavailable main button keeps.
+const UNAVAILABLE_FILL: f32 = 0.16;
+
 /// A button — [`text_button`], [`icon_button`], [`primary_button`] — available or not: unavailable,
 /// it is dimmed, takes no hover or press (no backdrop, no spring) and shows the arrow; the caller
 /// adds `on_click` only when it is available. Dimming and coming back fade ([`motion::FADE`]), as a
@@ -363,6 +366,12 @@ fn filled_button(
     enabled: bool,
     ui: UiColors,
 ) -> Stateful<Div> {
+    // Unavailable, it is paler, but its label can still be read: it may say what is waited for
+    // («Get a code in 1:59»).
+    let (shown, label_color) = match enabled {
+        true => (fill, ui.label_on(fill)),
+        false => (UiColors::tint(fill, UNAVAILABLE_FILL), ui.text_muted),
+    };
     div()
         .id(id)
         .flex_none()
@@ -372,10 +381,10 @@ fn filled_button(
         .items_center()
         .whitespace_nowrap()
         .rounded(px(RADIUS_SM))
-        .bg(fill)
+        .bg(shown)
         .text_size(px(BUTTON_TEXT))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(ui.label_on(fill))
+        .text_color(label_color)
         .when(enabled, move |button| {
             button
                 .cursor_pointer()
@@ -384,7 +393,6 @@ fn filled_button(
                     motion::press(style.bg(motion::mix(fill, gpui::black(), 0.14)))
                 })
         })
-        .when(!enabled, |button| button.opacity(UNAVAILABLE_OPACITY))
         .child(label.into())
 }
 

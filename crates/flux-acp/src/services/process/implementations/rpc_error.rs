@@ -16,6 +16,11 @@ impl RpcError {
                 .to_ascii_lowercase()
                 .contains("authentication required")
     }
+
+    /// ACP's «resource not found»: there is no such session.
+    pub fn is_not_found(&self) -> bool {
+        self.code == -32002
+    }
 }
 
 #[cfg(test)]
@@ -35,6 +40,12 @@ mod tests {
             message: "Unknown model ID".into(),
             data: None,
         };
-        assert!(!other.is_auth_required());
+        assert!(!other.is_auth_required() && !other.is_not_found());
+        let gone = RpcError {
+            code: -32002,
+            message: "Session not found: abc".into(),
+            data: None,
+        };
+        assert!(gone.is_not_found());
     }
 }

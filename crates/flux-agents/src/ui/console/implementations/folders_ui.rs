@@ -6,7 +6,7 @@ use gpui::{
 
 use crate::api::AgentConsoleEvent;
 use crate::model::console::{ConsoleRowKind, ProjectedRow, RowId, RowKey, Section};
-use crate::ui::console::implementations::agent_console::ROW_PADDING;
+use crate::ui::console::implementations::agent_console::{GROUP_BORDER, ROW_PADDING};
 use crate::ui::console::implementations::session_rows::{more_button, small_button};
 use crate::ui::console::{
     AgentConsole, CancelFolderEdit, ConfirmFolderEdit, DeleteSelectedFolder, DraggedConsoleSession,
@@ -525,7 +525,7 @@ pub(in crate::ui::console) fn group_box() -> Div {
     div()
         .flex_none()
         .rounded(px(RADIUS_SM))
-        .border_1()
+        .border(px(GROUP_BORDER))
         .border_color(gpui::transparent_black())
         .flex()
         .flex_col()

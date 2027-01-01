@@ -30,18 +30,23 @@ pub fn init(cx: &mut App) {
     // Watched and opened in a tab: the same path wherever the current directory is.
     .map(|path| std::path::absolute(&path).unwrap_or(path));
     // A broken file gives the defaults, but stays as it is (the windows tell about it).
-    let mut settings = match path.as_deref().map(read_file) {
-        Some(Err(error)) => Settings {
-            error: Some(error),
-            ..Settings::default()
-        },
-        Some(Ok(settings)) => settings,
-        None => Settings::default(),
-    };
+    let mut settings = initial(path.as_deref(), Settings::default);
     let first = path.as_deref().is_some_and(|path| !path.exists());
     FIRST_RUN.store(first, std::sync::atomic::Ordering::Relaxed);
     settings.path = path;
     cx.set_global(settings);
+}
+
+fn initial(path: Option<&Path>, defaults: impl FnOnce() -> Settings) -> Settings {
+    match path.map(read_file) {
+        Some(Err(error)) => Settings {
+            error: Some(error),
+            share_usage: false,
+            ..defaults()
+        },
+        Some(Ok(settings)) => settings,
+        None => defaults(),
+    }
 }
 
 /// Reads `settings.json` again (part 10.5: it changed on disk — saved in a tab of Flux, edited by
@@ -262,5 +267,18 @@ mod tests {
         assert!(!outdated_at(&path));
         assert_eq!(read_file(&path).unwrap(), read);
         fs::remove_dir_all(&dir).ok();
+    }
+    #[test]
+    fn broken_settings_disable_usage_with_release_defaults() -> anyhow::Result<()> {
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        fs::write(&path, r#"{"share_usage":false,}"#)?;
+        let settings = initial(Some(&path), || Settings {
+            share_usage: true,
+            ..Default::default()
+        });
+        fs::remove_file(path)?;
+        assert!(settings.error.is_some());
+        assert!(!settings.share_usage);
+        Ok(())
     }
 }

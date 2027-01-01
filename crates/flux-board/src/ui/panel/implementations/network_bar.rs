@@ -9,9 +9,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, FontWeight, MouseButton, SharedString, Window, div, px};
 
 use crate::AccessDecision;
-use crate::api::{
-    BoardNetworkAction, BoardNetworkView, NetworkGrantSummary, NetworkIssue, PendingNetworkRequest,
-};
+use crate::api::{BoardNetworkAction, BoardNetworkView, NetworkIssue, PendingNetworkRequest};
 
 pub(crate) type NetworkActionCallback = Rc<dyn Fn(BoardNetworkAction, &mut Window, &mut gpui::App)>;
 pub(crate) type RevealToggleCallback = Rc<dyn Fn(&mut Window, &mut gpui::App)>;
@@ -25,16 +23,13 @@ pub(crate) fn render_network_button(
     on_action: NetworkActionCallback,
 ) -> AnyElement {
     let pending = network.pending.is_some();
-    let granted = !network.grants.is_empty();
+    let allowed = network.allowed_count();
+    let granted = allowed > 0;
     let has_issue = network.last_issue.is_some();
     let tip: SharedString = if pending {
         tr("Board requests network access").into()
     } else if granted {
-        trf(
-            "Board network access ({0})",
-            &[&network.grants.len().to_string()],
-        )
-        .into()
+        trf("Board network access ({0})", &[&allowed.to_string()]).into()
     } else if has_issue {
         tr("Network request blocked").into()
     } else {
@@ -143,10 +138,12 @@ pub(crate) fn render_network_dialog(
         .flex()
         .flex_col()
         .gap(px(12.));
+    let nothing_allowed = network.allowed_count() == 0;
     if let Some(req) = &network.pending {
         body = body.child(render_pending_details(
             scope,
             req,
+            network.shared_sites.is_some(),
             reveal_full_url,
             width,
             ui,
@@ -154,24 +151,20 @@ pub(crate) fn render_network_dialog(
         ));
     } else {
         body = body.child(render_drawer_header(scope, network, ui, on_action.clone()));
-        if network.in_flight {
+        // With allowed sites the page may load all the time: the line would come and go, and move
+        // the buttons below it under the pointer.
+        if network.in_flight && nothing_allowed {
             body = body.child(render_in_flight(scope, ui));
         }
         if let Some(issue) = network.last_issue {
             body = body.child(render_issue(issue, ui));
         }
-        if network.grants.is_empty() && !network.in_flight && network.last_issue.is_none() {
+        if nothing_allowed && !network.in_flight && network.last_issue.is_none() {
             body = body.child(render_offline_help(ui));
         }
     }
-    if !network.grants.is_empty() && network.panel_open {
-        body = body.child(render_grants_section(
-            scope,
-            &network.grants,
-            compact,
-            ui,
-            on_action.clone(),
-        ));
+    if network.panel_open {
+        body = body.children(render_allowed(scope, network, compact, ui, &on_action));
     }
     let actions = network
         .pending
@@ -226,6 +219,7 @@ fn board_backdrop(
 fn render_pending_details(
     scope: &str,
     req: &PendingNetworkRequest,
+    for_every_board: bool,
     reveal_full_url: bool,
     width: f32,
     ui: UiColors,
@@ -238,6 +232,11 @@ fn render_pending_details(
     };
     let chunk =
         ((width.min(if width < 484. { 372. } else { 448. }) - 52.) / 7.5).clamp(10., 50.) as usize;
+    let always = if for_every_board {
+        "Always: any address on {0}, for every board. No cookies."
+    } else {
+        "Always: any address on {0}, for this board only. No cookies."
+    };
     div()
         .w_full()
         .min_w_0()
@@ -310,9 +309,7 @@ fn render_pending_details(
             div()
                 .text_size(px(theme::TEXT_SM))
                 .text_color(ui.text_soft)
-                .child(tr(
-                    "Only this address, without cookies. Flux will ask again if the board changes.",
-                )),
+                .child(trf(always, &[&req.host])),
         )
         .into_any_element()
 }
@@ -327,22 +324,25 @@ fn render_pending_actions(
 ) -> AnyElement {
     let compact = width < 484.;
     let stacked = width < 284.;
+    // No answer is taken until the question has been on screen for a moment, a refusal too: a click
+    // meant for something else must not answer it.
     let button = |id, label, decision| {
         let id = SharedString::from(format!("{scope}-net-{id}"));
-        let enabled = ready || decision == AccessDecision::Deny;
         let action = on_action.clone();
         let btn = match decision {
-            AccessDecision::Once => ui::primary_button(id, label, enabled, ui),
+            AccessDecision::Once => ui::primary_button(id, label, ready, ui),
             AccessDecision::Always => {
-                ui::text_button(id, label, false, ui).when(!enabled, |btn| btn.opacity(0.5))
+                ui::text_button(id, label, false, ui).when(!ready, |btn| btn.opacity(0.5))
             }
-            AccessDecision::Deny => ui::quiet_button(id, label, ui),
+            AccessDecision::Deny => {
+                ui::quiet_button(id, label, ui).when(!ready, |btn| btn.opacity(0.5))
+            }
         };
         btn.h(px(30.))
             .rounded(px(ui::RADIUS_SM))
             .when(compact, |btn| btn.px(px(8.)))
             .when(stacked, |btn| btn.w_full().justify_center())
-            .when(enabled, |btn| {
+            .when(ready, |btn| {
                 btn.on_click(move |_, window, cx| {
                     cx.stop_propagation();
                     action(BoardNetworkAction::Decide { token, decision }, window, cx);
@@ -388,10 +388,10 @@ fn render_drawer_header(
     ui: UiColors,
     on_action: NetworkActionCallback,
 ) -> AnyElement {
-    let title = if network.grants.is_empty() {
-        tr("Network access is off")
+    let (title, color) = if network.allowed_count() == 0 {
+        (tr("Network access is off"), ui.text_muted)
     } else {
-        tr("Board network access")
+        (tr("Board network access"), ui.accent_text)
     };
     div()
         .w_full()
@@ -404,18 +404,7 @@ fn render_drawer_header(
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .child(
-                    icon(
-                        IconName::Globe,
-                        if network.grants.is_empty() {
-                            ui.text_muted
-                        } else {
-                            ui.accent_text
-                        },
-                    )
-                    .size(px(14.))
-                    .flex_none(),
-                )
+                .child(icon(IconName::Globe, color).size(px(14.)).flex_none())
                 .child(
                     div()
                         .text_size(px(theme::TEXT_SM))
@@ -464,11 +453,11 @@ fn render_issue(issue: NetworkIssue, ui: UiColors) -> AnyElement {
         NetworkIssue::InvalidUrl => tr(
             "Last request did not reach confirmation: use an exact public HTTPS URL without fragments or local addresses.",
         ),
-        NetworkIssue::BusyOrLimit => tr(
-            "Last request was skipped: a board can send one request at a time, up to 32 per page.",
-        ),
+        NetworkIssue::TooManyRequests => {
+            tr("Last request was skipped: the board sends too many requests.")
+        }
         NetworkIssue::FetchFailed => tr(
-            "The approved request could not be completed (network error, redirect, non-2xx status, or response over 32 KiB).",
+            "The approved request could not be completed: a network error, a redirect, a non-2xx status, or a response over 32 KiB.",
         ),
     };
     div()
@@ -493,19 +482,51 @@ fn render_issue(issue: NetworkIssue, ui: UiColors) -> AnyElement {
             div()
                 .flex_1()
                 .min_w_0()
+                .flex()
+                .flex_col()
                 .text_size(px(theme::TEXT_XS))
                 .text_color(ui.foreground)
-                .child(text),
+                // A column gives the text its final width: right in the row it wrapped by letters.
+                .child(div().w_full().min_w_0().child(text)),
         )
         .into_any_element()
 }
 
-fn render_grants_section(
+/// What the board opens without a question: what every board may open, then its own sites.
+fn render_allowed(
     scope: &str,
-    grants: &[NetworkGrantSummary],
+    network: &BoardNetworkView,
     compact: bool,
     ui: UiColors,
-    on_action: NetworkActionCallback,
+    on_action: &NetworkActionCallback,
+) -> Vec<AnyElement> {
+    // The common list may be long: under a question it would only be in the way.
+    let common = network.shared_sites.as_deref();
+    let common = common.filter(|_| network.pending.is_none());
+    let lists = [
+        (
+            "every",
+            tr("Allowed for every board"),
+            common.unwrap_or_default(),
+        ),
+        ("own", tr("Allowed for this board"), &network.sites),
+    ];
+    let lists = lists.into_iter().filter(|(_, _, sites)| !sites.is_empty());
+    lists
+        .map(|(key, title, sites)| {
+            let scope = format!("{scope}-{key}");
+            render_sites_section(&scope, title, sites, compact, ui, on_action)
+        })
+        .collect()
+}
+
+fn render_sites_section(
+    scope: &str,
+    title: &'static str,
+    sites: &[String],
+    compact: bool,
+    ui: UiColors,
+    on_action: &NetworkActionCallback,
 ) -> AnyElement {
     let chunk = if compact { 28 } else { 48 };
     div()
@@ -519,10 +540,10 @@ fn render_grants_section(
                 .text_size(px(theme::TEXT_XS))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(ui.text_muted)
-                .child(tr("Allowed for this board")),
+                .child(title),
         )
-        .children(grants.iter().enumerate().map(|(index, grant)| {
-            let grant_id = grant.id.clone();
+        .children(sites.iter().enumerate().map(|(index, site)| {
+            let revoked = site.clone();
             let revoke = on_action.clone();
             div()
                 .w_full()
@@ -541,23 +562,10 @@ fn render_grants_section(
                     div()
                         .flex_1()
                         .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.))
-                        .child(
-                            div()
-                                .text_size(px(theme::TEXT_XS))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(ui.foreground)
-                                .child(grant.host.clone()),
-                        )
-                        .child(
-                            div()
-                                .font_family(theme::code_font())
-                                .text_size(px(11.))
-                                .text_color(ui.text_muted)
-                                .child(wrap_ascii_url(&grant.safe_label, chunk)),
-                        ),
+                        .text_size(px(theme::TEXT_SM))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(ui.foreground)
+                        .child(wrap_ascii_url(site, chunk)),
                 )
                 .child(
                     ui::text_button(
@@ -570,7 +578,7 @@ fn render_grants_section(
                         cx.stop_propagation();
                         revoke(
                             BoardNetworkAction::Revoke {
-                                grant_id: grant_id.clone(),
+                                site: revoked.clone(),
                             },
                             window,
                             cx,

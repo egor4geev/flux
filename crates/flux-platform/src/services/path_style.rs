@@ -15,4 +15,6 @@ mod implementations {
 }
 
 pub use enums::path_syntax::PathStyle;
-pub use implementations::native_paths::{canonicalize, join_slashed, same_path, simplified};
+pub use implementations::native_paths::{
+    canonicalize, file_url, join_slashed, same_path, simplified,
+};

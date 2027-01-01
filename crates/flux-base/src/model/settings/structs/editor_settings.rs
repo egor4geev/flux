@@ -15,4 +15,6 @@ pub struct EditorSettings {
     /// Inserts the matching bracket or quote while typing, wraps selections, and deletes empty
     /// pairs on Backspace.
     pub close_brackets_and_quotes: bool,
+    /// While a program being debugged stands, the code shows what its variables hold.
+    pub debug_values: bool,
 }

@@ -25,7 +25,7 @@ use crate::model::content::{
 use crate::model::links::{self, Link};
 use crate::model::search::{self, SearchError, SearchOptions, SearchResults};
 use crate::services::terminal::{
-    Listener, Shared, Terminal, TerminalEvents, cell_colors, clamp, grid_point,
+    Listener, Shared, TappedPty, Terminal, TerminalEvents, cell_colors, clamp, grid_point,
 };
 use crate::services::{process, shell};
 
@@ -35,26 +35,8 @@ impl Terminal {
     ///
     /// [`TerminalEvent::Exit`]: crate::TerminalEvent::Exit
     pub fn spawn(options: TerminalOptions) -> io::Result<(Self, TerminalEvents)> {
-        let (events, receiver) = mpsc::unbounded();
-        let wakeup_pending = Arc::new(AtomicBool::new(false));
-        let shared = Arc::new(Shared {
-            events,
-            wakeup_pending: wakeup_pending.clone(),
-            sender: OnceLock::new(),
-            palette: Mutex::new(options.palette.clone()),
-            size: Mutex::new(options.size),
-            exit_code: Mutex::new(None),
-        });
-        let listener = Listener(shared.clone());
-        let config = Config {
-            scrolling_history: options.scrollback,
-            ..Config::default()
-        };
-        let term = Arc::new(FairMutex::new(Term::new(
-            config,
-            &options.size,
-            listener.clone(),
-        )));
+        let (term, listener, events) = Self::screen(&options);
+        let shared = listener.0.clone();
 
         let (program, args) = options.command.clone().unwrap_or_else(shell::login_shell);
         let pty_options = tty::Options {
@@ -74,7 +56,10 @@ impl Terminal {
         #[cfg(windows)]
         let shell_pid = pty.child_watcher().pid().map_or(0, |pid| pid.get());
 
-        let event_loop = EventLoop::new(term.clone(), listener, pty, false, false)?;
+        shared.program.set(shell_pid).ok();
+        let pty = TappedPty::new(pty, options.transcript);
+        // The end of the output is read when the program ends: a pane may stay for it.
+        let event_loop = EventLoop::new(term.clone(), listener, pty, true, false)?;
         let sender = event_loop.channel();
         shared.sender.set(sender.clone()).ok();
         // The thread ends on Msg::Shutdown (sent on drop) or when the program exits.
@@ -82,17 +67,43 @@ impl Terminal {
 
         let terminal = Self {
             term,
-            sender,
+            sender: Some(sender),
             shared,
             #[cfg(unix)]
-            pty: pty_fd,
+            pty: Some(pty_fd),
             shell_pid,
+            parser: Mutex::default(),
         };
+        Ok((terminal, events))
+    }
+
+    /// An empty screen, what listens to it, and the events that come out.
+    pub(super) fn screen(
+        options: &TerminalOptions,
+    ) -> (Arc<FairMutex<Term<Listener>>>, Listener, TerminalEvents) {
+        let (events, receiver) = mpsc::unbounded();
+        let wakeup_pending = Arc::new(AtomicBool::new(false));
+        let listener = Listener(Arc::new(Shared {
+            events,
+            wakeup_pending: wakeup_pending.clone(),
+            sender: OnceLock::new(),
+            palette: Mutex::new(options.palette.clone()),
+            size: Mutex::new(options.size),
+            exit_code: Mutex::new(None),
+            program: OnceLock::new(),
+            stopped: AtomicBool::new(false),
+            ended: AtomicBool::new(false),
+        }));
+        let config = Config {
+            scrolling_history: options.scrollback,
+            ..Config::default()
+        };
+        let term = Term::new(config, &options.size, listener.clone());
         let events = TerminalEvents {
             receiver,
             wakeup_pending,
         };
-        Ok((terminal, events))
+        (Arc::new(FairMutex::new(term)), listener, events)
     }
 
     // --- Input ---
@@ -100,8 +111,10 @@ impl Terminal {
     /// Bytes to the program as they are: answers, mouse reports.
     pub fn write(&self, bytes: impl Into<Cow<'static, [u8]>>) {
         let bytes = bytes.into();
-        if !bytes.is_empty() {
-            let _ = self.sender.send(Msg::Input(bytes));
+        if let Some(sender) = &self.sender
+            && !bytes.is_empty()
+        {
+            let _ = sender.send(Msg::Input(bytes));
         }
     }
 
@@ -154,8 +167,10 @@ impl Terminal {
             }
             *current = size;
         }
-        self.term.lock().resize(size);
-        let _ = self.sender.send(Msg::Resize(size.window_size()));
+        self.resize_grid(size);
+        if let Some(sender) = &self.sender {
+            let _ = sender.send(Msg::Resize(size.window_size()));
+        }
     }
 
     pub fn size(&self) -> TermSize {
@@ -218,7 +233,8 @@ impl Terminal {
             });
         }
 
-        let cursor = {
+        // Nobody writes at the cursor of a display.
+        let cursor = self.sender.as_ref().and_then(|_| {
             let point = content.cursor.point;
             let row = point.line.0 + display_offset as i32;
             let shape = match content.cursor.shape {
@@ -235,7 +251,7 @@ impl Terminal {
                     shape,
                     wide: term.grid()[point].flags.contains(Flags::WIDE_CHAR),
                 })
-        };
+        });
         let selection = content.selection.map(|range| SelectionBounds {
             start: grid_point(range.start),
             end: grid_point(range.end),
@@ -278,6 +294,9 @@ impl Terminal {
     /// which keeps what was typed). A running command keeps its screen; a full-screen program has
     /// no scrollback anyway.
     pub fn clear(&self) {
+        if self.is_display() {
+            return self.reset();
+        }
         let shell_waits = self.running_process().is_none();
         let mut term = self.term.lock();
         let main_screen = !term.mode().contains(AlacrittyMode::ALT_SCREEN);
@@ -361,7 +380,7 @@ impl Terminal {
 
     // --- Processes ---
 
-    /// The process id of the program the terminal started (the shell).
+    /// The process id of the program the terminal started (the shell); 0 on a display.
     pub fn shell_pid(&self) -> u32 {
         self.shell_pid
     }
@@ -369,7 +388,7 @@ impl Terminal {
     /// The process in the foreground: the shell itself while it waits for a command.
     pub fn foreground_process(&self) -> Option<ProcessInfo> {
         #[cfg(unix)]
-        let pid = process::foreground_pid(self.pty.as_raw_fd())?;
+        let pid = process::foreground_pid(self.pty.as_ref()?.as_raw_fd())?;
         #[cfg(windows)]
         let pid = process::foreground_pid(self.shell_pid)?;
         let name = process::name(pid)?;
@@ -391,12 +410,16 @@ impl Terminal {
 
     /// The shell's current directory (it follows `cd`).
     pub fn cwd(&self) -> Option<PathBuf> {
-        process::cwd(self.shell_pid)
+        (!self.is_display())
+            .then(|| process::cwd(self.shell_pid))
+            .flatten()
     }
 }
 
 impl Drop for Terminal {
     fn drop(&mut self) {
-        let _ = self.sender.send(Msg::Shutdown);
+        if let Some(sender) = &self.sender {
+            let _ = sender.send(Msg::Shutdown);
+        }
     }
 }

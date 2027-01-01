@@ -117,8 +117,10 @@ impl Workspace {
         if kind == ModalKind::Dialog && self.big_window_open() && !is_big_window::<V>() {
             return self.open_over(kind, window, cx, build);
         }
-        // Another big window would take the merge with it.
-        if kind == ModalKind::Dialog && self.merge_stays(window, cx) {
+        // Another dialog would take the merge, or the changed configurations, with it.
+        if kind == ModalKind::Dialog
+            && (self.merge_stays(window, cx) || self.configs_stay(window, cx))
+        {
             return;
         }
         // Behind a dialog, the window's shortcuts don't open popups (as behind a modal dialog of
@@ -286,6 +288,19 @@ impl Workspace {
             return self.toggle_dialog(window, cx, build);
         }
         self.open_over(ModalKind::Dialog, window, cx, build);
+    }
+
+    /// Opens a dialog over Settings when Settings are open, otherwise as a regular dialog.
+    pub(crate) fn open_over_dialog<V: ManagedView>(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        build: impl FnOnce(&mut Window, &mut Context<V>) -> V,
+    ) {
+        if crate::frame::settings_view::is_open(self) {
+            return self.open_over(ModalKind::Dialog, window, cx, build);
+        }
+        self.toggle_dialog(window, cx, build);
     }
 
     /// Opens a plugin's list or menu: over Settings or the plugin's window when they are open and

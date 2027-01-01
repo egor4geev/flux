@@ -80,6 +80,17 @@ impl DraftBook {
         drafts.drain(..extra);
     }
 
+    /// Puts `texts` in front of what is kept for the chat `id`.
+    pub(crate) fn keep_before(&mut self, root: &str, id: &str, mut texts: Vec<String>, at: i64) {
+        texts.extend(self.chat(id).map(|draft| draft.text.clone()));
+        let draft = Draft {
+            key: DraftKey::Chat(id.to_string()),
+            text: texts.join("\n\n"),
+            at,
+        };
+        self.keep(root, draft);
+    }
+
     pub(crate) fn forget(&mut self, key: &DraftKey) {
         for drafts in self.projects.values_mut() {
             drafts.retain(|draft| &draft.key != key);
@@ -121,6 +132,16 @@ mod tests {
         // Sent: the field is empty.
         book.keep("/app", draft(chat("a"), " \n", 3));
         assert_eq!(book, DraftBook::default());
+    }
+
+    #[test]
+    fn returned_messages_go_in_front_of_the_draft() {
+        let mut book = DraftBook::default();
+        book.keep_before("/app", "a", vec!["first".into()], 1);
+        book.keep_before("/app", "a", vec!["sent".into(), "after it".into()], 2);
+        assert_eq!(book.chat("a").unwrap().text, "sent\n\nafter it\n\nfirst");
+        book.keep_before("/app", "b", Vec::new(), 3);
+        assert_eq!(book.chat("b"), None);
     }
 
     #[test]

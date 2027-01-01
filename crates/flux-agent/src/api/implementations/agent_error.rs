@@ -10,9 +10,10 @@ impl fmt::Display for AgentError {
             AgentError::AuthRequired => f.write_str("Sign in is required."),
             AgentError::Unsupported(what) => write!(f, "Not supported by this agent: {what}."),
             AgentError::Stopped => f.write_str("Stopped."),
-            AgentError::Timeout(msg) | AgentError::Protocol(msg) | AgentError::Other(msg) => {
-                f.write_str(msg)
-            }
+            AgentError::NoConversation(msg)
+            | AgentError::Timeout(msg)
+            | AgentError::Protocol(msg)
+            | AgentError::Other(msg) => f.write_str(msg),
             AgentError::Io(err) => err.fmt(f),
         }
     }

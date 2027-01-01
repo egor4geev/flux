@@ -34,6 +34,9 @@ pub enum AgentChatEvent {
     /// What came of an action on the conversation (a rollback): the notification center, Agents
     /// group.
     Notify(flux_base::notifications::Notification),
+    /// A new chat with the same agent, model and mode: this one is closed to running by a text it
+    /// has read.
+    OpenCleanChat,
     /// User picked a different agent on a pre-start draft session.
     SwitchAgent(String),
 }

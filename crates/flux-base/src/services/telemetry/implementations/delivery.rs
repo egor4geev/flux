@@ -1,97 +1,149 @@
-use super::super::Batch;
+use super::{
+    super::{Batch, EnvironmentProfile},
+    guard, profile,
+};
 use flate2::{Compression, write::GzEncoder};
-use std::{io::Write, net::SocketAddr, time::Duration};
+use std::{io::Write, time::Duration};
+use ureq::tls::{RootCerts, TlsConfig};
 use uuid::Uuid;
 
-// No DNS, proxy, redirects or non-loopback endpoints in the local trial.
-pub(super) fn endpoint(value: &str) -> Option<String> {
-    let addr = value.strip_prefix("http://")?.trim_end_matches('/');
-    let addr = addr.strip_suffix("/v1/events").unwrap_or(addr);
-    let addr = addr
-        .strip_prefix("localhost:")
-        .map_or_else(|| addr.to_owned(), |p| format!("127.0.0.1:{p}"));
-    let socket: SocketAddr = addr.parse().ok()?;
-    (socket.ip().is_loopback() && socket.port() != 0).then(|| format!("http://{socket}/v1/events"))
+/// Retry on error. A permanent rejection consumes the batch without acknowledging it.
+pub(super) fn send(url: &str, id: Uuid, batch: &Batch) -> Result<Option<String>, ()> {
+    send_from(profile::environment(), url, id, batch)
 }
 
-fn payload(id: Uuid, batch: &Batch) -> Option<Vec<u8>> {
+/// The receiver of 0.12.0-beta.1 rejects an environment without the size of a project, which isn't
+/// known until one is opened. The events matter more: they go without the environment.
+fn send_from(
+    environment: EnvironmentProfile,
+    url: &str,
+    id: Uuid,
+    batch: &Batch,
+) -> Result<Option<String>, ()> {
+    let measured = environment.project_files_bucket.is_some();
+    match post(url, id, batch, Some(environment))? {
+        None if !measured => post(url, id, batch, None),
+        sent => Ok(sent),
+    }
+}
+
+fn post(
+    url: &str,
+    id: Uuid,
+    batch: &Batch,
+    environment: Option<EnvironmentProfile>,
+) -> Result<Option<String>, ()> {
+    let system = profile::system();
+    let json = serde_json::json!({
+        "schema_version":2,
+        "channel":batch.channel.unwrap_or_else(guard::channel),
+        "batch_id":batch.batch_id,
+        "install_id":id,
+        "app_version":batch.app_version.as_deref().unwrap_or(env!("CARGO_PKG_VERSION")),
+        "os":system.os,"arch":system.arch,
+        "system_profile":system,"environment":environment,
+        "events":batch.events
+    })
+    .to_string();
+    if json.len() > 65536 {
+        return Err(());
+    }
     let mut gzip = GzEncoder::new(Vec::new(), Compression::fast());
-    let json = serde_json::json!({"batch_id": batch.batch_id,"install_id":id,
- "app_version":env!("CARGO_PKG_VERSION"),"os":std::env::consts::OS,"arch":std::env::consts::ARCH,"events":batch.events});
-    gzip.write_all(&serde_json::to_vec(&json).ok()?).ok()?;
-    gzip.finish().ok()
-}
-
-pub(super) fn send(url: &str, id: Uuid, batch: &Batch) -> bool {
-    let Some(body) = payload(id, batch) else {
-        return false;
-    };
-    let client: ureq::Agent = ureq::Agent::config_builder()
+    gzip.write_all(json.as_bytes()).map_err(|_| ())?;
+    let body = gzip.finish().map_err(|_| ())?;
+    if body.len() > 65536 {
+        return Err(());
+    }
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .tls_config(
+            TlsConfig::builder()
+                .root_certs(RootCerts::PlatformVerifier)
+                .build(),
+        )
         .proxy(None)
         .max_redirects(0)
-        .timeout_global(Some(Duration::from_secs(2)))
+        .http_status_as_error(false)
+        .timeout_global(Some(Duration::from_secs(5)))
         .build()
         .into();
-    client
+    let status = agent
         .post(url)
         .header("Content-Type", "application/json")
         .header("Content-Encoding", "gzip")
         .send(body.as_slice())
-        .is_ok_and(|r| r.status().is_success())
-}
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn local_only() {
-        assert_eq!(
-            endpoint("http://localhost:7000/").as_deref(),
-            Some("http://127.0.0.1:7000/v1/events")
-        );
-        assert!(endpoint("http://[::1]:9999/v1/events").is_some());
-        for bad in [
-            "",
-            "http://localhost:5@evil",
-            "https://example.org",
-            "http://192.168.1.1:5",
-            "http://127.0.0.1:1/path",
-            "http://127.0.0.1:8?token=x",
-        ] {
-            assert_eq!(endpoint(bad), None);
-        }
+        .map_err(|_| ())?
+        .status();
+    if status.is_success() {
+        Ok(Some(json))
+    } else if status.is_client_error() && !matches!(status.as_u16(), 408 | 429) {
+        Ok(None)
+    } else {
+        Err(())
     }
 }
 
 #[cfg(test)]
-mod wire_tests {
+mod tests {
+    use super::super::client::tests::receive;
     use super::*;
-    use crate::telemetry::{Event, Metric};
-    use std::io::Read;
-    #[test]
-    fn only_typed_fields_are_sent() {
+    use crate::telemetry::{Event, Metric, ProjectFilesBucket};
+    use std::net::TcpListener;
+
+    /// What was sent in the end, and the environment of every packet on the way: the receiver
+    /// answers with `statuses` one by one.
+    fn sent(
+        environment: EnvironmentProfile,
+        statuses: &'static [&str],
+    ) -> anyhow::Result<(Option<String>, Vec<serde_json::Value>)> {
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let url = format!("http://{}/v1/events", listener.local_addr()?);
+        let receiver = std::thread::spawn(move || {
+            statuses
+                .iter()
+                .map(|status| {
+                    let packet = receive(listener.try_clone()?, status)?;
+                    let mut packet: serde_json::Value = serde_json::from_str(&packet)?;
+                    Ok(packet["environment"].take())
+                })
+                .collect::<anyhow::Result<Vec<_>>>()
+        });
+        let event = Event {
+            at: 1,
+            kind: Metric::AppFirstLaunch,
+            value: None,
+            reason: None,
+            provider: None,
+            adapter: None,
+        };
         let batch = Batch {
             batch_id: Uuid::new_v4(),
-            events: vec![Event {
-                at: 123,
-                kind: Metric::TimeBoard,
-            }],
+            events: vec![event],
+            channel: None,
+            app_version: None,
+            local: true,
         };
-        let id = Uuid::new_v4();
-        let bytes = payload(id, &batch).unwrap();
-        let mut text = String::new();
-        flate2::read::GzDecoder::new(bytes.as_slice())
-            .read_to_string(&mut text)
-            .unwrap();
-        let data: serde_json::Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(data.as_object().unwrap().len(), 6);
-        assert_eq!(
-            data["events"],
-            serde_json::json!([{"at":123,"kind":"time_board"}])
-        );
-        assert_eq!(data["install_id"], id.to_string());
-        assert!(
-            serde_json::from_str::<Event>(r#"{"at":0,"kind":"crash","log":"private"}"#).is_err()
-        );
-        assert!(serde_json::from_str::<Event>(r#"{"at":0,"kind":"untrusted"}"#).is_err());
+        let sent = send_from(environment, &url, Uuid::new_v4(), &batch)
+            .map_err(|()| anyhow::anyhow!("to be sent again"))?;
+        let got = receiver.join().map_err(|_| anyhow::anyhow!("receiver"))??;
+        Ok((sent, got))
+    }
+
+    #[test]
+    fn events_go_without_an_environment_the_receiver_rejects() -> anyhow::Result<()> {
+        let unknown = EnvironmentProfile::default;
+        let (json, got) = sent(unknown(), &["400 Bad Request", "202 Accepted"])?;
+        assert!(json.is_some_and(|json| json.contains("app_first_launch")));
+        assert_eq!(got[0]["has_claude_cli"], false);
+        assert!(got[1].is_null());
+        // A receiver that takes it gets it at once.
+        let (json, got) = sent(unknown(), &["202 Accepted"])?;
+        assert!(json.is_some() && got[0].is_object());
+        // Something else is wrong with the packet: it isn't worth another try.
+        let rejected = &["400 Bad Request", "400 Bad Request"];
+        assert_eq!(sent(unknown(), rejected)?.0, None);
+        let mut measured = unknown();
+        measured.project_files_bucket = Some(ProjectFilesBucket::Lt100);
+        assert_eq!(sent(measured, &["400 Bad Request"])?.0, None);
+        Ok(())
     }
 }

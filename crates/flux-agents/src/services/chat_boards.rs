@@ -100,6 +100,7 @@ fn enqueue(
 /// that its snapshot has already been committed and skip it.
 pub fn flush_chat_boards() {
     super::chat_progress::flush();
+    super::chat_taint::flush();
     let keys: Vec<_> = pending().keys().cloned().collect();
     for key in keys {
         drain(key);

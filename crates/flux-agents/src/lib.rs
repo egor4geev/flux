@@ -56,6 +56,7 @@ mod ui {
 mod services {
     pub mod chat_boards;
     pub(crate) mod chat_progress;
+    pub(crate) mod chat_taint;
     pub mod composer;
     pub mod drafts;
     pub mod history;
@@ -116,7 +117,7 @@ pub mod hub {
     pub use super::ui::hub::handle_agents;
 }
 
-/// Inter-agent mailbox queues, loop protection, and reactive wakeup routing (`agents::mailbox`).
+/// Inter-agent mailbox queues and reactive wakeup routing (`agents::mailbox`).
 pub mod mailbox {
     pub use super::model::mailbox::{
         EnqueueOutcome, Envelope, EnvelopeKind, MailboxAction, MailboxBook, MailboxState,
@@ -139,11 +140,12 @@ pub mod session {
 /// Flux's MCP tools at their old path `agents::tools`.
 pub mod tools {
     pub use super::model::tools::{
-        Problem, Query, agent_status, delegation, diagnostics_text, document_problems,
-        format_symbols, hover_text, is_board_tool, is_subagent_tool, line_col, messages,
-        new_errors_note, normalized, one_file, open_request, owns_child, places_heading,
-        requested_path, resolve_position, shown, sort_problems, sorted_places, specs, symbol_query,
-        word_at, write_open_file, write_place,
+        AnswerPage, MAX_ANSWER_BYTES, MAX_TEST_TIMEOUT_SECONDS, MAX_VALUE_DEPTH, MAX_WAIT_SECONDS,
+        Problem, Query, TEST_TIMEOUT_SECONDS, agent_status, delegation, diagnostics_text,
+        document_problems, format_symbols, hover_text, is_board_tool, is_debug_tool, is_run_tool,
+        is_subagent_tool, line_col, messages, new_errors_note, normalized, one_file, open_request,
+        owns_child, places_heading, requested_path, resolve_position, shown, sort_problems,
+        sorted_places, specs, symbol_query, word_at, write_open_file, write_place,
     };
 }
 

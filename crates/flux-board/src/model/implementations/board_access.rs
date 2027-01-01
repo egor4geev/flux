@@ -1,120 +1,68 @@
-use super::sha256::{board_content_hash, random_hex_16, url_digest};
-use crate::{AccessDecision, BoardAccess, NetworkGrant};
-use std::sync::atomic::{AtomicU64, Ordering};
+use crate::BoardAccess;
 use url::{Host, Url};
 
-static NEXT_PROMPT: AtomicU64 = AtomicU64::new(1);
-
 impl BoardAccess {
-    /// Binds one document instance to its board scope, HTML content hash, and persisted grants.
-    pub fn for_document(scope_key: String, html: &str, grants: Vec<NetworkGrant>) -> Self {
-        Self {
-            scope_key,
-            content_hash: board_content_hash(html),
-            grants,
-            pending: None,
-        }
+    /// `sites` belong to the board, `shared` to every board (`None`: there is no common list).
+    pub fn new(sites: Vec<String>, shared: Option<Vec<String>>) -> Self {
+        Self { sites, shared }
     }
 
-    pub fn content_hash(&self) -> &str {
-        &self.content_hash
-    }
-
-    /// Stage a single GET request. No DNS resolution or other network activity takes place here.
-    pub fn request(&mut self, address: &str) -> Option<(u64, &str)> {
-        if self.pending.is_some() || !valid_address(address) {
-            return None;
-        }
-        let token = NEXT_PROMPT.fetch_add(1, Ordering::Relaxed);
-        self.pending = Some((token, address.to_owned()));
-        self.pending.as_ref().map(|(id, url)| (*id, url.as_str()))
-    }
-
-    pub fn pending(&self) -> Option<(u64, &str)> {
-        self.pending.as_ref().map(|(id, url)| (*id, url.as_str()))
-    }
-
-    /// The caller can skip the prompt only for the exact URL bound to this scope and HTML content.
+    /// Whether an address may be loaded without a question: its site is in a list, name for name.
     pub fn permits(&self, address: &str) -> bool {
-        if !valid_address(address) {
+        site_of(address).is_some_and(|site| self.sites.contains(&site) || self.is_shared(&site))
+    }
+
+    /// The board's own sites, without those every board may open.
+    pub fn own_sites(&self) -> Vec<String> {
+        let own = self.sites.iter().filter(|site| !self.is_shared(site));
+        own.cloned().collect()
+    }
+
+    pub fn shared_sites(&self) -> Option<&[String]> {
+        self.shared.as_deref()
+    }
+
+    fn is_shared(&self, site: &str) -> bool {
+        let mut shared = self.shared.iter().flatten();
+        shared.any(|known| known == site)
+    }
+
+    /// Only the user's answer to a question gets here (`RequestQueue::answer`).
+    pub(in crate::model) fn allow(&mut self, site: &str) -> bool {
+        let list = self.shared.as_mut().unwrap_or(&mut self.sites);
+        let new = !list.iter().any(|known| known == site);
+        if new {
+            list.push(site.to_owned());
+        }
+        new
+    }
+
+    pub fn revoke(&mut self, site: &str) -> bool {
+        let mut found = false;
+        for list in std::iter::once(&mut self.sites).chain(&mut self.shared) {
+            let before = list.len();
+            list.retain(|known| known != site);
+            found |= list.len() != before;
+        }
+        found
+    }
+
+    /// The common list as it is now. A site that has left it was revoked for every board, so this
+    /// board loses it too. Turning the list off or on revokes nothing.
+    pub fn set_shared(&mut self, shared: Option<Vec<String>>) -> bool {
+        if self.shared == shared {
             return false;
         }
-        self.grants.iter().any(|grant| {
-            url_digest(&grant.salt, &self.scope_key, &self.content_hash, address)
-                == grant.url_digest
-        })
-    }
-
-    /// Return the original destination once, plus a newly created fingerprinted grant for `Always`.
-    pub fn authorize(
-        &mut self,
-        token: u64,
-        choice: AccessDecision,
-    ) -> (Option<crate::ApprovedGet>, Option<NetworkGrant>) {
-        let Some((address, grant)) = self.decide(token, choice) else {
-            return (None, None);
-        };
-        (Some(crate::ApprovedGet(address)), grant)
-    }
-
-    fn decide(
-        &mut self,
-        token: u64,
-        choice: AccessDecision,
-    ) -> Option<(String, Option<NetworkGrant>)> {
-        if self.pending.as_ref()?.0 != token {
-            return None;
+        if let (Some(before), Some(now)) = (&self.shared, &shared) {
+            self.sites
+                .retain(|site| !before.contains(site) || now.contains(site));
         }
-        let (_, address) = self.pending.take()?;
-        let new_grant = match choice {
-            AccessDecision::Deny => return None,
-            AccessDecision::Once => None,
-            AccessDecision::Always => {
-                if self.permits(&address) {
-                    None
-                } else {
-                    let (host, safe_label, _) = redact_url_for_display(&address)?;
-                    let salt = random_hex_16();
-                    let digest = url_digest(&salt, &self.scope_key, &self.content_hash, &address);
-                    let grant = NetworkGrant {
-                        id: random_hex_16(),
-                        host,
-                        safe_label,
-                        salt,
-                        url_digest: digest,
-                    };
-                    self.grants.push(grant.clone());
-                    Some(grant)
-                }
-            }
-        };
-        Some((address, new_grant))
-    }
-
-    pub fn grants(&self) -> &[NetworkGrant] {
-        &self.grants
-    }
-
-    pub fn revoke_by_id(&mut self, grant_id: &str) -> bool {
-        let Some(pos) = self.grants.iter().position(|g| g.id == grant_id) else {
-            return false;
-        };
-        let removed = self.grants.remove(pos);
-        if let Some((_, pending_url)) = &self.pending
-            && url_digest(
-                &removed.salt,
-                &self.scope_key,
-                &self.content_hash,
-                pending_url,
-            ) == removed.url_digest
-        {
-            self.pending = None;
-        }
+        self.shared = shared;
         true
     }
 }
 
-/// Builds `(host, safe_label, has_hidden_parts)` for UI display and persistence without leaking
+/// Builds `(host, safe_label, has_hidden_parts)` for UI display without leaking
 /// query parameter values, bare query tokens, or opaque token-like path segments.
 pub fn redact_url_for_display(s: &str) -> Option<(String, String, bool)> {
     let url = Url::parse(s).ok()?;
@@ -177,21 +125,22 @@ fn looks_like_secret_segment(segment: &str) -> bool {
 
 // This only validates display and identity. The transport must independently enforce public
 // destinations at connection time, reject redirects and never attach browser credentials.
-pub(crate) fn valid_address(s: &str) -> bool {
-    if s.len() > 1024 || !s.is_ascii() || s.contains(['\\', '@', '#']) {
-        return false;
+/// The site name of an address a board may ask for, `None` for any other address.
+pub(in crate::model) fn site_of(address: &str) -> Option<String> {
+    if address.len() > 1024 || !address.is_ascii() || address.contains(['\\', '@', '#']) {
+        return None;
     }
-    let Ok(url) = Url::parse(s) else { return false };
+    let url = Url::parse(address).ok()?;
     let Some(Host::Domain(host)) = url.host() else {
-        return false;
+        return None;
     };
-    host.split('.').all(|label| {
+    let valid = host.split('.').all(|label| {
         !label.is_empty()
             && label.len() <= 63
             && label
                 .bytes()
                 .all(|c| c.is_ascii_alphanumeric() || c == b'-')
-    }) && url.as_str() == s
+    }) && url.as_str() == address
         && url.scheme() == "https"
         && url.port().is_none()
         && host.contains('.')
@@ -199,7 +148,8 @@ pub(crate) fn valid_address(s: &str) -> bool {
         && !host.ends_with(".localhost")
         && !host.ends_with(".local")
         && !host.ends_with(".internal")
-        && !host.ends_with(".onion")
+        && !host.ends_with(".onion");
+    valid.then(|| host.to_owned())
 }
 
 #[cfg(test)]
@@ -208,55 +158,128 @@ mod tests {
     const URL: &str = "https://api.freecurrencyapi.com/v1/latest?apikey=demo_dummy_key&base_currency=USD&currencies=EUR,RUB";
 
     #[test]
-    fn only_a_current_native_answer_can_grant_access() {
-        let mut a = BoardAccess::for_document("scope-a".into(), "<p>a</p>", vec![]);
-        let mut b = BoardAccess::for_document("scope-b".into(), "<p>b</p>", vec![]);
-        let id = a.request(URL).unwrap().0;
-        assert!(!a.permits(URL));
-        assert!(a.request(URL).is_none());
-        let other = b.request(URL).unwrap().0;
-        assert!(a.decide(other, AccessDecision::Always).is_none());
-        assert_eq!(a.decide(id, AccessDecision::Once).unwrap().0, URL);
-        assert!(!a.permits(URL));
-        assert!(a.decide(id, AccessDecision::Always).is_none());
-        assert!(b.decide(other, AccessDecision::Deny).is_none());
-        assert!(!b.permits(URL));
+    fn a_site_covers_its_own_addresses_and_nothing_similar() {
+        let access = BoardAccess::new(vec!["api.example.com".into()], None);
+        for address in [
+            "https://api.example.com/",
+            "https://api.example.com/v1/latest?base=USD",
+            "https://api.example.com/v2/other/path?key=other&page=7",
+        ] {
+            assert!(access.permits(address), "{address}");
+        }
+        for address in [
+            "https://example.com/",
+            "https://example.org/",
+            "https://v1.api.example.com/",
+            "https://api.example.com.evil.com/",
+            "https://evil-api.example.com/",
+            "https://api-example.com/",
+            "https://evil.com/api.example.com/",
+            "https://evil.com/?https://api.example.com/",
+            "https://api.example.com:8443/",
+            "https://api.example.com:443/",
+            "https://user@api.example.com/",
+            "https://api.example.com@evil.com/",
+            "https://evil.com\\@api.example.com/",
+            "https://api.example.com/#part",
+            "https://API.example.com/",
+            "https://api.example.com./",
+            "https://api.example.com",
+            "http://api.example.com/",
+            "api.example.com",
+            "",
+        ] {
+            assert!(!access.permits(address), "{address}");
+        }
     }
 
     #[test]
-    fn grants_are_exact_hashed_revocable_and_bound_to_scope_and_html() {
-        let mut a = BoardAccess::for_document("scope-a".into(), "<p>v1</p>", vec![]);
-        let id = a.request(URL).unwrap().0;
-        let (approved, grant) = a.authorize(id, AccessDecision::Always);
-        assert_eq!(approved.unwrap().0, URL);
-        let grant = grant.expect("persisted grant created");
-        assert_eq!(grant.host, "api.freecurrencyapi.com");
-        assert_eq!(
-            grant.safe_label,
-            "https://api.freecurrencyapi.com/v1/latest?apikey=…&base_currency=…&currencies=…"
+    fn a_site_is_listed_once_and_revoked_by_name() {
+        let mut access = BoardAccess::default();
+        assert!(access.allow("api.example.com"));
+        assert!(!access.allow("api.example.com"));
+        assert!(access.allow("cdn.example.com"));
+        assert_eq!(access.own_sites(), ["api.example.com", "cdn.example.com"]);
+        assert_eq!(access.shared_sites(), None);
+        assert!(!access.revoke("example.com"));
+        assert!(access.revoke("api.example.com"));
+        assert!(!access.permits("https://api.example.com/"));
+        assert!(access.permits("https://cdn.example.com/"));
+    }
+
+    fn sites(names: &[&str]) -> Vec<String> {
+        names.iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn a_common_list_works_beside_the_boards_own() {
+        let mut access = BoardAccess::new(
+            sites(&["own.example.com", "both.example.com"]),
+            Some(sites(&["both.example.com", "all.example.com"])),
         );
-        assert!(!grant.safe_label.contains("demo_dummy_key"));
-        assert!(!grant.url_digest.contains("demo_dummy_key"));
+        for host in ["own", "both", "all"] {
+            assert!(access.permits(&format!("https://{host}.example.com/")));
+        }
+        assert!(!access.permits("https://other.example.com/"));
+        // Each site is shown once, where it opens most.
+        assert_eq!(access.own_sites(), ["own.example.com"]);
+        assert_eq!(
+            access.shared_sites().unwrap(),
+            ["both.example.com", "all.example.com"]
+        );
 
-        assert!(a.permits(URL));
-        assert!(!a.permits(
-            "https://api.freecurrencyapi.com/v1/latest?apikey=demo_dummy_key&base_currency=EUR"
-        ));
-        // Same grant cannot match a different scope or modified HTML.
-        let other_scope =
-            BoardAccess::for_document("scope-b".into(), "<p>v1</p>", vec![grant.clone()]);
-        assert!(!other_scope.permits(URL));
-        let changed_html =
-            BoardAccess::for_document("scope-a".into(), "<p>v2</p>", vec![grant.clone()]);
-        assert!(!changed_html.permits(URL));
-        // Same scope + same HTML permits after reload.
-        let reloaded =
-            BoardAccess::for_document("scope-a".into(), "<p>v1</p>", vec![grant.clone()]);
-        assert!(reloaded.permits(URL));
+        // «Always» is for every board now.
+        assert!(access.allow("new.example.com"));
+        assert!(!access.allow("new.example.com"));
+        assert!(!access.allow("all.example.com"));
+        assert_eq!(access.own_sites(), ["own.example.com"]);
+        assert!(
+            access
+                .shared_sites()
+                .unwrap()
+                .contains(&"new.example.com".into())
+        );
 
-        assert!(a.revoke_by_id(&grant.id));
-        assert!(!a.permits(URL));
-        assert!(a.grants().is_empty());
+        // A revoked site doesn't stay behind in the other list.
+        assert!(access.revoke("both.example.com"));
+        assert!(!access.permits("https://both.example.com/"));
+        assert!(access.revoke("own.example.com"));
+        assert_eq!(access.own_sites(), [""; 0]);
+    }
+
+    #[test]
+    fn the_common_list_changes_under_an_open_board() {
+        let own = sites(&["own.example.com", "both.example.com"]);
+        let mut access = BoardAccess::new(own.clone(), None);
+        let permits = |access: &BoardAccess, host: &str| {
+            access.permits(&format!("https://{host}.example.com/"))
+        };
+        assert!(!access.set_shared(None));
+
+        // Turned on: the common sites open, the board's own stay.
+        let both = sites(&["both.example.com", "all.example.com"]);
+        assert!(access.set_shared(Some(both.clone())));
+        assert!(!access.set_shared(Some(both.clone())));
+        assert!(["own", "both", "all"].iter().all(|h| permits(&access, h)));
+
+        // Allowed on another board.
+        let mut more = both.clone();
+        more.push("new.example.com".into());
+        assert!(access.set_shared(Some(more)));
+        assert!(permits(&access, "new"));
+
+        // Turned off and on again: what is common waits, nothing of the board's own is lost.
+        assert!(access.set_shared(None));
+        assert!(!permits(&access, "all") && !permits(&access, "new"));
+        assert_eq!(access.own_sites(), own);
+        assert!(access.set_shared(Some(both)));
+
+        // Revoked for every board: for this one too, though it had the site in its own list.
+        assert!(access.set_shared(Some(sites(&["all.example.com"]))));
+        assert!(!permits(&access, "both"));
+        assert!(permits(&access, "own") && permits(&access, "all"));
+        assert!(access.set_shared(None));
+        assert_eq!(access.own_sites(), ["own.example.com"]);
     }
 
     #[test]
@@ -285,11 +308,14 @@ mod tests {
 
     #[test]
     fn rejects_noncanonical_or_ambiguous_destinations() {
-        let mut a = BoardAccess::default();
         for address in [
             "file:///tmp/x",
             "http://example.org/",
             "https://localhost/",
+            "https://app.localhost/",
+            "https://printer.local/",
+            "https://vault.internal/",
+            "https://hidden.onion/",
             "https://127.0.0.1/",
             "https://[::1]/",
             "https://user@example.org/",
@@ -297,7 +323,7 @@ mod tests {
             "https://example.org/../a",
             "https://example.org/\nx",
         ] {
-            assert!(a.request(address).is_none());
+            assert!(site_of(address).is_none(), "{address}");
         }
     }
 }

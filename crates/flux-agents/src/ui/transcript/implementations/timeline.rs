@@ -10,9 +10,9 @@ use gpui::{AnyElement, FontWeight, SharedString, div, px};
 use crate::chat::AgentChatEvent;
 use crate::model::composer::{effort_short, reported_model_name};
 use crate::model::transcript::{
-    ActionSummary, CallPath, FoldKey, StepRow, action_status, first_line, group_summary, is_step,
-    plugin_group_title, plugin_icon, plugin_of, plugin_summary, shell_command_chain, step_rows,
-    step_title, thinking_label, tool_summary,
+    ActionSummary, CallPath, FoldKey, StepRow, action_status, config_of, first_line, group_summary,
+    is_step, last_run_step, plugin_group_title, plugin_icon, plugin_of, plugin_summary,
+    shell_command_chain, step_rows, step_title, thinking_label, tool_summary, was_declined,
 };
 use crate::ui::blocks::{self, Step};
 use crate::ui::transcript::{
@@ -110,12 +110,7 @@ impl Renderer<'_> {
             title: trn(summary.actions, "{n} action", "{n} actions").into(),
             detail: (summary.files > 0)
                 .then(|| self.quiet(format!("· {}", trn(summary.files, "{n} file", "{n} files")))),
-            meta: (summary.errors > 0).then(|| {
-                div()
-                    .text_color(self.ui.error)
-                    .child(trn(summary.errors, "{n} error", "{n} errors"))
-                    .into_any_element()
-            }),
+            meta: self.group_note(entries, summary.errors, open),
             open: Some(open),
         };
         let head = blocks::step(("claude-group", id), head, self.ui)
@@ -139,6 +134,29 @@ impl Renderer<'_> {
             .child(head)
             .children(self.fold_body(key, open, body))
             .into_any_element()
+    }
+
+    /// What the closed line of a run says at its end: how many failed, and how the user answered
+    /// about running or debugging, which its rows say when they are in sight.
+    fn group_note(&self, entries: &[Entry], errors: usize, open: bool) -> Option<AnyElement> {
+        let answered = (!open).then(|| last_run_step(entries)).flatten();
+        let answered = answered.and_then(|step| self.answered(step));
+        let errors = (errors > 0).then(|| {
+            div().flex_none().text_color(self.ui.error).child(trn(
+                errors,
+                "{n} error",
+                "{n} errors",
+            ))
+        });
+        (answered.is_some() || errors.is_some()).then(|| {
+            div()
+                .min_w_0()
+                .flex()
+                .gap(px(8.))
+                .children(errors)
+                .children(answered.map(|text| div().min_w_0().truncate().child(text)))
+                .into_any_element()
+        })
     }
 
     /// A step that joined the run fades in — not the run's first, which came with it.
@@ -259,7 +277,7 @@ impl Renderer<'_> {
                 duration,
                 ..
             } => self.thinking(entry.id, text, *tokens, *streaming, *duration),
-            EntryKind::Tool(tool) if tool.state == ToolState::Denied => {
+            EntryKind::Tool(tool) if tool.state == ToolState::Denied || was_declined(tool) => {
                 self.declined(entry.id, tool)
             }
             EntryKind::Tool(tool) => {
@@ -447,6 +465,7 @@ impl Renderer<'_> {
             }
             None => tool_summary(tool, self.root, self.tasks),
         };
+        let config = config_of(self.model, tool).map(|(name, _)| name);
         let pictures = tool
             .result
             .as_ref()
@@ -460,18 +479,21 @@ impl Renderer<'_> {
             Some(_) => summary.title.clone(),
             None => step_title(tool, is_running(tool.state)),
         };
-        let detail = (!summary.detail.is_empty()).then(|| {
-            let text = self.marked(id, summary.detail.clone());
-            match tool.call_path() {
-                Some(path) => self.path_link(id, path, summary.line, text),
-                None if summary.code => self.code_chip(text),
-                None => div()
-                    .min_w_0()
-                    .truncate()
-                    .text_color(ui.text_muted)
-                    .child(text)
-                    .into_any_element(),
-            }
+        let detail = config.map(|name| self.quiet(name));
+        let detail = detail.or_else(|| {
+            (!summary.detail.is_empty()).then(|| {
+                let text = self.marked(id, summary.detail.clone());
+                match tool.call_path() {
+                    Some(path) => self.path_link(id, path, summary.line, text),
+                    None if summary.code => self.code_chip(text),
+                    None => div()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(ui.text_muted)
+                        .child(text)
+                        .into_any_element(),
+                }
+            })
         });
         let meta = summary.meta.clone().map(|meta| meta.replace('\n', " "));
         let mark = state_mark(tool.state, ui);

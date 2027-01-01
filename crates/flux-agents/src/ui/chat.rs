@@ -25,6 +25,7 @@ mod implementations {
     pub(super) mod board_scenario;
     mod dragged_agent_chat;
     pub(super) mod empty_chat;
+    mod foreign_text;
     pub(super) mod frame;
     mod mailbox;
     pub(super) mod refresh;

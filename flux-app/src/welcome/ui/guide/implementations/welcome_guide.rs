@@ -70,6 +70,7 @@ impl WelcomeGuide {
             finish: finish::Finish::load(cx),
             news: whats_new::News::load(cx),
             first_launch,
+            onboarding_recorded: false,
             reference: false,
             left: false,
             sized_for: (start.mode(), window.ui_scale()),
@@ -117,6 +118,10 @@ impl WelcomeGuide {
             self.page.set_offset(point(px(0.), px(0.)));
             // The mouse may have been over a scheme's card: nothing says it left.
             self.schemes.update(cx, |cards, cx| cards.left(cx));
+        }
+        if slide == Slide::Finish && self.first_launch && !self.onboarding_recorded {
+            self.onboarding_recorded = true;
+            flux_base::telemetry::record(flux_base::telemetry::Metric::OnboardingCompleted);
         }
         window.focus(&self.focus_handle);
         // The render asks for the transition's frames (`request_animation_frame` works only while
@@ -172,6 +177,10 @@ impl WelcomeGuide {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.first_launch && !self.onboarding_recorded {
+            self.onboarding_recorded = true;
+            flux_base::telemetry::record(flux_base::telemetry::Metric::OnboardingSkipped);
+        }
         self.show(Slide::Finish, window, cx);
     }
 
@@ -203,6 +212,10 @@ impl WelcomeGuide {
         let early = self.first_launch && self.mode == Mode::Guide && self.slide != Slide::Finish;
         if !early {
             return;
+        }
+        if !self.onboarding_recorded {
+            self.onboarding_recorded = true;
+            flux_base::telemetry::record(flux_base::telemetry::Metric::OnboardingSkipped);
         }
         let front = cx
             .active_window()

@@ -10,6 +10,7 @@ use gpui::{
 
 use crate::chat::AgentChat;
 use crate::model::cards::{CardState, activating, new_card, question_answers, recommended_options};
+use crate::model::console::Press;
 use crate::model::console::{option_label, strip_recommended_markers};
 use crate::ui::blocks::{AnswerLook, answer_button, answer_row, question_answer};
 use crate::ui::cards::{
@@ -124,7 +125,7 @@ pub(in crate::ui::cards) fn render_options(
                         return;
                     }
                     chat.cards.keyboard = Some(id.clone());
-                    take_row(chat, &id, index, window, cx);
+                    take_row(chat, &id, index, Press::Click, window, cx);
                 }))
         })
         .collect();
@@ -173,7 +174,7 @@ pub(in crate::ui::cards) fn render_strip(
                         return;
                     }
                     chat.cards.keyboard = Some(id.clone());
-                    take_row(chat, &id, index, window, cx);
+                    take_row(chat, &id, index, Press::Click, window, cx);
                 }))
         })
         .collect();
@@ -582,7 +583,7 @@ pub(crate) fn answer_pending_option(
         .entry(id.to_string())
         .or_insert_with(|| new_card(&pending));
     chat.cards.keyboard = Some(id.to_string());
-    take_row(chat, id, index, window, cx);
+    take_row(chat, id, index, Press::Key, window, cx);
 }
 
 /// Focuses the composer in reply mode ("Your answer…") for a question shown in the progress strip.

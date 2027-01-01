@@ -35,6 +35,7 @@ mod implementations {
     pub(super) mod window_geometry;
 }
 
+pub use crate::base::params::by_tab;
 pub use enums::chapter::Chapter;
 pub use enums::mode::Mode;
 pub use enums::slide::Slide;
@@ -48,7 +49,7 @@ use implementations::guide_opening::window_title;
 pub use implementations::guide_opening::{open, startup};
 pub use implementations::reduced_motion::reduce_motion;
 pub use implementations::shared_elements::{
-    BUTTON_HEIGHT, bar_button, by_tab, centered_heading, heading, key_cap, key_row, part,
+    BUTTON_HEIGHT, bar_button, centered_heading, heading, key_cap, key_row, part,
 };
 pub use implementations::slide::SLIDES;
 pub use implementations::welcome_guide::CONTEXT;

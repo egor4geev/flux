@@ -19,7 +19,7 @@ use crate::editor::Editor;
 use crate::frame::launchpad::{ChoiceMenu, ChoiceRow, close_open, corner_at, indicator_name};
 use crate::i18n::{tr, trf, trn};
 use crate::plugins;
-use crate::workspace::chrome::{LEFT, RIGHT, has_room, status_item};
+use crate::workspace::chrome::{LEFT, RIGHT, has_room, membership_in_status_bar, status_item};
 use crate::workspace::{TabItem, Workspace, status_text};
 
 /// `item` as a macOS pop-up button: `open` runs on the press. A press while its popup is open only
@@ -68,6 +68,8 @@ fn status_rows(cx: &App) -> Vec<ChoiceRow> {
     LEFT.iter()
         .chain(&RIGHT)
         .chain(&["notifications"])
+        // Without a status in the bar its switch would do nothing.
+        .filter(|id| **id != "membership" || membership_in_status_bar(cx).is_some())
         .map(|id| {
             let shown = settings::status_shown(id, cx);
             ChoiceRow {
@@ -197,11 +199,13 @@ impl Workspace {
                     },
                 ))
             }
+            "debug" => self.debug_item(cx),
             "region" => self.render_region_status(cx),
             "agents" => self.agents_item(cx),
             "limits" => self.limits_item(cx),
             "plugins" => plugins::status_bar_items(self.plugins.read(cx), cx),
             "memory" => crate::app::memory_status::status_item(cx),
+            "membership" => self.membership_item(cx),
             _ => {
                 let editor = editor?;
                 let item = self.render_editor_item(id, editor, ui, cx)?;

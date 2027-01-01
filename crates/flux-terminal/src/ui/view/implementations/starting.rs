@@ -29,16 +29,21 @@ impl TerminalView {
             cwd: spec.cwd.clone(),
             env: spec.env.clone(),
             palette: palette(Theme::get(cx)),
+            transcript: spec.transcript.clone(),
             ..TerminalOptions::default()
         };
         Terminal::spawn(options)
             .map_err(|error| StartFailure::of_program(&program, &error).into_error())
     }
 
-    /// Restart: what has ended runs again in its pane, in the folder it was last in.
+    /// Restart: what has ended runs again in its pane, in the folder it was last in; a hosted
+    /// terminal leaves it to its owner.
     pub(in crate::ui::view) fn restart(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.exited.is_none() {
             return;
+        }
+        if self.is_hosted() {
+            return cx.emit(TerminalViewEvent::RestartRequested);
         }
         let mut spec = self.spec.clone();
         // A shell comes back where it was; a command starts where it was told to.
@@ -48,16 +53,27 @@ impl TerminalView {
             spec.cwd = Some(cwd);
         }
         window.focus(&self.focus_handle);
-        let (terminal, events) = match Self::start(&spec, cx) {
-            Ok(started) => started,
-            Err(error) => {
-                self.restart_error = Some(error.to_string().into());
-                return cx.notify();
-            }
-        };
+        if let Err(error) = self.run(spec, window, cx) {
+            self.restart_error = Some(error.to_string().into());
+            cx.notify();
+        }
+    }
+
+    /// Starts what `spec` says in place of what was here, on an empty screen; what still runs here is
+    /// hung up on. When it can't start, everything stays as it was.
+    pub fn run(
+        &mut self,
+        spec: SpawnSpec,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> std::io::Result<()> {
+        let (terminal, events) = Self::start(&spec, cx)?;
         self.terminal = terminal;
         self._events = Self::listen(events, cx);
-        self.cwd = spec.cwd;
+        self.cwd = spec.cwd.clone();
+        self.fixed_title = spec.title.clone();
+        self.keep_on_exit = spec.keep_on_exit;
+        self.spec = spec;
         self.exited = None;
         self.restart_error = None;
         self.running = false;
@@ -71,5 +87,6 @@ impl TerminalView {
         crate::ui::search::output_changed(self, cx);
         self.restart_blink(window, cx);
         cx.emit(TerminalViewEvent::TitleChanged);
+        Ok(())
     }
 }

@@ -4,9 +4,12 @@ use serde_json::{Value, json};
 /// Shared by the tool schema and the optional instructions sent at chat startup.
 pub(crate) const BOARD_NETWORK: &str = "Direct network and file access are blocked. Only on explicit \
     request, use await window.fluxFetch(canonicalHttpsUrl) or fetch(url) for a public HTTPS GET: \
-    Flux automatically shows an inline permission prompt inside the board (Allow once, Allow always \
-    for this exact URL and page, or Deny) and resolves the pending Promise immediately after approval \
-    (UTF-8 text, 32 KiB max, one at a time, no custom headers or credentials; no extra Run button needed).";
+    Flux automatically shows an inline permission prompt inside the board (Allow once; Allow always \
+    for any address on that exact site, also after page updates, for this board or, if the user \
+    keeps one list of sites, for every board; or Deny) and resolves the pending Promise immediately \
+    after approval (UTF-8 text, 32 KiB max, no custom headers or credentials; no extra Run button \
+    needed). Requests run one at a time, up to 8 more wait, up to 120 a minute; a refused request \
+    rejects its Promise.";
 
 pub(crate) const NAMES: [&str; 9] = [
     "show_board",

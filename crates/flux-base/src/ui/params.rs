@@ -94,7 +94,7 @@ mod implementations {
 
 pub use enums::item::Item;
 pub use implementations::cards::{card, column, grid};
-pub use implementations::keys::{FocusNext, FocusPrevious, by_keys, keyboard};
+pub use implementations::keys::{FocusNext, FocusPrevious, by_keys, by_tab, keyboard};
 pub use implementations::param_row::reset_button;
 pub use implementations::target::{lead_to, place};
 pub use implementations::texts::{link, marked, note};

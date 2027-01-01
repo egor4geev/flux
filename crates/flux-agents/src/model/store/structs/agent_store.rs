@@ -7,7 +7,7 @@ use std::time::{Instant, SystemTime};
 use flux_agent::{AgentFactory, ModelOption, SavedSession};
 use gpui::{Entity, EntityId, Subscription, Task};
 
-use crate::api::AgentPluginHost;
+use crate::api::{AgentPluginHost, LiveRun};
 use crate::history::{ConsoleState, OpenSessions};
 use crate::model::mailbox::MailboxBook;
 use crate::model::store::{AgentRuntimeState, CliState, FolderState};
@@ -65,6 +65,8 @@ pub struct AgentStore {
     pub(in crate::model::store) console_agents: BTreeMap<String, String>,
     /// Sessions that finished their work out of sight: "Done" until their chat is shown.
     pub(in crate::model::store) unseen: HashSet<EntityId>,
+    /// What the agents run and debug in the window, by their sessions.
+    pub(in crate::model::store) live_runs: HashMap<EntityId, Vec<LiveRun>>,
     /// When each live session last finished a turn in this window.
     pub(in crate::model::store) worked: HashMap<EntityId, SystemTime>,
     /// Sessions just unloaded, until the saved list has them.

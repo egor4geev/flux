@@ -21,6 +21,6 @@ mod implementations {
     pub(super) mod terminate_confirmation;
 }
 
-pub(crate) use implementations::terminate_confirmation::confirm_terminate;
+pub use implementations::terminate_confirmation::confirm_terminate;
 use structs::dragged_divider::DraggedDivider;
 pub use structs::terminal_group::TerminalGroup;

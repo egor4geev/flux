@@ -68,11 +68,15 @@ impl Workspace {
         }
     }
 
-    /// What the island under the editor shows: the Problems panel over the Git window over the
-    /// terminals.
+    /// What the island under the editor shows: the Problems panel over the debug panel over the
+    /// run panel over the Git window over the terminals.
     pub(in crate::workspace) fn bottom_tool(&self) -> Option<BottomTool> {
         if self.problems_open {
             Some(BottomTool::Problems)
+        } else if self.debug.open {
+            Some(BottomTool::Debug)
+        } else if self.run.open {
+            Some(BottomTool::Run)
         } else if self.git_open && self.git_window.is_some() {
             Some(BottomTool::Git)
         } else {
@@ -85,8 +89,19 @@ impl Workspace {
         self.problems_open = tool == BottomTool::Problems;
         match tool {
             BottomTool::Problems => {}
-            BottomTool::Git => self.git_open = true,
+            BottomTool::Debug => self.debug.open = true,
+            BottomTool::Run => {
+                self.debug.open = false;
+                self.run.open = true;
+            }
+            BottomTool::Git => {
+                self.debug.open = false;
+                self.run.open = false;
+                self.git_open = true;
+            }
             BottomTool::Terminal => {
+                self.debug.open = false;
+                self.run.open = false;
                 self.git_open = false;
                 self.terminal_open = true;
             }
@@ -105,6 +120,8 @@ impl Workspace {
     ) -> Option<AnyElement> {
         let view: AnyView = match tool {
             BottomTool::Problems => self.problems.clone().into(),
+            BottomTool::Debug => self.debug.panel.clone().into(),
+            BottomTool::Run => self.run.panel.clone().into(),
             BottomTool::Git => self.git_window.as_ref()?.window.clone().into(),
             BottomTool::Terminal => self.terminal_panel.clone().into(),
         };
@@ -228,8 +245,11 @@ impl Workspace {
         self.bottom_glide
             .frame(bottom_tool, window)
             .and_then(|frame| {
-                let max =
-                    f32::from(window.viewport_size().height) * ui::BottomIslandHeight::MAX_SHARE;
+                let window_height = f32::from(window.viewport_size().height);
+                let max = match frame.tool {
+                    BottomTool::Debug => ui::BottomIslandHeight::most_beside_code(window_height),
+                    _ => window_height * ui::BottomIslandHeight::MAX_SHARE,
+                };
                 let height = self.bottom_height.get_within(max);
                 let animating = frame.open < 1. || frame.replaced.is_some();
                 let tool = self.render_bottom_tool(frame.tool, (!animating).then_some(height))?;
@@ -238,8 +258,8 @@ impl Workspace {
                 });
                 // The theme's background of the terminal, which may differ from the code's.
                 let background = match frame.tool {
-                    BottomTool::Terminal => Theme::get(cx).terminal.background,
-                    BottomTool::Problems => ui.editor,
+                    BottomTool::Terminal | BottomTool::Run => Theme::get(cx).terminal.background,
+                    BottomTool::Problems | BottomTool::Debug => ui.editor,
                     // The commits and the diffs lay the code's background themselves.
                     BottomTool::Git => ui.island,
                 };

@@ -1,11 +1,14 @@
-//! A language's and a server's configuration out of a plugin: queries, grammar, install.
+//! A language's, a server's and a debug adapter's configuration out of a plugin: queries, grammar,
+//! install.
 
 use std::borrow::Cow;
 use std::sync::Arc;
 
+use flux_dap::{AdapterOrigin, DebugAdapter, StartKind};
 use flux_lsp::config::{Install, ServerConfig};
 use flux_plugin::manifest::{
-    GrammarSourceSpec, InstallSpec, LanguageServerSpec, LanguageSpec, QueryPrecedence,
+    DebugAdapterSpec, GrammarSourceSpec, InstallSpec, LanguageServerSpec, LanguageSpec,
+    QueryPrecedence,
 };
 use flux_plugin::registry::PluginEntry;
 use flux_syntax::{GrammarSource, LanguageConfig, Precedence, WasmModule};
@@ -136,6 +139,41 @@ pub(in crate::model::contributions) fn server_config(
     }
 }
 
+/// A plugin's debug adapter: its files with breakpoints are its own `extensions`, otherwise those of
+/// its languages.
+pub(in crate::model::contributions) fn debug_adapter(
+    entry: &PluginEntry,
+    adapter: &DebugAdapterSpec,
+    languages: &[&LanguageSpec],
+) -> DebugAdapter {
+    let extensions = match adapter.extensions.is_empty() {
+        true => (languages.iter())
+            .filter(|language| adapter.languages.contains(&language.id))
+            .flat_map(|language| language.extensions.iter().cloned())
+            .collect(),
+        false => adapter.extensions.clone(),
+    };
+    DebugAdapter {
+        id: adapter.id.clone(),
+        name: entry
+            .translate(crate::i18n::lang_code(), &adapter.name)
+            .to_string(),
+        languages: adapter.languages.clone(),
+        programs: adapter.programs.clone(),
+        extensions,
+        command: adapter.command.clone(),
+        args: adapter.args.clone(),
+        env: adapter.env.clone(),
+        install: adapter.install.as_ref().map(install),
+        start: match adapter.attach {
+            true => StartKind::Attach,
+            false => StartKind::Launch,
+        },
+        arguments: adapter.arguments.clone().unwrap_or_default(),
+        origin: AdapterOrigin::Plugin(entry.id().to_string()),
+    }
+}
+
 pub(in crate::model::contributions) fn install(spec: &InstallSpec) -> Install {
     match spec {
         InstallSpec::Npm { packages, bin } => Install::Npm {
@@ -146,6 +184,19 @@ pub(in crate::model::contributions) fn install(spec: &InstallSpec) -> Install {
             repo: repo.clone(),
             asset: asset.clone(),
             bin: bin.clone(),
+        },
+        InstallSpec::GitHubArchive {
+            repo,
+            assets,
+            entry,
+        } => Install::GitHubArchive {
+            repo: repo.clone(),
+            assets: assets.clone(),
+            entry: entry.clone(),
+        },
+        InstallSpec::PyPi { package, entry } => Install::PyPi {
+            package: package.clone(),
+            entry: entry.clone(),
         },
         InstallSpec::Go { package, bin } => Install::GoInstall {
             package: package.clone(),

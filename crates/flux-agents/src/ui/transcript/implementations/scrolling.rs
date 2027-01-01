@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -13,8 +12,7 @@ use crate::model::transcript::{
 };
 use crate::session::AgentSession;
 use crate::ui::transcript::{
-    GlideTo, Parsed, TextJob, TranscriptState, collect_texts, item_fingerprint, start_pictures,
-    typing_on,
+    GlideTo, TextJob, TranscriptState, collect_texts, item_fingerprint, start_pictures, typing_on,
 };
 use flux_base::markdown;
 use flux_base::motion;
@@ -149,58 +147,40 @@ fn parse_texts(state: &mut TranscriptState, texts: Vec<TextJob>, cx: &mut Contex
         Vec::new()
     };
     for text in texts {
-        let source = state.typing_source(&text);
-        // Of a text cut short the whole is parsed once it is complete.
-        let cut = matches!(source, Cow::Owned(_));
-        let blocks = if text.breaks {
-            markdown::parse_with_breaks(&source)
-        } else {
-            markdown::parse(&source)
+        let Some(blocks) = state.parse_text_job(&text) else {
+            continue;
         };
-        let has_code = markdown::has_code(&blocks);
-        let highlight = !text.streaming && has_code;
-        state.texts.insert(
-            text.id,
-            Parsed {
-                len: text.text.len(),
-                blocks: Rc::new(blocks.clone()),
-                highlighted: !has_code && !cut,
-                highlighting: highlight,
-            },
-        );
-        if highlight {
-            let (id, len, scopes) = (text.id, text.text.len(), scopes.clone());
-            cx.spawn(async move |chat, cx| {
-                let highlighted = cx
-                    .background_executor()
-                    .spawn(async move {
-                        let mut blocks = blocks;
-                        markdown::highlight(&mut blocks, None, &scopes);
-                        blocks
-                    })
-                    .await;
-                chat.update(cx, |chat, cx| {
-                    // The session's view and a subagent's may both show the text.
-                    let highlighted = Rc::new(highlighted);
-                    let mut done = false;
-                    for transcript in chat.transcripts_mut() {
-                        if let Some(parsed) = transcript.texts.get_mut(&id)
-                            && parsed.len == len
-                        {
-                            parsed.blocks = highlighted.clone();
-                            parsed.highlighted = true;
-                            parsed.highlighting = false;
-                            done = true;
-                        }
-                    }
-                    if done {
-                        cx.notify();
-                    }
+        let (id, len, scopes) = (text.id, text.text.len(), scopes.clone());
+        cx.spawn(async move |chat, cx| {
+            let highlighted = cx
+                .background_executor()
+                .spawn(async move {
+                    let mut blocks = blocks;
+                    markdown::highlight(&mut blocks, None, &scopes);
+                    blocks
                 })
-                .ok();
+                .await;
+            chat.update(cx, |chat, cx| {
+                // The session's view and a subagent's may both show the text.
+                let highlighted = Rc::new(highlighted);
+                let mut done = false;
+                for transcript in chat.transcripts_mut() {
+                    if let Some(parsed) = transcript.texts.get_mut(&id)
+                        && parsed.len == len
+                    {
+                        parsed.blocks = highlighted.clone();
+                        parsed.highlighted = true;
+                        parsed.highlighting = false;
+                        done = true;
+                    }
+                }
+                if done {
+                    cx.notify();
+                }
             })
-            .detach();
-        }
+            .ok();
+        })
+        .detach();
     }
 }
 

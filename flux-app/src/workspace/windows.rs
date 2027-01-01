@@ -144,7 +144,10 @@ impl Workspace {
             if !confirm.await {
                 return;
             }
-            if this.update(cx, |this, cx| this.save_state(cx)).is_err() {
+            if this
+                .update(cx, |this, cx| this.save_last_state(cx))
+                .is_err()
+            {
                 return;
             }
             cx.update(|window, cx| {
@@ -557,6 +560,26 @@ pub(super) fn record_recent(root: &Path, cx: &App) -> Vec<PathBuf> {
     recent::record(root)
 }
 
+/// The recent projects for a new window, its own first.
+pub(super) fn recent_projects(root: Option<&Path>, cx: &App) -> Vec<PathBuf> {
+    root.map_or_else(recent::load, |root| record_recent(root, cx))
+}
+
+/// Runs `f` on the workspace of the active window (or the first one), after the current update.
+pub(crate) fn in_active_workspace(
+    cx: &mut App,
+    f: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static,
+) {
+    let window = (cx.active_window().into_iter())
+        .chain(cx.windows())
+        .find_map(|window| window.downcast::<Workspace>());
+    if let Some(window) = window {
+        cx.defer(move |cx| {
+            window.update(cx, f).ok();
+        });
+    }
+}
+
 pub(crate) fn project_window(root: &Path, cx: &App) -> Option<WindowHandle<Workspace>> {
     cx.windows()
         .into_iter()
@@ -616,7 +639,7 @@ pub(super) fn save_windows(cx: &mut App) {
     }
     for handle in windows {
         handle
-            .update(cx, |workspace, _, cx| workspace.save_state(cx))
+            .update(cx, |workspace, _, cx| workspace.save_last_state(cx))
             .ok();
     }
     remember_open_projects(None, cx);
@@ -665,6 +688,13 @@ impl Workspace {
                     // The carets and the scroll aren't watched: leaving the window saves them.
                     this.save_state(cx);
                 }
+            }),
+            // The status in Flux came or went: its item of the status bar with it, in every window.
+            cx.observe_global::<flux_base::membership::Membership>(|_, cx| cx.notify()),
+            // The sites every board may open, and whether the user keeps such a list.
+            cx.observe_global::<flux_board::SharedSites>(|this, cx| this.refresh_shared_sites(cx)),
+            cx.observe_global::<flux_base::settings::Settings>(|this, cx| {
+                this.refresh_shared_sites(cx)
             }),
             cx.on_focus_lost(window, |this, window, cx| this.keep_keyboard(window, cx)),
             cx.observe_window_bounds(window, |this, window, cx| {

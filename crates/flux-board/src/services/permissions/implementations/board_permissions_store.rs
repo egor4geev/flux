@@ -5,14 +5,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::NetworkGrant;
 use crate::api::BoardPermissionScope;
-use crate::model::implementations::sha256::board_content_hash;
 use crate::services::permissions::structs::board_permissions_store::BoardPermissionsStore;
 use crate::services::permissions::structs::permissions_file::PermissionsFile;
 use crate::services::permissions::structs::stored_grant::StoredGrant;
 
-const FORMAT_VERSION: u64 = 1;
+/// Version 1 held consents to exact addresses. They are not read as consents to whole sites, and
+/// the file goes: nothing would delete the addresses in it with their chats any more.
+const FORMAT_VERSION: u64 = 2;
 const MAX_GRANTS: usize = 512;
 
 static STORE_LOCK: Mutex<()> = Mutex::new(());
@@ -36,8 +36,8 @@ impl BoardPermissionsStore {
         Self { path: Some(path) }
     }
 
-    /// Loads persisted grants for `(scope, html)` and prunes stale grants if the HTML changed.
-    pub fn load_for(&self, scope: &BoardPermissionScope, html: &str) -> Vec<NetworkGrant> {
+    /// The sites always allowed for `scope`.
+    pub fn load_for(&self, scope: &BoardPermissionScope) -> Vec<String> {
         if !scope.is_allowed() {
             return Vec::new();
         }
@@ -45,24 +45,17 @@ impl BoardPermissionsStore {
             return Vec::new();
         };
         let _guard = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut file = read_file(path);
         let scope_key = scope.scope_key();
-        let hash = board_content_hash(html);
-        let before = file.grants.len();
-        file.grants
-            .retain(|entry| entry.scope_key != scope_key || entry.content_hash == hash);
-        if file.grants.len() != before {
-            let _ = write_file(path, &file);
-        }
-        file.grants
+        read_file(path)
+            .grants
             .into_iter()
-            .filter(|entry| entry.scope_key == scope_key && entry.content_hash == hash)
-            .map(|entry| entry.grant)
+            .filter(|entry| entry.scope_key == scope_key)
+            .map(|entry| entry.site)
             .collect()
     }
 
-    /// Persists one fingerprinted grant bound to `(scope, html)` and drops stale HTML revisions.
-    pub fn add(&self, scope: &BoardPermissionScope, html: &str, grant: NetworkGrant) {
+    /// Remembers one site for `scope`.
+    pub fn add(&self, scope: &BoardPermissionScope, site: &str) {
         if !scope.is_allowed() {
             return;
         }
@@ -72,21 +65,17 @@ impl BoardPermissionsStore {
         let _guard = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut file = read_file(path);
         let scope_key = scope.scope_key();
-        let hash = board_content_hash(html);
-        file.grants
-            .retain(|entry| entry.scope_key != scope_key || entry.content_hash == hash);
-        if file.grants.iter().any(|entry| {
-            entry.scope_key == scope_key
-                && entry.content_hash == hash
-                && entry.grant.url_digest == grant.url_digest
-        }) {
+        if file
+            .grants
+            .iter()
+            .any(|entry| entry.scope_key == scope_key && entry.site == site)
+        {
             return;
         }
         file.grants.push(StoredGrant {
             scope_key,
             session_key: scope.session_key(),
-            content_hash: hash,
-            grant,
+            site: site.to_owned(),
         });
         if file.grants.len() > MAX_GRANTS {
             let excess = file.grants.len() - MAX_GRANTS;
@@ -95,51 +84,40 @@ impl BoardPermissionsStore {
         let _ = write_file(path, &file);
     }
 
-    /// Revokes one persisted grant by opaque ID within `scope`.
-    pub fn revoke(&self, scope: &BoardPermissionScope, grant_id: &str) {
-        let Some(path) = self.path.as_deref() else {
-            return;
-        };
-        let _guard = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut file = read_file(path);
+    /// Forgets one site within `scope`.
+    pub fn revoke(&self, scope: &BoardPermissionScope, site: &str) {
         let scope_key = scope.scope_key();
-        let before = file.grants.len();
-        file.grants
-            .retain(|entry| !(entry.scope_key == scope_key && entry.grant.id == grant_id));
-        if file.grants.len() != before {
-            let _ = write_file(path, &file);
-        }
+        self.remove(|entry| entry.scope_key == scope_key && entry.site == site);
     }
 
-    /// Drops all persisted grants belonging to `scope` (board closed/replaced or saved copy deleted).
+    /// Forgets one site everywhere: in the common list and in the boards' own.
+    pub fn revoke_everywhere(&self, site: &str) {
+        self.remove(|entry| entry.site == site);
+    }
+
+    /// Forgets all sites of `scope` (the board was closed or its saved copy deleted).
     pub fn forget_scope(&self, scope: &BoardPermissionScope) {
-        let Some(path) = self.path.as_deref() else {
-            return;
-        };
-        let _guard = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut file = read_file(path);
         let scope_key = scope.scope_key();
-        let before = file.grants.len();
-        file.grants.retain(|entry| entry.scope_key != scope_key);
-        if file.grants.len() != before {
-            let _ = write_file(path, &file);
-        }
+        self.remove(|entry| entry.scope_key == scope_key);
     }
 
-    /// Drops all persisted board grants belonging to one deleted chat session.
+    /// Forgets all sites of the boards in one deleted chat session.
     pub fn forget_chat_session(&self, project: &str, agent_id: &str, session_id: &str) {
         if project.is_empty() || agent_id.is_empty() || session_id.is_empty() {
             return;
         }
+        let target = BoardPermissionScope::chat_session_key(project, agent_id, session_id);
+        self.remove(|entry| entry.session_key.as_deref() == Some(target.as_str()));
+    }
+
+    fn remove(&self, matches: impl Fn(&StoredGrant) -> bool) {
         let Some(path) = self.path.as_deref() else {
             return;
         };
         let _guard = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut file = read_file(path);
-        let target = BoardPermissionScope::chat_session_key(project, agent_id, session_id);
         let before = file.grants.len();
-        file.grants
-            .retain(|entry| entry.session_key.as_deref() != Some(target.as_str()));
+        file.grants.retain(|entry| !matches(entry));
         if file.grants.len() != before {
             let _ = write_file(path, &file);
         }
@@ -174,11 +152,21 @@ fn read_file(path: &Path) -> PermissionsFile {
     };
     match serde_json::from_str::<PermissionsFile>(&text) {
         Ok(file) if file.version == FORMAT_VERSION => file,
-        _ => PermissionsFile {
-            version: FORMAT_VERSION,
-            grants: Vec::new(),
-        },
+        _ => {
+            if version(&text).is_some_and(|version| version < FORMAT_VERSION) {
+                let _ = fs::remove_file(path);
+            }
+            PermissionsFile {
+                version: FORMAT_VERSION,
+                grants: Vec::new(),
+            }
+        }
     }
+}
+
+fn version(text: &str) -> Option<u64> {
+    let file: serde_json::Value = serde_json::from_str(text).ok()?;
+    file.get("version")?.as_u64()
 }
 
 fn write_file(path: &Path, file: &PermissionsFile) -> io::Result<()> {
@@ -221,9 +209,11 @@ fn write_file(path: &Path, file: &PermissionsFile) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AccessDecision, BoardAccess, PREVIEW_ID};
+    use crate::{AccessDecision, BoardAccess, PREVIEW_ID, RequestQueue, RequestStep};
+    use std::time::Instant;
 
     const FX_URL: &str = "https://api.freecurrencyapi.com/v1/latest?apikey=secret_dummy_token_999&base_currency=USD&currencies=EUR,RUB";
+    const FX_SITE: &str = "api.freecurrencyapi.com";
 
     fn chat_scope(project: &str, session: &str, board: &str) -> BoardPermissionScope {
         BoardPermissionScope::Chat {
@@ -245,70 +235,101 @@ mod tests {
         dir
     }
 
+    fn saved_scope(id: &str) -> BoardPermissionScope {
+        BoardPermissionScope::Saved {
+            saved_board_id: id.into(),
+        }
+    }
+
+    /// The user's «Always» for `FX_URL`: the only way a site gets into the list.
+    fn allow_always(access: &mut BoardAccess) -> String {
+        let mut queue = RequestQueue::default();
+        queue.push(1, FX_URL).unwrap();
+        assert!(matches!(
+            queue.advance(access, Instant::now()),
+            Some(RequestStep::Ask)
+        ));
+        let token = queue.question().unwrap().0;
+        let answer = queue.answer(token, AccessDecision::Always, access).unwrap();
+        answer.new_site.unwrap()
+    }
+
     #[test]
-    fn persistent_always_grant_survives_restart_never_leaks_secrets_and_resets_on_html_change() {
+    fn an_allowed_site_survives_a_restart_and_belongs_to_one_board() {
         let dir = test_dir("restart");
         let file = dir.join("board-permissions.json");
         let store = BoardPermissionsStore::at(file.clone());
         let scope = chat_scope("/proj/a", "sess-1", "fx-desk");
-        let html_v1 = "<h1>FX Desk v1</h1>";
-        let html_v2 = "<h1>FX Desk v2</h1>";
+        let site = allow_always(&mut BoardAccess::default());
+        store.add(&scope, &site);
+        store.add(&scope, &site);
 
-        let mut gate = BoardAccess::for_document(scope.scope_key(), html_v1, vec![]);
-        let token = gate.request(FX_URL).unwrap().0;
-        let (approved, grant) = gate.authorize(token, AccessDecision::Always);
-        assert_eq!(approved.unwrap().0, FX_URL);
-        let grant = grant.unwrap();
-        store.add(&scope, html_v1, grant.clone());
-
-        // File on disk must NEVER contain the plaintext API key or raw query string.
+        // The file names the site, never the address, its parameters or keys.
         let disk = fs::read_to_string(&file).unwrap();
-        assert!(!disk.contains("secret_dummy_token_999"));
-        assert!(!disk.contains("USD"));
-        assert!(!disk.contains("EUR,RUB"));
-        assert!(disk.contains("api.freecurrencyapi.com"));
-        assert!(disk.contains("apikey=…"));
+        assert!(disk.contains("\"version\": 2") && disk.contains(FX_SITE));
+        for secret in ["secret_dummy", "apikey", "USD", "/v1", "https:", "/proj/a"] {
+            assert!(!disk.contains(secret), "{secret}");
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&file).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
 
-        // After restart: same scope + same HTML loads the grant and permits exact URL only.
-        let loaded = store.load_for(&scope, html_v1);
-        assert_eq!(loaded.len(), 1);
-        let reloaded = BoardAccess::for_document(scope.scope_key(), html_v1, loaded);
-        assert!(reloaded.permits(FX_URL));
-        assert!(!reloaded.permits(
-            "https://api.freecurrencyapi.com/v1/latest?apikey=secret_dummy_token_999&base_currency=EUR"
-        ));
-        assert!(!reloaded.permits("https://api.freecurrencyapi.com/v1/status"));
+        // A new process, any page of the board: the scope alone decides.
+        let sites = BoardPermissionsStore::at(file.clone()).load_for(&scope);
+        assert_eq!(sites, [FX_SITE]);
+        let access = BoardAccess::new(sites, None);
+        assert!(access.permits(FX_URL));
+        assert!(access.permits("https://api.freecurrencyapi.com/v1/status?base_currency=EUR"));
 
-        // Isolation: other chat, other project, other board tab, and saved board see nothing.
-        assert!(
-            store
-                .load_for(&chat_scope("/proj/a", "sess-2", "fx-desk"), html_v1)
-                .is_empty()
-        );
-        assert!(
-            store
-                .load_for(&chat_scope("/proj/b", "sess-1", "fx-desk"), html_v1)
-                .is_empty()
-        );
-        assert!(
-            store
-                .load_for(&chat_scope("/proj/a", "sess-1", "other"), html_v1)
-                .is_empty()
-        );
-        assert!(
-            store
-                .load_for(
-                    &BoardPermissionScope::Saved {
-                        saved_board_id: "uuid-1".into()
-                    },
-                    html_v1
-                )
-                .is_empty()
-        );
+        for other in [
+            chat_scope("/proj/a", "sess-2", "fx-desk"),
+            chat_scope("/proj/b", "sess-1", "fx-desk"),
+            chat_scope("/proj/a", "sess-1", "other"),
+            saved_scope("uuid-1"),
+        ] {
+            assert!(store.load_for(&other).is_empty());
+        }
+        fs::remove_dir_all(dir).ok();
+    }
 
-        // Replacing HTML resets and prunes the persisted grant automatically.
-        assert!(store.load_for(&scope, html_v2).is_empty());
-        assert!(store.load_for(&scope, html_v1).is_empty());
+    #[test]
+    fn a_version_1_file_gives_no_access_and_goes() {
+        let dir = test_dir("version-1");
+        let file = dir.join("board-permissions.json");
+        let store = BoardPermissionsStore::at(file.clone());
+        let scope = chat_scope("/proj/a", "sess-1", "fx-desk");
+        let (key, session) = (scope.scope_key(), scope.session_key().unwrap());
+        let old = serde_json::json!({"version": 1, "grants": [{
+            "scope_key": key, "session_key": session, "content_hash": "aa",
+            "grant": {
+                "id": "01", "host": FX_SITE, "salt": "02", "url_digest": "03",
+                "safe_label": "https://api.freecurrencyapi.com/v1/latest?apikey=…",
+            },
+        }]});
+        fs::write(&file, old.to_string()).unwrap();
+        assert!(store.load_for(&scope).is_empty());
+        assert!(!file.exists());
+        // One from a later Flux stays: that Flux may come back.
+        fs::write(&file, r#"{"version": 3, "grants": []}"#).unwrap();
+        assert!(store.load_for(&scope).is_empty());
+        assert!(file.exists());
+
+        // Even with today's fields a version 1 entry is not a consent to the site.
+        let mixed = serde_json::json!({"version": 1, "grants": [{
+            "scope_key": key, "session_key": session, "site": FX_SITE,
+        }]});
+        fs::write(&file, mixed.to_string()).unwrap();
+        assert!(store.load_for(&scope).is_empty());
+
+        fs::write(&file, old.to_string()).unwrap();
+        store.add(&saved_scope("uuid-1"), "cdn.example.com");
+        let disk = fs::read_to_string(&file).unwrap();
+        assert!(disk.contains("\"version\": 2") && !disk.contains(FX_SITE));
+        assert!(store.load_for(&scope).is_empty());
+        assert_eq!(store.load_for(&saved_scope("uuid-1")), ["cdn.example.com"]);
         fs::remove_dir_all(dir).ok();
     }
 
@@ -317,43 +338,94 @@ mod tests {
         let dir = test_dir("revoke");
         let file = dir.join("board-permissions.json");
         let store = BoardPermissionsStore::at(file.clone());
-        let html = "<p>FX</p>";
 
         // Local preview is never stored.
         let preview = chat_scope("/proj/a", "sess-1", PREVIEW_ID);
-        assert!(!preview.is_allowed());
-        let mut pg = BoardAccess::for_document(preview.scope_key(), html, vec![]);
-        let t = pg.request(FX_URL).unwrap().0;
-        let (_, grant) = pg.authorize(t, AccessDecision::Always);
-        store.add(&preview, html, grant.unwrap());
+        store.add(&preview, FX_SITE);
         assert!(!file.exists());
+        assert!(store.load_for(&preview).is_empty());
 
-        // Saved board grant can be revoked directly.
-        let saved = BoardPermissionScope::Saved {
-            saved_board_id: "saved-uuid".into(),
-        };
-        let mut sg = BoardAccess::for_document(saved.scope_key(), html, vec![]);
-        let t = sg.request(FX_URL).unwrap().0;
-        let (_, grant) = sg.authorize(t, AccessDecision::Always);
-        let grant = grant.unwrap();
-        store.add(&saved, html, grant.clone());
-        assert_eq!(store.load_for(&saved, html).len(), 1);
-        store.revoke(&saved, &grant.id);
-        assert!(store.load_for(&saved, html).is_empty());
+        // Revoking one site keeps the others, the last one takes the file away.
+        let saved = saved_scope("saved-uuid");
+        store.add(&saved, FX_SITE);
+        store.add(&saved, "cdn.example.com");
+        store.revoke(&saved, FX_SITE);
+        assert_eq!(store.load_for(&saved), ["cdn.example.com"]);
+        store.forget_scope(&saved);
         assert!(!file.exists());
 
         // Deleting a chat session forgets all boards in that chat, leaving other chats intact.
         let s1 = chat_scope("/proj/a", "sess-1", "b1");
         let s2 = chat_scope("/proj/a", "sess-2", "b1");
-        for scope in [&s1, &s2] {
-            let mut g = BoardAccess::for_document(scope.scope_key(), html, vec![]);
-            let t = g.request(FX_URL).unwrap().0;
-            let (_, grant) = g.authorize(t, AccessDecision::Always);
-            store.add(scope, html, grant.unwrap());
-        }
+        store.add(&s1, FX_SITE);
+        store.add(&s2, FX_SITE);
         store.forget_chat_session("/proj/a", "claude", "sess-1");
-        assert!(store.load_for(&s1, html).is_empty());
-        assert_eq!(store.load_for(&s2, html).len(), 1);
+        assert!(store.load_for(&s1).is_empty());
+        assert_eq!(store.load_for(&s2), [FX_SITE]);
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn the_common_list_is_apart_from_the_boards_own() {
+        let dir = test_dir("shared");
+        let file = dir.join("board-permissions.json");
+        let store = BoardPermissionsStore::at(file.clone());
+        let chat = chat_scope("/proj/a", "sess-1", "fx-desk");
+        let saved = saved_scope("uuid-1");
+        store.add(&chat, FX_SITE);
+        store.add(&saved, FX_SITE);
+        assert!(store.load_for(&BoardPermissionScope::Shared).is_empty());
+        store.add(&BoardPermissionScope::Shared, FX_SITE);
+        store.add(&BoardPermissionScope::Shared, "cdn.example.com");
+
+        // A closed board and a deleted chat take only their own lists with them.
+        store.forget_scope(&saved);
+        store.forget_chat_session("/proj/a", "claude", "sess-1");
+        assert!(store.load_for(&chat).is_empty() && store.load_for(&saved).is_empty());
+        let reopened = BoardPermissionsStore::at(file);
+        assert_eq!(
+            reopened.load_for(&BoardPermissionScope::Shared),
+            [FX_SITE, "cdn.example.com"]
+        );
+
+        // One board loses a site alone, all of them together.
+        store.add(&chat, FX_SITE);
+        store.add(&saved, FX_SITE);
+        store.revoke(&chat, FX_SITE);
+        assert!(store.load_for(&chat).is_empty());
+        assert_eq!(store.load_for(&saved), [FX_SITE]);
+        store.revoke_everywhere(FX_SITE);
+        assert!(store.load_for(&saved).is_empty());
+        assert_eq!(
+            store.load_for(&BoardPermissionScope::Shared),
+            ["cdn.example.com"]
+        );
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn the_file_keeps_the_last_512_entries() {
+        let dir = test_dir("limit");
+        let store = BoardPermissionsStore::at(dir.join("board-permissions.json"));
+        let scope = saved_scope("uuid-1");
+        let site = |n: usize| format!("s{n}.example.com");
+        let grants = (0..MAX_GRANTS)
+            .map(|n| StoredGrant {
+                scope_key: scope.scope_key(),
+                session_key: None,
+                site: site(n),
+            })
+            .collect();
+        let full = PermissionsFile {
+            version: FORMAT_VERSION,
+            grants,
+        };
+        write_file(store.path.as_deref().unwrap(), &full).unwrap();
+        store.add(&scope, &site(MAX_GRANTS));
+        let sites = store.load_for(&scope);
+        assert_eq!(sites.len(), MAX_GRANTS);
+        assert_eq!(sites.first(), Some(&site(1)));
+        assert_eq!(sites.last(), Some(&site(MAX_GRANTS)));
         fs::remove_dir_all(dir).ok();
     }
 

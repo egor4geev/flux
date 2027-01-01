@@ -1,0 +1,398 @@
+{
+  "overview": {
+    "days": 30,
+    "channel": "stable",
+    "exclude_internal": true,
+    "summary": {
+      "dau": 12,
+      "wau": 42,
+      "mau": 85,
+      "total_installs": 120,
+      "engaged_installs": 74,
+      "active_minutes": 4820
+    },
+    "daily": [
+      {
+        "day": "2026-12-29",
+        "active_installs": 12,
+        "new_installs": 4,
+        "active_minutes": 210
+      }
+    ],
+    "versions": [
+      {
+        "app_version": "0.12.0-beta.1",
+        "active_installs": 12
+      }
+    ],
+    "operating_systems": [
+      {
+        "os": "macos",
+        "active_installs": 9
+      }
+    ],
+    "architectures": [
+      {
+        "arch": "aarch64",
+        "active_installs": 8
+      }
+    ],
+    "time_buckets": {
+      "editor": 1800,
+      "chat": 1500,
+      "git": 420,
+      "board": 310,
+      "flow": 120,
+      "terminal": 380,
+      "debug_run": 190,
+      "other": 100
+    },
+    "session_durations": [
+      {
+        "bucket": "<1m",
+        "count": 5
+      },
+      {
+        "bucket": "1-5m",
+        "count": 12
+      },
+      {
+        "bucket": "5-20m",
+        "count": 28
+      },
+      {
+        "bucket": "20-60m",
+        "count": 31
+      },
+      {
+        "bucket": "1-3h",
+        "count": 14
+      },
+      {
+        "bucket": ">3h",
+        "count": 4
+      }
+    ]
+  },
+  "funnel": {
+    "days": 30,
+    "channel": "stable",
+    "exclude_internal": true,
+    "total_installs": 120,
+    "engaged_installs": 74,
+    "updates_applied": 18,
+    "steps": [
+      {
+        "key": "app_first_launch",
+        "count": 120,
+        "pct_of_total": 100.0,
+        "pct_of_prev": 100.0
+      },
+      {
+        "key": "onboarding_completed",
+        "count": 94,
+        "pct_of_total": 78.3,
+        "pct_of_prev": 78.3
+      },
+      {
+        "key": "onboarding_skipped",
+        "count": 21,
+        "pct_of_total": 17.5,
+        "pct_of_prev": 17.5
+      },
+      {
+        "key": "first_project_opened",
+        "count": 88,
+        "pct_of_total": 73.3,
+        "pct_of_prev": 73.3
+      },
+      {
+        "key": "first_agent_connected",
+        "count": 72,
+        "pct_of_total": 60.0,
+        "pct_of_prev": 81.8
+      },
+      {
+        "key": "first_agent_turn_completed",
+        "count": 64,
+        "pct_of_total": 53.3,
+        "pct_of_prev": 88.9
+      },
+      {
+        "key": "first_board_shown",
+        "count": 39,
+        "pct_of_total": 32.5,
+        "pct_of_prev": 60.9
+      },
+      {
+        "key": "first_diff_reviewed",
+        "count": 31,
+        "pct_of_total": 25.8,
+        "pct_of_prev": 48.4
+      },
+      {
+        "key": "first_commit_made",
+        "count": 27,
+        "pct_of_total": 22.5,
+        "pct_of_prev": 42.2
+      },
+      {
+        "key": "first_run_or_debug",
+        "count": 22,
+        "pct_of_total": 18.3,
+        "pct_of_prev": 34.4
+      }
+    ]
+  },
+  "features": {
+    "days": 30,
+    "channel": "stable",
+    "exclude_internal": true,
+    "totals": {
+      "agents": {
+        "claude": 320,
+        "gemini": 180,
+        "chatgpt": 210,
+        "other": 12,
+        "subagent": 94,
+        "interrupt": 18,
+        "edit_accept": 145,
+        "edit_rollback": 19
+      },
+      "boards": {
+        "show": 65,
+        "save": 21,
+        "live_preview": 40,
+        "inspector_send": 17,
+        "network_allow": 9
+      },
+      "git": {
+        "commit": 110,
+        "push": 74,
+        "merge": 15
+      },
+      "flows": {
+        "success": 40,
+        "fail": 3,
+        "taint": 1,
+        "remote": 12
+      },
+      "run_test_dap": {
+        "run_launch_human": 85,
+        "run_launch_agent": 12,
+        "test_run_human": 42,
+        "test_run_agent": 8,
+        "test_send_to_agent": 6,
+        "debug_launch_human": 14,
+        "debug_launch_agent": 2,
+        "adapters": [
+          {
+            "adapter": "codelldb",
+            "count": 9
+          }
+        ],
+        "durations": [
+          {
+            "bucket": "1-5s",
+            "count": 50
+          }
+        ]
+      },
+      "errors": {
+        "crash": 2,
+        "cli_error": 11,
+        "region_block": 3,
+        "crash_by_reason": [
+          {
+            "reason": "panic",
+            "count": 2
+          }
+        ],
+        "cli_errors_by_provider_reason": [
+          {
+            "provider": "claude",
+            "reason": "rate_limit",
+            "count": 7
+          }
+        ]
+      },
+      "other": {
+        "plugin_official": 55,
+        "update_applied": 18
+      }
+    },
+    "daily": [
+      {
+        "day": "2026-12-29",
+        "agent_turns": 54,
+        "boards": 9,
+        "flows": 4,
+        "run_test_dap": 15,
+        "errors": 1
+      }
+    ]
+  },
+  "system": {
+    "days": 30,
+    "channel": "stable",
+    "exclude_internal": true,
+    "installs_with_profile": 68,
+    "os_majors": [
+      {
+        "os": "macos",
+        "os_major": "15",
+        "count": 32
+      }
+    ],
+    "ram_buckets": [
+      {
+        "bucket": "24-32gb",
+        "count": 24
+      }
+    ],
+    "cpu_cores_buckets": [
+      {
+        "bucket": "10-12",
+        "count": 22
+      }
+    ],
+    "display_scales": [
+      {
+        "bucket": "2x",
+        "count": 41
+      }
+    ],
+    "monitors_buckets": [
+      {
+        "bucket": "2",
+        "count": 29
+      }
+    ],
+    "ui_locales": [
+      {
+        "bucket": "ru",
+        "count": 48
+      }
+    ],
+    "ui_scale_buckets": [
+      {
+        "bucket": "100%",
+        "count": 52
+      }
+    ],
+    "theme_modes": [
+      {
+        "bucket": "dark",
+        "count": 49
+      }
+    ],
+    "tz_buckets": [
+      {
+        "bucket": "UTC+3",
+        "count": 44
+      }
+    ],
+    "install_sources": [
+      {
+        "bucket": "dmg",
+        "count": 39
+      }
+    ],
+    "cli_agents": {
+      "claude": 51,
+      "codex": 34,
+      "agy": 28
+    },
+    "uses_proxy": {
+      "yes": 22,
+      "no": 46
+    },
+    "official_plugins": [
+      {
+        "plugin_id": "flux.rust",
+        "installs": 40
+      }
+    ],
+    "custom_plugins_buckets": [
+      {
+        "bucket": "0",
+        "count": 59
+      }
+    ],
+    "project_files_buckets": [
+      {
+        "bucket": "1k-10k",
+        "count": 31
+      }
+    ],
+    "concurrent_agents_buckets": [
+      {
+        "bucket": "2",
+        "count": 25
+      }
+    ],
+    "startup_ms_buckets": [
+      {
+        "bucket": "300-700ms",
+        "count": 42
+      }
+    ],
+    "peak_ram_buckets": [
+      {
+        "bucket": "250-500mb",
+        "count": 38
+      }
+    ]
+  },
+  "installs": {
+    "days": 30,
+    "channel": "stable",
+    "exclude_internal": true,
+    "total_matching": 68,
+    "installs": [
+      {
+        "short_id": "flx-9a4e-7c21",
+        "channel": "stable",
+        "app_version": "0.12.0-beta.1",
+        "os": "macos",
+        "os_major": "15",
+        "arch": "aarch64",
+        "ram_bucket": "24-32gb",
+        "tz_bucket": "UTC+3",
+        "install_source": "dmg",
+        "cli_agents": [
+          "claude",
+          "codex",
+          "agy"
+        ],
+        "official_plugins": [
+          "flux.rust",
+          "flux.python",
+          "flux.remote"
+        ],
+        "first_seen_day": "2026-12-20",
+        "last_seen_day": "2026-12-29",
+        "active_minutes": 185,
+        "engaged": true
+      }
+    ]
+  },
+  "retention": {
+    "weeks": 8,
+    "channel": "stable",
+    "exclude_internal": true,
+    "cohorts": [
+      {
+        "cohort_week": "2026-W52",
+        "cohort_start_day": "2026-12-21",
+        "installs": 40,
+        "d1_retained": 26,
+        "d7_retained": 18,
+        "d30_retained": 0,
+        "d1_rate": 0.65,
+        "d7_rate": 0.45,
+        "d30_rate": null
+      }
+    ]
+  }
+}

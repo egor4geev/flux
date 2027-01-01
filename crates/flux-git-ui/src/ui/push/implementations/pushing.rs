@@ -127,6 +127,9 @@ fn report_push(
 ) {
     let notification = match result {
         Ok(result) => {
+            if !result.up_to_date || result.tags > 0 {
+                flux_base::telemetry::record(flux_base::telemetry::Metric::GitPush);
+            }
             let tags = trn(result.tags, "{n} tag", "{n} tags");
             match (result.up_to_date, result.tags) {
                 (true, 0) => Notification::info(tr("Everything is up to date")),

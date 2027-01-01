@@ -16,6 +16,54 @@ use crate::i18n::{tr, trf};
 use crate::media::image_view::{self, ImageSource, ImageView, ImageViewEvent};
 
 impl Workspace {
+    pub(crate) fn observe_projects(cx: &mut App) {
+        cx.observe_new(|workspace: &mut Self, _, cx| {
+            let mut last = workspace.root().map(Path::to_owned);
+            Self::project_metrics(last.as_deref(), cx);
+            cx.observe_self(move |workspace, cx| {
+                let root = workspace.root();
+                if last.as_deref() != root {
+                    last = root.map(Path::to_owned);
+                    Self::project_metrics(root, cx);
+                }
+            })
+            .detach();
+        })
+        .detach();
+    }
+    fn project_metrics(root: Option<&Path>, cx: &App) {
+        use flux_base::telemetry::{self, EnvironmentUpdate, Metric, ProjectFilesBucket::*};
+        let Some(root) = root else { return };
+        if telemetry::status(cx).mode != telemetry::TelemetryMode::Active {
+            return;
+        }
+        telemetry::record_milestone(Metric::FirstProjectOpened);
+        let root = root.to_owned();
+        cx.background_executor()
+            .spawn(async move {
+                use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+                let count = AtomicUsize::new(0);
+                let cancel = AtomicBool::new(false);
+                let summary = flux_search::walk_files(&root, &cancel, |_| {
+                    if count.fetch_add(1, Ordering::Relaxed) >= 50000 {
+                        cancel.store(true, Ordering::Relaxed)
+                    }
+                });
+                let bucket = match summary.files {
+                    0..=99 => Lt100,
+                    100..=999 => N100To1K,
+                    1000..=9999 => N1KTo10K,
+                    10000..=50000 => N10KTo50K,
+                    _ => Gt50K,
+                };
+                telemetry::update_environment(EnvironmentUpdate {
+                    project_files_bucket: Some(bucket),
+                    ..Default::default()
+                });
+            })
+            .detach();
+    }
+
     // --- Opening ---
 
     /// cmd-o: files open in tabs; a chosen directory is a project to open ([`Self::open_project`]),
@@ -353,7 +401,7 @@ impl Workspace {
     }
 
     /// The tab of a file's text, if it is open (compared by canonical paths).
-    fn index_of_text(&self, path: &Path, cx: &App) -> Option<usize> {
+    pub(super) fn index_of_text(&self, path: &Path, cx: &App) -> Option<usize> {
         let target = canonical(path);
         self.tabs.iter().position(|tab| {
             let editor = tab.item.editor();

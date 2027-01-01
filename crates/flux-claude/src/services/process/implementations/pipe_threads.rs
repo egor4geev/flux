@@ -111,7 +111,7 @@ pub(in crate::services::process) fn spawn_reader(
                     }
                     _ => {
                         let mut child = lock(&child);
-                        let _ = flux_platform::process::kill_tree(&mut child);
+                        let _ = flux_platform::process::kill_process_group(&mut child);
                         break child.wait().ok().and_then(|status| status.code());
                     }
                 }

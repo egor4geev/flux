@@ -2,6 +2,7 @@
 use super::{Workspace, subagent_worktrees};
 use crate::agents::{
     AgentStore, ShowSession,
+    api::TaintSource,
     mailbox::{EnqueueOutcome, Envelope, EnvelopeKind},
     session::{AgentSession, SubagentPolicy},
     tools,
@@ -64,6 +65,47 @@ fn status(store: &AgentStore, child: &Entity<AgentSession>, cx: &App) -> Value {
     result
 }
 
+/// The status quotes the child: what it asks, its plan or its error.
+fn has_words_of_child(status: &Value) -> bool {
+    ["pending_detail", "last_error"]
+        .iter()
+        .any(|key| status[key].as_str().is_some_and(|text| !text.is_empty()))
+}
+
+/// The parent reads words of the child: with text of other people in the child's conversation, there
+/// is some in the parent's too.
+fn note_text_of_child(parent: &Entity<AgentSession>, child: &Entity<AgentSession>, cx: &mut App) {
+    if child.read(cx).taint().is_none() {
+        return;
+    }
+    let source = TaintSource::Agent(child.read(cx).title().to_string());
+    parent.update(cx, |parent, cx| parent.note_foreign_text(source, cx));
+}
+
+/// `list_subagents`.
+fn list(
+    store: &Entity<AgentStore>,
+    parent: &Entity<AgentSession>,
+    children: &[Entity<AgentSession>],
+    cx: &mut App,
+) -> Value {
+    let all = store.read(cx);
+    let items = children.iter().map(|child| {
+        let mut item = status(all, child, cx);
+        item["session_id"] = json!(AgentStore::mailbox_address(child, cx));
+        item["title"] = json!(child.read(cx).title().to_string());
+        item["agent"] = json!(child.read(cx).agent_id().as_str());
+        item
+    });
+    let items: Vec<Value> = items.collect();
+    for (child, item) in children.iter().zip(&items) {
+        if has_words_of_child(item) {
+            note_text_of_child(parent, child, cx);
+        }
+    }
+    Value::Array(items)
+}
+
 pub(super) fn call(
     workspace: &mut Workspace,
     caller: EntityId,
@@ -88,17 +130,10 @@ pub(super) fn call(
             return Err("Unexpected session_id.".into());
         }
         "spawn_agent" => spawn(workspace, &parent, input, window, cx)?,
-        "list_subagents" => Value::Array(
-            children
-                .map(|child| {
-                    let mut item = status(store, child, cx);
-                    item["session_id"] = json!(AgentStore::mailbox_address(child, cx));
-                    item["title"] = json!(child.read(cx).title().to_string());
-                    item["agent"] = json!(child.read(cx).agent_id().as_str());
-                    item
-                })
-                .collect(),
-        ),
+        "list_subagents" => {
+            let children: Vec<_> = children.cloned().collect();
+            list(&workspace.claude, &parent, &children, cx)
+        }
         _ => {
             let target = required(input, "session_id")?;
             let child = children
@@ -110,12 +145,21 @@ pub(super) fn call(
                 .clone();
             let key = AgentStore::mailbox_address(&child, cx);
             match tool {
-                "get_agent_status" => status(store, &child, cx),
+                "get_agent_status" => {
+                    let status = status(store, &child, cx);
+                    if has_words_of_child(&status) {
+                        note_text_of_child(&parent, &child, cx);
+                    }
+                    status
+                }
                 "read_agent_messages" => {
                     let (offset, start, limit) = page_bounds(input)?;
                     let (messages, next) =
                         tools::messages(child.read(cx).model(), offset, limit, start)?;
                     let mut result = status(store, &child, cx);
+                    if !messages.is_empty() {
+                        note_text_of_child(&parent, &child, cx);
+                    }
                     workspace.claude.update(cx, |store, cx| {
                         store.answer_read(&id, &key, &child, &messages, cx);
                     });
@@ -133,7 +177,7 @@ pub(super) fn call(
                             tr("Subagent launch cancelled").into(),
                             cx,
                         );
-                    } else if child.read(cx).model().is_working() {
+                    } else if child.read(cx).can_be_stopped() {
                         child.update(cx, |s, cx| s.interrupt_from_parent(cx));
                     } else {
                         return Err("No active turn.".into());
@@ -163,6 +207,7 @@ pub(super) fn call(
 
 fn envelope(parent: &AgentSession, body: &str, kind: EnvelopeKind) -> Result<Envelope, String> {
     Ok(Envelope {
+        foreign: parent.taint().map(|_| parent.title().to_string()),
         from_session_id: parent.cli_id().ok_or("Missing parent ID.")?.into(),
         from_label: parent
             .model()
@@ -296,6 +341,7 @@ fn cancel(store: &Entity<AgentStore>, child: &Entity<AgentSession>, error: Strin
         return;
     };
     let reply = Envelope {
+        foreign: None,
         from_session_id: id.clone(),
         from_label: child.read(cx).title().to_string(),
         body: error.clone(),

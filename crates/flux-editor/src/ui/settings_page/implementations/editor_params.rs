@@ -31,6 +31,7 @@ pub fn params(cx: &App) -> Vec<Param> {
     let current = settings::editor(cx);
     let mut params = vec![typing(&current)];
     params.extend(soft_wraps(&current));
+    params.push(debug_values(&current));
     params.extend([markdown(cx), terminal(cx), suggestions(cx)]);
     params
 }
@@ -49,6 +50,21 @@ fn typing(current: &EditorSettings) -> Param {
         "Inserts the matching bracket or quote while typing, wraps a selection, and removes empty pairs with Backspace.",
     ))
     .words(tr("auto close pairs parentheses brackets quotes"))
+}
+
+fn debug_values(current: &EditorSettings) -> Param {
+    Param::switch(
+        "editor.debug_values",
+        tr("Variable values in the code while debugging"),
+        current.debug_values,
+        EditorSettings::default().debug_values,
+        |on, _, cx| change(cx, |editor| editor.debug_values = on),
+    )
+    .heading(tr("Debugging"))
+    .hint(tr(
+        "While the program is paused, the lines of its function show what their variables hold.",
+    ))
+    .words(tr("debugger inline values breakpoint"))
 }
 
 fn soft_wraps(current: &EditorSettings) -> Vec<Param> {

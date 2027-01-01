@@ -57,6 +57,7 @@ mod structs {
     pub(super) mod bundled;
     pub(super) mod candidate;
     pub(super) mod choice_option;
+    pub(super) mod debug_adapter_spec;
     pub(super) mod digest_item;
     pub(super) mod emitted_trigger;
     pub(super) mod engine_status;
@@ -142,6 +143,7 @@ pub use structs::automation_target::AutomationTarget;
 pub use structs::bundled::Bundled;
 pub use structs::candidate::Candidate;
 pub use structs::choice_option::ChoiceOption;
+pub use structs::debug_adapter_spec::DebugAdapterSpec;
 pub use structs::digest_item::DigestItem;
 pub use structs::emitted_trigger::EmittedTrigger;
 pub use structs::engine_status::EngineStatus;

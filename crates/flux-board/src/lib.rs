@@ -12,6 +12,8 @@ mod model {
         pub mod gallery_wall_row;
         pub mod placement;
         pub mod placement_preference;
+        pub(in crate::model) mod request_state;
+        pub mod request_step;
     }
     pub mod structs {
         pub mod annotation_draft;
@@ -19,6 +21,7 @@ mod model {
         pub mod board;
         pub mod board_access;
         pub mod board_annotation;
+        pub(in crate::model) mod board_request;
         pub mod deck;
         pub mod gallery_data_freshness;
         pub mod gallery_filters;
@@ -29,7 +32,8 @@ mod model {
         pub mod gallery_snippet;
         pub mod gallery_wall_layout;
         pub mod live_arbiter;
-        pub mod network_grant;
+        pub mod request_answer;
+        pub mod request_queue;
         pub mod saved_board;
         pub mod saved_deck;
         pub mod standalone_session;
@@ -47,6 +51,7 @@ mod model {
         pub mod gallery_layout;
         pub(crate) mod geometry;
         mod live_arbiter;
+        mod request_queue;
         pub(crate) mod sha256;
         pub mod standalone_session;
     }
@@ -75,8 +80,8 @@ pub use api::standalone::{
 };
 pub use api::{
     BoardHostEvent, BoardNetworkAction, BoardNetworkView, BoardPermissionScope, BoardPoint,
-    BoardQuestion, BoardSource, LogicalRect, NetworkGrantSummary, NetworkIssue,
-    PendingNetworkRequest, StoredBoard, SurfaceGeometry, SurfaceKey, SurfaceMode,
+    BoardQuestion, BoardSource, LogicalRect, NetworkIssue, PendingNetworkRequest, StoredBoard,
+    SurfaceGeometry, SurfaceKey, SurfaceMode,
 };
 pub use flux_web::{Command, Document, Event, PreviewTarget};
 pub use model::enums::{
@@ -92,15 +97,17 @@ pub use model::implementations::deck::PREVIEW_ID;
 pub use model::implementations::geometry::{
     NARROW_THUMBNAIL_THRESHOLD, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH, WIDE_CHAT_THRESHOLD,
 };
-pub use model::implementations::sha256::board_content_hash;
 pub use model::structs::approved_get::ApprovedGet;
 pub use model::structs::{
     annotation_draft::AnnotationDraft, board::Board, board_annotation::BoardAnnotation, deck::Deck,
-    live_arbiter::LiveBoardArbiter, network_grant::NetworkGrant, saved_board::SavedBoard,
-    saved_deck::SavedDeck, stretch_target::StretchTarget,
+    live_arbiter::LiveBoardArbiter, request_answer::RequestAnswer, request_queue::RequestQueue,
+    saved_board::SavedBoard, saved_deck::SavedDeck, stretch_target::StretchTarget,
 };
-pub use model::{enums::access_decision::AccessDecision, structs::board_access::BoardAccess};
-pub use services::permissions::BoardPermissionsStore;
+pub use model::{
+    enums::{access_decision::AccessDecision, request_step::RequestStep},
+    structs::board_access::BoardAccess,
+};
+pub use services::permissions::{BoardPermissionsStore, SharedSites};
 pub use services::storage::BoardStore;
 pub use ui::panel::{
     BoardCommand, BoardCommandCallback, BoardHostCallback, BoardRenderContext, BoardViewState,

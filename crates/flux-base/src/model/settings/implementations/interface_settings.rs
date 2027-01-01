@@ -121,6 +121,18 @@ pub fn set_memory_in_status_bar(on: bool, cx: &mut App) {
     save(settings);
 }
 
+/// Settings → Boards: one list of always allowed sites for every board (release 0.12.0).
+pub fn shared_board_sites(cx: &App) -> bool {
+    cx.try_global::<Settings>()
+        .is_some_and(|settings| settings.shared_board_sites)
+}
+
+pub fn set_shared_board_sites(on: bool, cx: &mut App) {
+    let settings = cx.default_global::<Settings>();
+    settings.shared_board_sites = on;
+    save(settings);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -218,6 +230,7 @@ mod tests {
                 ("plugin:claude".to_string(), Display::Hidden),
             ]),
             share_usage: true,
+            share_usage_explicit: true,
             confirm_terminate: false,
             disabled_plugins: BTreeSet::from(["flux.todo".to_string()]),
             dev_plugins: vec![PathBuf::from("/Users/me/dev/hello")],
@@ -268,6 +281,7 @@ mod tests {
                 soft_wrap_extra_indent: 2,
                 soft_wrap_signs_current_line_only: false,
                 close_brackets_and_quotes: false,
+                debug_values: false,
             },
             welcome: WelcomeSettings { whats_new: false },
             updates: UpdateSettings {
@@ -275,6 +289,7 @@ mod tests {
                 channel: flux_update::Channel::Beta,
             },
             memory_in_status_bar: true,
+            shared_board_sites: true,
             lsp: serde_json::Map::from_iter([(
                 "rust-analyzer".to_string(),
                 json!({ "settings": { "rust-analyzer": { "check": { "command": "clippy" } } } }),
@@ -312,6 +327,7 @@ mod tests {
         assert_eq!(settings.appearance.syntax, None);
         assert_eq!(settings.appearance.ui_font, None);
         assert!(settings.editor.close_brackets_and_quotes);
+        assert!(settings.editor.debug_values);
         let panels = &settings.panels;
         assert!(panels.title_button && panels.strips && panels.status_bar && panels.breadcrumbs);
         // What the user had stays, the unknown key too.

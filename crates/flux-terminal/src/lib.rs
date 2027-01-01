@@ -34,6 +34,6 @@ mod ui {
 }
 
 pub use actions::init;
-pub use ui::group::TerminalGroup;
+pub use ui::group::{TerminalGroup, confirm_terminate};
 pub use ui::panel::TerminalPanel;
 pub use ui::view::TerminalView;

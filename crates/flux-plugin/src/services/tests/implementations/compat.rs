@@ -139,7 +139,7 @@ fn the_manifest_must_name_the_api_the_component_is_built_for() {
         error,
         format!(
             "The component is built for plugin API {}, but flux-plugin.toml says api = \"0.2\"",
-            crate::API_VERSION
+            crate::wit_version(crate::API_VERSION)
         )
     );
 }
@@ -172,6 +172,8 @@ fn plugins_without_code_load_for_either_api_and_not_for_others() {
         ("0.4", true),
         ("0.5", true),
         ("0.6", true),
+        ("0.12", true),
+        ("0.13", true),
         ("9.9", false),
     ] {
         let dir = temp_dir("declarative-api");
@@ -189,7 +191,7 @@ fn plugins_without_code_load_for_either_api_and_not_for_others() {
             assert_eq!(
                 entry.problem.as_deref(),
                 Some(
-                    "Built for plugin API 9.9; this Flux runs 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.10, 0.11, 0.12"
+                    "Built for plugin API 9.9; this Flux runs 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.10, 0.11, 0.12, 0.13"
                 )
             );
         }

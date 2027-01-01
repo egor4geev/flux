@@ -1,6 +1,7 @@
 """Shared MCP conversation for the three fake CLIs. Enabled only in subagent scenarios."""
 import json
 import os
+import runpy
 import time
 from itertools import count
 
@@ -21,6 +22,11 @@ def record(**data):
 
 
 def turn(text, rpc, cwd):
+    # The checks of the tools that run and debug have their turns in a script of their own.
+    # What a plugin has attached stands before the user's words.
+    words = text.rpartition("</attachment>")[2].strip()
+    if words.startswith("run-tools-") and os.environ.get("FLUX_FAKE_RUN_TOOLS"):
+        return runpy.run_path(os.environ["FLUX_FAKE_RUN_TOOLS"])["turn"](words, rpc, record)
     ids = count(100)
     record(prompt=text, cwd=cwd)
 
@@ -71,7 +77,7 @@ def turn(text, rpc, cwd):
     if "stop-test" in text:
         time.sleep(3)
     else:
-        for i in range(10 if "limit-test" in text else 1):
+        for i in range(10 if "long-test" in text else 1):
             call("send_agent_message", session_id=sid, message="Check item %d." % (i + 1))
         call("get_agent_status", session_id=sid)
         call("read_agent_messages", session_id=sid, limit=1, offset=0)

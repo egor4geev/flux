@@ -8,6 +8,7 @@ use gpui::{Point, SharedString, Window};
 
 use crate::diagnostics::Diagnostics;
 use crate::model::completion::detect_indent_unit;
+use crate::model::named_variables::named_variables;
 use crate::ui::view::{Editor, StatusInfo};
 use flux_base::theme::TAB_WIDTH;
 
@@ -93,6 +94,15 @@ impl Editor {
     /// Whether Git blame annotations are currently shown in the gutter.
     pub fn is_annotated(&self) -> bool {
         self.blame.is_on()
+    }
+
+    /// The variables named at the lines of the function `line` is in, from its head to `line`: a
+    /// debugger shows there what they hold.
+    pub fn named_variables(&self, line: usize) -> Vec<(usize, Vec<String>)> {
+        let syntax = self.highlighter.syntax();
+        syntax.map_or_else(Vec::new, |syntax| {
+            named_variables(syntax, self.document.text(), line)
+        })
     }
 
     /// Syntax tree language and node count for the memory report.

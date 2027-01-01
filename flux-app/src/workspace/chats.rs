@@ -307,7 +307,12 @@ impl Workspace {
     }
 
     /// A notification's "Show", the status bar: the session's tab (opened when it has none).
-    fn show_claude_session(&mut self, id: EntityId, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn show_claude_session(
+        &mut self,
+        id: EntityId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let store = self.claude.read(cx);
         let Some(session) = store.session(id).cloned() else {
             // Closed since: it opens again.
@@ -493,6 +498,20 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self
+            .run
+            .quiet_chat
+            .take_if(|id| *id == session.entity_id())
+            .is_some()
+        {
+            // A failed test started it: the user stays with the tests, the keyboard as well.
+            let focused = window.focused(cx);
+            self.restore_claude_chat(session, false, window, cx);
+            if let Some(focused) = focused {
+                window.focus(&focused);
+            }
+            return;
+        }
         let chat = self.open_claude_session(session, window, cx);
         if let Some(mention) = self.claude_pending_mention.take() {
             chat.update(cx, |chat, cx| chat.insert(&mention, window, cx));
@@ -509,6 +528,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.debug.debugger.update(cx, |debugger, cx| {
+            debugger.agent_left(session.entity_id(), cx)
+        });
         self.forget_claude_notifications(session.entity_id(), cx);
         let chat = self
             .claude_chats(cx)
@@ -555,8 +577,10 @@ impl Workspace {
                 .unwrap_or_default(),
             flux_agent::PendingKind::Plan { .. } => String::new(),
             _ => match &pending.description {
-                Some(description) => format!("{}: {description}", pending.display_name),
-                None => pending.display_name.clone(),
+                Some(about) if *about != pending.display_name => {
+                    format!("{}: {about}", pending.display_name)
+                }
+                _ => pending.display_name.clone(),
             },
         };
         let body = if body.is_empty() {
@@ -724,7 +748,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let output = super::agent_tools::call(self, session.entity_id(), tool, input, window, cx);
+        let caller = session.entity_id();
+        let output = super::agent_tools::call(self, caller, request, tool, input, window, cx);
         let session = session.downgrade();
         let request = request.to_owned();
         cx.spawn(async move |_, cx| {
@@ -898,6 +923,7 @@ impl Workspace {
                     .group(crate::base::notification_center::NotificationGroup::Agents),
                 cx,
             ),
+            AgentChatEvent::OpenCleanChat => self.open_clean_chat(chat, cx),
             AgentChatEvent::SwitchAgent(agent_id) => {
                 let session = chat.read(cx).session().clone();
                 let switched = self.claude.update(cx, |store, cx| {

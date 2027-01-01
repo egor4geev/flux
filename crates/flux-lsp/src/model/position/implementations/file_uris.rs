@@ -2,72 +2,16 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use flux_platform::PathStyle;
+use flux_platform::path_style::file_url;
 use lsp_types::Uri;
-use percent_encoding::{AsciiSet, CONTROLS, percent_decode_str};
-
-/// What a path component may contain unescaped in a URI (RFC 3986 `pchar`) besides unreserved
-/// characters: everything else is percent-encoded, non-ASCII bytes included.
-const PATH: &AsciiSet = &CONTROLS
-    .add(b' ')
-    .add(b'"')
-    .add(b'#')
-    .add(b'%')
-    .add(b'<')
-    .add(b'>')
-    .add(b'?')
-    .add(b'[')
-    .add(b'\\')
-    .add(b']')
-    .add(b'^')
-    .add(b'`')
-    .add(b'{')
-    .add(b'|')
-    .add(b'}')
-    .add(0x7F);
+use percent_encoding::percent_decode_str;
 
 /// `file://` URI for a path; a relative path is made absolute against the current directory.
 pub fn uri_from_path(path: &Path) -> Uri {
     let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-    #[cfg(unix)]
-    let uri = {
-        use std::os::unix::ffi::OsStrExt;
-        let mut uri = String::from("file://");
-        uri.extend(percent_encoding::percent_encode(
-            path.as_os_str().as_bytes(),
-            PATH,
-        ));
-        uri
-    };
-    // Non-UTF-8 paths are not representable here; they don't occur on Windows (names are UTF-16).
-    #[cfg(not(unix))]
-    let uri = uri_text(&path.to_string_lossy(), PathStyle::NATIVE);
     // Everything outside `pchar` and `/` is escaped, so the URI always parses.
-    Uri::from_str(&uri).unwrap_or_else(|_| Uri::from_str("file:///").expect("a valid URI"))
-}
-
-/// The `file://` URI of an absolute path written in `style`. Windows: `C:\a b\x.rs` →
-/// `file:///C:/a%20b/x.rs` (the drive letter upper-case, as the servers' own URIs of files on
-/// disk have it; the `\\?\` prefix dropped), a share `\\server\share\x.rs` →
-/// `file://server/share/x.rs`.
-pub fn uri_text(path: &str, style: PathStyle) -> String {
-    let mut uri = String::from("file://");
-    if style == PathStyle::Unix {
-        uri.extend(percent_encoding::utf8_percent_encode(path, PATH));
-        return uri;
-    }
-    let path = style.simplified(path).replace('\\', "/");
-    if let Some(share) = path.strip_prefix("//") {
-        let (host, rest) = share.split_once('/').unwrap_or((share, ""));
-        uri.extend(percent_encoding::utf8_percent_encode(host, PATH));
-        uri.push('/');
-        uri.extend(percent_encoding::utf8_percent_encode(rest, PATH));
-    } else {
-        if !path.starts_with('/') {
-            uri.push('/');
-        }
-        uri.extend(percent_encoding::utf8_percent_encode(&path, PATH));
-    }
-    uri
+    Uri::from_str(&file_url(&path))
+        .unwrap_or_else(|_| Uri::from_str("file:///").expect("a valid URI"))
 }
 
 /// The path of a `file://` URI (`file:///…` or `file://localhost/…`; on Windows also a share,
@@ -118,7 +62,7 @@ mod tests {
         );
         assert_eq!(path_from_uri(&uri).as_deref(), Some(path));
         assert_eq!(
-            uri_text(&path.to_string_lossy(), PathStyle::Unix),
+            PathStyle::Unix.file_url(&path.to_string_lossy()),
             uri.as_str()
         );
     }
@@ -126,7 +70,7 @@ mod tests {
     #[test]
     fn windows_paths_and_uris() {
         let windows = PathStyle::Windows;
-        let uri = uri_text(r"C:\Users\me\my project\100% [1]\Ёлка.rs", windows);
+        let uri = windows.file_url(r"C:\Users\me\my project\100% [1]\Ёлка.rs");
         assert_eq!(
             uri,
             "file:///C:/Users/me/my%20project/100%25%20%5B1%5D/%D0%81%D0%BB%D0%BA%D0%B0.rs"
@@ -142,9 +86,9 @@ mod tests {
             Some(r"C:\Users\me\my project\100% [1]\Ёлка.rs")
         );
         // Canonical and lower-case drives are written as Flux keeps them.
-        assert_eq!(uri_text(r"\\?\c:\a\b.rs", windows), "file:///C:/a/b.rs");
+        assert_eq!(windows.file_url(r"\\?\c:\a\b.rs"), "file:///C:/a/b.rs");
         assert_eq!(
-            uri_text(r"\\server\share\a b.rs", windows),
+            windows.file_url(r"\\server\share\a b.rs"),
             "file://server/share/a%20b.rs"
         );
         assert!(Uri::from_str("file://server/share/a%20b.rs").is_ok());

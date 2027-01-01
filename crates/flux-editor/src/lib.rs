@@ -11,12 +11,13 @@
 pub mod actions;
 /// The events of an editor, the diff, merge and servers, a comparison's sides, plugin proposals, places, problem files.
 pub mod api;
-/// State and decisions: blame labels and lines, code action rows, completion items, their filter and accepting,
+/// State and decisions: blame labels and lines, where breakpoints go with an edit, code action rows, completion items, their filter and accepting,
 /// diagnostics, the diff's texts, blocks and lines, highlighting, hover targets and documentation, locations, the
-/// Markdown preview's document, the merge's blocks and texts, navigation, a rename's edits in texts, the scrollbar's
+/// Markdown preview's document, the merge's blocks and texts, a function's variables, navigation, a rename's edits in texts, the scrollbar's
 /// marks and thumbs, the editor view's scroll, glide, matches and status, soft wrap, the language servers.
 mod model {
     pub mod blame;
+    pub mod breakpoints;
     pub mod code_actions;
     pub mod comment;
     pub mod completion;
@@ -32,6 +33,7 @@ mod model {
     }
     pub mod markdown_preview;
     pub mod merge;
+    pub mod named_variables;
     pub mod navigation;
     pub mod pairs;
     pub mod problems;
@@ -45,6 +47,7 @@ mod model {
 /// settings page, the language servers' status item.
 mod ui {
     pub mod blame;
+    pub mod breakpoints;
     pub mod code_actions;
     pub mod completion;
     pub mod diff;
@@ -54,6 +57,7 @@ mod ui {
     pub mod find_bar;
     pub mod git_gutter;
     pub mod go_to_line;
+    pub mod gutter_marks;
     pub mod hover;
     pub mod popup;
     pub mod problems;
@@ -107,6 +111,11 @@ pub mod code_actions {
     pub use super::ui::code_actions::{
         ContextActions, ShowContextActions, actions, build_popup, bulb, init,
     };
+}
+
+/// Breakpoints in the gutter, the line where the program stands, the values after lines.
+pub mod breakpoints {
+    pub use super::ui::breakpoints::sign;
 }
 
 /// Code completion: the menu at the cursor, its sessions and keys, the items filtered and accepted.

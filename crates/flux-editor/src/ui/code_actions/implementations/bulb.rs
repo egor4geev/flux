@@ -7,8 +7,10 @@ use gpui::{AnyElement, ClickEvent, Context, MouseButton, Window, div, px};
 use crate::Editor;
 use crate::diagnostics::{Diagnostic, Severity};
 use crate::model::code_actions::overlapping;
+use crate::ui::breakpoints::{slot_width, stripe_room};
 use crate::ui::code_actions::ShowContextActions;
 use crate::ui::element::gutter;
+use crate::ui::gutter_marks::COLUMN;
 use flux_base::components::{self as ui, RADIUS_SM};
 use flux_base::i18n::tr;
 use flux_base::icons::{IconName, icon};
@@ -62,8 +64,25 @@ pub fn bulb(editor: &Editor, window: &Window, cx: &mut Context<Editor>) -> Optio
         .column
         .map_or(0., |column| f32::from(column.size.width));
     let room = f32::from(gutter::number_left(editor, line + 1, gutter::em(window)));
-    let left = LEFT.min((room - SIZE).max(1.));
-    let size = SIZE.min(room - left);
+    let mut left = LEFT.min((room - SIZE).max(1.));
+    let mut size = SIZE.min(room - left);
+    let mut back = ui.editor;
+    if let Some(slot) = slot_width(editor) {
+        // Where a breakpoint would be. The line has one, or the program stands there: where it would
+        // be run, if nothing is; ⌥⏎ shows the actions either way.
+        let taken = editor.breakpoint_at(line).is_some()
+            || editor.execution().is_some_and(|mark| mark.line == line);
+        size = SIZE.min(line_height);
+        left = f32::from(slot) - f32::from(slot - stripe_room(editor)?) / 2. - size / 2.;
+        if taken {
+            if !editor.has_free_mark_place(line) {
+                return None;
+            }
+            let text_left = f32::from(gutter::width(editor, gutter::em(window)));
+            left = text_left - (COLUMN + size) / 2.;
+            back = gpui::transparent_black();
+        }
+    }
     let keys = ui::shortcut_for(&ShowContextActions, cx);
     Some(
         div()
@@ -76,7 +95,7 @@ pub fn bulb(editor: &Editor, window: &Window, cx: &mut Context<Editor>) -> Optio
             .items_center()
             .justify_center()
             .rounded(px(RADIUS_SM))
-            .bg(ui.editor)
+            .bg(back)
             .cursor_pointer()
             .hover(move |style| style.bg(ui.editor.blend(ui.hover)))
             .tooltip(ui::tooltip(tr("Show Context Actions"), keys))

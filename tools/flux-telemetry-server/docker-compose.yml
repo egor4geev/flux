@@ -13,6 +13,7 @@ services:
       FLUX_TELEMETRY_ALLOW_NON_LOOPBACK: "1"
       FLUX_TELEMETRY_DB_PATH: /data/telemetry.db
       FLUX_TELEMETRY_STATS_TOKEN: ${FLUX_TELEMETRY_STATS_TOKEN:?set FLUX_TELEMETRY_STATS_TOKEN}
+      FLUX_TELEMETRY_EXCLUDED_INSTALLS: ${FLUX_TELEMETRY_EXCLUDED_INSTALLS:-}
       FLUX_TELEMETRY_RAW_TTL_DAYS: ${FLUX_TELEMETRY_RAW_TTL_DAYS:-90}
       FLUX_TELEMETRY_RETENTION_INTERVAL_SECS: ${FLUX_TELEMETRY_RETENTION_INTERVAL_SECS:-3600}
       FLUX_TELEMETRY_RATE_LIMIT_RPS: ${FLUX_TELEMETRY_RATE_LIMIT_RPS:-60}
@@ -33,10 +34,13 @@ services:
     depends_on:
       - telemetry
     environment:
+      TELEMETRY_UPSTREAM: telemetry:8787
+      BOARD_KEY: ${BOARD_KEY:-}
+      FLUX_TELEMETRY_STATS_TOKEN: ${FLUX_TELEMETRY_STATS_TOKEN:?set FLUX_TELEMETRY_STATS_TOKEN}
       TELEMETRY_SITE: ${TELEMETRY_SITE:-:8080}
     ports:
       # Bound to loopback by default for local verification (ADR-049).
-      # For 0.14.0 VPS deployment, switch to 80:80 and 443:443 with a real domain in TELEMETRY_SITE.
+      # For VPS deployment, switch to 80:80 and 443:443 with a real domain in TELEMETRY_SITE.
       - "127.0.0.1:8080:8080"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro

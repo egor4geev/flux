@@ -4,52 +4,13 @@ use crate::api::SessionToolHost;
 use crate::model::session::FlowSessionPolicy;
 #[cfg(test)]
 use crate::model::session::NoopSessionTools;
+use crate::model::session::implementations::agent_tools::{
+    is_file_write_builtin_tool, is_pure_read_builtin_tool, is_shell_builtin_tool,
+    is_worktree_file_builtin_tool,
+};
+use crate::model::session::is_web_tool;
+use crate::model::tools::runs_in_window;
 use crate::services::session::path_stays_inside_worktree;
-
-pub(in crate::model::session) fn is_web_tool(name: &str) -> bool {
-    matches!(
-        name,
-        "WebFetch" | "WebSearch" | "search_web" | "read_url_content" | "fetch_url"
-    )
-}
-
-pub(super) fn is_pure_read_builtin_tool(name: &str) -> bool {
-    matches!(
-        name,
-        "Read"
-            | "Glob"
-            | "Grep"
-            | "LS"
-            | "View"
-            | "read_file"
-            | "list_dir"
-            | "find_by_name"
-            | "grep_search"
-    )
-}
-
-fn is_worktree_file_builtin_tool(name: &str) -> bool {
-    is_pure_read_builtin_tool(name)
-        || matches!(
-            name,
-            "Edit"
-                | "Write"
-                | "MultiEdit"
-                | "NotebookEdit"
-                | "NotebookRead"
-                | "write_file"
-                | "edit_file"
-                | "replace_file_content"
-                | "multi_replace_file_content"
-        )
-}
-
-fn is_shell_builtin_tool(name: &str) -> bool {
-    matches!(
-        name,
-        "Bash" | "bash" | "Shell" | "shell" | "run_shell_command" | "execute_command"
-    )
-}
 
 /// Returns true if `raw` targets `.claude/` or `.git` metadata inside the worktree (blocked for
 /// writes so an automated agent cannot plant `.claude/settings.json` hooks or alter `.git/config`).
@@ -61,20 +22,6 @@ fn path_targets_protected_metadata(raw: &std::path::Path) -> bool {
             false
         }
     })
-}
-
-fn is_file_write_builtin_tool(name: &str) -> bool {
-    matches!(
-        name,
-        "Edit"
-            | "Write"
-            | "MultiEdit"
-            | "NotebookEdit"
-            | "write_file"
-            | "edit_file"
-            | "replace_file_content"
-            | "multi_replace_file_content"
-    )
 }
 
 fn tool_input_paths_stay_in_worktree(
@@ -295,7 +242,8 @@ pub(in crate::model::session) fn flow_permission_decision(
                 Err(reason) => deny(&reason),
             };
         }
-        if flux_name != "open_file" && policy.allow_workspace_tools && !policy.tainted {
+        let for_the_user = flux_name == "open_file" || runs_in_window(flux_name);
+        if !for_the_user && policy.allow_workspace_tools && !policy.tainted {
             return allow(false);
         }
         return deny("Workspace tools are disabled in this automation run.");

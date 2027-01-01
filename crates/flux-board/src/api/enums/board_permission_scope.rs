@@ -1,4 +1,4 @@
-/// Stable board ownership boundary for persistent exact-URL network grants.
+/// Stable board ownership boundary for persistent permissions of sites.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BoardPermissionScope {
     Chat {
@@ -10,4 +10,6 @@ pub enum BoardPermissionScope {
     Saved {
         saved_board_id: String,
     },
+    /// The common list of every board (Settings → Boards).
+    Shared,
 }

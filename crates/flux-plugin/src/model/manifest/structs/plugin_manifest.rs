@@ -1,4 +1,4 @@
-use crate::api::{LanguageServerSpec, NotificationDisplay};
+use crate::api::{DebugAdapterSpec, LanguageServerSpec, NotificationDisplay};
 use crate::model::manifest::{
     ClaudeActionSpec, ClaudeToolSpec, CommandSpec, GrammarSpec, HelperSpec, IconThemeSpec,
     LanguageSpec, MenuSpec, Permissions, SettingSpec, StatusItemSpec, ThemeSpec, ToolWindowSpec,
@@ -38,6 +38,8 @@ pub struct Manifest {
     pub grammars: Vec<GrammarSpec>,
     /// Language servers and how Flux installs them.
     pub language_servers: Vec<LanguageServerSpec>,
+    /// Debug adapters and how Flux installs them (API 0.13).
+    pub debug_adapters: Vec<DebugAdapterSpec>,
     /// Color themes: files in the plugin's folder.
     pub themes: Vec<ThemeSpec>,
     /// Sets of file icons: files in the plugin's folder.

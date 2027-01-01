@@ -3,6 +3,7 @@ use gpui::{Context, Window};
 
 use crate::cards;
 use crate::chat::AgentChat;
+use crate::ui::cards::show_question;
 
 impl AgentChat {
     /// A notification about the session led here: the question that waits takes the keyboard, over
@@ -18,6 +19,25 @@ impl AgentChat {
             let session = self.session().clone();
             cards::take_focus(&mut self.cards, session.read(cx).model(), window);
         }
+        cx.notify();
+    }
+
+    /// The console led here to answer `request`: its card is the open one and has the keys. A
+    /// message being written keeps them, and so does the field when the user has come to `write`.
+    pub fn show_question(
+        &mut self,
+        request: &str,
+        write: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        while !self.agents.is_empty() {
+            self.agent_back(window, cx);
+        }
+        let keys = !write && self.composer().read(cx).is_empty(cx);
+        let session = self.session().clone();
+        let model = session.read(cx).model();
+        show_question(&mut self.cards, model, request, keys, window, cx);
         cx.notify();
     }
 

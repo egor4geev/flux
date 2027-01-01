@@ -226,3 +226,129 @@ fn factory_session_routes_mcp_tools_and_edit_hooks() {
         "src/main.rs:3:5: error: expected `;`"
     );
 }
+
+#[test]
+fn kill_reaps_the_child_of_an_agent_ignoring_stop() {
+    use std::time::{Duration, Instant};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("child.pid");
+    let Some(exe) = fake_executable() else { return };
+    let settings = settings_for(exe, "a_text");
+    let factory = ClaudeFactory::new();
+    let (conn, _events) = factory
+        .start_session(SessionStartOptions {
+            settings,
+            cwd: dir.path().to_owned(),
+            extra_env: vec![
+                (
+                    "FLUX_FAKE_CHILD_PID".into(),
+                    path.to_string_lossy().into_owned(),
+                ),
+                ("FLUX_FAKE_CHILD_IN_GROUP".into(), "1".into()),
+            ],
+            ..Default::default()
+        })
+        .unwrap();
+    conn.send(UserInput {
+        text: "ignore-stop".into(),
+        ..Default::default()
+    })
+    .unwrap();
+    let deadline = Instant::now() + flux_platform::process::test_wait(Duration::from_secs(5));
+    let pid = loop {
+        if let Some(pid) = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|s| s.parse().ok())
+        {
+            break pid;
+        }
+        assert!(Instant::now() < deadline, "fake did not start its child");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    conn.interrupt().unwrap();
+    assert!(flux_platform::process::alive(pid));
+    conn.kill();
+    let deadline = Instant::now() + flux_platform::process::test_wait(Duration::from_secs(2));
+    while flux_platform::process::alive(pid) {
+        assert!(Instant::now() < deadline, "child survived kill");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn stop_before_initialize_never_writes_the_prompt() {
+    use std::time::{Duration, Instant};
+    let Some(exe) = fake_executable() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("inputs");
+    let (conn, mut events) = ClaudeFactory::new()
+        .start_session(SessionStartOptions {
+            cwd: dir.path().to_owned(),
+            settings: settings_for(exe, "a_text"),
+            extra_env: vec![
+                ("FLUX_FAKE_INIT_DELAY".into(), "0.35".into()),
+                (
+                    "FLUX_FAKE_CLAUDE_INPUT_LOG".into(),
+                    log.to_string_lossy().into_owned(),
+                ),
+            ],
+            ..Default::default()
+        })
+        .unwrap();
+    conn.send(UserInput {
+        text: "must never run".into(),
+        ..Default::default()
+    })
+    .unwrap();
+    conn.interrupt().unwrap();
+    let deadline = Instant::now() + flux_platform::process::test_wait(Duration::from_secs(4));
+    let mut idle = false;
+    let mut ready = false;
+    while !idle || !ready {
+        assert!(!log.exists(), "wrote the cancelled prompt");
+        assert!(Instant::now() < deadline);
+        match events.try_recv() {
+            Ok(AgentEvent::Ready { .. }) => ready = true,
+            Ok(AgentEvent::Idle) => idle = true,
+            _ => std::thread::sleep(Duration::from_millis(10)),
+        }
+    }
+    conn.close();
+}
+
+#[test]
+fn stop_before_an_initialize_that_never_ends_leaves_the_turn_to_the_session() {
+    use std::time::{Duration, Instant};
+    let Some(exe) = fake_executable() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let (conn, mut events) = ClaudeFactory::new()
+        .start_session(SessionStartOptions {
+            cwd: dir.path().to_owned(),
+            settings: settings_for(exe, "a_text"),
+            extra_env: vec![("FLUX_FAKE_INIT_DELAY".into(), "60".into())],
+            ..Default::default()
+        })
+        .unwrap();
+    conn.send(UserInput {
+        text: "must never run".into(),
+        ..Default::default()
+    })
+    .unwrap();
+    conn.interrupt().unwrap();
+    conn.interrupt().unwrap();
+    // A chat that looks free would send its next message to a process that never answers.
+    let quiet = Instant::now() + Duration::from_millis(500);
+    while Instant::now() < quiet {
+        if let Ok(event) = events.try_recv() {
+            assert!(!matches!(event, AgentEvent::Idle), "the chat looks free");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let pid = conn.pid().unwrap();
+    conn.kill();
+    let deadline = Instant::now() + flux_platform::process::test_wait(Duration::from_secs(5));
+    while flux_platform::process::alive(pid) {
+        assert!(Instant::now() < deadline, "the process survived kill");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}

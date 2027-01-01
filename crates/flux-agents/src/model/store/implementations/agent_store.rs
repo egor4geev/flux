@@ -39,11 +39,8 @@ impl EventEmitter<AgentStoreEvent> for AgentStore {}
 impl AgentStore {
     pub fn new(root: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
         let factory = flux_base::agent_registry::default_factory(cx);
-        let region = flux_base::region_guard::global(cx).map(|guard| {
-            cx.observe(&guard, |this, _, cx| {
-                this.fetch_limits_for_ready_agents(cx);
-            })
-        });
+        let region = flux_base::region_guard::global(cx)
+            .map(|guard| cx.observe(&guard, |this, _, cx| this.fetch_limits_for_ready_agents(cx)));
         let mut store = Self {
             factory,
             root,
@@ -74,6 +71,7 @@ impl AgentStore {
             archived: Vec::new(),
             console_agents: BTreeMap::new(),
             unseen: HashSet::new(),
+            live_runs: HashMap::new(),
             worked: HashMap::new(),
             placeholders: HashMap::new(),
             saved: None,
@@ -432,9 +430,9 @@ impl AgentStore {
         self.finished.get(&id).copied()
     }
 
-    /// While a session works, the window redraws each second: the clocks on its pill, its editor
-    /// tab and in their tooltips go on (part 10.2).
+    /// Redraw active session clocks every second.
     fn update_ticker(&mut self, cx: &mut Context<Self>) {
+        self.report_concurrency(cx);
         let live = |store: &Self, cx: &App| {
             store
                 .sessions

@@ -4,7 +4,7 @@ use gpui::{AnyElement, div, px};
 
 use crate::model::transcript::{
     activity_label, agent_progress, agent_running, clip_chars, format_elapsed, format_tokens,
-    tool_display_name,
+    running_phrase,
 };
 use crate::ui::transcript::{CARD_RADIUS, column, pulse};
 use flux_base::components as ui;
@@ -95,7 +95,7 @@ pub(in crate::ui::transcript) fn agent_activity_line(
             _ => None,
         });
     let label = match running.or_else(|| tool.task.as_ref()?.last_tool.clone()) {
-        Some(name) => trf("Running {0}…", &[&tool_display_name(&name)]),
+        Some(name) => running_phrase(&name),
         None => tr("Thinking…").to_string(),
     };
     let details = agent_progress(tool);

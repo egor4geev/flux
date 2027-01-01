@@ -16,7 +16,7 @@ use crate::theme::Theme;
 use crate::ui::context_menu::{
     Cancel, Confirm, ContextMenu, Item, MenuSlot, Open, SelectChild, SelectNext, SelectParent,
     SelectPrevious, ShownChild, Submenu, child_origin, has_marks, place, push_separator,
-    set_danger, set_icon, step,
+    set_danger, set_icon, step, to_run,
 };
 
 pub const MENU_MIN_WIDTH: f32 = 216.;
@@ -48,6 +48,7 @@ impl ContextMenu {
             title: None,
             items: Vec::new(),
             selected: None,
+            enter_runs_first: false,
             open: None,
             shown_child: None,
             leaving_child: None,
@@ -64,6 +65,13 @@ impl ContextMenu {
     /// A title above the items.
     pub fn title(mut self, title: impl Into<SharedString>) -> Self {
         self.title = Some(title.into());
+        self
+    }
+
+    /// ↵ with nothing selected runs the first item: a menu whose first item is what it is mostly
+    /// opened for.
+    pub fn enter_runs_first(mut self) -> Self {
+        self.enter_runs_first = true;
         self
     }
 
@@ -308,7 +316,7 @@ impl ContextMenu {
             let index = open.index;
             return self.run_child(index, child, window, cx);
         }
-        if let Some(index) = self.selected {
+        if let Some(index) = to_run(&self.items, self.selected, self.enter_runs_first) {
             if matches!(self.items.get(index), Some(Item::Submenu { .. })) {
                 return self.open_submenu(index, true, cx);
             }

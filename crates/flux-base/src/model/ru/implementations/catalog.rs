@@ -20,6 +20,12 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ),
     ("installs with npm: {0}", "ставится через npm: {0}"),
     ("installs from GitHub: {0}", "ставится с GitHub: {0}"),
+    ("installs from PyPI: {0}", "ставится с PyPI: {0}"),
+    ("Debug Adapters", "Отладчики"),
+    (
+        "{0} · replaces Flux’s own {1}",
+        "{0} · заменяет встроенный {1}",
+    ),
     (
         "installs with go install: {0}",
         "ставится через go install: {0}",

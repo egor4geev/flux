@@ -3,7 +3,10 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui::prelude::*;
-use gpui::{Bounds, Div, FocusHandle, Pixels, ScrollHandle, Window, actions, px};
+use gpui::{Bounds, Div, FocusHandle, Pixels, ScrollHandle, Stateful, Window, actions, px};
+
+use crate::theme::UiColors;
+use crate::ui::components::focus_ring_at;
 
 actions!(
     params,
@@ -27,6 +30,13 @@ const SETTLES: usize = 3;
 /// Whether to show where the focus is: a page asks for what it draws itself.
 pub fn by_keys() -> bool {
     BY_KEYS.load(Ordering::Relaxed)
+}
+
+/// Tab stops at the button and shows it, once the keyboard is what leads.
+pub fn by_tab(button: Stateful<Div>, ui: UiColors) -> Stateful<Div> {
+    button.focusable().tab_index(0).when(by_keys(), |button| {
+        button.focus(move |style| style.shadow(focus_ring_at(ui, 1., false)))
+    })
 }
 
 /// Tab and ⇧Tab ([`FocusNext`], [`FocusPrevious`]) walk through the controls drawn in `root`, and what scrolls

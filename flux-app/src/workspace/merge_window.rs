@@ -84,8 +84,10 @@ impl Workspace {
         true
     }
 
-    /// Something in the window would be lost with it: a document, a merge.
+    /// Something in the window would be lost with it: a document, a merge, the configurations.
     pub(super) fn has_unsaved(&self, cx: &App) -> bool {
-        self.tabs.iter().any(|tab| tab.item.is_modified(cx)) || self.merge_in_progress(cx).is_some()
+        self.tabs.iter().any(|tab| tab.item.is_modified(cx))
+            || self.merge_in_progress(cx).is_some()
+            || self.unsaved_configs(cx).is_some()
     }
 }

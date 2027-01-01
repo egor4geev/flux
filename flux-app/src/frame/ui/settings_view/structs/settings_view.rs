@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::SystemTime;
 
+use flux_base::telemetry::TelemetryStatus;
 use gpui::{
     AnyView, Entity, FocusHandle, ScrollHandle, SharedString, Subscription, Task, WeakEntity,
 };
@@ -15,6 +16,7 @@ use crate::base::input::TextInput;
 use crate::base::params::Query;
 use crate::editor::lsp::LspStore;
 use crate::frame::model::settings_view::Section;
+use crate::frame::ui::membership::MembershipCard;
 use crate::frame::ui::settings_view::{Job, ServerRow};
 use crate::plugins::PluginStore;
 use crate::workspace::Workspace;
@@ -67,6 +69,15 @@ pub struct SettingsView {
     pub(in crate::frame::ui::settings_view) custom_proxy_for: Option<String>,
     /// When About → Copy was last clicked: it says «Copied» for a moment.
     pub(in crate::frame::ui::settings_view) about_copied: ui::Copied,
+    /// System → Status in Flux.
+    pub(in crate::frame::ui::settings_view) membership: Entity<MembershipCard>,
+    /// When System → Telemetry → Copy ID was last clicked: it says «Copied» for a moment.
+    pub(in crate::frame::ui::settings_view) telemetry_copied: ui::Copied,
+    /// Cached telemetry snapshot refreshed on section open, settings changes, toggle, and ID reset.
+    pub(in crate::frame::ui::settings_view) telemetry_status: Option<TelemetryStatus>,
+    /// Prevents opening the scenario telemetry modal more than once.
+    #[cfg(feature = "scenario")]
+    pub(in crate::frame::ui::settings_view) telemetry_modal_opened: bool,
     /// What Diagnostics asked by itself.
     pub(in crate::frame::ui::settings_view) checks: Checks,
     /// The crash reports beside the log, read when Diagnostics are first shown.

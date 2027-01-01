@@ -193,6 +193,19 @@ impl UiColors {
             light
         }
     }
+
+    /// The color of a mark on a solid `fill`: its own `color`, or the one of a label there when the
+    /// two are one color to the eye. In some themes the accent and what waits for the user are the
+    /// same amber.
+    pub fn mark_on(&self, color: Hsla, fill: Hsla) -> Hsla {
+        /// Of the color wheel.
+        const ALIKE: f32 = 0.08;
+        /// A lighter shade of the same color is seen from this contrast on.
+        const LEAST: f32 = 1.5;
+        let apart = (color.h - fill.h).abs();
+        let lost = apart.min(1. - apart) < ALIKE && contrast(color, fill) < LEAST;
+        if lost { self.label_on(fill) } else { color }
+    }
 }
 
 /// WCAG contrast of two opaque colors, 1 to 21.
@@ -225,5 +238,25 @@ mod tests {
                 assert!(contrast(ui.label_on(ui.error), ui.error) >= 3.);
             }
         }
+    }
+
+    #[test]
+    fn a_mark_is_seen_on_a_fill_of_its_color() {
+        let native = Theme::native(Appearance::Dark).ui;
+        // Blue under amber is seen; blue under blue isn't, nor amber under an amber accent.
+        assert_eq!(
+            native.mark_on(native.warning, native.accent),
+            native.warning
+        );
+        let label = native.accent_label();
+        assert_eq!(native.mark_on(native.accent, native.accent), label);
+        let amber = UiColors {
+            accent: native.warning,
+            ..native
+        };
+        assert_eq!(
+            amber.mark_on(amber.warning, amber.accent),
+            amber.accent_label()
+        );
     }
 }

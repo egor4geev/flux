@@ -142,32 +142,17 @@ fn show(
     };
     let weak = session.downgrade();
     let id = id.to_owned();
-    let root_key = root.map(|p| p.to_string_lossy().into_owned());
     Ok(cx.spawn(async move |_, cx| {
         let doc = match read.await.and_then(|html| Document::new(html, initial)) {
             Ok(doc) => doc,
             Err(error) => return ToolOutput::error(error),
         };
         match weak.update(cx, |s, cx| {
-            let html = doc.html().to_owned();
-            let result = s.show_board(id.clone(), title, doc, attention, wide, cx);
-            if result.is_ok()
-                && let Some(sid) = s.cli_id()
-                && let Some(root_str) = root_key.as_deref()
-            {
-                let scope = flux_board::BoardPermissionScope::Chat {
-                    project: root_str.to_owned(),
-                    agent_id: s.agent_id().as_str().into(),
-                    session_id: sid.into(),
-                    board_id: id.clone(),
-                };
-                // Prune any persisted "Allow always" grants if the board HTML changed.
-                let _ = flux_board::BoardPermissionsStore::open_default().load_for(&scope, &html);
-            }
-            result
+            s.show_board(id.clone(), title, doc, attention, wide, cx)
         }) {
             Ok(Ok(revision)) => {
                 flux_base::telemetry::record(flux_base::telemetry::Metric::BoardShow);
+                flux_base::telemetry::record(flux_base::telemetry::Metric::FirstBoardShown);
                 ToolOutput::text(json!({"id":id,"revision":revision,"status":"queued"}).to_string())
             }
             Ok(Err(message)) => ToolOutput::error(message),

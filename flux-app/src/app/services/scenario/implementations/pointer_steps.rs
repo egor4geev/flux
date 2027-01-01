@@ -81,12 +81,17 @@ pub(in crate::app::services::scenario) fn pointer_step(
         shift: true,
         ..Modifiers::default()
     };
+    let alt = Modifiers {
+        alt: true,
+        ..Modifiers::default()
+    };
     let (kind, point) = step.split_once(':')?;
     let (button, modifiers, clicks) = match kind {
         "move" => (MouseButton::Left, Modifiers::default(), 0),
         "right-click" => (MouseButton::Right, Modifiers::default(), 1),
         "double-click" => (MouseButton::Left, Modifiers::default(), 2),
         "shift-click" => (MouseButton::Left, shift, 1),
+        "alt-click" => (MouseButton::Left, alt, 1),
         _ => return None,
     };
     let Some(point) = window_point(point) else {

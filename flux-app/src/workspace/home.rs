@@ -45,6 +45,8 @@ impl Workspace {
             && !self.terminal_open
             && !self.git_open
             && !self.problems_open
+            && !self.run.open
+            && !self.debug.open
             && !self.flows_open
             && !self.library.open()
             && self.right_tool.is_none()

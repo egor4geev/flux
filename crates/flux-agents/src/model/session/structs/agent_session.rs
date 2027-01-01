@@ -8,7 +8,8 @@ use gpui::{App, Subscription, Task};
 use crate::api::{SessionDraft, SessionToolHost};
 use crate::model::mailbox::TurnInitiator;
 use crate::model::session::{
-    History, InterruptedBy, RegionWait, Restart, SessionOrigin, ShellRun, TitleState,
+    History, InterruptedBy, RegionWait, Restart, SessionOrigin, ShellRun, Stopping, Taint,
+    TitleState, ToolApprovals,
 };
 
 pub struct AgentSession {
@@ -21,8 +22,13 @@ pub struct AgentSession {
     pub(in crate::model::session) turn_initiator: TurnInitiator,
     /// Who asked to stop the current turn, if anyone did.
     pub(in crate::model::session) interrupted_by: Option<InterruptedBy>,
+    /// The Stop under way and the messages written since.
+    pub(in crate::model::session) stopping: Stopping,
     /// Set when a parent-initiated mailbox envelope is sent; consumed once when the turn ends.
     pub(in crate::model::session) pending_parent_reply: bool,
+    /// The number of the latest message from another agent. An answer put off for one of them
+    /// never takes the next one's place.
+    pub(in crate::model::session) mail_number: u64,
     pub(in crate::model::session) denied_child_tool: Option<String>,
     pub(in crate::model::session) retried_child: bool,
     pub(in crate::model::session) model: Session,
@@ -34,6 +40,10 @@ pub struct AgentSession {
     pub(in crate::model::session) plugin_tools: Box<dyn SessionToolHost>,
     /// At most one photo waiting for this chat's explicit, one-time approval.
     pub(in crate::model::session) remote_photo: Option<crate::model::session::RemotePhoto>,
+    /// What the user is asked before Flux's own tools run or evaluate something here.
+    pub(in crate::model::session) approvals: ToolApprovals,
+    /// Text of other people in the conversation closes those tools.
+    pub(in crate::model::session) taint: Taint,
     /// A plugin that stops ends its calls.
     pub(in crate::model::session) _plugin_events: Option<Subscription>,
     /// Whether the conversation is in memory, on disk only, or being read.
@@ -72,6 +82,8 @@ pub struct AgentSession {
     pub(in crate::model::session) history_only: bool,
     /// The saved conversation couldn't be read (gone, or never written).
     pub(in crate::model::session) history_failed: bool,
+    /// It couldn't because the agent has nothing under its id.
+    pub(in crate::model::session) nothing_saved: bool,
     /// A chat drew the conversation since its last read began ([`Self::note_drawn`]): a read for
     /// the commit panel's lists doesn't let a chat on screen go ([`Self::read_for_lists`]).
     pub(in crate::model::session) drawn: Cell<bool>,

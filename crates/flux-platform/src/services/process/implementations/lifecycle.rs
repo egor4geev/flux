@@ -10,17 +10,22 @@ use crate::services::process::Background;
 /// as always.
 pub fn kill_tree(child: &mut Child) -> io::Result<()> {
     #[cfg(windows)]
-    {
-        use std::process::Stdio;
-        let _ = Command::new("taskkill")
-            .background()
-            .args(["/T", "/F", "/PID", &child.id().to_string()])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
+    terminate_tree(child.id());
     child.kill()
+}
+
+/// Ends the process `pid` and what it started, at once: a program of which only the id is known
+/// (a terminal's).
+#[cfg(windows)]
+pub fn terminate_tree(pid: u32) {
+    use std::process::Stdio;
+    let _ = Command::new("taskkill")
+        .background()
+        .args(["/T", "/F", "/PID", &pid.to_string()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 }
 
 /// Spawns `command` in its own process group on Unix so [`kill_process_group`] can terminate the
@@ -37,25 +42,48 @@ pub fn spawn_process_group(command: &mut Command) -> io::Result<Child> {
 /// Terminates a child spawned with [`spawn_process_group`] together with its entire process group
 /// on Unix (`SIGKILL` to `-pgid`) or process tree on Windows (`taskkill /T /F`).
 pub fn kill_process_group(child: &mut Child) -> io::Result<()> {
+    kill_group_of(child.id());
+    child.kill()
+}
+
+/// [`kill_process_group`] by the id of its child, for those who don't have the [`Child`] itself.
+pub fn kill_group_of(pid: u32) {
+    // 0 and 1 would mean Flux's own group and every process there is.
+    #[cfg(unix)]
+    if let Ok(pgid) = libc::pid_t::try_from(pid)
+        && pgid > 1
+    {
+        // SAFETY: `-pgid` signals the dedicated process group created by `spawn_process_group`.
+        unsafe {
+            libc::kill(-pgid, libc::SIGKILL);
+        }
+    }
+    #[cfg(windows)]
+    terminate_tree(pid);
+}
+
+/// Asks a child spawned with [`spawn_process_group`] and its group to end, as ^C does. Windows has
+/// no such request for a program without a console: there it ends at once, with what it started.
+pub fn interrupt_process_group(child: &mut Child) -> io::Result<()> {
     #[cfg(unix)]
     {
         if let Ok(pgid) = libc::pid_t::try_from(child.id())
-            && pgid > 0
+            && pgid > 1
         {
             // SAFETY: `-pgid` signals the dedicated process group created by `spawn_process_group`.
             unsafe {
-                libc::kill(-pgid, libc::SIGKILL);
+                libc::kill(-pgid, libc::SIGINT);
             }
         }
-        child.kill()
+        Ok(())
     }
     #[cfg(windows)]
     {
-        kill_tree(child)
+        kill_process_group(child)
     }
 }
 
-/// The process is there (someone else's counts too).
+/// The process is there (someone else's counts too). One that has ended has closed all it had open.
 pub fn alive(pid: u32) -> bool {
     #[cfg(unix)]
     {
@@ -71,21 +99,23 @@ pub fn alive(pid: u32) -> bool {
     }
     #[cfg(windows)]
     {
-        use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, GetLastError};
-        use windows_sys::Win32::System::Threading::{
-            GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        use windows_sys::Win32::Foundation::{
+            CloseHandle, ERROR_ACCESS_DENIED, GetLastError, WAIT_TIMEOUT,
         };
-        /// `GetExitCodeProcess` of a process still running.
-        const STILL_ACTIVE: u32 = 259;
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+        };
+        // Not by its exit code: Windows sets that first and only then closes what the process has
+        // open. A Flux started by an update found the pipe of the Flux it replaces still there,
+        // handed its launch over to it and exited: no window.
         // SAFETY: the handle is checked before use and closed after.
         unsafe {
-            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            let process = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
             if process.is_null() {
                 // Denied: it does, someone else's.
                 return GetLastError() == ERROR_ACCESS_DENIED;
             }
-            let mut code = 0;
-            let running = GetExitCodeProcess(process, &mut code) != 0 && code == STILL_ACTIVE;
+            let running = WaitForSingleObject(process, 0) == WAIT_TIMEOUT;
             CloseHandle(process);
             running
         }
@@ -234,6 +264,63 @@ mod tests {
                 let _ = std::fs::remove_file(&marker);
             }
         }
+    }
+
+    /// Who waited for a process to end may take what it had open. The test runs itself as that
+    /// process: it holds a file nobody else may open and, before it, thousands of others, which
+    /// Windows closes first and for a while.
+    #[cfg(windows)]
+    #[test]
+    fn a_process_that_has_ended_holds_nothing_open() {
+        use std::fs::{File, OpenOptions};
+        use std::io::{BufRead, BufReader, Read, Write};
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::process::Stdio;
+        use std::time::{Duration, Instant};
+        const TEST: &str = "services::process::implementations::lifecycle::tests::a_process_that_has_ended_holds_nothing_open";
+        const HELD: &str = "FLUX_TEST_HELD_FILE";
+        let program = std::env::current_exe().unwrap();
+        if let Some(held) = std::env::var_os(HELD) {
+            let _others: Vec<File> = (0..5000).map(|_| File::open(&program).unwrap()).collect();
+            let _held = OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .share_mode(0)
+                .open(held)
+                .unwrap();
+            std::io::stderr().write_all(b"ready\n").unwrap();
+            std::io::stdin().read_to_end(&mut Vec::new()).unwrap();
+            std::process::exit(0);
+        }
+        let held = std::env::temp_dir().join(format!("flux-platform-held-{}", std::process::id()));
+        for round in 0..10 {
+            let mut child = Command::new(&program)
+                .args(["--exact", TEST, "--test-threads=1"])
+                .env(HELD, &held)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let mut said = String::new();
+            BufReader::new(child.stderr.take().unwrap())
+                .read_line(&mut said)
+                .unwrap();
+            assert_eq!(said, "ready\n");
+            assert!(File::open(&held).is_err(), "the file isn't held");
+            drop(child.stdin.take());
+            let start = Instant::now();
+            while alive(child.id()) {
+                assert!(start.elapsed() < Duration::from_secs(60), "it doesn't end");
+                std::hint::spin_loop();
+            }
+            let taken = File::open(&held);
+            assert!(taken.is_ok(), "round {round}: {taken:?}");
+            drop(taken);
+            child.wait().unwrap();
+        }
+        let _ = std::fs::remove_file(&held);
     }
 
     #[test]

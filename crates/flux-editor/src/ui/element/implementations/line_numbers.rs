@@ -6,6 +6,7 @@ use gpui::{FontWeight, Pixels, Point, ShapedLine, TextRun, Window, font, point, 
 use crate::Editor;
 use crate::diagnostics::DiagnosticsPaint;
 use crate::ui::element::LayoutCache;
+use crate::ui::gutter_marks::column_width;
 
 /// The numbers and where they go: on the first row of each line (its wrapped parts have none, as in
 /// JetBrains IDEs). A message field has none.
@@ -21,12 +22,13 @@ pub(in crate::ui::element) fn line_numbers(
     if editor.message.is_some() {
         return Vec::new();
     }
-    let right = layout.text_bounds.left() - em;
+    let right = layout.text_bounds.left() - column_width(editor) - em;
     // A host marks the lines of its current block.
     let marked = editor
         .frame_decorations
         .as_ref()
         .and_then(|decorations| decorations.numbers.clone());
+    let stands = editor.execution().map(|mark| mark.line);
     let mut numbers = Vec::with_capacity(layout.lines.len());
     for rows in &layout.lines {
         if rows.row < layout.first_row {
@@ -37,11 +39,12 @@ pub(in crate::ui::element) fn line_numbers(
         let color = match (diagnostics.number_color(line), mark) {
             (_, Some((_, color))) => *color,
             (Some(color), None) => color,
+            (None, None) if stands == Some(line) => ui.foreground,
             (None, None) if line == caret_line && !editor.is_hosted() => ui.foreground,
             (None, None) => ui.dim,
         };
         let mut font = font(theme::code_font());
-        if mark.is_some() {
+        if mark.is_some() || stands == Some(line) {
             font.weight = FontWeight::SEMIBOLD;
         }
         let number = (line + 1).to_string();

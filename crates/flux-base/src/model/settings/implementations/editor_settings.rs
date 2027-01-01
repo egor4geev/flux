@@ -10,6 +10,7 @@ impl Default for EditorSettings {
             soft_wrap_extra_indent: 0,
             soft_wrap_signs_current_line_only: true,
             close_brackets_and_quotes: true,
+            debug_values: true,
         }
     }
 }

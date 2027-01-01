@@ -161,7 +161,7 @@ impl Workspace {
 
     /// Before the window closes or the app quits: one question about the commands running in the
     /// window's terminals (the panel's and the tabs'), then the unsaved documents, then
-    /// the merge result not applied yet. `true` means everything may go.
+    /// the merge result not applied yet or the configurations not saved. `true` means everything may go.
     pub(super) fn confirm_close_all(
         &mut self,
         processes: Processes,
@@ -169,14 +169,24 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Task<bool> {
         let documents = self.confirm_close_documents(processes, window, cx);
-        let Some(merge) = self.merge_in_progress(cx) else {
+        let (merge, configs) = (self.merge_in_progress(cx), self.unsaved_configs(cx));
+        if merge.is_none() && configs.is_none() {
             return documents;
-        };
+        }
         cx.spawn_in(window, async move |_, cx| {
             if !documents.await {
                 return false;
             }
-            let confirm = merge.update_in(cx, |merge, window, cx| merge.confirm_close(window, cx));
+            // Only one of the two is open.
+            let confirm = match (merge, configs) {
+                (Some(merge), _) => {
+                    merge.update_in(cx, |merge, window, cx| merge.confirm_close(window, cx))
+                }
+                (None, Some(configs)) => {
+                    configs.update_in(cx, |configs, window, cx| configs.confirm_close(window, cx))
+                }
+                (None, None) => return true,
+            };
             match confirm {
                 Ok(confirm) => confirm.await,
                 Err(_) => true,
@@ -232,11 +242,14 @@ impl Workspace {
             || !self.claude.read(cx).working_sessions(cx).is_empty()
     }
 
-    /// Names of the commands running in the window's terminals: in the panel and in the tabs.
+    /// Names of the commands running in the window's terminals, in the panel and in the tabs, and of
+    /// what runs in the run panel.
     pub(super) fn running_processes(&self, cx: &App) -> Vec<String> {
         self.terminal_groups(cx)
             .iter()
             .flat_map(|group| group.read(cx).running_processes(cx))
+            .chain(self.run.panel.read(cx).running())
+            .chain(self.debugged_program(cx))
             .collect()
     }
 

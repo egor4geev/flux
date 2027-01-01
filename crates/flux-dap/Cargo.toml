@@ -1,0 +1,16 @@
+[package]
+name = "flux-dap"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+# The installer of programs that aren't on the machine: an adapter is installed as a language server.
+flux-lsp.workspace = true
+# What is debugged is a run configuration or a test of `flux-run`.
+flux-run.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1"
+flux-platform.workspace = true
+futures = "0.3.34"

@@ -2,7 +2,7 @@
 
 use gpui::Entity;
 
-use crate::api::SessionRef;
+use crate::api::{LiveRunAction, LiveRunId, SessionRef};
 use crate::session::AgentSession;
 
 /// What the console asks the window to do: everything that needs the editor's tabs, a dialog or a
@@ -17,6 +17,13 @@ pub enum AgentConsoleEvent {
     /// Show the session's chat in its editor tab (opening one; a saved session is resumed) and go
     /// into it: ↵, a double click.
     Open(SessionRef),
+    /// The same, to answer the question `request` there: its card is the open one. `write` — in the
+    /// user's own words, so the message field has the keyboard.
+    OpenQuestion {
+        session: Entity<AgentSession>,
+        request: String,
+        write: bool,
+    },
     /// The same tab, but the keyboard stays in the console: a click.
     Show(SessionRef),
     /// Rename (F2).
@@ -40,6 +47,12 @@ pub enum AgentConsoleEvent {
         session: SessionRef,
         plugin: String,
         action: String,
+    },
+    /// A button of the strip about what the session's agent runs in the window.
+    LiveRun {
+        session: Entity<AgentSession>,
+        run: LiveRunId,
+        action: LiveRunAction,
     },
     /// The header's "Hide": the console goes.
     Hide,

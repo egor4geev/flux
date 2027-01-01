@@ -26,7 +26,6 @@ mod structs {
     pub mod board_question;
     pub mod board_source;
     pub mod logical_rect;
-    pub mod network_grant_summary;
     pub mod pending_network_request;
     pub mod saved_board_summary;
     pub mod snapshot_bytes;
@@ -55,7 +54,6 @@ pub use structs::board_point::BoardPoint;
 pub use structs::board_question::BoardQuestion;
 pub use structs::board_source::BoardSource;
 pub use structs::logical_rect::LogicalRect;
-pub use structs::network_grant_summary::NetworkGrantSummary;
 pub use structs::pending_network_request::PendingNetworkRequest;
 pub use structs::stored_board::StoredBoard;
 pub use structs::surface_geometry::SurfaceGeometry;

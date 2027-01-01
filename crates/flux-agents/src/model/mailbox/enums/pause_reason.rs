@@ -3,6 +3,4 @@
 pub enum PauseReason {
     /// The human user explicitly interrupted the session (Stop / Esc).
     StoppedByUser,
-    /// Consecutive automated deliveries reached the configured exchange limit.
-    ExchangeLimitReached,
 }

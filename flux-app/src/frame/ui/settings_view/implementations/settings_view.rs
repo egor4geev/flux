@@ -15,6 +15,7 @@ use crate::base::params::{self, Query};
 use crate::base::region_guard;
 use crate::base::settings;
 use crate::frame::model::settings_view::Section;
+use crate::frame::ui::membership::MembershipCard;
 use crate::frame::ui::settings_view::{Handles, SettingsView, server_rows};
 use crate::i18n::tr;
 
@@ -58,6 +59,9 @@ impl SettingsView {
                 if settings::lsp(cx) != this.user_servers {
                     this.servers_changed(cx)
                 }
+                if this.section == Section::System {
+                    this.refresh_telemetry_status(cx);
+                }
                 cx.notify();
             }),
         ];
@@ -88,6 +92,11 @@ impl SettingsView {
             claude: handles.claude,
             custom_proxy_for: None,
             about_copied: ui::Copied::default(),
+            membership: cx.new(|cx| MembershipCard::new(window, cx)),
+            telemetry_copied: ui::Copied::default(),
+            telemetry_status: None,
+            #[cfg(feature = "scenario")]
+            telemetry_modal_opened: false,
             checks: Default::default(),
             crashes: None,
             _tasks: Vec::new(),
@@ -107,13 +116,15 @@ impl SettingsView {
         view
     }
 
-    /// What the pages and the sidebar show changed elsewhere: a new version of Flux, a check of the country.
+    /// What the pages and the sidebar show changed elsewhere: a new version of Flux, a check of the
+    /// country, a site allowed on a board.
     fn redraws(cx: &mut Context<Self>) -> impl Iterator<Item = Subscription> + use<> {
         let updates =
             updates::updates(cx).map(|updates| cx.observe(&updates, |_, _, cx| cx.notify()));
         let guard =
             region_guard::global(cx).map(|guard| cx.observe(&guard, |_, _, cx| cx.notify()));
-        updates.into_iter().chain(guard)
+        let sites = cx.observe_global::<flux_board::SharedSites>(|_, cx| cx.notify());
+        updates.into_iter().chain(guard).chain([sites])
     }
 
     /// An answer that only refreshes the time doesn't notify: the clock redraws the page.

@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 use flux_base::markdown::Block;
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::model::transcript::{TypedPoint, TypedText, block_text, typed_end};
+use crate::model::transcript::{
+    TypedPoint, TypedText, block_text, point_at_letters, typed_end, typed_letters,
+};
 
 /// The milliseconds after a letter, at the normal pace.
 const LETTER: f32 = 30.;
@@ -97,6 +99,15 @@ impl TypedText {
             while !text.is_char_boundary(self.point.byte) {
                 self.point.byte -= 1;
             }
+        }
+    }
+
+    /// Like [`Self::settle`], keeping at least the `letters` characters already in sight when a
+    /// block splits (a paragraph into a paragraph and a table, say).
+    pub(crate) fn settle_keeping(&mut self, blocks: &[Block], letters: usize) {
+        self.settle(blocks);
+        if typed_letters(blocks, self.point) < letters {
+            self.point = point_at_letters(blocks, letters);
         }
     }
 

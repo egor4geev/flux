@@ -51,7 +51,7 @@ impl Composer {
             return (false, true);
         }
         let session = self.session.read(cx);
-        let working = session.model().is_working();
+        let working = session.can_be_stopped();
         let shell_running = session.running_shell().is_some();
         let stop = self.agent.is_none() && (working || shell_running && !has_message);
         (stop, has_message || !stop)
@@ -115,7 +115,7 @@ impl Composer {
     }
 
     fn stop_button(&self, ui: UiColors, cx: &mut Context<Self>) -> AnyElement {
-        let label = match self.session.read(cx).model().is_working() {
+        let label = match self.session.read(cx).can_be_stopped() {
             true => tr("Stop"),
             false => tr("Stop the command"),
         };

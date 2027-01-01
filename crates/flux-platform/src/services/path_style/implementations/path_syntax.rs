@@ -1,6 +1,28 @@
 use std::borrow::Cow;
 
+use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
+
 use crate::services::path_style::PathStyle;
+
+/// What a path component may contain unescaped in a URI (RFC 3986 `pchar`) besides unreserved
+/// characters: everything else is percent-encoded, non-ASCII bytes included.
+pub(super) const URL_PATH: &AsciiSet = &CONTROLS
+    .add(b' ')
+    .add(b'"')
+    .add(b'#')
+    .add(b'%')
+    .add(b'<')
+    .add(b'>')
+    .add(b'?')
+    .add(b'[')
+    .add(b'\\')
+    .add(b']')
+    .add(b'^')
+    .add(b'`')
+    .add(b'{')
+    .add(b'|')
+    .add(b'}')
+    .add(0x7F);
 
 impl PathStyle {
     /// The style of the system Flux runs on.
@@ -99,6 +121,30 @@ impl PathStyle {
     /// The two paths are one file's (or folder's) for this system.
     pub fn same(self, a: &str, b: &str) -> bool {
         a == b || (self == PathStyle::Windows && self.key(a) == self.key(b))
+    }
+
+    /// The `file://` URL of an absolute path. Windows: `C:\a b\x.rs` → `file:///C:/a%20b/x.rs` (the
+    /// drive letter upper-case, as the servers' own URIs of files on disk have it; the `\\?\` prefix
+    /// dropped), a share `\\server\share\x.rs` → `file://server/share/x.rs`.
+    pub fn file_url(self, path: &str) -> String {
+        let mut url = String::from("file://");
+        if self == PathStyle::Unix {
+            url.extend(utf8_percent_encode(path, URL_PATH));
+            return url;
+        }
+        let path = self.simplified(path).replace('\\', "/");
+        if let Some(share) = path.strip_prefix("//") {
+            let (host, rest) = share.split_once('/').unwrap_or((share, ""));
+            url.extend(utf8_percent_encode(host, URL_PATH));
+            url.push('/');
+            url.extend(utf8_percent_encode(rest, URL_PATH));
+        } else {
+            if !path.starts_with('/') {
+                url.push('/');
+            }
+            url.extend(utf8_percent_encode(&path, URL_PATH));
+        }
+        url
     }
 
     /// The path a `file://` URL names, from its host and its percent-decoded path; `None` when it

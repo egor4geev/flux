@@ -1,5 +1,5 @@
-use crate::model::transcript::{first_line, tool_display_name};
-use flux_agent::{Activity, Session};
+use crate::model::transcript::{first_line, last_run_step, running_phrase};
+use flux_agent::{Activity, Session, ToolState};
 use flux_base::i18n::{tr, trf};
 
 /// What Claude does, and the tokens to show next to it.
@@ -11,9 +11,13 @@ pub(crate) fn activity_label(activity: &Activity, model: &Session) -> (String, O
         // One line: the status row has the height of one, and a script would run under the box.
         // The template ends with its own "…": a name cut short ("ls …") doesn't add another.
         Activity::Tool(name) => {
+            // Once allowed, the agent names the call by its card: "Server".
+            let running = last_run_step(&model.entries)
+                .filter(|step| matches!(step.state, ToolState::Running));
+            let name = running.map_or(name, |step| &step.name);
             let name = first_line(name);
             let name = name.trim_end_matches('…').trim_end();
-            (trf("Running {0}…", &[&tool_display_name(name)]), None)
+            (running_phrase(name), None)
         }
         Activity::Compacting => (tr("Compacting the conversation…").to_string(), None),
         Activity::Retrying { attempt, max } => {
@@ -61,7 +65,7 @@ mod tests {
             ),
             (
                 Activity::Tool("Bash\nline 2".into()),
-                trf("Running {0}…", &[&tool_display_name("Bash")]),
+                trf("Running {0}…", &[&"Bash"]),
             ),
             (
                 Activity::Compacting,

@@ -1,6 +1,8 @@
 use crate::api::SessionEvent;
 use crate::model::session::{AfterRead, AgentSession, History, HistoryState};
+use crate::services::chat_taint;
 use crate::services::session::load_session;
+use flux_agent::AgentError;
 use gpui::{AppContext, Context};
 
 impl History {
@@ -81,6 +83,23 @@ impl AgentSession {
         }
     }
 
+    /// The conversation `id` stays unread: the chat goes on without it.
+    pub(in crate::model::session) fn could_not_read(
+        &mut self,
+        id: &str,
+        error: &AgentError,
+        cx: &mut Context<Self>,
+    ) {
+        self.history_failed = true;
+        self.nothing_saved = matches!(error, AgentError::NoConversation(_));
+        eprintln!(
+            "flux: can't read {} session {id}: {error}",
+            self.factory.descriptor().name
+        );
+        cx.emit(SessionEvent::Changed);
+        cx.notify();
+    }
+
     /// Reads the saved conversation when it is only on disk (a restored chat coming into sight,
     /// a message to it, a remote call that needs it); nothing when it is in memory or being read.
     pub fn ensure_loaded(&mut self, cx: &mut Context<Self>) {
@@ -107,6 +126,7 @@ impl AgentSession {
                         crate::services::chat_progress::load(&cwd, agent.as_str(), &session_id)
                     })
                     .flatten(),
+                chat_taint::load(&cwd, agent.as_str(), &session_id),
                 load_session(factory, settings, cwd, session_id, parent),
                 board,
             )
@@ -114,7 +134,7 @@ impl AgentSession {
         #[cfg(feature = "scenario")]
         let since = std::time::Instant::now();
         self._load = Some(cx.spawn(async move |this, cx| {
-            let (report, loaded, board) = read.await;
+            let (report, source, loaded, board) = read.await;
             this.update(cx, |this, cx| {
                 if report.is_some() && this.history.report.is_none() && this.keeps_chat_boards() {
                     this.history.report = report;
@@ -126,6 +146,9 @@ impl AgentSession {
                 {
                     this.board = board;
                     cx.notify();
+                }
+                if let Some(source) = source {
+                    this.note_foreign_text(source, cx);
                 }
                 this.loaded(loaded, cx);
                 #[cfg(feature = "scenario")]

@@ -15,6 +15,7 @@
 mod structs {
     pub(super) mod listener;
     pub(super) mod shared;
+    pub(super) mod tapped_pty;
     pub(super) mod terminal_events;
     pub(super) mod terminal_session;
 }
@@ -22,10 +23,13 @@ mod structs {
 /// alacritty adapters of the crate's api types, and the free functions by purpose.
 mod implementations {
     pub(super) mod cell_colors;
+    mod display;
+    mod ending;
     mod listener;
     pub(super) mod point_conversions;
     mod shared;
     mod side;
+    mod tapped_pty;
     mod term_size;
     mod terminal_events;
     mod terminal_session;
@@ -35,5 +39,6 @@ use implementations::cell_colors::cell_colors;
 use implementations::point_conversions::{clamp, grid_point};
 use structs::listener::Listener;
 use structs::shared::Shared;
+use structs::tapped_pty::TappedPty;
 pub use structs::terminal_events::TerminalEvents;
 pub use structs::terminal_session::Terminal;

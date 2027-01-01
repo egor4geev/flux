@@ -1,24 +1,44 @@
+use std::time::Instant;
+
 use flux_agent::{Answer, PendingKind};
 use gpui::prelude::*;
 use gpui::{
-    Animation, AnimationExt, AnyElement, App, ClickEvent, Context, Div, Entity, SharedString,
-    Stateful, Window, div, px,
+    Animation, AnimationExt, AnyElement, App, ClickEvent, Context, Div, Entity, EntityId,
+    HighlightStyle, SharedString, Stateful, StyledText, Window, div, px,
 };
 
-use crate::api::{AgentConsoleEvent, SessionRef};
+use crate::api::{AgentConsoleEvent, ApprovalFact};
+use crate::model::cards::{
+    beginning, fact_label, grant_words, is_run_card, run_details, run_stops, visible,
+};
 use crate::model::console::{
-    Picks, QuickQuestion, option_label, permission_subject, quick_question,
+    Picks, Press, QuickQuestion, option_label, permission_subject, quick_question,
 };
 use crate::session::AgentSession;
 use crate::ui::blocks::{AnswerLook, answer_button, answer_row, answer_strip, code_line};
-use crate::ui::console::{AgentConsole, NextQuestion, QuickPermission, Waiting};
+use crate::ui::console::implementations::quick_permission::{
+    COMMAND_LINES, COMMAND_PADDING, FACT_LINES, STOPS_GAP, STOPS_LINES, STOPS_SIGN,
+};
+use crate::ui::console::implementations::session_rows::{ROW_GAP, SIGN_ROOM};
+use crate::ui::console::{AgentConsole, NextQuestion, QuickAnswer, QuickPermission, Waiting};
 use flux_base::components::{self as ui, RADIUS_SM};
-use flux_base::i18n::{tr, trf};
+use flux_base::i18n::{tr, trf, trn};
+use flux_base::icons::{IconName, icon};
 use flux_base::motion;
 use flux_base::theme::{self, UiColors};
 
 /// The height a waiting card slides open to at most (`motion::SMOOTH`).
 const OPEN_HEIGHT: f32 = 600.;
+
+/// A console narrower than this has the short names of the answers to a run.
+const SHORT_ANSWERS: f32 = 240.;
+
+/// What a row's words keep from its edges: the agent's sign with its gap.
+const WORDS_INSET: f32 = SIGN_ROOM + ROW_GAP;
+
+/// A line of the tooltip with a long command, and the most letters in it.
+const TIP_LINE: f32 = 19.;
+const TIP_LETTERS: usize = 100;
 
 /// How many options a question offers in the console (digits 1–9).
 pub(in crate::ui::console) const MAX_OPTIONS: usize = 9;
@@ -30,18 +50,23 @@ impl AgentConsole {
     pub(in crate::ui::console) fn answer(
         &mut self,
         session: &Entity<AgentSession>,
+        request: &str,
         index: usize,
+        press: Press,
         cx: &mut Context<Self>,
     ) {
         let Some(quick) = self.quick_question(session, cx) else {
             return;
         };
+        if !self.takes_answer(session, request, press, cx) {
+            return;
+        }
         let Some(question) = quick.questions.get(quick.step) else {
             return;
         };
         let shown = question.options.len().min(MAX_OPTIONS - 1);
         if index == shown {
-            cx.emit(AgentConsoleEvent::Open(SessionRef::Live(session.clone())));
+            open_question(session, request, true, cx);
             return;
         }
         if index > shown {
@@ -63,15 +88,38 @@ impl AgentConsole {
             return;
         }
         *chosen = vec![index];
-        self.next_question(session, cx);
+        self.go_on(session, cx);
+    }
+
+    /// Whether an answer to `request` pressed now counts: it is what the row shows, long enough to
+    /// be read, and what the session waits for.
+    fn takes_answer(
+        &self,
+        session: &Entity<AgentSession>,
+        request: &str,
+        press: Press,
+        cx: &App,
+    ) -> bool {
+        let waits = session.read(cx).model().pending.first();
+        let waits = waits.map(|pending| pending.id.as_str());
+        let (id, now) = (session.entity_id(), Instant::now());
+        self.live.guard.answers(id, request, waits, press, now)
     }
 
     /// Next (Send on the last question): once the current step has an answer.
     pub(in crate::ui::console) fn next_question(
         &mut self,
         session: &Entity<AgentSession>,
+        press: Press,
         cx: &mut Context<Self>,
     ) {
+        let quick = self.quick_question(session, cx);
+        if quick.is_some_and(|quick| self.takes_answer(session, &quick.request, press, cx)) {
+            self.go_on(session, cx);
+        }
+    }
+
+    fn go_on(&mut self, session: &Entity<AgentSession>, cx: &mut Context<Self>) {
         let Some(quick) = self.quick_question(session, cx) else {
             return;
         };
@@ -126,6 +174,9 @@ impl AgentConsole {
             .and_then(|command| command.as_str())
             .map(|command| command.trim().to_string())
             .unwrap_or_else(|| permission_subject(pending));
+        let runs = is_run_card(pending);
+        let approval = session.read(cx).approval(&pending.id);
+        let grant = approval.and_then(|approval| approval.grant.as_ref());
         let always_option_id = pending
             .permission_options
             .iter()
@@ -135,74 +186,77 @@ impl AgentConsole {
             None
         } else if let Some((name, _)) = &always_option_id {
             Some(name.clone())
+        } else if runs && !pending.suggestions.is_empty() {
+            Some(tr("Allow in This Session").to_string())
         } else if !pending.suggestions.is_empty() {
             Some(trf("Always for {0}", &[&pending.display_name]))
         } else {
             None
         };
+        let details = approval.map(run_details).unwrap_or_default();
         Some(QuickPermission {
             request: pending.id.clone(),
-            detail,
+            detail: visible(&detail),
             always_label,
+            always_about: grant.map(|grant| visible(&grant_words(&grant.scope))),
+            runs,
+            facts: console_facts(details),
+            stops: approval.and_then(run_stops),
+            whole: false,
             always_option_id: always_option_id.map(|(_, id)| id),
             allow_suggestions: pending.suggestions.clone(),
         })
     }
 
-    /// Answers an inline permission card from the console (0 = Allow, 1 = Always if present else
-    /// Deny, 2 = Deny when Always is present).
+    /// How many number keys the card drawn under a session's row takes, from 1 on.
+    pub(in crate::ui::console) fn card_keys(&self, id: EntityId) -> usize {
+        match self.waiting.get(&id) {
+            Some((_, Waiting::Permission(permission))) => permission.answers().len(),
+            // The one past the options opens the chat.
+            Some((_, Waiting::Question(quick))) => {
+                quick.current().options.len().min(MAX_OPTIONS - 1) + 1
+            }
+            Some((_, Waiting::Plan(_))) | None => 0,
+        }
+    }
+
+    /// Presses the button `index` of the permission `request` as it was drawn.
     pub(in crate::ui::console) fn answer_permission(
         &mut self,
         session: &Entity<AgentSession>,
+        request: &str,
         index: usize,
+        press: Press,
         cx: &mut Context<Self>,
     ) {
-        let Some(perm) = self.quick_permission(session, cx) else {
+        let drawn = self.waiting.get(&session.entity_id());
+        let Some((_, Waiting::Permission(drawn))) = drawn.filter(|(id, _)| id == request) else {
             return;
         };
-        let has_always = perm.always_label.is_some();
-        let answer = match (index, has_always) {
-            (0, _) => Answer::Allow {
-                remember: Vec::new(),
-            },
-            (1, true) => {
-                if let Some(option_id) = perm.always_option_id {
-                    Answer::ChooseOption { option_id }
-                } else {
-                    Answer::Allow {
-                        remember: perm.allow_suggestions,
-                    }
-                }
-            }
-            (1, false) | (2, true) => Answer::Deny {
-                message: String::new(),
-                interrupt: false,
-            },
-            _ => return,
+        let Some(answer) = drawn.answers().get(index).copied() else {
+            return;
         };
-        let request = perm.request;
-        session.update(cx, |session, cx| session.answer(&request, answer, cx));
+        if !self.takes_answer(session, request, press, cx) {
+            return;
+        }
+        match drawn.word(answer) {
+            Some(word) => session.update(cx, |session, cx| session.answer(request, word, cx)),
+            None => open_question(session, request, false, cx),
+        }
     }
 
     /// A plan's approval from the console (the plain one: edits are still asked about).
-    pub(in crate::ui::console) fn approve_plan(
+    fn approve_plan(
         &mut self,
         session: &Entity<AgentSession>,
+        request: &str,
         cx: &mut Context<Self>,
     ) {
-        let request = session
-            .read(cx)
-            .model()
-            .pending
-            .first()
-            .and_then(|pending| {
-                matches!(pending.kind, PendingKind::Plan { .. }).then(|| pending.id.clone())
-            });
-        if let Some(request) = request {
+        if self.takes_answer(session, request, Press::Click, cx) {
             let answer = Answer::ApprovePlan {
                 accept_edits: false,
             };
-            session.update(cx, |session, cx| session.answer(&request, answer, cx));
+            session.update(cx, |session, cx| session.answer(request, answer, cx));
         }
     }
 
@@ -212,17 +266,22 @@ impl AgentConsole {
         &mut self,
         index: usize,
         session: &Entity<AgentSession>,
+        indent: f32,
         window: &Window,
         ui: UiColors,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let id = session.entity_id();
-        let current = self.waiting_card(session, cx);
+        let width = self.row_width(indent) - WORDS_INSET;
+        let mut current = self.waiting_card(session, cx);
+        if let Some((_, Waiting::Permission(permission))) = &mut current {
+            permission.measure(width, window);
+        }
         self.note_waiting(id, current.clone());
         if let Some((request, card)) = current {
             let content = div()
                 .overflow_hidden()
-                .child(self.render_card(index, session, &card, ui, cx));
+                .child(self.render_card(index, session, &card, window, ui, cx));
             if !motion::enabled() {
                 return Some(content.into_any_element());
             }
@@ -247,7 +306,7 @@ impl AgentConsole {
             .answered
             .get(&id)
             .map(|leaving| (leaving.progress(window), leaving.value.clone()))?;
-        let card = self.render_card(index, session, &card, ui, cx);
+        let card = self.render_card(index, session, &card, window, ui, cx);
         Some(
             motion::inert(motion::leaving_style(
                 div()
@@ -272,7 +331,8 @@ impl AgentConsole {
         if let Some(permission) = self.quick_permission(session, cx) {
             return Some((request, Waiting::Permission(permission)));
         }
-        matches!(pending.kind, PendingKind::Plan { .. }).then_some((request, Waiting::Plan))
+        matches!(pending.kind, PendingKind::Plan { .. })
+            .then(|| (request.clone(), Waiting::Plan(request)))
     }
 
     fn render_card(
@@ -280,52 +340,117 @@ impl AgentConsole {
         index: usize,
         session: &Entity<AgentSession>,
         card: &Waiting,
+        window: &Window,
         ui: UiColors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         match card {
             Waiting::Question(quick) => self.render_question(index, session, quick, ui, cx),
             Waiting::Permission(permission) => {
-                self.render_permission(index, session, permission, ui, cx)
+                self.render_permission(index, session, permission, window, ui, cx)
             }
-            Waiting::Plan => self.render_plan(index, session, ui, cx),
+            Waiting::Plan(request) => self.render_plan(index, session, request, ui, cx),
         }
     }
 
-    /// What is asked for, whole, and the answers: 1, 2, 3 on the selected row.
+    /// What is asked for, whole, and the answers: 1, 2, 3 on the selected row. A run that doesn't
+    /// fit whole is only opened or declined here.
     fn render_permission(
         &self,
         row: usize,
         session: &Entity<AgentSession>,
         permission: &QuickPermission,
+        window: &Window,
         ui: UiColors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let mut choices = vec![(tr("Allow").to_string(), AnswerLook::Recommended)];
-        if let Some(always) = &permission.always_label {
-            choices.push((always.clone(), AnswerLook::Plain));
-        }
-        choices.push((tr("Deny").to_string(), AnswerLook::Plain));
-        let buttons = choices
-            .into_iter()
-            .enumerate()
-            .map(|(index, (label, look))| {
-                let session = session.clone();
-                console_answer("perm", row, index, label, look, None, ui).on_click(cx.listener(
-                    move |this, _: &ClickEvent, _, cx| {
-                        cx.stop_propagation();
-                        this.answer_permission(&session, index, cx)
-                    },
-                ))
+        let buttons = permission.answers().into_iter().enumerate();
+        let buttons = buttons.map(|(index, answer)| {
+            let (label, look) = self.answer_look(permission, answer);
+            let about = permission.always_about.as_deref();
+            let about = match answer {
+                QuickAnswer::Always => about,
+                QuickAnswer::OpenChat => Some(tr(
+                    "Not everything that will run fits here: it is allowed in the chat",
+                )),
+                QuickAnswer::Allow | QuickAnswer::Deny => None,
+            };
+            let (session, request) = (session.clone(), permission.request.clone());
+            console_answer("perm", row, index, label, look, about, ui).on_click(cx.listener(
+                move |this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.answer_permission(&session, &request, index, Press::Click, cx)
+                },
+            ))
+        });
+        let buttons: Vec<_> = buttons.collect();
+        let command = code_line(permission.detail.clone(), ui)
+            .id(("claude-console-command", row))
+            .px(px(COMMAND_PADDING))
+            .line_clamp(COMMAND_LINES)
+            .text_ellipsis()
+            .when(permission.runs && !permission.whole, |command| {
+                command.tooltip(ui::tooltip(command_tip(&permission.detail, window), None))
             });
+        let facts = permission.facts.iter().map(|(name, text, most)| {
+            let line = QuickPermission::fact_line(name, text);
+            let quiet = HighlightStyle {
+                color: Some(ui.text_soft),
+                ..Default::default()
+            };
+            let line = StyledText::new(line).with_highlights([(0..name.len() + 1, quiet)]);
+            words(ui).line_clamp(*most).text_ellipsis().child(line)
+        });
+        let facts: Vec<_> = facts.collect();
+        let stops = permission.stops.clone().map(|stops| {
+            div()
+                .w_full()
+                .min_w_0()
+                .flex()
+                .items_start()
+                .gap(px(STOPS_GAP))
+                .child(
+                    icon(IconName::Warning, ui.warning)
+                        .size(px(STOPS_SIGN))
+                        .mt(px(3.)),
+                )
+                .child(
+                    words(ui)
+                        .flex_1()
+                        .line_clamp(STOPS_LINES)
+                        .text_ellipsis()
+                        .child(stops),
+                )
+        });
         card()
-            .child(
-                code_line(permission.detail.clone(), ui)
-                    .px(px(8.))
-                    .line_clamp(4),
-            )
-            .child(answers(buttons.collect::<Vec<_>>()))
+            .child(command)
+            .when(!facts.is_empty(), |card| {
+                card.child(div().flex().flex_col().gap(px(2.)).children(facts))
+            })
+            .children(stops)
+            .child(answers(buttons))
             .into_any_element()
+    }
+
+    fn answer_look(
+        &self,
+        permission: &QuickPermission,
+        answer: QuickAnswer,
+    ) -> (String, AnswerLook) {
+        let short = permission.runs && self.live.width.get() < SHORT_ANSWERS;
+        match answer {
+            QuickAnswer::Allow if permission.runs => {
+                (tr("Allow Once").to_string(), AnswerLook::Recommended)
+            }
+            QuickAnswer::Allow => (tr("Allow").to_string(), AnswerLook::Recommended),
+            QuickAnswer::Always if short => (tr("Allow in Session").to_string(), AnswerLook::Plain),
+            QuickAnswer::Always => {
+                let always = permission.always_label.clone();
+                (always.unwrap_or_default(), AnswerLook::Plain)
+            }
+            QuickAnswer::OpenChat => (tr("Open chat").to_string(), AnswerLook::Recommended),
+            QuickAnswer::Deny => (tr("Deny").to_string(), AnswerLook::Plain),
+        }
     }
 
     /// A waiting plan: Approve, Open the Plan.
@@ -333,10 +458,13 @@ impl AgentConsole {
         &self,
         row: usize,
         session: &Entity<AgentSession>,
+        request: &str,
         ui: UiColors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let (approve, open) = (session.clone(), session.clone());
+        let request = request.to_string();
+        let plan = request.clone();
         let button = |id: &'static str, label: &'static str, look| {
             compact_answer(answer_button((id, row), label, look, ui))
         };
@@ -349,7 +477,7 @@ impl AgentConsole {
                 )
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
-                    this.approve_plan(&approve, cx)
+                    this.approve_plan(&approve, &request, cx)
                 })),
                 button(
                     "claude-console-plan",
@@ -358,7 +486,7 @@ impl AgentConsole {
                 )
                 .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
-                    cx.emit(AgentConsoleEvent::Open(SessionRef::Live(open.clone())))
+                    open_question(&open, &plan, true, cx)
                 })),
             ]))
             .into_any_element()
@@ -378,6 +506,7 @@ impl AgentConsole {
         let options = &question.options[..question.options.len().min(MAX_OPTIONS - 1)];
         let in_chat = {
             let (session, index) = (session.clone(), options.len());
+            let request = quick.request.clone();
             console_answer(
                 "option",
                 row,
@@ -391,12 +520,12 @@ impl AgentConsole {
             .ml(px(-10.))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
-                this.answer(&session, index, cx)
+                this.answer(&session, &request, index, Press::Click, cx)
             }))
         };
         if !question.multi_select {
             let buttons = options.iter().enumerate().map(|(index, option)| {
-                let session = session.clone();
+                let (session, request) = (session.clone(), quick.request.clone());
                 let (label, recommended) = option_label(&option.label);
                 let look = match recommended {
                     true => AnswerLook::Recommended,
@@ -406,7 +535,7 @@ impl AgentConsole {
                 console_answer("option", row, index, label.to_string(), look, about, ui).on_click(
                     cx.listener(move |this, _: &ClickEvent, _, cx| {
                         cx.stop_propagation();
-                        this.answer(&session, index, cx)
+                        this.answer(&session, &request, index, Press::Click, cx)
                     }),
                 )
             });
@@ -440,20 +569,20 @@ impl AgentConsole {
             ))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
-                this.next_question(&session, cx)
+                this.next_question(&session, Press::Click, cx)
             }))
         };
         card()
             .child(
                 answer_strip(strip, ui, |index, option| {
-                    let session = session.clone();
+                    let (session, request) = (session.clone(), quick.request.clone());
                     option
                         .min_h(px(27.))
                         .px(px(9.))
                         .py(px(3.))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             cx.stop_propagation();
-                            this.answer(&session, index, cx)
+                            this.answer(&session, &request, index, Press::Click, cx)
                         }))
                 })
                 .text_size(px(theme::TEXT_SM)),
@@ -461,6 +590,51 @@ impl AgentConsole {
             .child(answers([next, in_chat]))
             .into_any_element()
     }
+}
+
+/// The chat with this very question open: it may not be the one the chat would open itself.
+fn open_question(
+    session: &Entity<AgentSession>,
+    request: &str,
+    write: bool,
+    cx: &mut Context<AgentConsole>,
+) {
+    cx.emit(AgentConsoleEvent::OpenQuestion {
+        session: session.clone(),
+        request: request.to_string(),
+        write,
+    });
+}
+
+/// The facts with the most lines each takes: another command has as much place as the first.
+fn console_facts(details: Vec<(ApprovalFact, String)>) -> Vec<(&'static str, String, usize)> {
+    let details = details.into_iter().map(|(fact, text)| {
+        let lines = match fact {
+            ApprovalFact::Before => COMMAND_LINES,
+            _ => FACT_LINES,
+        };
+        (fact_label(fact), text, lines)
+    });
+    details.collect()
+}
+
+/// The beginning of a long command, no taller than a half of the window.
+fn command_tip(command: &str, window: &Window) -> String {
+    let height = f32::from(window.viewport_size().height);
+    let lines = (height * 0.5 / TIP_LINE).max(4.) as usize;
+    let (shown, more) = beginning(command, lines, TIP_LETTERS);
+    match more {
+        0 => shown,
+        more => format!("{shown}\n{}", trn(more, "{n} more line", "{n} more lines")),
+    }
+}
+
+fn words(ui: UiColors) -> Div {
+    div()
+        .min_w_0()
+        .w_full()
+        .text_size(px(theme::TEXT_SM))
+        .text_color(ui.foreground)
 }
 
 fn card() -> Div {

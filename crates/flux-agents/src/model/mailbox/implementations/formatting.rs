@@ -64,7 +64,7 @@ pub fn extract_turn_reply(
     let (turn_end_error, errors) = collect_turn_errors(turn);
 
     if interrupted || turn_was_interrupted(model) {
-        return format_interrupted_reply(agent, &assistant_text);
+        return format_interrupted_reply(&assistant_text);
     }
 
     if let Some(exit_detail) = extract_exit_detail(model, turn, is_error, agent) {
@@ -252,9 +252,9 @@ fn extract_exit_detail(
     }
 }
 
-fn format_interrupted_reply(agent: &str, assistant_text: &str) -> String {
+fn format_interrupted_reply(assistant_text: &str) -> String {
     if assistant_text.is_empty() {
-        format!("{agent} turn was interrupted before producing a response.")
+        "[Interrupted before completion]".into()
     } else {
         format!("[Interrupted before completion]\n\n{assistant_text}")
     }
@@ -289,6 +289,7 @@ mod tests {
     #[test]
     fn formats_all_three_envelope_kinds() {
         let task = Envelope {
+            foreign: None,
             from_session_id: "p-1".into(),
             from_label: "Coordinator".into(),
             body: "Check parser tests".into(),
@@ -302,6 +303,7 @@ mod tests {
         );
 
         let follow_up = Envelope {
+            foreign: None,
             from_session_id: "p-1".into(),
             from_label: "Coordinator".into(),
             body: "Also check Windows CI".into(),
@@ -315,6 +317,7 @@ mod tests {
         );
 
         let reply = Envelope {
+            foreign: None,
             from_session_id: "c-7".into(),
             from_label: "Test Runner".into(),
             body: "All 42 tests passed.".into(),
@@ -559,7 +562,7 @@ mod tests {
         empty_interrupt.apply_event(AgentEvent::Interrupted);
         assert_eq!(
             extract_turn_reply(&empty_interrupt, false, true, "Gemini"),
-            "Gemini turn was interrupted before producing a response."
+            "[Interrupted before completion]"
         );
 
         let mut partial_interrupt = new_session();

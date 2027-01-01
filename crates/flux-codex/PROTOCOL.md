@@ -160,6 +160,27 @@ The experimental function took a different path through item/tool/call. The clie
 returned success and inputText contentItems, and the final dynamicToolCall contained
 the test marker. Keep MCP as the shared implementation for existing Flux tools.
 
+### Approval of MCP tools
+
+Probed on 2027-01-01 with the real CLI 0.178.0, a small stdio server named `flux` and an ephemeral
+thread; no fixture. Before a tool whose annotations don't say `readOnlyHint: true`, Codex sends the
+client `mcpServer/elicitation/request` (the feature `tool_call_mcp_elicitation`, on by default):
+
+- `serverName`, `mode: "form"`, an empty `requestedSchema`, and in `_meta`:
+  `codex_approval_kind: "mcp_tool_call"`, `tool_name`, `tool_params`, `tool_annotations`,
+  `persist: ["session", "always"]`.
+- `{"action": "accept", "content": {}}` runs the tool once; the next call asks again.
+- `{"action": "decline"}` ends the item as `failed` with "user rejected MCP tool call": the model
+  reads that the user refused, and nobody has seen a question.
+
+It asked in `read-only` with `on-request` and with `untrusted`, and in `workspace-write` with
+`on-request`. With `never` and `danger-full-access` it didn't ask. Tools that only read were never
+asked about.
+
+Flux accepts for its own server alone, and only the tools that read or ask the user with a card of
+Flux (`ToolSpec::read_only`, `self_confirm`); the rest is declined (`translate/own_tools.rs`). The
+stand-in `fake/fake-codex.py` asks the same way, so a tool that Codex would refuse fails in the tests.
+
 ### Generated images — generated.jsonl
 
 Two turns completed in 28.1 and 30.6 seconds. Do not use a short discovery timeout

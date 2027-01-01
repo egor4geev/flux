@@ -3,15 +3,23 @@ use std::path::Path;
 use flux_agent::Answer;
 use flux_agent::session::{Pending, PendingKind};
 
-use crate::model::cards::{Choice, Decision, feedback_of, file_name, rows, tool_details};
-use crate::model::transcript::first_line;
-use flux_base::i18n::tr;
+use crate::model::cards::{
+    Choice, Decision, feedback_of, file_name, is_run_card, rows, tool_details, visible_line,
+};
+use crate::model::transcript::{clip_chars, first_line};
+use flux_base::i18n::{tr, trf};
+
+/// So much of an expression says which one it was.
+const SUBJECT_CHARS: usize = 120;
 
 /// What the conversation says of an answered permission or plan. The agent's questions come back
 /// with their answers by themselves.
 pub(crate) fn decision(pending: &Pending, answer: &Answer, cwd: &Path) -> Option<Decision> {
     let subject = match &pending.kind {
         PendingKind::Edit(proposal) => file_name(&proposal.path),
+        PendingKind::Tool if is_run_card(pending) => {
+            clip_chars(&visible_line(&pending.display_name), SUBJECT_CHARS)
+        }
         PendingKind::Tool => {
             let (code, _) = tool_details(pending, cwd);
             code.filter(|_| !pending.tool.starts_with("mcp__"))
@@ -21,6 +29,10 @@ pub(crate) fn decision(pending: &Pending, answer: &Answer, cwd: &Path) -> Option
         PendingKind::Questions(_) => return None,
     };
     let (allowed, note) = match answer {
+        Answer::Allow { remember } if is_run_card(pending) => {
+            let kept = !remember.is_empty();
+            (true, kept.then(|| tr("in this session").to_string()))
+        }
         Answer::Allow { remember } => {
             let label = rows(pending, cwd)
                 .into_iter()
@@ -45,12 +57,31 @@ pub(crate) fn decision(pending: &Pending, answer: &Answer, cwd: &Path) -> Option
         allowed,
         subject,
         note,
+        runs: is_run_card(pending),
     })
 }
 
 impl Decision {
+    /// About running or debugging: "Allowed · running" while the call goes on, under the step that
+    /// says what; "Declined · Tests · nothing ran" in place of it.
+    pub(crate) fn label_of_run(&self, going: bool) -> String {
+        let mut parts = vec![match (self.allowed, going) {
+            (true, true) => tr("Allowed · running").to_string(),
+            (true, false) => tr("Allowed").to_string(),
+            (false, _) => declined_run(&self.subject),
+        }];
+        parts.extend(self.note.as_ref().map(|note| match self.allowed {
+            true => note.clone(),
+            false => format!("«{note}»"),
+        }));
+        parts.join(" · ")
+    }
+
     /// "Allowed · cargo update · …", "Declined · cargo update · “use pnpm”".
     pub(crate) fn label(&self) -> String {
+        if self.runs {
+            return self.label_of_run(false);
+        }
         let how = match self.allowed {
             true => tr("Allowed"),
             false => tr("Declined"),
@@ -62,6 +93,14 @@ impl Decision {
         }));
         parts.retain(|part| !part.is_empty());
         parts.join(" · ")
+    }
+}
+
+/// "Declined · Tests · nothing ran": what a call was about that the user said no to.
+pub(crate) fn declined_run(subject: &str) -> String {
+    match subject.trim() {
+        "" => tr("Declined · nothing ran").to_string(),
+        subject => trf("Declined · {0} · nothing ran", &[&subject]),
     }
 }
 
@@ -91,6 +130,30 @@ mod tests {
             suppress_always_allow: false,
             from_agent: false,
         }
+    }
+
+    #[test]
+    fn an_answered_run_says_whether_it_ran() {
+        let mut pending = command();
+        pending.tool = "debug_launch".into();
+        pending.display_name = "Parser tests".into();
+        pending.suggestions = vec![json!({"type": "fluxSession"})];
+        let decided = |answer: Answer| decision(&pending, &answer, Path::new("/p")).unwrap();
+        let kept = decided(Answer::Allow {
+            remember: pending.suggestions.clone(),
+        });
+        assert_eq!(
+            kept.label_of_run(true),
+            "Allowed · running · in this session"
+        );
+        assert_eq!(kept.label(), "Allowed · in this session");
+        assert_eq!(
+            decided(deny("")).label(),
+            "Declined · Parser tests · nothing ran"
+        );
+        let told = decided(deny("use pnpm")).label();
+        assert_eq!(told, "Declined · Parser tests · nothing ran · «use pnpm»");
+        assert_eq!(declined_run(" "), "Declined · nothing ran");
     }
 
     #[test]

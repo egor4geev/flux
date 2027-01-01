@@ -247,7 +247,10 @@ impl FindBar {
                     self.search(mode, cx);
                 }
             }
-            EditorEvent::SelectionsChanged | EditorEvent::Saved | EditorEvent::SaveFailed(_) => {}
+            EditorEvent::SelectionsChanged
+            | EditorEvent::Saved
+            | EditorEvent::SaveFailed(_)
+            | EditorEvent::GutterMarkClicked { .. } => {}
         }
     }
 

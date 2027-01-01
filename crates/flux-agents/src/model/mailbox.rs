@@ -1,7 +1,7 @@
-//! Inter-agent mailbox queues, loop protection, turn-initiator routing, and reply extraction.
+//! Inter-agent mailbox queues, turn-initiator routing, and reply extraction.
 //!
 //! Pure domain model with no GPUI dependency so every queue transition, reactive wakeup rule,
-//! exchange limit, pause/resume path, and reply extraction edge case is tested without a window.
+//! pause/resume path, and reply extraction edge case is tested without a window.
 
 /// Enums, one per file.
 mod enums {

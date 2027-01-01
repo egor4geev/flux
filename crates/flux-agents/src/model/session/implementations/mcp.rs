@@ -1,9 +1,25 @@
-use crate::api::CallEnd;
+use std::path::Path;
+use std::time::Duration;
+
+use crate::api::{ApprovalRefusal, CallEnd};
 use crate::model::session::{AgentSession, SessionEvent, SessionOrigin};
+use crate::model::tools::runs_in_window;
 use flux_agent::{Answer, EntryKind, ToolOutput, ToolState};
 use gpui::Context;
 
+/// How long an edit hook waits for LSP diagnostics before answering without them.
+const EDIT_HOOK_WAIT: Duration = Duration::from_secs(4);
+
 impl AgentSession {
+    /// The window ran a Flux tool the agent called ([`SessionEvent::ToolCall`]).
+    pub fn answer_tool(&mut self, request: &str, output: ToolOutput, cx: &mut Context<Self>) {
+        self.note_text_of_answer(request, &output, cx);
+        self.forget_step(request);
+        if let Some(conn) = &self.connection {
+            let _ = conn.answer_tool(request, output);
+        }
+    }
+
     pub(in crate::model::session) fn handle_mcp(
         &mut self,
         request_id: &str,
@@ -25,6 +41,14 @@ impl AgentSession {
                 cx,
             );
             return;
+        }
+        if runs_in_window(tool) {
+            if self.is_flow() {
+                let refusal = ApprovalRefusal::Unattended.for_agent();
+                self.answer_tool(request_id, ToolOutput::error(refusal), cx);
+                return;
+            }
+            self.note_step(request_id, tool_use_id);
         }
         if self.plugin_tools.tool(tool).is_some() {
             if self.is_flow() {
@@ -55,6 +79,7 @@ impl AgentSession {
                     }
                 })
             });
+            self.expect_text_of_call(request_id, tool);
             let session = cx.weak_entity();
             let started = self.plugin_tools.start_call(
                 request_id,
@@ -65,6 +90,7 @@ impl AgentSession {
                 cx,
             );
             if let Err(error) = started {
+                self.taint.expected.remove(request_id);
                 self.answer_tool(request_id, ToolOutput::error(error), cx);
             }
         } else {
@@ -78,6 +104,7 @@ impl AgentSession {
                 );
                 return;
             }
+            self.expect_text_of_call(request_id, tool);
             cx.emit(SessionEvent::ToolCall {
                 request: request_id.to_owned(),
                 tool: tool.to_owned(),
@@ -95,6 +122,8 @@ impl AgentSession {
             self.cancel_remote_photo(CallEnd::Withdrawn, cx);
             return;
         }
+        self.taint.expected.remove(request_id);
+        self.withdraw_approvals(Some(request_id), cx);
         self.plugin_tools.withdraw(request_id, cx);
     }
 
@@ -107,9 +136,13 @@ impl AgentSession {
         if plugin.is_none_or(|name| name == "flux.remote") {
             self.cancel_remote_photo(end, cx);
         }
+        if plugin.is_none() {
+            self.withdraw_approvals(None, cx);
+        }
         let ended = self.plugin_tools.end_calls(plugin, end, cx);
         let mut changes = Vec::new();
         for (request, card) in ended {
+            self.taint.expected.remove(&request);
             if card {
                 changes.extend(self.model.resolve(
                     &request,
@@ -138,5 +171,25 @@ impl AgentSession {
 
     pub(crate) fn end_plugin_calls_on_close(&mut self, cx: &mut Context<Self>) {
         self.end_plugin_calls(None, CallEnd::Withdrawn, cx);
+    }
+
+    pub(in crate::model::session) fn handle_edit_hook(
+        &mut self,
+        request_id: &str,
+        path: &Path,
+        cx: &mut Context<Self>,
+    ) {
+        cx.emit(SessionEvent::FilesChanged(vec![path.to_path_buf()]));
+        cx.emit(SessionEvent::EditHook {
+            request: request_id.to_owned(),
+            path: path.to_path_buf(),
+        });
+        let request = request_id.to_owned();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(EDIT_HOOK_WAIT).await;
+            this.update(cx, |this, cx| this.answer_edit_hook(&request, None, cx))
+                .ok();
+        })
+        .detach();
     }
 }

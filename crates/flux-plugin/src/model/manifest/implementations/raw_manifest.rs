@@ -1,7 +1,7 @@
 use crate::api::{MenuLocation, MenuWhen};
 use crate::model::manifest::{
-    Manifest, ManifestError, RawManifest, RawSetting, SettingKind, check_api_versions,
-    check_languages, check_relative, is_valid_id, unique,
+    Manifest, ManifestError, RawManifest, RawSetting, SettingKind, check_adapters,
+    check_api_versions, check_languages, check_relative, is_valid_id, unique,
 };
 
 impl RawManifest {
@@ -29,31 +29,7 @@ impl RawManifest {
             self.status_items.iter().map(|s| s.id.as_str()),
         )?;
         unique("setting", self.settings.iter().map(|s| s.key.as_str()))?;
-        for menu in &self.menus {
-            if !self
-                .commands
-                .iter()
-                .any(|command| command.id == menu.command)
-            {
-                return error(format!(
-                    "menus: the command \"{}\" isn't in [[commands]]",
-                    menu.command
-                ));
-            }
-            let fits = match menu.when {
-                None => true,
-                Some(MenuWhen::Selection) => menu.location == MenuLocation::Editor,
-                Some(MenuWhen::File) => menu.location != MenuLocation::Editor,
-                Some(MenuWhen::Folder) => menu.location == MenuLocation::Tree,
-            };
-            if !fits {
-                return error(format!(
-                    "menus: \"{}\" — `when` doesn't fit the location (selection: editor; file: \
-                     tree, tab; folder: tree)",
-                    menu.command
-                ));
-            }
-        }
+        self.check_menus()?;
         check_api_versions(&self)?;
         let permissions = self.permissions.check()?;
         let settings = self
@@ -77,6 +53,7 @@ impl RawManifest {
             self.grammars,
             self.language_servers,
         )?;
+        let debug_adapters = check_adapters(self.debug_adapters)?;
         for theme in &self.themes {
             check_relative("themes", &theme.file)?;
         }
@@ -104,6 +81,7 @@ impl RawManifest {
             languages,
             grammars,
             language_servers,
+            debug_adapters,
             themes: self.themes,
             icon_themes: self.icon_themes,
             service: self.service,
@@ -114,5 +92,35 @@ impl RawManifest {
             triggers: self.triggers,
             keep_secrets: self.keep_secrets,
         })
+    }
+
+    /// A menu item runs a command of the manifest, where its `when` makes sense.
+    fn check_menus(&self) -> Result<(), ManifestError> {
+        for menu in &self.menus {
+            if !self
+                .commands
+                .iter()
+                .any(|command| command.id == menu.command)
+            {
+                return Err(ManifestError(format!(
+                    "menus: the command \"{}\" isn't in [[commands]]",
+                    menu.command
+                )));
+            }
+            let fits = match menu.when {
+                None => true,
+                Some(MenuWhen::Selection) => menu.location == MenuLocation::Editor,
+                Some(MenuWhen::File) => menu.location != MenuLocation::Editor,
+                Some(MenuWhen::Folder) => menu.location == MenuLocation::Tree,
+            };
+            if !fits {
+                return Err(ManifestError(format!(
+                    "menus: \"{}\" — `when` doesn't fit the location (selection: editor; file: \
+                     tree, tab; folder: tree)",
+                    menu.command
+                )));
+            }
+        }
+        Ok(())
     }
 }

@@ -145,6 +145,7 @@ impl CommitWindow {
         let change = change.clone();
         let original = self.panel.read(cx).text_before_agent(&change, cx);
         let git = self.git.clone();
+        flux_base::telemetry::record(flux_base::telemetry::Metric::FirstDiffReviewed);
         let view = cx.new(|cx| match original {
             Some(text) => {
                 let before = DiffSide::Text {

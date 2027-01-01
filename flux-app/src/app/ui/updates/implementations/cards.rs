@@ -25,20 +25,6 @@ pub(in crate::app::ui::updates) fn active_workspace_window(
         .find(|window| window.downcast::<Workspace>().is_some())
 }
 
-pub(in crate::app::ui::updates) fn in_active_workspace(
-    cx: &mut App,
-    f: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static,
-) {
-    let Some(window) =
-        active_workspace_window(cx).and_then(|window| window.downcast::<Workspace>())
-    else {
-        return;
-    };
-    cx.defer(move |cx| {
-        window.update(cx, f).ok();
-    });
-}
-
 /// A card in the active project window; with none open yet (the welcome guide alone), in the
 /// first one that opens. After the current update: an action's handler runs while its window is
 /// being updated.

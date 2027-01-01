@@ -10,7 +10,10 @@ workspace's `Cargo.toml`. Every change is marked in the code with a `Flux patch`
 - **Single-line truncation at measured width** (2026-12-28). `TextSource::shape` (`src/elements/text.rs`)
   checks the actual kerned shaped width before accepting `line_wrapper.truncate_line`'s cut: unkerned
   per-character sums could exceed the shaped width by 1–2 px and truncate shrink-to-fit labels like
-  «Работает…» to «Работае…» even with ample space. Test: `a_truncated_text_keeps_itself_at_its_own_measured_width`.
+  «Работает…» to «Работае…» even with ample space. Whether anything was cut is told by the text itself,
+  not by its length in bytes (2027-01-01): “…” takes three, and English labels that lost one to three
+  letters stayed cut. Test: `a_truncated_text_keeps_itself_at_its_own_measured_width`; the test platform
+  measures without real fonts, so look at an English window too.
 
 - **Pointer routing for native surfaces** (2026-12-28). A NativeSurface hitbox
   marks the live stage in prepaint order. Window::native_surface_overlays returns

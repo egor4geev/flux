@@ -85,7 +85,10 @@ fn parse_value(value: &Value) -> Settings {
                     .collect()
             })
             .unwrap_or_default(),
-        share_usage: value["share_usage"].as_bool().unwrap_or(false),
+        share_usage: value["share_usage"]
+            .as_bool()
+            .unwrap_or(defaults.share_usage),
+        share_usage_explicit: value["share_usage"].is_boolean(),
         confirm_terminate: flag(
             &value["terminal"]["confirm_terminate"],
             defaults.confirm_terminate,
@@ -135,6 +138,10 @@ fn parse_value(value: &Value) -> Settings {
         memory_in_status_bar: flag(
             &value["memory"]["status_bar"],
             defaults.memory_in_status_bar,
+        ),
+        shared_board_sites: flag(
+            &value["boards"]["shared_sites"],
+            defaults.shared_board_sites,
         ),
         lsp: value["lsp"].as_object().cloned().unwrap_or_default(),
         agents: parse_agents(&value["agents"], &value["claude"]),
@@ -277,6 +284,9 @@ fn parse_editor(value: &Value) -> EditorSettings {
         close_brackets_and_quotes: value["close_brackets_and_quotes"]
             .as_bool()
             .unwrap_or(defaults.close_brackets_and_quotes),
+        debug_values: value["debug_values"]
+            .as_bool()
+            .unwrap_or(defaults.debug_values),
     }
 }
 

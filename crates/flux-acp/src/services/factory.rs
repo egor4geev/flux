@@ -182,6 +182,8 @@ pub(crate) fn load_session(
         Some(Ok(Ok(val))) => Ok(val),
         Some(Ok(Err(rpc))) => Err(if rpc.is_auth_required() {
             AgentError::AuthRequired
+        } else if rpc.is_not_found() {
+            AgentError::NoConversation(rpc.to_string())
         } else {
             AgentError::Protocol(rpc.to_string())
         }),
@@ -428,7 +430,8 @@ pub(crate) fn probe_auth_only(
     res
 }
 
-/// Initializes the live server and opens the session on the handshake thread.
+/// Initializes the live server and opens the session on the handshake thread. One that can't be
+/// continued gives way to a new one when it `may_start_anew`; the `bool` says so.
 pub(crate) fn open_session(
     process: &AcpProcess,
     cwd: &Path,
@@ -436,7 +439,8 @@ pub(crate) fn open_session(
     mcp_servers: &[McpServerEntry],
     additional_dirs: &[PathBuf],
     system_prompt_append: Option<&str>,
-) -> Result<(InitializeResult, SessionResult), String> {
+    may_start_anew: impl Fn() -> bool,
+) -> Result<(InitializeResult, SessionResult, bool), String> {
     let init = match process.request_sync(
         "initialize",
         initialize_params(env!("CARGO_PKG_VERSION")),
@@ -447,7 +451,15 @@ pub(crate) fn open_session(
         Err(err) => return Err(err.to_string()),
     };
 
-    let session_res = match resume_id {
+    let start_new = || {
+        process.request_sync(
+            "session/new",
+            session_new_params(cwd, mcp_servers, additional_dirs, system_prompt_append),
+            RPC_TIMEOUT,
+        )
+    };
+    let mut lost = false;
+    let mut session_res = match resume_id {
         Some(id) if init.resume_session => process.request_sync(
             "session/resume",
             session_resume_params(id, cwd, mcp_servers),
@@ -458,17 +470,27 @@ pub(crate) fn open_session(
             session_load_params(id, cwd, mcp_servers),
             LOAD_TIMEOUT,
         ),
-        _ => process.request_sync(
-            "session/new",
-            session_new_params(cwd, mcp_servers, additional_dirs, system_prompt_append),
-            RPC_TIMEOUT,
-        ),
+        _ => {
+            lost = resume_id.is_some();
+            start_new()
+        }
     };
+    // An agent ended in its first turn may not have saved the conversation.
+    if let Ok(Err(rpc)) = &session_res
+        && resume_id.is_some()
+        && !lost
+        && !rpc.is_auth_required()
+        && may_start_anew()
+    {
+        eprintln!("flux: the agent can't continue the conversation: {rpc}");
+        lost = true;
+        session_res = start_new();
+    }
 
     let parsed = match session_res {
         Ok(Ok(value)) => parse_session_result(&value),
         Ok(Err(rpc)) => return Err(rpc.to_string()),
         Err(err) => return Err(err.to_string()),
     };
-    Ok((init, parsed))
+    Ok((init, parsed, lost))
 }

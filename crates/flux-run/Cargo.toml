@@ -1,0 +1,24 @@
+[package]
+name = "flux-run"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+flux-platform.workspace = true
+futures = "0.3.34"
+percent-encoding = "2.3.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+shlex = "1.3"
+toml = "1"
+# Saving `.flux/run.toml` leaves the comments and what Flux doesn't know as they are.
+toml_edit = "0.25"
+tempfile = "3"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
+# `terminal_command` in a real ConPTY.
+[target.'cfg(windows)'.dev-dependencies]
+flux-term.workspace = true

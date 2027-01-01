@@ -5,7 +5,7 @@ use std::time::Instant;
 use flux_agent::FileDiff;
 use serde_json::Value;
 
-use crate::model::translate::{PendingCodexRequest, TrackedFileChange};
+use crate::model::translate::{PendingCodexRequest, TrackedFileChange, TurnTracker};
 
 /// Stateful translator for one Codex app-server thread.
 #[derive(Debug, Default)]
@@ -14,6 +14,7 @@ pub struct CodexTranslator {
     /// The session's project: file changes name their files relative to it.
     pub(in crate::model::translate) cwd: Option<PathBuf>,
     pub(in crate::model::translate) active_turn_id: Option<String>,
+    pub(in crate::model::translate) turns: TurnTracker,
     pub(in crate::model::translate) turn_started_at: Option<Instant>,
     /// True during offline history replay (`load_session`): emits `UserReplay` for `userMessage`
     /// items and skips taking pre-edit disk snapshots.
@@ -23,6 +24,8 @@ pub struct CodexTranslator {
     pub(in crate::model::translate) auto_approve_edits: bool,
     /// Auto-approve all approval requests (Flux `BypassPermissions` mode).
     pub(in crate::model::translate) bypass_permissions: bool,
+    /// Flux's tools that need no question of Codex: they only read, or Flux asks the user itself.
+    pub(in crate::model::translate) own_tools: HashSet<String>,
     /// Item IDs already emitted via `ToolStart` or streaming start.
     pub(in crate::model::translate) started_items: HashSet<String>,
     /// Item IDs already finalized via `item/completed` (deduplicates items repeated inside

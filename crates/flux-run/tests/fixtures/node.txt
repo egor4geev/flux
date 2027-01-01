@@ -1,0 +1,22 @@
+flux-node {"type":"test:start","name":"joins words","nesting":0,"file":"/private/tmp/flux-12/rundemo/orbit/web/test/slug.test.mjs","line":5,"column":1,"suite":false}
+flux-node {"type":"test:pass","name":"joins words","nesting":0,"file":"/private/tmp/flux-12/rundemo/orbit/web/test/slug.test.mjs","line":5,"column":1,"suite":false,"ms":0.242916}
+flux-node {"type":"test:start","name":"slug","nesting":0,"file":"/private/tmp/flux-12/rundemo/orbit/web/test/slug.test.mjs","line":9,"column":1,"suite":false}
+flux-node {"type":"test:start","name":"drops signs","nesting":1,"file":"/private/tmp/flux-12/rundemo/orbit/web/test/slug.test.mjs","line":10,"column":3,"suite":false}
+flux-node {"type":"test:fail","name":"drops signs","nesting":1,"file":"/private/tmp/flux-12/rundemo/orbit/web/test/slug.test.mjs","line":10,"column":3,"suite":false,"ms":0.405833,"error":"AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n+ actual - expected\n\n+ 'one,-two'\n- 'one-two'\n      ^\n\n    at TestContext.<anonymous> (file:///private/tmp/flux-12/rundemo/orbit/web/test/slug.test.mjs:11:12)\n    at Test.runInAsyncScope (node:async_hooks:214:14)\n    at Test.run (node:internal/test_runner/test:1047:25)\n    at Test.start (node:internal/test_runner/test:944:17)\n    at node:internal/test_runner/test:1440:71\n    at node:internal/per_context/primordials:483:82\n    at new Promise (<anonymous>)\n    at new SafePromise (node:internal/per_context/primordials:451:29)\n    at node:internal/per_context/primordials:483:9\n    at Array.map (<anonymous>)"}
+flux-node {"type":"test:start","name":"keeps digits","nesting":1,"file":"/private/tmp/flux-12/rundemo/orbit/web/test/slug.test.mjs","line":14,"column":3,"suite":false}
+flux-node {"type":"test:pass","name":"keeps digits","nesting":1,"file":"/private/tmp/flux-12/rundemo/orbit/web/test/slug.test.mjs","line":14,"column":3,"suite":false,"ms":0.038458}
+flux-node {"type":"test:start","name":"with accents","nesting":1,"file":"/private/tmp/flux-12/rundemo/orbit/web/test/slug.test.mjs","line":18,"column":3,"suite":false}
+flux-node {"type":"test:start","name":"folds them","nesting":2,"file":"/private/tmp/flux-12/rundemo/orbit/web/test/slug.test.mjs","line":19,"column":8,"suite":false}
+flux-node {"type":"test:pass","name":"folds them","nesting":2,"file":"/private/tmp/flux-12/rundemo/orbit/web/test/slug.test.mjs","line":19,"column":8,"skip":true,"suite":false,"ms":0.071625}
+flux-node {"type":"test:pass","name":"with accents","nesting":1,"file":"/private/tmp/flux-12/rundemo/orbit/web/test/slug.test.mjs","line":18,"column":3,"suite":true,"ms":0.121542}
+flux-node {"type":"test:fail","name":"slug","nesting":0,"file":"/private/tmp/flux-12/rundemo/orbit/web/test/slug.test.mjs","line":9,"column":1,"suite":true,"ms":1.054875,"error":"1 subtest failed"}
+flux-node {"type":"test:summary","file":"/private/tmp/flux-12/rundemo/orbit/web/test/slug.test.mjs","suite":false}
+flux-node {"type":"test:diagnostic","nesting":0,"message":"tests 4","suite":false}
+flux-node {"type":"test:diagnostic","nesting":0,"message":"suites 2","suite":false}
+flux-node {"type":"test:diagnostic","nesting":0,"message":"pass 2","suite":false}
+flux-node {"type":"test:diagnostic","nesting":0,"message":"fail 1","suite":false}
+flux-node {"type":"test:diagnostic","nesting":0,"message":"cancelled 0","suite":false}
+flux-node {"type":"test:diagnostic","nesting":0,"message":"skipped 1","suite":false}
+flux-node {"type":"test:diagnostic","nesting":0,"message":"todo 0","suite":false}
+flux-node {"type":"test:diagnostic","nesting":0,"message":"duration_ms 35.268125","suite":false}
+flux-node {"type":"test:summary","suite":false}

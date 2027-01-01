@@ -1,4 +1,4 @@
-use flux_plugin::manifest::{Manifest, MenuLocation};
+use flux_plugin::manifest::{InstallSpec, Manifest, MenuLocation};
 use gpui::prelude::*;
 use gpui::{AnyElement, Div, Keystroke, SharedString, div, px};
 
@@ -7,12 +7,13 @@ use crate::base::icons::{IconName, icon};
 use crate::base::keymap::keystroke_label;
 use crate::base::theme::UiColors;
 use crate::i18n::{tr, trf, trn};
-use crate::model::manager::{ContributionNames, install_label, language_label};
+use crate::model::manager::{ContributionNames, debugger_label, install_label, language_label};
 
 /// What a plugin adds, from its manifest (the Contributions tab of the Installed and of the
 /// Marketplace): commands, tool windows, context menus, status bar items, languages, language
-/// servers, color themes, icon sets; then `problems` — what of them couldn't be read. Theme and
-/// icon set names come from their files: `themes` and `icon_themes` when known, else the files.
+/// servers, debug adapters, color themes, icon sets; then `problems` — what of them couldn't be
+/// read. Theme and icon set names come from their files: `themes` and `icon_themes` when known, else
+/// the files.
 pub(crate) fn contribution_sections(
     manifest: &Manifest,
     translate: &dyn Fn(&str) -> String,
@@ -74,28 +75,7 @@ pub(crate) fn contribution_sections(
             ui,
         ));
     }
-    if !manifest.languages.is_empty() {
-        let rows = manifest.languages.iter().map(|language| {
-            let text = language_label(manifest, language, translate);
-            contribution_row(IconName::File, text, None, ui)
-        });
-        sections.push(contribution_section(tr("Languages"), rows, ui));
-    }
-    if !manifest.language_servers.is_empty() {
-        let rows = manifest.language_servers.iter().map(|server| {
-            let how = match &server.install {
-                None => tr("uses the one on this Mac").to_string(),
-                Some(install) => install_label(install),
-            };
-            contribution_row(
-                IconName::Command,
-                format!("{} · {how}", server.id),
-                None,
-                ui,
-            )
-        });
-        sections.push(contribution_section(tr("Language Servers"), rows, ui));
-    }
+    sections.extend(language_sections(manifest, translate, ui));
     if !manifest.themes.is_empty() {
         let rows: Vec<Div> = if names.themes.is_empty() {
             manifest
@@ -157,6 +137,41 @@ pub(crate) fn contribution_sections(
                 .child(div().flex_1().min_w_0().text_color(ui.error).child(problem))
         });
         sections.push(contribution_section(tr("Problems"), rows, ui));
+    }
+    sections
+}
+
+/// What a plugin knows of languages: the languages, their servers, their debug adapters.
+fn language_sections(
+    manifest: &Manifest,
+    translate: &dyn Fn(&str) -> String,
+    ui: UiColors,
+) -> Vec<AnyElement> {
+    let mut sections = Vec::new();
+    if !manifest.languages.is_empty() {
+        let rows = manifest.languages.iter().map(|language| {
+            let text = language_label(manifest, language, translate);
+            contribution_row(IconName::File, text, None, ui)
+        });
+        sections.push(contribution_section(tr("Languages"), rows, ui));
+    }
+    let how = |install: &Option<InstallSpec>| match install {
+        None => tr("uses the one on this Mac").to_string(),
+        Some(install) => install_label(install),
+    };
+    if !manifest.language_servers.is_empty() {
+        let rows = manifest.language_servers.iter().map(|server| {
+            let text = format!("{} · {}", server.id, how(&server.install));
+            contribution_row(IconName::Command, text, None, ui)
+        });
+        sections.push(contribution_section(tr("Language Servers"), rows, ui));
+    }
+    if !manifest.debug_adapters.is_empty() {
+        let rows = manifest.debug_adapters.iter().map(|adapter| {
+            let text = debugger_label(adapter, translate, &how(&adapter.install));
+            contribution_row(IconName::Bug, text, None, ui)
+        });
+        sections.push(contribution_section(tr("Debug Adapters"), rows, ui));
     }
     sections
 }

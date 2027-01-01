@@ -8,6 +8,6 @@ pub(in crate::ui::console) enum Waiting {
     Question(QuickQuestion),
     /// An inline permission request (command or edit).
     Permission(QuickPermission),
-    /// A plan's approval.
-    Plan,
+    /// A plan's approval, by its request.
+    Plan(String),
 }

@@ -8,15 +8,25 @@ license.workspace = true
 scenario = []
 
 [dependencies]
+base64 = "0.22"
+ed25519-dalek = { version = "2.2", default-features = false }
+futures-channel = "0.3"
+sha2 = "0.10"
+tempfile = "3"
 serde = { version = "1", features = ["derive"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 flate2 = "1"
-ureq = { version = "3.4", default-features = false }
+ureq = { version = "3.4", default-features = false, features = [
+    "_ring",
+    "platform-verifier",
+    "rustls-no-provider",
+] }
 flux-acp.workspace = true
 flux-agent.workspace = true
 flux-claude.workspace = true
 flux-codex.workspace = true
 flux-core.workspace = true
+flux-dap.workspace = true
 flux-lsp.workspace = true
 flux-platform.workspace = true
 flux-plugin.workspace = true
@@ -36,9 +46,11 @@ gpui = { version = "0.2.2", default-features = false, features = [
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.10.0"
-libc = "0.2"
 core-foundation-sys = "0.8.7"
 objc = "0.2.7"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
@@ -48,6 +60,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_NetworkManagement_IpHelper",
     "Win32_NetworkManagement_Ndis",
     "Win32_Networking_WinSock",
+    "Win32_Storage_FileSystem",
     "Win32_System_Registry",
     "Win32_System_Threading",
     "Win32_UI_WindowsAndMessaging",

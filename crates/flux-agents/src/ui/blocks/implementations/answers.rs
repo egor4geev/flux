@@ -110,7 +110,7 @@ pub(crate) fn answer_with(
         // wraps itself stayed a letter wide. The caller's tooltip has the whole text.
         .whitespace_nowrap()
         .overflow_hidden()
-        .child(label.into())
+        .child(div().min_w_0().truncate().child(label.into()))
 }
 
 /// The strip several answers are picked on: `(id, label, picked, recommended)` each. The caller

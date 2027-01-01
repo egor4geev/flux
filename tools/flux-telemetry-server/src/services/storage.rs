@@ -11,9 +11,11 @@ mod structs {
 }
 
 mod implementations {
+    mod exclusions;
     pub(super) mod ingest;
     pub(super) mod maintenance;
     pub(super) mod queries;
+    mod reports;
     pub(super) mod schema;
     mod storage_error;
     mod telemetry_store;

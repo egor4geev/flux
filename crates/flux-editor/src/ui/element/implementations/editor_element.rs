@@ -8,7 +8,10 @@ use gpui::{
 };
 
 use crate::ui::blame;
+use crate::ui::breakpoints::DebugPaint;
 use crate::ui::element::gutter;
+use crate::ui::element::implementations::autoscrolling::vertical_autoscroll;
+use crate::ui::element::implementations::current_line::current_line;
 use crate::ui::element::implementations::line_numbers::line_numbers;
 use crate::ui::element::implementations::sharing::share_layout;
 use crate::ui::element::{EditorElement, LayoutCache, LineRows, PrepaintState, RowLayout};
@@ -149,28 +152,12 @@ impl Element for EditorElement {
         let destination = glide.map_or(shown, |glide| glide.to.clamp(0., max_scroll));
         scroll.y = destination;
 
-        // Vertical autoscroll: keep the cursor in the viewport with a margin of a few rows, and
-        // when jumping to a match, put a row that is out of view in the middle.
-        let top = head_row as f32 * lh;
-        match autoscroll {
-            Some(Autoscroll::Fit) => {
-                let margin = (theme::SCROLL_MARGIN_LINES as f32 * lh)
-                    .min((height - lh) / 2.)
-                    .max(0.);
-                if top - margin < scroll.y {
-                    scroll.y = top - margin;
-                } else if top + lh + margin > scroll.y + height {
-                    scroll.y = top + lh + margin - height;
-                }
-            }
-            Some(Autoscroll::Center) if top < scroll.y || top + lh > scroll.y + height => {
-                scroll.y = top - (height - lh) / 2.;
-            }
-            // In the middle, but with a whole top row: the preview doesn't start with a clipped
-            // row.
-            Some(Autoscroll::Middle) => scroll.y = ((top - (height - lh) / 2.) / lh).round() * lh,
-            Some(Autoscroll::Center) | None => {}
-        }
+        let to_execution = autoscroll == Some(Autoscroll::Execution);
+        let row = match editor.execution().filter(|_| to_execution) {
+            Some(mark) => wrap.line_to_row(mark.line.min(total_lines - 1)),
+            None => head_row,
+        };
+        scroll.y = vertical_autoscroll(autoscroll, row as f32 * lh, height, scroll.y);
         scroll.y = scroll.y.clamp(0., max_scroll);
         // A jump glides from what is on screen to its place; anything else that moved the view
         // (the caret, typing) takes it there at once; otherwise a glide goes on. Not on the first
@@ -289,7 +276,7 @@ impl Element for EditorElement {
             let destination_x = gliding_x.map_or(scroll.x, |glide| glide.to);
             scroll.x = destination_x;
             let mut widest = f32::from(max_width).max(editor.reach);
-            if autoscroll.is_some() {
+            if autoscroll.is_some() && !to_execution {
                 // The caret's line may not be on screen yet: a gliding jump starts a screen away.
                 let head = lines.binary_search_by_key(&head_line, |entry| entry.line);
                 let x = match head.ok().map(|index| &lines[index]) {
@@ -349,23 +336,7 @@ impl Element for EditorElement {
             lines,
         };
 
-        // The caret's line, all its rows; a host's, while the keyboard is in it.
-        let marks_line = match editor.is_hosted() {
-            true => {
-                !editor.behind && !wrap.hides(head_line) && editor.focus_handle.is_focused(window)
-            }
-            false => editor.message.is_none(),
-        };
-        let current_line = (selection.len() == 1 && primary.is_empty() && marks_line).then(|| {
-            let top = layout.line_top(head_line);
-            fill(
-                Bounds::from_corners(
-                    point(bounds.left(), top),
-                    point(bounds.right(), layout.line_bottom(head_line)),
-                ),
-                ui.current_line,
-            )
-        });
+        let current_line = current_line(editor, &layout, head_line, bounds, &ui, window);
 
         let mut highlights = Vec::new();
         let newline_width = em * 0.5;
@@ -489,18 +460,8 @@ impl Element for EditorElement {
             bounds.origin,
             point(bounds.left() + gutter_width, bounds.bottom()),
         );
-        let git = match editor.is_hosted() {
-            true => Default::default(),
-            false => crate::git_gutter::prepaint(
-                &editor.git,
-                &layout,
-                last_line,
-                gutter_bounds,
-                em,
-                &ui,
-                window,
-            ),
-        };
+        let git =
+            crate::git_gutter::prepaint(editor, &layout, last_line, gutter_bounds, &ui, window);
         let blame_column = Bounds::new(bounds.origin, size(blame_width, bounds.size.height));
         let blame = blame::prepaint(&editor.blame, &layout, last_line, blame_column, &ui, window);
         let placeholder = editor
@@ -545,6 +506,8 @@ impl Element for EditorElement {
             bounds,
             &ui,
         );
+        let marks = crate::ui::gutter_marks::prepaint(&self.editor, &layout, last_line, window, cx);
+        let debug = DebugPaint::prepaint(&self.editor, &layout, bounds, window, cx);
 
         PrepaintState {
             layout: Some(layout),
@@ -554,6 +517,8 @@ impl Element for EditorElement {
             cursors,
             diagnostics,
             git,
+            marks,
+            debug,
             blame,
             decorations,
             placeholder,
@@ -594,12 +559,17 @@ impl Element for EditorElement {
         if let Some(quad) = state.current_line.take() {
             window.paint_quad(quad);
         }
+        state.debug.paint_line(window);
         for (number, origin) in &state.gutter {
             number.paint(*origin, line_height, window, cx).ok();
         }
         // The markers are over the annotations: both start at the left edge.
         state.blame.paint(line_height, window, cx);
         state.git.paint(window);
+        for mark in &mut state.marks {
+            mark.paint(window, cx);
+        }
+        state.debug.paint_gutter(&self.editor, window, cx);
 
         let mask = ContentMask {
             bounds: layout.text_bounds,
@@ -619,6 +589,7 @@ impl Element for EditorElement {
             for (sign, origin) in &state.wrap_signs {
                 sign.paint(*origin, line_height, window, cx).ok();
             }
+            state.debug.paint_values(window, cx);
             state.diagnostics.paint_underlines(window);
             if show_cursors {
                 for cursor in state.cursors.drain(..) {

@@ -1,6 +1,6 @@
 use gpui::{
-    ClickEvent, Context, Entity, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point,
-    SharedString, Window, div, prelude::*,
+    ClickEvent, Context, Div, Entity, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point,
+    SharedString, Stateful, Window, div, prelude::*, px,
 };
 
 use super::areas::placing_entries;
@@ -9,10 +9,13 @@ use super::{CloseTab, TabItem, Workspace, tab_name, tab_shell};
 use crate::agents::chat::{AgentChat, DraggedAgentChat};
 use crate::agents::console::{SessionRef, folder_submenu};
 use crate::agents::{self, AgentStore};
+use crate::base::components;
 use crate::base::context_menu::ContextMenu;
-use crate::base::icons::IconName;
+use crate::base::icons::{IconName, icon};
+use crate::base::notification_center::NotificationGroup;
+use crate::base::notifications::Notification;
 use crate::base::theme::Theme;
-use crate::i18n::tr;
+use crate::i18n::{tr, trf};
 
 impl Workspace {
     // --- Moving chats ---
@@ -163,10 +166,7 @@ impl Workspace {
         let Some(cmd) = factory.terminal_resume_command(&settings, &cwd, id.as_deref()) else {
             return;
         };
-        session.update(cx, |session, cx| {
-            session.shutdown();
-            cx.notify();
-        });
+        session.update(cx, |session, cx| session.hand_over(cx));
         self.claude.update(cx, |_, cx| cx.notify());
         let command = agents::format_terminal_command(&cmd);
         self.claude_in_terminal(factory, command, window, cx);
@@ -353,6 +353,61 @@ impl Workspace {
 
     // --- Drawing ---
 
+    /// A new chat for the user of one closed by a text from outside: the same agent, model, effort
+    /// and mode, none of what was read. The closed one stays.
+    pub(super) fn open_clean_chat(&mut self, chat: &Entity<AgentChat>, cx: &mut Context<Self>) {
+        let (agent, name, options) = {
+            let session = chat.read(cx).session().read(cx);
+            let name = session.descriptor().name.clone();
+            let info = &session.model().info;
+            let options = (info.model.clone(), info.effort.clone(), info.mode.clone());
+            (session.agent_id().as_str().to_string(), name, options)
+        };
+        let started = self.claude.update(cx, |store, cx| {
+            store.new_session_for(Some(&agent), None, cx)
+        });
+        let Some(session) = started else {
+            let enabled = crate::base::agent_registry::agent_settings(&agent, cx).enabled;
+            let why = match enabled {
+                true => trf("{0} isn't ready", &[&name]),
+                false => trf("{0} is turned off", &[&name]),
+            };
+            let notification = Notification::warning(tr("Couldn't open a new chat"))
+                .body(why)
+                .group(NotificationGroup::Agents);
+            self.notify(notification, cx);
+            return;
+        };
+        let (model, effort, mode) = options;
+        session.update(cx, |session, cx| {
+            if model.is_some() {
+                session.set_model(model, cx);
+            }
+            if effort.is_some() {
+                session.set_effort(effort, cx);
+            }
+            if !mode.is_empty() {
+                session.set_mode(mode, cx);
+            }
+        });
+    }
+
+    /// A lock on the tab of a chat closed to running by a text from outside, while its note is there.
+    fn tab_lock(chat: &Entity<AgentChat>, cx: &Context<Self>) -> Option<Stateful<Div>> {
+        let ui = Theme::ui(cx);
+        chat.read(cx).session().read(cx).blocked_call()?;
+        Some(
+            div()
+                .id(("tab-claude-lock", chat.entity_id()))
+                .flex_none()
+                .child(icon(IconName::Lock, ui.warning).size(px(12.)))
+                .tooltip(components::tooltip(
+                    tr("There is text from outside in the chat: running is blocked"),
+                    None,
+                )),
+        )
+    }
+
     /// An agent chat in the editor's tabs: its agent glyph, title (or "New chat" for
     /// a draft), status dot, and close button.
     pub(super) fn render_claude_tab(
@@ -457,7 +512,7 @@ impl Workspace {
                     .into_any_element()
             })
             .child(tab_name(&title))
-            .children(status)
+            .children([Self::tab_lock(chat, cx), status].into_iter().flatten())
             .child(close)
     }
 }

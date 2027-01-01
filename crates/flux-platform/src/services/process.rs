@@ -12,11 +12,14 @@ mod implementations {
 }
 
 pub use crate::api::{Background, ProcessEntry};
+#[cfg(windows)]
+pub use implementations::lifecycle::terminate_tree;
 pub use implementations::lifecycle::{
-    alive, kill_process_group, kill_tree, spawn_detached, spawn_process_group, terminate,
+    alive, interrupt_process_group, kill_group_of, kill_process_group, kill_tree, spawn_detached,
+    spawn_process_group, terminate,
 };
 pub use implementations::process_tree::descendants;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 pub use implementations::process_tree::executable;
 #[cfg(any(windows, target_os = "macos"))]
 pub use implementations::process_tree::{list, started};

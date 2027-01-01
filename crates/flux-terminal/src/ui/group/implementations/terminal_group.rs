@@ -92,8 +92,9 @@ impl TerminalGroup {
                 cx.emit(TerminalGroupEvent::OpenLink(link.clone()))
             }
             TerminalViewEvent::Exited => this.remove_pane(view, window, cx),
-            // A plugin that started the program hears of it from the view itself.
-            TerminalViewEvent::ProcessEnded(_) => {}
+            // A plugin that started the program hears of it from the view itself; a tab's terminals
+            // are never hosted elsewhere.
+            TerminalViewEvent::ProcessEnded(_) | TerminalViewEvent::RestartRequested => {}
             TerminalViewEvent::Focused => {
                 this.active = view.clone();
                 this.bell = false;

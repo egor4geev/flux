@@ -14,10 +14,12 @@ use std::time::Duration;
 
 use flux_agent::{ModeRole, UserInput};
 use flux_plugin::api::agent::SessionSpec;
+use flux_plugin::manifest::ClaudeToolSpec;
 use flux_plugin::runtime::WindowReply;
 use futures::channel::oneshot;
-use gpui::{Context, Entity, Window};
+use gpui::{App, Context, Entity, Window};
 
+use crate::agents::api::TaintSource;
 use crate::agents::session::{
     AgentSession, Attachment, SessionDraft, SessionEvent, with_attachments,
 };
@@ -37,7 +39,6 @@ pub(crate) fn new_session(
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) {
-    let _ = plugin;
     let target_id = spec
         .agent
         .as_deref()
@@ -100,14 +101,7 @@ pub(crate) fn new_session(
         return;
     };
 
-    let attachments: Vec<Attachment> = spec
-        .attachments
-        .iter()
-        .map(|attachment| Attachment {
-            label: attachment.label.clone(),
-            markdown: attachment.markdown.clone(),
-        })
-        .collect();
+    let attachments = attachments_of(spec);
     let title = spec
         .title
         .as_deref()
@@ -120,6 +114,9 @@ pub(crate) fn new_session(
         .filter(|prompt| !prompt.trim().is_empty());
 
     let mut sent = false;
+    if prompt.is_some() {
+        note_words_of(plugin, workspace, &session, cx);
+    }
     session.update(cx, |session, cx| {
         if let Some(title) = title {
             // At once, before the agent confirms it: remote work names the session by it.
@@ -160,6 +157,40 @@ pub(crate) fn new_session(
     }
 
     wait_for_session_id(&session, agent_name, reply, cx);
+}
+
+fn attachments_of(spec: &SessionSpec) -> Vec<Attachment> {
+    let attachments = spec.attachments.iter();
+    let attachments = attachments.map(|attachment| Attachment {
+        label: attachment.label.clone(),
+        markdown: attachment.markdown.clone(),
+    });
+    attachments.collect()
+}
+
+/// Marks the chat that begins with the words of `plugin`, which are the person's to the agent: they
+/// may be somebody else's, unless all its tools say that they bring no such text. An attachment
+/// marks the chat by itself.
+fn note_words_of(
+    plugin: &str,
+    workspace: &Workspace,
+    session: &Entity<AgentSession>,
+    cx: &mut App,
+) {
+    let plugins = workspace.plugins.read(cx).plugins();
+    let found = plugins.iter().find(|one| one.id() == plugin);
+    let tools = found.map_or(&[][..], |one| &one.entry.manifest.tools);
+    if !has_foreign_text(tools) {
+        return;
+    }
+    let name = found.map_or_else(|| plugin.to_owned(), |one| one.name().to_string());
+    let source = TaintSource::Plugin(name);
+    session.update(cx, |session, cx| session.note_foreign_text(source, cx));
+}
+
+/// A plugin without tools says nothing of where its texts are from.
+fn has_foreign_text(tools: &[ClaudeToolSpec]) -> bool {
+    tools.is_empty() || tools.iter().any(ClaudeToolSpec::is_foreign_text)
 }
 
 /// Waits for `session` to report its persistent agent session id (e.g. ACP `session/new` reply)
@@ -235,6 +266,30 @@ mod tests {
             not_ready("Gemini", &CliState::Checking),
             "Gemini isn't ready yet"
         );
+    }
+
+    #[test]
+    fn a_plugins_words_are_somebody_elses_unless_it_says_otherwise() {
+        let tool = |write, foreign_text| ClaudeToolSpec {
+            name: "get".into(),
+            title: String::new(),
+            description: String::new(),
+            schema: None,
+            write,
+            target_arg: None,
+            foreign_text,
+            always_ask: false,
+        };
+        assert!(has_foreign_text(&[]));
+        assert!(has_foreign_text(&[tool(false, None)]));
+        assert!(has_foreign_text(&[
+            tool(true, None),
+            tool(false, Some(true))
+        ]));
+        assert!(!has_foreign_text(&[
+            tool(true, None),
+            tool(false, Some(false))
+        ]));
     }
 
     #[test]

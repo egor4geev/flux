@@ -36,7 +36,7 @@ mod implementations {
 }
 
 use implementations::cards::{
-    active_workspace_window, automatic, available_card, dismiss_cards, in_active_workspace, offer,
+    active_workspace_window, automatic, available_card, dismiss_cards, offer,
 };
 pub use implementations::checking::CancelUpdate;
 pub use implementations::checking::CheckForUpdates;

@@ -2,6 +2,7 @@ use std::time::{Instant, SystemTime};
 
 use flux_agent::{Pending, PendingKind, Session};
 
+use crate::model::cards::is_run_card;
 use crate::model::console::{RowState, worked_ago};
 use crate::model::status::turn_stopped;
 use crate::status::{self, GlanceState, Tone};
@@ -72,6 +73,10 @@ impl RowState {
                 IconName::Warning,
                 tr("Waits for the plan's approval").to_string(),
             ),
+            // The command stands under it.
+            PendingKind::Tool if is_run_card(pending) => {
+                (IconName::Warning, asks_to(pending).to_string())
+            }
             PendingKind::Tool | PendingKind::Edit(_) => (
                 IconName::Warning,
                 trf("Asks permission: {0}", &[&permission_subject(pending)]),
@@ -82,6 +87,18 @@ impl RowState {
             text,
             tone: Tone::Warning,
         }
+    }
+}
+
+/// "Asks to run the tests": the console's row has no room for the card's title.
+fn asks_to(pending: &Pending) -> &'static str {
+    match pending.tool.as_str() {
+        "test_run" => tr("Asks to run tests"),
+        "debug_launch" => tr("Asks to start the debugger"),
+        "debug_attach" => tr("Asks to attach the debugger"),
+        "debug_evaluate" => tr("Asks to evaluate an expression"),
+        "debug_set_breakpoint" => tr("Asks for a breakpoint with code"),
+        _ => tr("Asks to run a program"),
     }
 }
 
@@ -155,6 +172,8 @@ mod tests {
             "Asks permission: src/main.rs"
         );
         assert_eq!(said(PendingKind::Tool, json!({})), "Asks permission: Bash");
+        model.pending[0].tool = "debug_launch".into();
+        assert_eq!(row(&model, None, true).text, "Asks to start the debugger");
     }
 
     #[test]

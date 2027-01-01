@@ -108,6 +108,8 @@ pub use implementations::interface_settings::projects;
 pub use implementations::interface_settings::reset_look;
 pub use implementations::interface_settings::set_markdown_layout;
 pub use implementations::interface_settings::set_memory_in_status_bar;
+pub use implementations::interface_settings::set_shared_board_sites;
+pub use implementations::interface_settings::shared_board_sites;
 pub use implementations::interface_settings::ui_scale;
 pub use implementations::interface_settings::ui_style;
 pub use implementations::interface_settings::update_appearance;

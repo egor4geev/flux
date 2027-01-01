@@ -3,7 +3,7 @@ use crate::api::BoardPermissionScope;
 use crate::model::implementations::sha256::sha256_hex;
 
 impl BoardPermissionScope {
-    /// Local previews and empty identifiers are never eligible for persistent network grants.
+    /// Local previews and empty identifiers are never eligible for persistent permissions.
     pub fn is_allowed(&self) -> bool {
         match self {
             Self::Chat {
@@ -21,6 +21,7 @@ impl BoardPermissionScope {
             Self::Saved { saved_board_id } => {
                 !saved_board_id.trim().is_empty() && saved_board_id != PREVIEW_ID
             }
+            Self::Shared => true,
         }
     }
 
@@ -45,10 +46,11 @@ impl BoardPermissionScope {
             Self::Saved { saved_board_id } => {
                 sha256_hex(&[b"flux-board-scope-saved-v1\0", saved_board_id.as_bytes()])
             }
+            Self::Shared => sha256_hex(&[b"flux-board-scope-shared-v1\0"]),
         }
     }
 
-    /// Chat-session group key so deleting a chat prunes all of its boards' persisted grants.
+    /// Chat-session group key so deleting a chat prunes all of its boards' saved permissions.
     pub fn session_key(&self) -> Option<String> {
         match self {
             Self::Chat {
@@ -57,7 +59,7 @@ impl BoardPermissionScope {
                 session_id,
                 ..
             } => Some(Self::chat_session_key(project, agent_id, session_id)),
-            Self::Saved { .. } => None,
+            Self::Saved { .. } | Self::Shared => None,
         }
     }
 

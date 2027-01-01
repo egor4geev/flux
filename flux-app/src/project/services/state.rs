@@ -21,6 +21,7 @@ mod structs {
 }
 /// Methods and trait implementations by type, free functions by purpose.
 mod implementations {
+    mod debug;
     mod saved_bounds;
     pub(super) mod storage;
 }

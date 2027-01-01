@@ -6,8 +6,8 @@ use gpui::{AnyView, App, Context, Entity, Window};
 
 use crate::frame::model::settings_view::Section;
 use crate::frame::ui::settings_view::implementations::{
-    about, agents, appearance, diagnostics, editor, interface, landscape, language_servers, memory,
-    notifications, panels, plugins, system, updates, version_control,
+    about, agents, appearance, boards, diagnostics, editor, interface, landscape, language_servers,
+    memory, notifications, panels, plugins, system, updates, version_control,
 };
 use crate::frame::ui::settings_view::{Body, Page, SettingsView};
 
@@ -25,6 +25,7 @@ impl SettingsView {
         ];
         pages.extend(agents::agent_pages(cx));
         pages.extend([
+            boards::page(),
             editor::page(),
             language_servers::page(),
             version_control::page(),

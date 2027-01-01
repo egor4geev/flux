@@ -73,6 +73,15 @@ pub(in crate::ui::context_menu) fn child_origin(
     point(x, y)
 }
 
+/// What ↵ runs: the selected item; nothing is selected — the first one, in a menu that asks for it.
+pub(in crate::ui::context_menu) fn to_run(
+    items: &[Item],
+    selected: Option<usize>,
+    first: bool,
+) -> Option<usize> {
+    selected.or_else(|| step(items, None, true).filter(|_| first))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,5 +133,14 @@ mod tests {
             child_origin(narrow, item, px(240.), px(400.)).x,
             px(20. + 250. + 2.)
         );
+    }
+
+    #[test]
+    fn enter_runs_the_first_item_only_where_the_menu_asks_for_it() {
+        let items = entries(&[Some("-a"), Some("b"), Some("c")]);
+        assert_eq!(to_run(&items, None, false), None);
+        assert_eq!(to_run(&items, None, true), Some(1));
+        assert_eq!(to_run(&items, Some(2), true), Some(2));
+        assert_eq!(to_run(&[], None, true), None);
     }
 }

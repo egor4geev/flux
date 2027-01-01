@@ -164,15 +164,15 @@ async fn ingests_all_22_event_kinds_deduplicates_and_serves_stats() {
 
     let overview: OverviewResponse = authed_get(&app, "/v1/stats/overview?days=14").await;
     assert_eq!(overview.summary.dau, 1);
-    assert_eq!(overview.summary.total_active_minutes, 7);
-    assert_eq!(overview.time_buckets_minutes.time_editor, 1);
-    assert_eq!(overview.time_buckets_minutes.time_other, 1);
+    assert_eq!(overview.summary.active_minutes, 7);
+    assert_eq!(overview.time_buckets.editor, 1);
+    assert_eq!(overview.time_buckets.other, 1);
 
     let features: FeaturesResponse = authed_get(&app, "/v1/stats/features?days=14").await;
-    assert_eq!(features.totals.agents.agent_claude, 1);
-    assert_eq!(features.totals.boards.board_show, 1);
-    assert_eq!(features.totals.flows.flow_remote, 1);
-    assert_eq!(features.totals.other.region_block, 1);
+    assert_eq!(features.totals.agents.claude, 1);
+    assert_eq!(features.totals.boards.show, 1);
+    assert_eq!(features.totals.flows.remote, 1);
+    assert_eq!(features.totals.errors.region_block, 1);
     assert_eq!(features.totals.errors.crash, 1);
     assert_eq!(features.totals.errors.cli_error, 1);
 
@@ -194,7 +194,7 @@ async fn rejects_bad_headers_corrupt_gzip_and_oversized_payloads() {
         ))
         .await
         .expect("resp");
-    assert_eq!(missing_gzip.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    assert_eq!(missing_gzip.status(), StatusCode::BAD_REQUEST);
 
     let wrong_ct = app
         .clone()
@@ -322,6 +322,9 @@ async fn protects_all_stats_routes_with_bearer_auth_and_validates_query() {
         "/v1/stats/features",
         "/v1/stats/retention",
         "/v1/stats/unknown",
+        "/v1/stats/system",
+        "/v1/stats/installs",
+        "/v1/stats/funnel",
     ] {
         let no_auth = app
             .clone()
@@ -410,4 +413,351 @@ async fn rate_limits_excessive_ingest_requests_with_429() {
         .await
         .expect("resp");
     assert_eq!(second.status(), StatusCode::TOO_MANY_REQUESTS);
+}
+
+fn v2(id: &str, channel: &str) -> Value {
+    let mut b: Value =
+        serde_json::from_str(include_str!("../../../../tests/fixtures/batch.json")).unwrap();
+    b["batch_id"] = json!(Uuid::new_v4().to_string());
+    b["install_id"] = json!(id);
+    b["channel"] = json!(channel);
+    let now = Utc::now().timestamp();
+    for item in b["events"].as_array_mut().unwrap() {
+        item["at"] = json!(now);
+    }
+    b
+}
+
+async fn send(app: &axum::Router, b: &Value, gzip: bool) -> StatusCode {
+    let data = b.to_string().into_bytes();
+    let req = post_events_request(
+        if gzip { gzip_bytes(&data) } else { data },
+        gzip.then_some("gzip"),
+        Some("application/json"),
+    );
+    app.clone().oneshot(req).await.unwrap().status()
+}
+
+#[tokio::test]
+async fn rejects_inconsistent_v2_fields() {
+    let app = build_router(test_state(100, 100));
+    for (path, value) in [
+        ("/schema_version", json!(3)),
+        ("/channel", json!("nightly")),
+        ("/system_profile/os_major", json!("15.1")),
+        ("/system_profile/os_major", json!("１２")),
+        ("/system_profile/os_major", json!("12345")),
+        ("/system_profile/arch", json!("x86_64")),
+        ("/environment/official_plugins", json!(["flux.private"])),
+        (
+            "/environment/official_plugins",
+            json!(["flux.rust", "flux.rust"]),
+        ),
+        ("/system_profile", json!({"path":"x"})),
+        ("/events/0", json!({"kind":"cli_error","reason":"panic"})),
+        ("/events/0", json!({"kind":"crash","reason":"spawn_failed"})),
+        (
+            "/events/0",
+            json!({"kind":"session_start","provider":"codex"}),
+        ),
+        ("/events/0", json!({"kind":"time_chat","adapter":"node"})),
+        (
+            "/events/0",
+            json!({"kind":"startup_ms_bucket","value":"1-5m"}),
+        ),
+        ("/install_id", json!("12345678-0000-4000-0000-000000000000")),
+    ] {
+        let mut b = v2(&Uuid::new_v4().to_string(), "stable");
+        *b.pointer_mut(path).unwrap() = value;
+        b["events"][0]["at"] = json!(Utc::now().timestamp());
+        assert_eq!(
+            send(&app, &b, false).await,
+            StatusCode::BAD_REQUEST,
+            "{path}"
+        );
+    }
+}
+
+fn check_shape(sample: &Value, body: &Value) {
+    match sample {
+        Value::Object(map) => {
+            assert_eq!(body.as_object().unwrap().len(), map.len(), "{body}");
+            for (key, value) in map {
+                if key.ends_with("_rate") {
+                    assert!(body.get(key).is_some_and(
+                        |v| v.is_null() || v.as_f64().is_some_and(|x| (0.0..=1.0).contains(&x))
+                    ));
+                } else {
+                    check_shape(value, &body[key]);
+                }
+            }
+        }
+        Value::Array(items) => {
+            let actual = body.as_array().unwrap();
+            assert!(!actual.is_empty(), "{sample}");
+            for item in actual {
+                check_shape(&items[0], item)
+            }
+        }
+        _ => assert_eq!(
+            std::mem::discriminant(sample),
+            std::mem::discriminant(body),
+            "{sample} vs {body}"
+        ),
+    }
+}
+
+async fn check_slice(app: &axum::Router, channel: &str, hide: bool, n: u64) {
+    let samples: Value =
+        serde_json::from_str(include_str!("../../../../tests/fixtures/responses.json")).unwrap();
+    for (key, sample) in samples.as_object().unwrap() {
+        let uri = format!(
+            "/v1/stats/{key}?channel={channel}&exclude_internal={}",
+            u8::from(hide)
+        );
+        let r: Value = authed_get(app, &uri).await;
+        check_shape(sample, &r);
+        assert_eq!(r["channel"], channel);
+        assert_eq!(r["exclude_internal"], hide);
+        if key != "retention" {
+            assert_eq!(r["days"], 30)
+        }
+        match key.as_str() {
+            "overview" => {
+                for field in ["dau", "wau", "mau", "total_installs", "engaged_installs"] {
+                    assert_eq!(r["summary"][field], n, "{uri} {field}")
+                }
+                assert_eq!(r["summary"]["active_minutes"], n * 8);
+                assert_eq!(r["time_buckets"]["debug_run"], n);
+                assert_eq!(r["session_durations"][0]["count"], n);
+                assert_eq!(r["versions"][0]["active_installs"], n);
+                assert_eq!(r["daily"][29]["new_installs"], n);
+            }
+            "features" => {
+                assert_eq!(
+                    r["totals"]["errors"]["cli_errors_by_provider_reason"][0]["count"],
+                    n
+                );
+                assert_eq!(r["totals"]["run_test_dap"]["adapters"][0]["count"], n);
+                assert_eq!(r["daily"][29]["agent_turns"], n * 4);
+            }
+            "system" => {
+                assert_eq!(r["official_plugins"][0]["installs"], n);
+                assert_eq!(r["installs_with_profile"], n);
+                assert_eq!(r["cli_agents"]["agy"], n);
+                assert_eq!(r["peak_ram_buckets"][0]["count"], n);
+            }
+            "funnel" => {
+                assert_eq!(r["steps"][9]["count"], n);
+                assert_eq!(r["updates_applied"], n);
+            }
+            "installs" => {
+                assert_eq!(r["total_matching"], n);
+                for item in r["installs"].as_array().unwrap() {
+                    assert_eq!(item["short_id"].as_str().unwrap().len(), 13);
+                    assert_eq!(item["engaged"], true);
+                }
+            }
+            "retention" => assert_eq!(r["cohorts"][7]["installs"], n),
+            _ => panic!(),
+        }
+    }
+}
+
+#[tokio::test]
+async fn six_reports_match_v2_shapes_and_filter_after_pruning() {
+    let state = test_state(100, 100);
+    let store = state.store.clone();
+    let app = build_router(state);
+    for (i, c) in ["stable", "stable", "beta", "beta", "beta"]
+        .iter()
+        .enumerate()
+    {
+        let id = format!("0000000{i}-1111-4000-8000-000000000000");
+        let b = v2(&id, c);
+        assert_eq!(send(&app, &b, i % 2 == 0).await, StatusCode::ACCEPTED);
+        assert_eq!(send(&app, &b, i % 2 != 0).await, StatusCode::OK);
+        if i == 1 {
+            store.add_exclusion(&id, "").unwrap()
+        }
+        if i == 2 {
+            store.add_exclusion("FLX-0000-0002", "").unwrap()
+        }
+    }
+    let report = store
+        .prune_expired(1, Utc::now().timestamp() + 172800)
+        .unwrap();
+    assert_eq!(report.raw_events_deleted, 270);
+    for (channel, external, total) in [("stable", 1, 2), ("beta", 2, 3), ("all", 3, 5)] {
+        check_slice(&app, channel, true, external).await;
+        check_slice(&app, channel, false, total).await;
+    }
+}
+
+#[tokio::test]
+async fn channel_switch_deduplicates_people_and_combines_engagement() {
+    let app = build_router(test_state(100, 100));
+    let id = Uuid::new_v4().to_string();
+    for (c, n) in [("stable", 1), ("beta", 2)] {
+        let mut b = v2(&id, c);
+        b["events"].as_array_mut().unwrap().truncate(n);
+        if c == "stable" {
+            for k in ["channel", "schema_version", "environment", "system_profile"] {
+                b.as_object_mut().unwrap().remove(k);
+            }
+        }
+        assert_eq!(send(&app, &b, false).await, StatusCode::ACCEPTED);
+    }
+    for (suffix, n, engaged) in [("", 1, 0), ("?channel=beta", 2, 0), ("?channel=all", 3, 1)] {
+        let r: Value = authed_get(&app, &format!("/v1/stats/overview{suffix}")).await;
+        assert_eq!(r["summary"]["active_minutes"], n);
+        assert_eq!(r["summary"]["total_installs"], 1);
+        assert_eq!(r["summary"]["engaged_installs"], engaged);
+        assert_eq!(r["summary"]["dau"], 1);
+    }
+}
+
+#[tokio::test]
+async fn invalid_filters_are_rejected() {
+    let app = build_router(test_state(100, 100));
+    for query in [
+        "channel=other",
+        "exclude_internal=yes",
+        "limit=501",
+        "limit=0",
+        "days=366",
+        "weeks=53",
+    ] {
+        let req = Request::builder()
+            .uri(format!("/v1/stats/installs?{query}"))
+            .header(AUTHORIZATION, format!("Bearer {TEST_TOKEN}"))
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(req).await.unwrap().status(),
+            StatusCode::BAD_REQUEST
+        );
+    }
+}
+
+#[tokio::test]
+async fn latest_profile_wins_and_replayed_milestones_count_once() {
+    let app = build_router(test_state(100, 100));
+    let id = Uuid::new_v4().to_string();
+    let mut b = v2(&id, "stable");
+    let now = Utc::now().timestamp();
+    b["events"] = json!([
+        {"kind":"first_project_opened","at":now},
+        {"kind":"app_first_launch","at":now}
+    ]);
+    assert_eq!(send(&app, &b, false).await, StatusCode::ACCEPTED);
+    let mut older = b.clone();
+    b["batch_id"] = json!(Uuid::new_v4().to_string());
+    b["environment"]["official_plugins"] = json!(["flux.sql"]);
+    b["system_profile"]["os_major"] = json!("26");
+    assert_eq!(send(&app, &b, false).await, StatusCode::ACCEPTED);
+    older["batch_id"] = json!(Uuid::new_v4().to_string());
+    for event in older["events"].as_array_mut().unwrap() {
+        event["at"] = json!(Utc::now().timestamp() - 86400);
+    }
+    assert_eq!(send(&app, &older, false).await, StatusCode::ACCEPTED);
+    let s: Value = authed_get(&app, "/v1/stats/system").await;
+    assert_eq!(
+        s["official_plugins"],
+        json!([{"plugin_id":"flux.sql","installs":1}])
+    );
+    assert_eq!(s["os_majors"][0]["os_major"], "26");
+    let f: Value = authed_get(&app, "/v1/stats/funnel").await;
+    assert_eq!(f["steps"][3]["count"], 1);
+    assert_eq!(f["engaged_installs"], 1);
+}
+
+async fn send_install_events(app: &axum::Router, kinds: &[&str]) {
+    let mut b = v2(&Uuid::new_v4().to_string(), "stable");
+    b["events"] = Value::Array(
+        kinds
+            .iter()
+            .map(|kind| json!({"kind":kind,"at":Utc::now().timestamp()}))
+            .collect(),
+    );
+    assert_eq!(send(app, &b, false).await, StatusCode::ACCEPTED);
+}
+
+#[tokio::test]
+async fn funnel_requires_launch_for_every_step() {
+    let app = build_router(test_state(100, 100));
+    send_install_events(&app, &["first_project_opened", "update_applied"]).await;
+    send_install_events(&app, &["app_first_launch"]).await;
+    let r: Value = authed_get(&app, "/v1/stats/funnel").await;
+    assert_eq!(r["total_installs"], 1);
+    assert_eq!(r["engaged_installs"], 0);
+    assert_eq!(r["updates_applied"], 1);
+    assert_eq!(r["steps"][3]["count"], 0);
+}
+
+#[tokio::test]
+async fn project_conversion_includes_skips_and_bounds_independent_steps() {
+    let app = build_router(test_state(100, 100));
+    send_install_events(
+        &app,
+        &[
+            "app_first_launch",
+            "onboarding_completed",
+            "first_project_opened",
+            "first_agent_turn_completed",
+            "first_board_shown",
+        ],
+    )
+    .await;
+    send_install_events(
+        &app,
+        &[
+            "app_first_launch",
+            "onboarding_skipped",
+            "first_project_opened",
+            "first_board_shown",
+        ],
+    )
+    .await;
+    send_install_events(&app, &["app_first_launch"]).await;
+    let r: Value = authed_get(&app, "/v1/stats/funnel").await;
+    assert_eq!(r["steps"][3]["pct_of_prev"], 66.7);
+    for step in r["steps"].as_array().into_iter().flatten() {
+        for key in ["pct_of_total", "pct_of_prev"] {
+            assert!(step[key]
+                .as_f64()
+                .is_some_and(|p| (0.0..=100.0).contains(&p)));
+        }
+    }
+}
+
+#[tokio::test]
+async fn concurrent_peak_survives_new_and_late_profiles() {
+    let app = build_router(test_state(100, 100));
+    let id = Uuid::new_v4().to_string();
+    let now = Utc::now().timestamp();
+    for (offset, peak, expected) in [(-2, "3-4", "3-4"), (0, "1", "3-4"), (-1, "5+", "5+")] {
+        let mut b = v2(&id, "stable");
+        b["environment"]["concurrent_agents_max"] = json!(peak);
+        b["environment"]["uses_proxy"] = json!(offset != 0);
+        b["events"] = json!([{"at":now+offset,"kind":"session_start"}]);
+        assert_eq!(send(&app, &b, false).await, StatusCode::ACCEPTED);
+        let s: Value = authed_get(&app, "/v1/stats/system").await;
+        assert_eq!(s["concurrent_agents_buckets"][0]["bucket"], expected);
+        if offset != -2 {
+            assert_eq!(s["uses_proxy"]["no"], 1);
+        }
+    }
+}
+
+#[tokio::test]
+async fn unscanned_project_is_absent_from_buckets() {
+    let app = build_router(test_state(100, 100));
+    let mut b = v2(&Uuid::new_v4().to_string(), "stable");
+    if let Value::Object(env) = &mut b["environment"] {
+        env.remove("project_files_bucket");
+    }
+    assert_eq!(send(&app, &b, false).await, StatusCode::ACCEPTED);
+    let s: Value = authed_get(&app, "/v1/stats/system").await;
+    assert_eq!(s["project_files_buckets"], json!([]));
 }
