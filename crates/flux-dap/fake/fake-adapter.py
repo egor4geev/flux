@@ -536,6 +536,8 @@ if __name__ == "__main__":
     if options.scenario == "shared-output":
         for number in range(4000):
             print("the adapter says a lot before it listens: %d" % number, file=sys.stderr, flush=True)
+    if options.scenario == "slow-port":
+        time.sleep(11)
     if options.port:
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", options.port))
