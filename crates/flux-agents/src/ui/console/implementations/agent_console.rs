@@ -34,6 +34,9 @@ use flux_base::theme;
 /// The list keeps away from the island's edges; the highlight of a row is a rounded box inside.
 pub(in crate::ui::console) const LIST_INSET: f32 = 10.;
 
+/// The frame around a folder's rows and around those of "Now".
+pub(in crate::ui::console) const GROUP_BORDER: f32 = 1.;
+
 /// From a row's highlight to what is in it.
 pub(in crate::ui::console) const ROW_PADDING: f32 = 8.;
 

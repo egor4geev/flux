@@ -133,8 +133,10 @@ impl Run {
         while !ready(self) {
             assert!(
                 start.elapsed() < limit,
-                "timed out {:?}",
-                self.state.status()
+                "timed out {:?}\n--- the adapter's log\n{}--- the console\n{:?}",
+                self.state.status(),
+                self.log(),
+                self.state.console().lines()
             );
             match self.rx.try_recv() {
                 Ok(batch) => {

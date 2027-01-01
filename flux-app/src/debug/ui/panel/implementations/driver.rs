@@ -32,8 +32,13 @@ impl DebugPanel {
             (DriverFit::Short, false) => Some(tr("Debugged by the agent").to_string()),
             (DriverFit::Sign, _) => None,
         };
-        let said = live.then(|| {
-            let color = if driver.taken { ui.success } else { ui.accent };
+        let color = if driver.taken { ui.success } else { ui.accent };
+        let about = match live {
+            true if fit.tight => format!("{words}\n{}", tr("Open the agent's chat")),
+            true => tr("Open the agent's chat").to_string(),
+            false => trf("Debugged by the agent · {0}", &[&driver.title]),
+        };
+        let said = (live && !fit.tight).then(|| {
             div()
                 .id("debug-driver")
                 .flex_initial()
@@ -45,16 +50,19 @@ impl DebugPanel {
                 .child(icon(sign(driver), color).flex_none().size(px(13.)))
                 .children(said.map(|said| div().min_w_0().truncate().child(said)))
         });
-        let about = match live {
-            true => tr("Open the agent's chat").to_string(),
-            false => trf("Debugged by the agent · {0}", &[&driver.title]),
+        let (glyph, colors) = match live && fit.tight {
+            true => {
+                let text_muted = color;
+                (sign(driver), UiColors { text_muted, ..ui })
+            }
+            false => (IconName::Chat, ui),
         };
         let open = button(
             "debug-agent-chat",
-            IconName::Chat,
+            glyph,
             tr("Agent's Chat"),
             fit.chat,
-            ui,
+            colors,
         )
         .tooltip(ui::tooltip(about, None))
         .on_click(cx.listener(move |_, _, _, cx| {
@@ -71,7 +79,7 @@ impl DebugPanel {
                 })
                 .flex()
                 .items_center()
-                .gap(px(6.))
+                .gap(px(if fit.tight { 2. } else { 6. }))
                 .children(said)
                 .child(open)
                 .children(hand),

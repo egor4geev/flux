@@ -16,6 +16,10 @@ pub(in crate::ui::console) const COMMAND_PADDING: f32 = 8.;
 pub(in crate::ui::console) const STOPS_SIGN: f32 = 12.;
 pub(in crate::ui::console) const STOPS_GAP: f32 = 5.;
 
+/// The lines are counted for a row this much narrower than it is drawn: a line too many only
+/// sends the user to the chat, a line too few would allow what isn't in sight.
+const SPARE: f32 = 4.;
+
 impl QuickPermission {
     /// The buttons, in the order the number keys take them.
     pub(in crate::ui::console) fn answers(&self) -> Vec<QuickAnswer> {
@@ -54,11 +58,12 @@ impl QuickPermission {
         format!("{name}: {text}")
     }
 
-    /// Looks whether all of it fits in a row `width` wide, as the row will draw it.
+    /// Looks whether all of it fits in a row that is drawn `width` wide.
     pub(in crate::ui::console) fn measure(&mut self, width: f32, window: &Window) {
         if !self.runs {
             return;
         }
+        let width = width - SPARE;
         let lines = |text: &str, code: bool, width: f32| {
             let font = if code {
                 theme::code_font()

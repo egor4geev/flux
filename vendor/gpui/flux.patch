@@ -1732,7 +1732,7 @@ diff -ruN a/src/elements/text.rs b/src/elements/text.rs
      }
  
      fn paint(
-@@ -316,10 +317,188 @@
+@@ -316,10 +317,189 @@
      lines: SmallVec<[WrappedLine; 1]>,
      line_height: Pixels,
      wrap_width: Option<Pixels>,
@@ -1804,7 +1804,8 @@ diff -ruN a/src/elements/text.rs b/src/elements/text.rs
 +                    suffix,
 +                    &mut runs,
 +                );
-+                if truncated.len() < self.text.len()
++                // The suffix may have as many bytes as the letters it stands for.
++                if truncated != self.text
 +                    && self.text.len() <= 512
 +                    && let Some(full_lines) = window
 +                        .text_system()
@@ -1921,7 +1922,7 @@ diff -ruN a/src/elements/text.rs b/src/elements/text.rs
  impl TextLayout {
      fn layout(
          &self,
-@@ -334,17 +513,33 @@
+@@ -334,17 +514,33 @@
              .line_height
              .to_pixels(font_size.into(), window.rem_size());
  
@@ -1957,7 +1958,7 @@ diff -ruN a/src/elements/text.rs b/src/elements/text.rs
                      known_dimensions.width.or(match available_space.width {
                          crate::AvailableSpace::Definite(x) => Some(x),
                          _ => None,
-@@ -353,79 +548,39 @@
+@@ -353,79 +549,39 @@
                      None
                  };
  
@@ -2055,7 +2056,7 @@ diff -ruN a/src/elements/text.rs b/src/elements/text.rs
                  });
  
                  size
-@@ -433,13 +588,60 @@
+@@ -433,13 +589,60 @@
          })
      }
  
@@ -2117,7 +2118,7 @@ diff -ruN a/src/elements/text.rs b/src/elements/text.rs
      }
  
      fn paint(&self, text: &str, window: &mut Window, cx: &mut App) {
-@@ -784,35 +986,14 @@
+@@ -784,35 +987,14 @@
                      }
  
                      let text_layout = text_layout.clone();
@@ -2159,7 +2160,7 @@ diff -ruN a/src/elements/text.rs b/src/elements/text.rs
                              if phase == DispatchPhase::Bubble
                                  && hitbox.is_hovered(window)
                                  && let Ok(mouse_down_index) =
-@@ -821,8 +1002,35 @@
+@@ -821,8 +1003,35 @@
                                  mouse_down.set(Some(mouse_down_index));
                                  window.refresh();
                              }
@@ -2197,7 +2198,7 @@ diff -ruN a/src/elements/text.rs b/src/elements/text.rs
                  }
  
                  window.on_mouse_event({
-@@ -910,5 +1118,189 @@
+@@ -910,5 +1119,189 @@
  
      fn into_element(self) -> Self::Element {
          self

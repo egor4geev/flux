@@ -23,6 +23,8 @@ const BAR: f32 = 38.;
 /// The state is no wider than this, whatever the file is called.
 const STATE: f32 = 260.;
 
+const RESTART: &str = "debug-restart";
+
 impl DebugPanel {
     pub(in crate::debug::ui::panel) fn render_bar(&self, cx: &mut Context<Self>) -> AnyElement {
         let (ui, fit) = (Theme::ui(cx), self.fit());
@@ -39,14 +41,16 @@ impl DebugPanel {
             .pr(px(8.))
             .flex()
             .items_center()
-            .gap(px(7.))
+            .gap(px(if fit.tight { 4. } else { 7. }))
             .border_b_1()
             .border_color(ui.divider)
             .whitespace_nowrap()
             .text_size(px(theme::TEXT_SM))
             .text_color(ui.foreground)
             .child(measure)
-            .child(icon(IconName::Bug, ui.accent).flex_none().size(px(15.)))
+            .when(!fit.tight, |bar| {
+                bar.child(icon(IconName::Bug, ui.accent).flex_none().size(px(15.)))
+            })
             .when(fit.word || session.is_none(), |bar| {
                 bar.child(
                     div()
@@ -74,7 +78,11 @@ impl DebugPanel {
             }))
             .child(div().flex_1())
             .children(driver)
-            .children(session.map(|session| render_commands(&self.commands(session, ui), ui, cx)))
+            .children(session.map(|session| {
+                let commands = self.commands(session, ui);
+                let shown = commands.iter().filter(|it| !fit.tight || it.id != RESTART);
+                render_commands(shown, ui, cx)
+            }))
             .child(
                 ui::icon_button("debug-hide", IconName::Close, ui)
                     .tooltip(ui::tooltip(
@@ -165,7 +173,7 @@ impl DebugPanel {
                 |debugger, _| debugger.step(Step::Out),
             ),
             BarCommand {
-                id: "debug-restart",
+                id: RESTART,
                 icon: IconName::Refresh,
                 color: ui.foreground,
                 name: tr("Restart Debugging"),
@@ -236,7 +244,11 @@ fn render_state(session: &Session, driven: bool, fit: PanelFit, ui: UiColors) ->
         })
 }
 
-fn render_commands(commands: &[BarCommand], ui: UiColors, cx: &Context<DebugPanel>) -> Div {
+fn render_commands<'a>(
+    commands: impl Iterator<Item = &'a BarCommand>,
+    ui: UiColors,
+    cx: &Context<DebugPanel>,
+) -> Div {
     let mut group = div()
         .flex_none()
         .p(px(2.))
@@ -248,7 +260,7 @@ fn render_commands(commands: &[BarCommand], ui: UiColors, cx: &Context<DebugPane
         .border_1()
         .border_color(ui.divider);
     for command in commands {
-        if command.id == "debug-restart" {
+        if command.id == RESTART {
             group = group.child(div().w(px(1.)).h(px(14.)).mx(px(2.)).bg(ui.divider));
         }
         let (enabled, run) = (command.unavailable.is_none(), command.run);

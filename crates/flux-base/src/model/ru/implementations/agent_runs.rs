@@ -35,6 +35,12 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Line", "Строка"),
     ("Stack frame", "Кадр"),
     ("Will be stopped", "Будет остановлено"),
+    ("{0} (started by you)", "{0} (запустили вы)"),
+    (
+        "{0} (started by another agent)",
+        "{0} (запустил другой агент)",
+    ),
+    ("{0} (you have control)", "{0} (управление у вас)"),
     (
         "In this session: this command again, as long as it stays the same",
         "В этой сессии: эта же команда, пока она не изменится",

@@ -228,18 +228,13 @@ mod tests {
 
     #[test]
     fn what_ended_by_itself_takes_nothing_back() {
-        let occupant = |number| {
-            Some(Occupant {
-                number,
-                words: format!("demo (the user, #{number})"),
-            })
-        };
+        let occupant = |number| Some(Occupant::new(number, "demo", None, false));
         let mut approved = plan("run_execute", &config());
         let mut now = approved.clone();
         approved.stops = occupant(1);
         assert_eq!(
             approved.card().facts,
-            [(ApprovalFact::Stops, "demo (the user, #1)".into())]
+            [(ApprovalFact::Stops, "demo (started by you)".into())]
         );
         assert!(now.is_what_was(&approved));
         now.stops = occupant(1);

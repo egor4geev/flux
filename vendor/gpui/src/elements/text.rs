@@ -385,7 +385,8 @@ impl TextSource {
                     suffix,
                     &mut runs,
                 );
-                if truncated.len() < self.text.len()
+                // The suffix may have as many bytes as the letters it stands for.
+                if truncated != self.text
                     && self.text.len() <= 512
                     && let Some(full_lines) = window
                         .text_system()

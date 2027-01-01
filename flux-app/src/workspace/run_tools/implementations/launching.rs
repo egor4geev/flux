@@ -71,20 +71,18 @@ impl Call {
     /// What somebody else runs or debugs in the place of `request`; the agent's own goes without a
     /// question, unless the user has taken it over.
     fn occupant(&self, request: &RunRequest, workspace: &Workspace, cx: &App) -> Option<Occupant> {
-        let words = |name: &str, agent, number| Occupant {
-            number,
-            words: format!("{name} ({}, #{number})", self.owner(agent)),
-        };
         if self.tool.starts_with("debug_") {
             let debugger = workspace.debug.debugger.read(cx);
             let session = debugger.session().filter(|session| !session.is_over())?;
             let own = session.agent() == Some(self.caller) && !session.is_taken();
-            return (!own).then(|| words(session.title(), session.agent(), session.number()));
+            let (number, name) = (session.number(), session.title());
+            return (!own)
+                .then(|| Occupant::new(number, name, session.agent(), session.is_taken()));
         }
         let run = workspace.run.panel.read(cx).tabs().going(request)?;
         let agent = run.request.by.agent();
         let own = agent == Some(self.caller);
-        (!own).then(|| words(&run.request.config.name, agent, run.serial))
+        (!own).then(|| Occupant::new(run.serial, &run.request.config.name, agent, false))
     }
 
     async fn start_debugging(

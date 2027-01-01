@@ -25,6 +25,7 @@ mod implementations {
     mod launch_plan;
     mod launching;
     mod listing;
+    mod occupant;
     mod reading;
     mod targets;
     mod told_arguments;

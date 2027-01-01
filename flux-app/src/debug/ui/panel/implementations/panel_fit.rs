@@ -20,6 +20,8 @@ const DRIVEN_HAND: f32 = 710.;
 const DRIVEN_WORD: f32 = 600.;
 const DRIVEN_SHORT: f32 = 530.;
 const DRIVEN_STATE: f32 = 440.;
+/// All the signs take 376.
+const DRIVEN_TIGHT: f32 = 380.;
 
 /// The calls are no narrower than this, and leave the values as much as they need.
 const LEFT_MIN: f32 = 215.;
@@ -43,6 +45,7 @@ impl PanelFit {
             },
             chat: width >= DRIVEN_CHAT,
             hand: width >= DRIVEN_HAND,
+            tight: driven && width < DRIVEN_TIGHT,
         }
     }
 
@@ -104,5 +107,13 @@ mod tests {
             ]
         );
         assert!(PanelFit::of(450., true).state && !PanelFit::of(393., true).state);
+    }
+
+    #[test]
+    fn the_narrowest_panel_has_no_room_for_all_the_signs_beside_an_agent() {
+        // At 200 % the panel of a small window is 294 wide.
+        let tight = [400., 380., 379., 294.].map(|width| PanelFit::of(width, true).tight);
+        assert_eq!(tight, [false, false, true, true]);
+        assert!(!PanelFit::of(294., false).tight);
     }
 }

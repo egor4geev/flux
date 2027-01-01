@@ -16,7 +16,6 @@ use crate::model::console::{
 };
 use crate::session::AgentSession;
 use crate::ui::blocks::{AnswerLook, answer_button, answer_row, answer_strip, code_line};
-use crate::ui::console::implementations::agent_console::{LIST_INSET, ROW_PADDING};
 use crate::ui::console::implementations::quick_permission::{
     COMMAND_LINES, COMMAND_PADDING, FACT_LINES, STOPS_GAP, STOPS_LINES, STOPS_SIGN,
 };
@@ -273,7 +272,7 @@ impl AgentConsole {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let id = session.entity_id();
-        let width = self.live.width.get() - 2. * (LIST_INSET + ROW_PADDING) - WORDS_INSET - indent;
+        let width = self.row_width(indent) - WORDS_INSET;
         let mut current = self.waiting_card(session, cx);
         if let Some((_, Waiting::Permission(permission))) = &mut current {
             permission.measure(width, window);
@@ -396,7 +395,7 @@ impl AgentConsole {
         let facts = permission.facts.iter().map(|(name, text, most)| {
             let line = QuickPermission::fact_line(name, text);
             let quiet = HighlightStyle {
-                color: Some(ui.text_muted),
+                color: Some(ui.text_soft),
                 ..Default::default()
             };
             let line = StyledText::new(line).with_highlights([(0..name.len() + 1, quiet)]);

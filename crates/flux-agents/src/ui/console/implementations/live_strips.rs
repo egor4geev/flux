@@ -15,7 +15,7 @@ use crate::model::console::{
     by_need, main_action, with_leaving,
 };
 use crate::session::AgentSession;
-use crate::ui::console::implementations::agent_console::{LIST_INSET, ROW_PADDING};
+use crate::ui::console::implementations::agent_console::{GROUP_BORDER, LIST_INSET, ROW_PADDING};
 use crate::ui::console::{AgentConsole, LiveRow, MAX_OPTIONS, ShownStrip};
 use flux_base::components::{self as ui, RADIUS_SM, RADIUS_XS};
 use flux_base::i18n::{tr, trf, trn};
@@ -23,9 +23,10 @@ use flux_base::icons::{IconName, icon};
 use flux_base::motion;
 use flux_base::theme::{self, UiColors};
 
-/// Inside a strip, from its edge.
+/// Inside a strip, from its frame.
 const PADDING_X: f32 = 9.;
 const PADDING_Y: f32 = 7.;
+const BORDER: f32 = 1.;
 /// Between its lines.
 const LINE_GAP: f32 = 6.;
 const TEXT_LINE: f32 = 18.;
@@ -249,8 +250,7 @@ impl AgentConsole {
             .shown
             .get(&id)
             .filter(|strips| !strips.is_empty())?;
-        let room =
-            self.live.width.get() - 2. * (LIST_INSET + ROW_PADDING + PADDING_X) - indent - 2.;
+        let room = self.row_width(indent) - 2. * (BORDER + PADDING_X);
         let mut key = self.card_keys(id);
         let drawn: Vec<AnyElement> = strips
             .iter()
@@ -329,7 +329,7 @@ impl AgentConsole {
         } else {
             0.
         };
-        let height = 2. * (PADDING_Y + 1.) + TEXT_LINE + bar + LINE_GAP + BUTTON;
+        let height = 2. * (PADDING_Y + BORDER) + TEXT_LINE + bar + LINE_GAP + BUTTON;
         let there = match (shown.gone, shown.since) {
             (Some(gone), _) => 1. - motion::animate(gone, motion::EXIT, window),
             (None, Some(since)) => motion::animate(since, motion::SMOOTH, window),
@@ -349,7 +349,7 @@ impl AgentConsole {
                     .px(px(PADDING_X))
                     .py(px(PADDING_Y))
                     .rounded(px(RADIUS_SM))
-                    .border_1()
+                    .border(px(BORDER))
                     .border_color(UiColors::tint(color, 0.32))
                     .bg(UiColors::tint(color, 0.1))
                     .flex()
@@ -428,6 +428,12 @@ impl AgentConsole {
                         }
                     }))
             }))
+    }
+
+    /// How wide what is in a live session's row is drawn: all that is measured before it is drawn
+    /// has this width. `indent` is what the row itself keeps from the list's edge.
+    pub(in crate::ui::console) fn row_width(&self, indent: f32) -> f32 {
+        self.live.width.get() - 2. * (LIST_INSET + GROUP_BORDER + ROW_PADDING) - indent
     }
 
     /// Notes the console's width: another one draws the console once more.

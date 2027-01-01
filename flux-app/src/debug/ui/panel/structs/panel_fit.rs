@@ -21,4 +21,7 @@ pub(in crate::debug::ui::panel) struct PanelFit {
     pub(in crate::debug::ui::panel) chat: bool,
     /// The words on the button that takes over and gives back.
     pub(in crate::debug::ui::panel) hand: bool,
+    /// Not even the signs fit: the bug and the restart, which the window's header has too, are
+    /// gone, and the sign of who drives the program is the button that opens the chat.
+    pub(in crate::debug::ui::panel) tight: bool,
 }
