@@ -14,7 +14,8 @@ type Report = (Option<String>, Vec<(String, StepState)>);
 type Saved = (u8, String, String, String, Report);
 static PENDING: Mutex<BTreeMap<PathBuf, Option<Saved>>> = Mutex::new(BTreeMap::new());
 
-fn path(project: &str, agent: &str, id: &str) -> Option<PathBuf> {
+/// The file of the chat with its last report; what else is kept of it lies next to it.
+pub(super) fn path(project: &str, agent: &str, id: &str) -> Option<PathBuf> {
     if id.is_empty() || agent.is_empty() {
         return None;
     }
@@ -122,16 +123,26 @@ pub(crate) fn queue(cwd: &Path, agent: &str, id: &str, data: Option<&ProgressOve
 }
 
 pub(super) fn forget(cwd: &Path, agent: &str, id: &str) {
+    super::chat_taint::queue(cwd, agent, id, None);
     if queue(cwd, agent, id, None) {
         flush();
+        super::chat_taint::flush();
     }
 }
 
 pub(crate) fn flush() {
     static WRITER: Mutex<()> = Mutex::new(());
     let _writer = WRITER.lock().unwrap_or_else(|e| e.into_inner());
+    drain(&PENDING);
+}
+
+/// Writes the files of a queue, or removes those that have nothing; one at a time, the newest state
+/// of each.
+pub(super) fn drain<T: Clone + PartialEq + serde::Serialize>(
+    queue: &Mutex<BTreeMap<PathBuf, Option<T>>>,
+) {
     loop {
-        let Some((file, saved)) = PENDING
+        let Some((file, saved)) = queue
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .first_key_value()
@@ -146,7 +157,7 @@ pub(crate) fn flush() {
         } else {
             let _ = fs::remove_file(&file);
         }
-        let mut pending = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+        let mut pending = queue.lock().unwrap_or_else(|e| e.into_inner());
         if pending.get(&file) == Some(&saved) {
             pending.remove(&file);
         }

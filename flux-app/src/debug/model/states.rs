@@ -4,12 +4,15 @@ use flux_dap::{DebugAdapter, DebugError, DebugStatus, StartStep, Stop, StopReaso
 
 use crate::i18n::{tr, trf};
 
+/// What js-debug says at a `debugger;` line. Its reason is the one of the Pause button.
+const DEBUGGER_LINE: &str = "Paused on debugger statement";
+
 /// `stop` — why the thread in front stands; `adapter` — the debugger's own name, [`adapter_name`].
 pub(crate) fn state(status: &DebugStatus, stop: Option<&Stop>, adapter: &str) -> String {
     match status {
         DebugStatus::Starting(step) => starting(step, adapter),
         DebugStatus::Running => tr("Executing").into(),
-        DebugStatus::Paused => match stop.and_then(|stop| reason(&stop.reason)) {
+        DebugStatus::Paused => match stop.and_then(reason) {
             Some(reason) => trf("Paused · {0}", &[&reason]),
             None => tr("Paused").into(),
         },
@@ -47,8 +50,9 @@ pub(crate) fn adapter_name(adapter: &DebugAdapter) -> &str {
 }
 
 /// Why a thread stands; nothing — there is nothing to add to «Paused».
-fn reason(reason: &StopReason) -> Option<String> {
-    let words = match reason {
+fn reason(stop: &Stop) -> Option<String> {
+    let words = match &stop.reason {
+        StopReason::Pause if stop.text.as_deref() == Some(DEBUGGER_LINE) => "debugger statement",
         StopReason::Breakpoint => "breakpoint",
         StopReason::Step => "step",
         StopReason::Pause => "by request",
@@ -89,6 +93,13 @@ mod tests {
         assert_eq!(paused(StopReason::Other(" ".into())), "Paused");
         assert_eq!(paused(StopReason::WithOthers), "Paused");
         assert_eq!(state(&DebugStatus::Paused, None, "debugpy"), "Paused");
+        let line = Stop {
+            reason: StopReason::Pause,
+            text: Some(DEBUGGER_LINE.into()),
+            breakpoints: Vec::new(),
+        };
+        let words = state(&DebugStatus::Paused, Some(&line), "js-debug");
+        assert_eq!(words, "Paused · debugger statement");
     }
 
     #[test]

@@ -7,7 +7,7 @@ use flux_agent::Session;
 use flux_agent::session::{Pending, PendingKind, Question, TaskItem, TaskStatus};
 use flux_board::Placement;
 
-use crate::model::cards::recommended_options;
+use crate::model::cards::{is_run_card, recommended_options};
 use crate::model::console::option_label;
 use crate::model::progress::{
     BoardHint, ProgressAction, ProgressActionKind, ProgressOption, ProgressQuestion,
@@ -136,7 +136,10 @@ fn resolve_question(
     card_step: &impl Fn(&str) -> usize,
 ) -> (Option<ProgressQuestion>, Option<String>, bool) {
     if let Some(pending) = model.pending.last() {
-        if let Some(question) = simple_strip_question(pending, card_step(&pending.id)) {
+        // With a run waiting to be allowed one card is open, and all the questions are cards.
+        let question = simple_strip_question(pending, card_step(&pending.id));
+        let question = question.filter(|_| !model.pending.iter().any(is_run_card));
+        if let Some(question) = question {
             return (Some(question), Some(pending.id.clone()), false);
         }
         // Rich card (Tool / Edit / Plan / multi-select / previews) stays visible above the strip.
@@ -645,6 +648,23 @@ mod tests {
         let quiet = derive_snapshot(&model, "Claude", &state, board, &|_| 0, Instant::now());
         assert!(!quiet.loud_primary);
         assert!(quiet.actions.iter().all(|a| !a.primary));
+    }
+
+    #[test]
+    fn a_question_beside_a_waiting_run_is_a_card() {
+        let mut model = session();
+        let mut run = pending_question("run", false);
+        run.tool = "run_execute".into();
+        run.kind = PendingKind::Tool;
+        model.pending = vec![run, pending_question("q1", false)];
+        let (state, board) = (ProgressState::default(), BoardHint::none());
+        let owner = |model: &Session| {
+            derive_snapshot(model, "Claude", &state, board, &|_| 0, Instant::now())
+                .strip_owns_pending_id
+        };
+        assert_eq!(owner(&model), None);
+        model.pending.remove(0);
+        assert_eq!(owner(&model).as_deref(), Some("q1"));
     }
 
     #[test]

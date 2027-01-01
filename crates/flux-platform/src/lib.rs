@@ -20,6 +20,7 @@ mod services {
     pub mod time;
 }
 
+pub use api::Printed;
 pub use model::glob;
 pub use services::path_style::{PathStyle, join_slashed, same_path};
 pub use services::{disk, memory, path_style, paths, process, time};

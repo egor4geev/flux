@@ -7,7 +7,7 @@ use gpui::Context;
 
 use super::ending::GRACE;
 use crate::base::telemetry::{self, EventValue, Metric};
-use crate::run::api::{RunPanelEvent, RunRequest};
+use crate::run::api::{RunPanelEvent, RunRequest, StartedBy, StoppedBy};
 use crate::run::ui::panel::RunPanel;
 
 /// The times on the screen go by seconds.
@@ -17,6 +17,38 @@ const TICK: Duration = Duration::from_secs(1);
 const LONG: Duration = Duration::from_secs(120);
 
 impl RunPanel {
+    /// The run with this serial number ends without the user's word: its agent asked, or its time is
+    /// over. One that is ending already keeps who asked first.
+    pub(crate) fn stop_by(&mut self, serial: u64, by: StoppedBy, cx: &mut Context<Self>) {
+        let run = self.tabs.iter().find(|tab| tab.serial == serial);
+        let Some(id) = run
+            .filter(|tab| tab.is_active() && tab.stopped_at.is_none())
+            .map(|tab| tab.id)
+        else {
+            return;
+        };
+        if let Some(tab) = self.tabs.get_mut(id) {
+            tab.stopped_by = by;
+        }
+        self.stop(id, cx)
+    }
+
+    /// The run with this serial number is stopped once it has gone on for so long.
+    pub(crate) fn limit(&mut self, serial: u64, time: Duration, cx: &mut Context<Self>) {
+        let run = self.tabs.iter().find(|tab| tab.serial == serial);
+        let Some(id) = run.map(|tab| tab.id) else {
+            return;
+        };
+        let timeout = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(time).await;
+            this.update(cx, |this, cx| this.stop_by(serial, StoppedBy::Timeout, cx))
+                .ok();
+        });
+        if let Some(tab) = self.tabs.get_mut(id) {
+            tab.timeout = Some(timeout);
+        }
+    }
+
     /// Asks the run `id` to end, as ^C does; asked again, a program ends at once. Its output stays.
     pub(crate) fn stop(&mut self, id: u64, cx: &mut Context<Self>) {
         self.ask_to_stop(id, None, cx);
@@ -75,7 +107,7 @@ impl RunPanel {
                 long.push(tab.id);
             }
             let late = tab.stopped_at.is_some_and(|at| at.elapsed() > GRACE);
-            if tab.again.is_some()
+            if (tab.again.is_some() || tab.stopped_by != StoppedBy::Person)
                 && late
                 && let Some(body) = self.bodies.get(&tab.id)
                 && body.tests.is_none()
@@ -101,9 +133,11 @@ impl RunPanel {
         {
             return;
         }
-        let kind = match tab.is_test() {
-            true => Metric::TestRunHuman,
-            false => Metric::RunLaunchHuman,
+        let kind = match (tab.is_test(), tab.request.by) {
+            (true, StartedBy::Person) => Metric::TestRunHuman,
+            (true, StartedBy::Agent(_)) => Metric::TestRunAgent,
+            (false, StartedBy::Person) => Metric::RunLaunchHuman,
+            (false, StartedBy::Agent(_)) => Metric::RunLaunchAgent,
         };
         let value = match tab.time().as_secs() {
             0 => EventValue::RunLt1s,

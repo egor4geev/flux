@@ -12,6 +12,8 @@ use std::{
 };
 
 const LIMIT: Duration = Duration::from_secs(22 * TEST_WAIT_SCALE as u64);
+/// Past the 30 seconds an evaluation is given.
+const EVALUATION_LIMIT: Duration = Duration::from_secs(40 * TEST_WAIT_SCALE as u64);
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 struct Run {
@@ -124,12 +126,17 @@ impl Run {
         }
     }
     fn until(&mut self, ready: impl Fn(&Self) -> bool) {
+        self.until_within(LIMIT, ready)
+    }
+    fn until_within(&mut self, limit: Duration, ready: impl Fn(&Self) -> bool) {
         let start = Instant::now();
         while !ready(self) {
             assert!(
-                start.elapsed() < LIMIT,
-                "timed out {:?}",
-                self.state.status()
+                start.elapsed() < limit,
+                "timed out {:?}\n--- the adapter's log\n{}--- the console\n{:?}",
+                self.state.status(),
+                self.log(),
+                self.state.console().lines()
             );
             match self.rx.try_recv() {
                 Ok(batch) => {
@@ -363,7 +370,7 @@ fn variable_and_evaluation_timeouts_keep_session_alive() {
             )
         })
     });
-    r.until(|r| {
+    r.until_within(EVALUATION_LIMIT, |r| {
         r.seen.iter().any(|e| {
             matches!(
                 e,

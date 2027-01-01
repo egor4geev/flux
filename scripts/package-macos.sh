@@ -8,7 +8,8 @@
 # The version is the bundle's (CFBundleShortVersionString), the processor its binary's (aarch64 or
 # x86_64). The zip is made by ditto, which keeps what the signature covers (extended attributes,
 # symlinks, modes); the disk image is compressed (ULMO, readable since macOS 10.15) and opens as
-# "Flux <version>": Flux, an arrow, Applications over the mountains (scripts/dmg). Prints the two paths.
+# "Flux <version>": Flux, an arrow and Applications on an island of glass (scripts/dmg, drawn by
+# scripts/installer-art.swift). Prints the two paths.
 set -euo pipefail
 
 if [ $# -ne 2 ]; then
@@ -65,8 +66,7 @@ mkdir -p "$STAGE/.background"
 ditto "$APP" "$STAGE/Flux.app"
 ln -s /Applications "$STAGE/Applications"
 cp "$HERE/dmg/background.tiff" "$STAGE/.background/"
-ICON=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$APP/Contents/Info.plist")
-cp "$APP/Contents/Resources/${ICON%.icns}.icns" "$STAGE/.VolumeIcon.icns"
+cp "$HERE/dmg/volume.icns" "$STAGE/.VolumeIcon.icns"
 # The place for the window's layout: the image is made as large as its files.
 mkfile 64k "$STAGE/.DS_Store"
 

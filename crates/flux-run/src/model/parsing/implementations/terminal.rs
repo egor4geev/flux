@@ -1,5 +1,5 @@
 /// Keep numeric SGR only. Project hyperlinks are added after this step. Never copy a partial escape into the terminal.
-pub(crate) fn clean(text: &str, styled: bool) -> String {
+pub fn clean(text: &str, styled: bool) -> String {
     let mut result = String::with_capacity(text.len());
     for line in text.split_inclusive('\n') {
         let version = line

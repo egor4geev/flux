@@ -2,10 +2,11 @@ use std::time::Instant;
 
 use flux_agent::{EntryKind, PendingKind, Session, ToolCall, ToolState};
 
+use crate::model::cards::run_title;
 use crate::model::status::{
     Glance, GlanceState, Line, Phrase, Tone, clip, compact_elapsed, glance, turn_stopped,
 };
-use crate::model::transcript::{first_line, tool_display_name};
+use crate::model::transcript::{config_of, first_line, run_tool, tool_display_name, tool_summary};
 use flux_base::i18n::{tr, trf, trn};
 
 /// A command's text in a phrase, at most.
@@ -36,6 +37,11 @@ pub fn phrase_for(model: &Session, agent_name: &str, finished: Option<Instant>) 
                     },
                     PendingKind::Plan { .. } => trf("{0}'s plan is ready", &[&agent_name]),
                     PendingKind::Edit(_) => trf("{0} wants to edit a file", &[&agent_name]),
+                    PendingKind::Tool if run_title(&pending.tool).is_some() => {
+                        run_title(&pending.tool)
+                            .map_or("", |(_, title)| title)
+                            .to_string()
+                    }
                     PendingKind::Tool => {
                         let is_cmd = pending.input.get("command").is_some()
                             || pending.tool.eq_ignore_ascii_case("bash")
@@ -149,6 +155,14 @@ fn doing(model: &Session) -> String {
             ToolCall::WebSearch { .. } => tr("Searching the web").to_string(),
             ToolCall::WebFetch { url } => trf("Reading {0}", &[&host(url)]),
             ToolCall::Subagent { description, .. } => trf("Agent: {0}", &[description]),
+            _ if run_tool(tool).is_some() => {
+                let said = tool_summary(tool, &model.info.cwd, &model.tasks);
+                let about = config_of(model, tool).map_or(said.detail, |(name, _)| name);
+                match about.is_empty() {
+                    true => said.title.to_string(),
+                    false => format!("{} · {}", said.title, clip(&about, PHRASE_COMMAND_CHARS)),
+                }
+            }
             _ => trf("Running {0}", &[&tool_display_name(&tool.name)]),
         };
     }

@@ -21,7 +21,7 @@ impl Workspace {
         let debugger = self.debug.debugger.read(cx);
         let session = debugger.session().filter(|_| debugger.is_live())?;
         let stands = session.looks_standing();
-        let place = session.execution().filter(|_| stands).and_then(|(at, _)| {
+        let place = session.stands_in().filter(|_| stands).and_then(|at| {
             let name = at.path.file_name()?.to_string_lossy().into_owned();
             Some(format!("{name}:{}", at.line + 1))
         });

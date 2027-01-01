@@ -7,17 +7,20 @@ use flux_dap::prepare;
 use flux_dap::{AdapterRegistry, DebugError, DebugEvent, DebugRequest, DebugSession, DebugStatus};
 use futures::StreamExt;
 use futures::channel::mpsc::Receiver;
-use gpui::{Context, Task};
+use gpui::{Context, EntityId, Task};
 
 use super::ending;
 use crate::debug::api::DebuggerEvent;
 use crate::debug::model::debugger::{Debugger, Pace, Session};
+use crate::run::api::StartedBy;
 
 impl Session {
-    pub(super) fn new(number: u64, request: DebugRequest) -> Self {
+    pub(super) fn new(number: u64, request: DebugRequest, by: StartedBy) -> Self {
         Self {
             number,
             request,
+            by,
+            taken: false,
             adapter: None,
             state: Default::default(),
             empty_scopes: Default::default(),
@@ -30,6 +33,7 @@ impl Session {
             stepped: None,
             chosen: false,
             frame: None,
+            evaluations: Default::default(),
             asked: Default::default(),
             answered: Default::default(),
             breakpoints: Vec::new(),
@@ -46,20 +50,44 @@ impl Session {
 }
 
 impl Debugger {
+    /// Debugs for an agent what the user has approved, with the debuggers they saw. What is debugged
+    /// now goes at once: that was on the card too. The number of the new session.
+    pub(crate) fn start_for_agent(
+        &mut self,
+        request: DebugRequest,
+        agent: EntityId,
+        approved: AdapterRegistry,
+        cx: &mut Context<Self>,
+    ) -> Option<u64> {
+        self.let_go(cx);
+        self.adapters_read(approved, None, cx);
+        self.start(request, StartedBy::Agent(agent), Task::ready(()), cx);
+        self.session().map(Session::number)
+    }
+
     /// Debugs `request`. What is debugged already ends first, and then `request` is asked for once
     /// more ([`DebuggerEvent::Again`]). `ready` — what the start waits for: the files being saved.
-    pub(crate) fn start(&mut self, request: DebugRequest, ready: Task<()>, cx: &mut Context<Self>) {
+    pub(crate) fn start(
+        &mut self,
+        request: DebugRequest,
+        by: StartedBy,
+        ready: Task<()>,
+        cx: &mut Context<Self>,
+    ) {
         if self.is_live() {
             // The files are written whatever becomes of the session.
             ready.detach();
-            return self.stop_and_start(request, cx);
+            return self.stop_and_start(request, by, cx);
         }
         self.let_go(cx);
+        self.keep_points_of(by.agent(), cx);
         let number = ending::next_number(cx);
-        let mut session = Session::new(number, request);
+        let mut session = Session::new(number, request, by);
         session.adapter = self.adapter_for(&session.request.config).cloned();
         session.state.set_watches(self.watches.clone());
         let ended = session.ended.clone();
+        // An agent's program is debugged with what the user has approved.
+        let approved = by.agent().map(|_| self.adapters.known.clone());
         self.session = Some(session);
         // It isn't kept in the session: what the adapter still says when the session is gone has to
         // be heard to the end.
@@ -70,6 +98,16 @@ impl Debugger {
             };
             let (known, error) = reading.await;
             let launched = this.update(cx, |this, cx| {
+                if approved.as_ref().is_some_and(|approved| *approved != known) {
+                    this.failed(
+                        number,
+                        DebugError::Settings(
+                            ".flux/debug.toml has changed since the start was approved".into(),
+                        ),
+                        cx,
+                    );
+                    return None;
+                }
                 this.adapters_read(known.clone(), error, cx);
                 this.launch(number, known, cx)
             });

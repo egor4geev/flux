@@ -1,11 +1,14 @@
 use gpui::prelude::*;
 use gpui::{Action, App, Context, DismissEvent, Entity, Focusable, Hsla, Pixels, Point, Window};
 
+use crate::api::LiveRunAction;
 use crate::api::SessionRef;
 use crate::model::console::{ConsoleRowKind, session_id};
+use crate::ui::console::implementations::live_strips::action_icon;
 use crate::ui::console::{
-    AgentConsole, ArchiveSelected, CloseSelected, DeleteSelectedFolder, Menu, MoveToFolder,
-    NewSessionInSelectedFolder, OpenSelected, OpenSelectedInTerminal, RenameSelected, StopSelected,
+    AgentConsole, ArchiveSelected, CloseSelected, DeleteSelectedFolder, LiveRow, Menu,
+    MoveToFolder, NewSessionInSelectedFolder, OpenSelected, OpenSelectedInTerminal,
+    PressLiveButton, RenameSelected, StopSelected,
 };
 use crate::{self as agents, AgentStore};
 use flux_base::context_menu::ContextMenu;
@@ -45,6 +48,10 @@ impl AgentConsole {
         let actions = match session_id(&item, cx) {
             Some(_) => self.plugin_actions(cx),
             None => Vec::new(),
+        };
+        let live = match &item {
+            SessionRef::Live(session) => self.live_rows(session, &row.kind, cx),
+            SessionRef::Saved(_) => Vec::new(),
         };
         window.focus(&self.focus_handle);
         let title = agents::shorten(&row_title(&item, cx), MENU_TITLE_CHARS);
@@ -86,6 +93,7 @@ impl AgentConsole {
                     menu.entry_with_icon(tr("Archive"), IconName::Archive, muted, ArchiveSelected)
                 }
             };
+            menu = live_entries(menu, live, muted);
             if !actions.is_empty() {
                 menu = menu.separator();
                 for (label, action) in actions {
@@ -221,6 +229,26 @@ impl AgentConsole {
         }
         cx.notify();
     }
+}
+
+/// What the session's agent runs now: the buttons of its strips.
+fn live_entries(mut menu: ContextMenu, live: Vec<LiveRow>, color: Hsla) -> ContextMenu {
+    for row in live {
+        menu = menu.separator();
+        let title = agents::shorten(&row.strip.title, MENU_TITLE_CHARS / 2);
+        for action in row.strip.actions {
+            let label = match action {
+                LiveRunAction::Open => trf("Show “{0}”", &[&title]),
+                LiveRunAction::TakeOver => tr("Take the Debugging Over").to_string(),
+                LiveRunAction::GiveBack => tr("Return the Debugging to the Agent").to_string(),
+                LiveRunAction::Stop => trf("Stop “{0}”", &[&title]),
+            };
+            let run = row.strip.id;
+            let press = PressLiveButton { run, action };
+            menu = menu.entry_with_icon(label, action_icon(action), color, press);
+        }
+    }
+    menu
 }
 
 fn row_title(item: &SessionRef, cx: &App) -> String {

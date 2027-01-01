@@ -45,13 +45,17 @@ mod structs {
     pub(super) mod shell_run;
     pub(super) mod stopping;
     pub(super) mod subagent_policy;
+    pub(super) mod taint;
     pub(super) mod title_state;
+    pub(super) mod tool_approvals;
     pub(super) mod unload_facts;
+    pub(super) mod waiting_approval;
 }
 /// Methods, trait implementations and free functions.
 mod implementations {
     pub(super) mod agent_prompt;
     mod agent_session;
+    pub(super) mod agent_tools;
     pub(super) mod attachments;
     mod board;
     mod connection;
@@ -68,7 +72,9 @@ mod implementations {
     mod startup;
     pub(super) mod stopping;
     mod subagent;
+    pub(super) mod taint;
     mod title_state;
+    mod tool_approvals;
     pub(super) mod unloading;
 }
 
@@ -82,10 +88,11 @@ use enums::stop_press::StopPress;
 use enums::subagent_launch::SubagentLaunch;
 pub(crate) use implementations::agent_prompt::SUBAGENT_CONTEXT;
 pub(crate) use implementations::agent_prompt::restore_mailbox_prompts;
+use implementations::agent_tools::is_web_tool;
 pub use implementations::attachments::*;
-use implementations::permissions::is_web_tool;
 use implementations::shell_output::keep;
 use implementations::stopping::of_the_user;
+use implementations::taint::ended_step;
 use implementations::unloading::may_unload;
 pub(crate) use implementations::unloading::*;
 use structs::after_read::AfterRead;
@@ -103,5 +110,8 @@ use structs::session_history::History;
 use structs::shell_run::ShellRun;
 use structs::stopping::Stopping;
 pub use structs::subagent_policy::SubagentPolicy;
+use structs::taint::Taint;
 use structs::title_state::TitleState;
+use structs::tool_approvals::ToolApprovals;
 use structs::unload_facts::UnloadFacts;
+use structs::waiting_approval::WaitingApproval;

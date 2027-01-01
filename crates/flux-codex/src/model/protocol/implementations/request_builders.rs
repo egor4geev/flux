@@ -101,6 +101,13 @@ pub fn thread_resume_params(thread_id: &str, cfg: &ThreadConfigParams<'_>) -> Va
     Value::Object(params)
 }
 
+/// The server of Flux's own tools.
+const OWN_SERVER: &str = "flux";
+
+/// How long Codex waits for one of Flux's tools: the user may be away while its card asks them. Its
+/// own limit is 300 seconds (Codex CLI 0.178).
+const TOOL_SECONDS: u64 = 3600;
+
 /// The thread `config` overrides. Codex applies each key as a dotted path that replaces what is
 /// there, so every key points at a leaf: a nested `features` or `mcp_servers` table would wipe
 /// the user's own `config.toml` tables (measured on Codex CLI 0.178).
@@ -112,6 +119,9 @@ fn build_thread_config_map(cfg: &ThreadConfigParams<'_>) -> Option<Map<String, V
             env_map.insert(key.clone(), json!(value));
         }
         let mut server = Map::new();
+        if entry.name == OWN_SERVER {
+            server.insert("tool_timeout_sec".into(), json!(TOOL_SECONDS));
+        }
         server.insert("command".into(), json!(entry.command));
         server.insert("args".into(), json!(entry.args));
         if !env_map.is_empty() {
@@ -314,6 +324,11 @@ mod tests {
         assert_eq!(
             params["config"]["mcp_servers.flux"]["env"]["FLUX_MCP_TOKEN"],
             "secret-token"
+        );
+        // The card of one of Flux's tools may wait for the user longer than Codex would.
+        assert_eq!(
+            params["config"]["mcp_servers.flux"]["tool_timeout_sec"],
+            3600
         );
         // Leaf paths only: a nested table would replace the user's whole table.
         assert_eq!(params["config"]["features.image_generation"], false);

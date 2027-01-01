@@ -2,10 +2,10 @@ use std::path::Path;
 
 use flux_agent::session::{Pending, PendingKind, Question};
 use gpui::prelude::*;
-use gpui::{AnyElement, ClickEvent, Context, FontWeight, SharedString, div, px};
+use gpui::{AnyElement, ClickEvent, Context, FontWeight, Hsla, SharedString, div, px};
 
 use crate::chat::{AgentChat, AgentChatEvent};
-use crate::model::cards::{line_counts, request_title_for, short_path, tool_details};
+use crate::model::cards::{line_counts, request_title_for, short_path, tool_details, visible};
 use crate::ui::blocks::{ask_head, code_line};
 use crate::ui::cards::PREVIEW_MAX_HEIGHT;
 use flux_base::components as ui;
@@ -14,6 +14,15 @@ use flux_base::icons::{IconName, icon};
 use flux_base::theme::{self, UiColors};
 
 pub(in crate::ui::cards) const NOTE_MAX_HEIGHT: f32 = 84.;
+
+/// The sign of a question and its color.
+pub(in crate::ui::cards) fn question_mark(kind: &PendingKind, ui: UiColors) -> (IconName, Hsla) {
+    match kind {
+        PendingKind::Plan { .. } => (IconName::Plan, ui.accent),
+        PendingKind::Questions(_) => (IconName::Question, ui.accent),
+        PendingKind::Tool | PendingKind::Edit(_) => (IconName::Shield, ui.warning),
+    }
+}
 
 /// Who asks and what about; an edit's counts and Open Diff.
 #[allow(clippy::too_many_arguments)]
@@ -26,11 +35,7 @@ pub(in crate::ui::cards) fn render_header(
     ui: UiColors,
     cx: &mut Context<AgentChat>,
 ) -> AnyElement {
-    let (glyph, color) = match &pending.kind {
-        PendingKind::Plan { .. } => (IconName::Plan, ui.accent),
-        PendingKind::Questions(_) => (IconName::Question, ui.accent),
-        PendingKind::Tool | PendingKind::Edit(_) => (IconName::Shield, ui.warning),
-    };
+    let (glyph, color) = question_mark(&pending.kind, ui);
     let title = request_title_for(pending, agent_name);
     if let PendingKind::Questions(questions) = &pending.kind {
         return render_question_header(questions, step, title, pending.from_agent, ui);
@@ -195,7 +200,7 @@ pub(in crate::ui::cards) fn render_tool_details(
                     .text_color(ui.text_muted)
                     .child(div().w_full().min_w_0().child(note))
             }))
-            .children(code.map(|code| code_box(id, code, ui)))
+            .children(code.map(|code| code_box(id, visible(&code), PREVIEW_MAX_HEIGHT, ui)))
             .children(folder.map(|folder| {
                 div()
                     .w_full()
@@ -242,9 +247,14 @@ pub(in crate::ui::cards) fn render_tool_details(
 }
 
 /// A command or a URL in the code font on a quiet strip; long text scrolls.
-fn code_box(id: &str, code: String, ui: UiColors) -> impl IntoElement {
+pub(in crate::ui::cards) fn code_box(
+    id: &str,
+    code: String,
+    height: f32,
+    ui: UiColors,
+) -> impl IntoElement + use<> {
     code_line(code, ui)
         .id(SharedString::from(format!("claude-card-code-{id}")))
-        .max_h(px(PREVIEW_MAX_HEIGHT))
+        .max_h(px(height))
         .overflow_y_scroll()
 }

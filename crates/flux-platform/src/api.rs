@@ -4,8 +4,9 @@
 mod enums {
     pub(super) mod memory_kind;
 }
-/// The record for a running process.
+/// The record for a running process and what a program has printed.
 mod structs {
+    pub(super) mod printed;
     pub(super) mod process_entry;
 }
 /// Extensions to the standard library.
@@ -14,5 +15,6 @@ mod traits {
 }
 
 pub use enums::memory_kind::MemoryKind;
+pub use structs::printed::Printed;
 pub use structs::process_entry::ProcessEntry;
 pub use traits::background::Background;

@@ -459,8 +459,7 @@ impl AgentFactory for CodexFactory {
             .filter(|e| !e.is_empty());
 
         let policy = SessionPolicy::from_options(&options);
-        let mut translator = CodexTranslator::new();
-        translator.set_cwd(options.cwd.clone());
+        let mut translator = CodexTranslator::for_session(&options.cwd, &options.mcp_tools);
         apply_mode_to_translator(&mut translator, &desired_mode, policy.strip_user_extra_args);
 
         let state = Arc::new(Mutex::new(ConnectionState {

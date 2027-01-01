@@ -296,7 +296,7 @@ fn type_name(variable: &Variable, ui: UiColors) -> Option<Div> {
         .max_w(gpui::relative(0.3))
         .truncate()
         .text_size(px(theme::TEXT_XS))
-        .text_color(ui.dim)
+        .text_color(ui.text_muted)
         .child(kind.clone());
     Some(kind)
 }

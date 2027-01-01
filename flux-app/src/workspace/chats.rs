@@ -528,6 +528,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.debug.debugger.update(cx, |debugger, cx| {
+            debugger.agent_left(session.entity_id(), cx)
+        });
         self.forget_claude_notifications(session.entity_id(), cx);
         let chat = self
             .claude_chats(cx)
@@ -574,8 +577,10 @@ impl Workspace {
                 .unwrap_or_default(),
             flux_agent::PendingKind::Plan { .. } => String::new(),
             _ => match &pending.description {
-                Some(description) => format!("{}: {description}", pending.display_name),
-                None => pending.display_name.clone(),
+                Some(about) if *about != pending.display_name => {
+                    format!("{}: {about}", pending.display_name)
+                }
+                _ => pending.display_name.clone(),
             },
         };
         let body = if body.is_empty() {
@@ -743,7 +748,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let output = super::agent_tools::call(self, session.entity_id(), tool, input, window, cx);
+        let caller = session.entity_id();
+        let output = super::agent_tools::call(self, caller, request, tool, input, window, cx);
         let session = session.downgrade();
         let request = request.to_owned();
         cx.spawn(async move |_, cx| {
@@ -917,6 +923,7 @@ impl Workspace {
                     .group(crate::base::notification_center::NotificationGroup::Agents),
                 cx,
             ),
+            AgentChatEvent::OpenCleanChat => self.open_clean_chat(chat, cx),
             AgentChatEvent::SwitchAgent(agent_id) => {
                 let session = chat.read(cx).session().clone();
                 let switched = self.claude.update(cx, |store, cx| {

@@ -4,6 +4,7 @@ use flux_agent::{ToolCall, ToolEntry, ToolState};
 use gpui::SharedString;
 use serde_json::Value;
 
+use super::run_steps::run_summary;
 use crate::model::transcript::{
     ToolSummary, compact_json, first_changed_line, first_line, patch_counts, relative,
 };
@@ -15,6 +16,9 @@ pub(crate) fn tool_summary(
     root: &Path,
     tasks: &[flux_agent::TaskItem],
 ) -> ToolSummary {
+    if let Some(said) = run_summary(tool) {
+        return said;
+    }
     let structured = tool
         .result
         .as_ref()
@@ -186,19 +190,7 @@ pub(crate) fn tool_summary(
             summary(IconName::Sparkle, tr("Image generation"), prompt.clone())
         }
         ToolCall::Other { title } => match edited_paths(tool) {
-            // One step that edits several files (ChatGPT's patch): their names, not its JSON.
-            Some(paths) => ToolSummary {
-                meta: Some(trn(paths.len(), "{n} file", "{n} files")),
-                ..summary(
-                    IconName::Pencil,
-                    "Edit",
-                    paths
-                        .iter()
-                        .map(|path| relative(Path::new(path), root))
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                )
-            },
+            Some(paths) => edited_summary(&paths, root),
             None => ToolSummary {
                 code: true,
                 ..summary(
@@ -225,6 +217,19 @@ pub(super) fn edited_paths(tool: &ToolEntry) -> Option<Vec<&str>> {
         .filter_map(Value::as_str)
         .collect();
     (!paths.is_empty()).then_some(paths)
+}
+
+/// One step that edits several files: their names, not its JSON.
+fn edited_summary(paths: &[&str], root: &Path) -> ToolSummary {
+    let names = paths.iter().map(|path| relative(Path::new(path), root));
+    ToolSummary {
+        icon: IconName::Pencil,
+        title: "Edit".into(),
+        detail: names.collect::<Vec<_>>().join(", "),
+        code: false,
+        meta: Some(trn(paths.len(), "{n} file", "{n} files")),
+        line: None,
+    }
 }
 
 /// A plugin's step (API 0.5): the plugin's line once it answered (its tool's title until then),

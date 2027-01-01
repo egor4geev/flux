@@ -5,7 +5,7 @@ use flux_run::{TestCounts, TestStatus};
 use gpui::prelude::*;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, Bounds, Context, FontWeight, Hsla, MouseButton,
-    MouseUpEvent, Pixels, Window, canvas, div, px, relative,
+    MouseDownEvent, MouseUpEvent, Pixels, Window, canvas, div, px, relative,
 };
 
 use super::labels::{run_state, run_time, running_time};
@@ -127,6 +127,7 @@ impl RunPanel {
         };
         let about = format!("{} · {} · {}", config.name, config.command, run_state(tab));
         let color = if front { ui.foreground } else { ui.text_muted };
+        let of_agent = tab.request.by.agent().is_some();
         div()
             .id(("run-tab", id as usize))
             .h(px(26.))
@@ -154,7 +155,19 @@ impl RunPanel {
                 MouseButton::Middle,
                 cx.listener(move |this, _: &MouseUpEvent, window, cx| this.close(id, window, cx)),
             )
+            .when(of_agent, |tab| {
+                tab.on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                        // The panel under the tab would take the keyboard from the menu.
+                        window.prevent_default();
+                        cx.stop_propagation();
+                        this.open_agent_menu(id, event.position, window, cx)
+                    }),
+                )
+            })
             .child(icon(glyph, color).flex_none().size(px(13.)))
+            .children(self.render_agent_mark(tab, cx))
             .child(
                 div()
                     .max_w(px(match self.fit().counts {

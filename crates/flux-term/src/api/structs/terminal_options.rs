@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use crate::api::TermSize;
 use crate::model::content::Palette;
+use crate::model::transcript::Transcript;
 
 /// How to start a terminal.
 #[derive(Debug, Clone)]
@@ -16,4 +17,6 @@ pub struct TerminalOptions {
     /// Lines of scrollback.
     pub scrollback: usize,
     pub palette: Palette,
+    /// Takes what the program prints as plain text; none — only the screen has it.
+    pub transcript: Option<Transcript>,
 }

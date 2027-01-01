@@ -31,6 +31,7 @@ impl Workspace {
         let panel = cx.new(|cx| RunPanel::new(root.clone(), height.clone(), cx));
         cx.observe(&panel, |this, panel, cx| {
             this.run.toolbar.follow(panel.read(cx).tabs());
+            this.publish_live_runs(cx);
             cx.notify();
         })
         .detach();

@@ -205,15 +205,12 @@ impl Session {
             return Vec::new();
         };
         let pending = self.pending.remove(index);
-        let state = match answer {
-            Answer::Deny { .. } | Answer::KeepPlanning(_) => ToolState::Denied,
-            _ => ToolState::Running,
-        };
+        let (state, next) = answer.leads_to(pending.display_name);
         if let Some(tool) = self.tool_mut(&pending.tool_use_id) {
             tool.state = state;
         }
         if self.pending.is_empty() && self.status == Status::WaitingForUser {
-            self.set_working(Activity::Tool(pending.display_name.clone()));
+            self.set_working(next);
         }
         vec![
             Change::PendingRemoved(pending.id),

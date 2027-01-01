@@ -35,6 +35,7 @@ mod implementations {
     pub(super) mod classification;
     pub(super) mod command_results;
     pub(super) mod failures;
+    pub(super) mod foreign_text;
     pub(super) mod formatting;
     pub(super) mod grouping;
     mod item;
@@ -43,6 +44,7 @@ mod implementations {
     pub(super) mod message_list;
     pub(super) mod message_tone;
     pub(super) mod patches;
+    pub(super) mod run_steps;
     pub(super) mod segments;
     pub(super) mod step_rows;
     pub(super) mod step_titles;
@@ -78,6 +80,7 @@ pub(crate) use implementations::command_results::bash_body_texts;
 pub(crate) use implementations::command_results::exit_code;
 pub(crate) use implementations::command_results::group_summary;
 pub(crate) use implementations::failures::lost_connection;
+pub(crate) use implementations::foreign_text::why_blocked;
 pub(crate) use implementations::formatting::clip_chars;
 pub(crate) use implementations::formatting::clip_lines;
 use implementations::formatting::compact_json;
@@ -109,6 +112,10 @@ pub(crate) use implementations::message_tone::{
 use implementations::patches::first_changed_line;
 pub(crate) use implementations::patches::patch_counts;
 pub(crate) use implementations::patches::patch_lines;
+pub(crate) use implementations::run_steps::{
+    blocked_by, config_of, last_run_step, run_tool, running_phrase, wanted, wanted_name,
+    was_declined,
+};
 pub(crate) use implementations::segments::{bubble_shown, message_segments, split_mentions};
 pub(crate) use implementations::step_rows::{chat_items, is_step, step_rows};
 pub(crate) use implementations::step_titles::step_title;

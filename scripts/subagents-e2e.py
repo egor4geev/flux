@@ -96,7 +96,11 @@ def exercise(base, parent, child, case):
              "get_agent_status", "read_agent_messages", "interrupt_agent",
              "show_board", "update_board", "point_on_board", "ask_on_board",
              "show_progress", "board_snapshot", "board_dom", "board_errors", "reload_board",
-             "send_remote_photo"}
+             "send_remote_photo",
+             # A read-only child runs and debugs nothing: it only looks at what goes on.
+             "run_execute", "test_run", "run_stop", "debug_launch", "debug_attach", "debug_stop",
+             "debug_set_breakpoint", "debug_remove_breakpoint", "debug_continue_or_step",
+             "debug_evaluate"}
     log = (base / "stdout.log").read_text()
     assert "PROMPT " not in log
     if case in RACES:

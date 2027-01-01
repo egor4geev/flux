@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use gpui::{Action, App, SharedString};
 
 use crate as agents;
+use crate::api::{LiveRunAction, LiveRunId};
 use flux_base::i18n::{tr, trf};
 use flux_editor::Editor;
 use flux_editor::diagnostics::Severity;
@@ -91,6 +92,14 @@ pub struct PluginAction {
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = claude_console, no_json)]
 pub struct AnswerOption(pub usize);
+
+/// A button of a strip about what the selected session's agent runs, from the row's menu.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = claude_console, no_json)]
+pub struct PressLiveButton {
+    pub run: LiveRunId,
+    pub action: LiveRunAction,
+}
 
 /// The number keys: the n-th row (zero-based), as in the CLI.
 #[derive(Clone, PartialEq, Debug, Action)]

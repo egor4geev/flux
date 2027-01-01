@@ -5,4 +5,6 @@ pub struct OutputLog {
     pub(in crate::model::test_run) text: String,
     /// Bytes gone from the beginning.
     pub(in crate::model::test_run) dropped: usize,
+    /// The same without the styles.
+    pub(in crate::model::test_run) plain_dropped: usize,
 }

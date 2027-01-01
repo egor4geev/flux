@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use flux_platform::process::test_wait;
 use flux_term::{
     Content, GridPoint, LinkTarget, SearchOptions, TermSize, Terminal, TerminalEvent,
-    TerminalEvents, TerminalOptions,
+    TerminalEvents, TerminalOptions, Transcript,
 };
 #[cfg(unix)]
 use flux_term::{ScrollDelta, SelectionKind, Side};
@@ -574,4 +574,36 @@ fn exit(events: &mut TerminalEvents) -> Option<bool> {
         }
         None
     })
+}
+
+#[test]
+fn a_transcript_has_all_that_was_printed_as_plain_text() {
+    let transcript = Transcript::new(1 << 20);
+    let options = |script: &str| TerminalOptions {
+        command: Some((sh(), vec!["-c".into(), script.into()])),
+        transcript: Some(transcript.clone()),
+        ..TerminalOptions::default()
+    };
+    let first = "i=0; while [ $i -lt 300 ]; do echo \"line $i\"; i=$((i+1)); done; printf 'end'";
+    for script in [first, "printf '\\033[31mred\\033[0m\\n'"] {
+        let (_terminal, events) = Terminal::spawn(options(script)).expect("spawn");
+        block_on(
+            events
+                .take_while(|event| {
+                    let going = !matches!(event, TerminalEvent::Exit(_));
+                    async move { going }
+                })
+                .collect::<Vec<_>>(),
+        );
+    }
+    let printed = transcript.read();
+    assert_eq!(printed.gone, 0);
+    let lines: Vec<&str> = printed.text.lines().map(str::trim_end).collect();
+    assert_eq!(lines[..2], ["line 0", "line 1"], "{:?}", printed.text);
+    assert_eq!(
+        lines[299..],
+        ["line 299", "end", "red"],
+        "{:?}",
+        printed.text
+    );
 }

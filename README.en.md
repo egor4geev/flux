@@ -29,19 +29,23 @@ Flux groups changes by session. Open Claude's edits, compare them with your code
 
 **ChatGPT** works through the Codex CLI: give it tasks and generate images right in the chat. New features come to the **Beta** channel first. You can choose it in **Settings → Updates**.
 
-## Open a board next to your chat
+## Track down a bug together
 
-Try this short prompt in the beta.
+A test fails and you can't see why. Send this in the chat.
+
+> The discount test fails. Stop where the discount is calculated, look at the values and tell me what's wrong. Don't change anything yet.
+
+The agent runs the test under a debugger, gets to the right line and reads the variables. Before the first run, Flux shows you the command and asks. The agent console shows where the program stands. Click **Take Over** and keep stepping yourself.
+
+It takes a couple of clicks without an agent, too. ▶ beside a test runs it, and the bug in the title bar starts the debugger. Flux finds your project's commands, builds the program and gets the debugger itself. This works for JavaScript, TypeScript, Python, Rust, Go, C and C++, and you can add [other languages](docs/debugging.md).
+
+## Open a board next to your chat
 
 > Show three tasks on a board with checkboxes and an “Incomplete only” button. Use sample tasks.
 
-Click **Mark up**, pick a spot on the board and write a comment. You can mark several places and send all the comments in one message.
+Click **Mark up**, pick a spot on the board and write a comment. You can mark several places and send all the comments in one message. Bookmark the board, and it opens without the chat, in this project or in all of them.
 
-To keep the board handy outside the chat, click the bookmark and choose this project or all projects on this computer. Open **Boards** on the left or search for a word inside the board with **Cmd+P** on Mac or **Ctrl+P** on Windows. Flux saves the page and the agent’s data. Form entries can reset when you reopen it.
-
-**Review a local site.** Start your server, choose **Open local site…** in the board menu and enter a port, for example `localhost:5173`. Click **Mark up** and pick an element. A note can include a screenshot, selector, styles and an HTML excerpt. Check the page for private data before sending. In ask-before-edits or plan mode, you can ask the agent to check page errors and reload after a fix.
-
-Only you can start a preview. It reads HTTP resources on the chosen loopback port. Use relative paths and the reload button. Cookies, redirects, form submissions and WebSocket hot reload are unavailable. Reopen the site after closing the chat.
+**Review a local site.** Start your server, choose **Open local site…** in the board menu and enter a port, for example `localhost:5173`. Click **Mark up** and pick an element. The agent gets a screenshot, the styles and an HTML excerpt with your note, so check the page for private data first. Signing in, submitting forms and hot reload don't work in the preview yet.
 
 ## Describe a routine. Flux turns it into a workflow.
 

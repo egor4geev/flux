@@ -5,7 +5,7 @@ use gpui::{App, Context, Entity, EventEmitter, FocusHandle, Focusable, Window};
 
 use crate::base::components as ui;
 use crate::base::input::TextInput;
-use crate::debug::api::{BreakpointsListEvent, DebugPanelEvent, DebuggerEvent};
+use crate::debug::api::{AgentDriver, BreakpointsListEvent, DebugPanelEvent, DebuggerEvent};
 use crate::debug::ui::panel::{
     ConsolePane, DebugPanel, Pane, PanelFit, Panes, StackList, ValueList,
 };
@@ -47,6 +47,7 @@ impl DebugPanel {
         Self {
             debugger: debugger.clone(),
             root,
+            driver: None,
             panes: Panes::default(),
             stack: StackList {
                 open: Default::default(),
@@ -73,6 +74,7 @@ impl DebugPanel {
                     TextInput::new(hint, cx).code().borderless()
                 }),
                 asked: Default::default(),
+                mine: Default::default(),
                 closed: None,
                 parts_scroll: Default::default(),
             },
@@ -99,6 +101,13 @@ impl DebugPanel {
         self.root = root;
         // Its links are looked for in the project.
         self.console.screen = None;
+    }
+
+    pub(crate) fn set_driver(&mut self, driver: Option<AgentDriver>, cx: &mut Context<Self>) {
+        if self.driver != driver {
+            self.driver = driver;
+            cx.notify();
+        }
     }
 
     fn on_debugger_event(
@@ -139,12 +148,12 @@ impl DebugPanel {
             DebuggerEvent::KeptChanged
             | DebuggerEvent::Moved
             | DebuggerEvent::Closed
-            | DebuggerEvent::Again(_) => {}
+            | DebuggerEvent::Again(..) => {}
         }
     }
 
     pub(in crate::debug::ui::panel) fn fit(&self) -> PanelFit {
-        PanelFit::of(self.width.get())
+        PanelFit::of(self.width.get(), self.driver.is_some())
     }
 
     /// Whether a part is on the screen, when the panel is.

@@ -3,6 +3,7 @@
 //! session isn't here: it goes on while the panel is hidden.
 
 mod enums {
+    pub(super) mod driver_fit;
     pub(super) mod pane;
     pub(super) mod value_row;
 }
@@ -26,6 +27,7 @@ mod implementations {
     mod console;
     mod debug_panel;
     mod dragged_columns_edge;
+    mod driver;
     mod failure_view;
     mod frame;
     mod header;
@@ -40,6 +42,7 @@ mod implementations {
     mod value_view;
 }
 
+use enums::driver_fit::DriverFit;
 use enums::pane::Pane;
 use enums::value_row::ValueRow;
 use structs::bar_command::BarCommand;

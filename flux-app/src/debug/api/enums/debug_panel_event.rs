@@ -1,4 +1,5 @@
 use flux_run::RunConfig;
+use gpui::EntityId;
 
 use crate::debug::api::BreakpointPlace;
 use crate::terminal::api::TerminalLink;
@@ -17,4 +18,10 @@ pub(crate) enum DebugPanelEvent {
     Configure(Box<RunConfig>),
     /// The project's file with debuggers.
     OpenSettings,
+    /// The chat of the agent that debugs.
+    OpenChat(EntityId),
+    /// The user drives what the agent debugs.
+    TakeOver,
+    /// The agent drives it again.
+    GiveBack,
 }

@@ -1,19 +1,26 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
-use flux_dap::{Breakpoint, DebugAdapter, DebugRequest, DebugSession, DebugState, FrameId};
+use flux_dap::{
+    Breakpoint, DebugAdapter, DebugRequest, DebugSession, DebugState, Evaluation, FrameId,
+};
+use futures::channel::oneshot::Sender;
 use gpui::Task;
 
 use crate::debug::model::debugger::{Awaited, EmptyScopes, Held, Pace};
+use crate::run::api::StartedBy;
 
 /// One debugging, from the click to the closed panel.
 pub(crate) struct Session {
     /// Of all the sessions of this Flux: what comes from another one isn't for it.
     pub(in crate::debug::model::debugger) number: u64,
     pub(in crate::debug::model::debugger) request: DebugRequest,
+    pub(in crate::debug::model::debugger) by: StartedBy,
+    /// An agent started it, and the user drives it now: the agent waits until they give it back.
+    pub(in crate::debug::model::debugger) taken: bool,
     pub(in crate::debug::model::debugger) adapter: Option<DebugAdapter>,
     pub(in crate::debug::model::debugger) state: DebugState,
     pub(in crate::debug::model::debugger) empty_scopes: EmptyScopes,
@@ -29,6 +36,9 @@ pub(crate) struct Session {
     pub(in crate::debug::model::debugger) awaited: HashSet<Awaited>,
     /// It was told to go on and hasn't said a word since.
     pub(in crate::debug::model::debugger) told_to_go: Option<Instant>,
+    /// The agents that wait for a value, by the number of the request.
+    pub(in crate::debug::model::debugger) evaluations:
+        HashMap<u64, Sender<Result<Evaluation, String>>>,
     /// The user made it go one step then, and it hasn't stood since.
     pub(in crate::debug::model::debugger) stepped: Option<Instant>,
     /// The user has chosen another call, and it isn't shown yet.
@@ -54,7 +64,7 @@ pub(crate) struct Session {
     pub(in crate::debug::model::debugger) ended: Arc<AtomicBool>,
     pub(in crate::debug::model::debugger) stopping: bool,
     /// What begins after it.
-    pub(in crate::debug::model::debugger) again: Option<Box<DebugRequest>>,
+    pub(in crate::debug::model::debugger) again: Option<(Box<DebugRequest>, StartedBy)>,
 
     // --- What telemetry counts ---
     /// The program runs since then.

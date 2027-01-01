@@ -3,7 +3,7 @@ use std::path::Path;
 use flux_agent::session::{Pending, PendingKind};
 use serde_json::Value;
 
-use crate::model::cards::{Choice, Row, compact_preview};
+use crate::model::cards::{Choice, Row, compact_preview, is_run_card, run_rows};
 use crate::model::transcript::clip_chars;
 use flux_base::i18n::{tr, trf};
 
@@ -35,6 +35,7 @@ pub(crate) fn rows(pending: &Pending, cwd: &Path) -> Vec<Row> {
             row(tr("Change the plan…").into(), Choice::KeepPlanning),
         ],
         PendingKind::Questions(_) => Vec::new(),
+        PendingKind::Tool if is_run_card(pending) => run_rows(pending),
         PendingKind::Tool | PendingKind::Edit(_) => {
             let remembered = |suggestion: &Value| {
                 let remember = vec![suggestion.clone()];

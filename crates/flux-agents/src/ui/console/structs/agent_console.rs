@@ -8,7 +8,7 @@ use gpui::{Bounds, Entity, EntityId, FocusHandle, Pixels, ScrollHandle, Subscrip
 use crate::AgentStore;
 use crate::model::console::{Picks, RowKey, Section};
 use crate::status::Tone;
-use crate::ui::console::{FolderEdit, Menu, Shown, Waiting};
+use crate::ui::console::{FolderEdit, LiveStrips, Menu, Shown, Waiting};
 use crate::ui::history::SessionsPopup;
 use flux_base::input::TextInput;
 use flux_base::motion::{Disclosure, Leaving};
@@ -61,5 +61,7 @@ pub struct AgentConsole {
     pub(in crate::ui::console) waiting: HashMap<EntityId, (String, Waiting)>,
     /// The cards just answered (here or in the chat): drawn on, taking no input, as they collapse.
     pub(in crate::ui::console) answered: HashMap<EntityId, Leaving<Waiting>>,
+    /// The strips about what the agents run now.
+    pub(in crate::ui::console) live: LiveStrips,
     pub(in crate::ui::console) _subscriptions: Vec<Subscription>,
 }

@@ -1,5 +1,7 @@
 use flux_run::{RunConfig, TestId};
 
+use crate::run::api::StartedBy;
+
 /// Something to run: a configuration, or what a mark in the code stands at.
 #[derive(Clone, Debug)]
 pub(crate) struct RunRequest {
@@ -11,4 +13,5 @@ pub(crate) struct RunRequest {
     pub(crate) asked: Option<TestId>,
     /// Of its tests only these, the failed ones; empty — whatever its command runs.
     pub(crate) only: Vec<TestId>,
+    pub(crate) by: StartedBy,
 }

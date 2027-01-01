@@ -4,6 +4,7 @@
 
 mod actions;
 mod agent_actions;
+mod agent_runs;
 mod agent_tools;
 mod areas;
 mod board_debug;
@@ -19,6 +20,7 @@ mod close;
 mod debug;
 mod debug_code;
 mod debug_panel;
+mod debug_tools;
 mod editor_actions;
 mod frame;
 mod git_actions;
@@ -58,6 +60,9 @@ mod run;
 mod run_agent;
 mod run_gutter;
 mod run_panel;
+mod run_tools;
+#[cfg(feature = "scenario")]
+mod scenario_agents;
 mod state;
 mod subagent_tools;
 mod subagent_worktrees;

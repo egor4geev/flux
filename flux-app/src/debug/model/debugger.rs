@@ -18,10 +18,12 @@ mod enums {
 
 mod implementations {
     mod adapters;
+    mod agent_points;
     mod awaited;
     mod commands;
     mod counting;
     mod debugger;
+    mod driving;
     mod empty_scopes;
     mod ending;
     mod events;
@@ -30,6 +32,7 @@ mod implementations {
     #[cfg(test)]
     mod session_tests;
     mod starting;
+    mod tools;
 }
 
 use enums::awaited::Awaited;

@@ -3,18 +3,23 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use flux_agent::Session;
-use flux_agent::session::PendingKind;
+use flux_agent::session::{Pending, PendingKind};
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Entity, KeyDownEvent, Window, div, px};
+use gpui::{AnyElement, App, Context, Entity, KeyDownEvent, Window, div, px};
 
 use crate::chat::AgentChat;
-use crate::model::cards::{highlighted_blocks, new_card, settled, typed_text};
+use crate::model::cards::{
+    folded, highlighted_blocks, new_card, request_title_for, run_title, settled, tool_details,
+    typed_text,
+};
 use crate::session::AgentSession;
 use crate::ui::cards::{
-    CardsState, render_background, render_card, render_plugin_card, render_tasks,
+    CardsState, FoldedCard, question_mark, render_background, render_card, render_folded,
+    render_plugin_card, render_tasks, room_beside,
 };
+use flux_base::icons::IconName;
 use flux_base::markdown;
-use flux_base::theme::Theme;
+use flux_base::theme::{Theme, UiColors};
 
 /// Focus to the newest card, if there is one: the chat calls it when a question arrives and the
 /// message field is empty (a field the user is typing in keeps the keyboard).
@@ -24,6 +29,30 @@ pub fn take_focus(state: &mut CardsState, model: &Session, window: &mut Window) 
     };
     state.keyboard = Some(newest.id.clone());
     if let Some(focus) = &state.focus {
+        window.focus(focus);
+    }
+}
+
+/// Opens the question `request`, which the user has come to answer. `keys` — the card takes them,
+/// also in a chat that hasn't been drawn yet.
+pub(crate) fn show_question(
+    state: &mut CardsState,
+    model: &Session,
+    request: &str,
+    keys: bool,
+    window: &mut Window,
+    cx: &App,
+) {
+    let Some(pending) = model.pending(request) else {
+        return;
+    };
+    // What waits in a chat opened for this one hasn't just arrived: it doesn't take its place.
+    state.seen = model.pending.iter().map(|asked| asked.id.clone()).collect();
+    state.keyboard = Some(request.to_string());
+    let card = state.cards.entry(request.to_string());
+    card.or_insert_with(|| new_card(pending)).shown = Some(Instant::now());
+    if keys {
+        let focus = state.focus.get_or_insert_with(|| cx.focus_handle());
         window.focus(focus);
     }
 }
@@ -49,11 +78,24 @@ pub fn render(
     let ui = Theme::ui(cx);
     let focus = state.focus.get_or_insert_with(|| cx.focus_handle()).clone();
     sync(state, model, window, cx);
+    // Only what this frame draws is in sight.
+    state.sight.take();
+    state.tight = false;
 
+    // Two whole cards, one of them about a run, wouldn't leave the buttons and the message field in
+    // sight: the one with the keys is whole, the others are a line each.
+    let folded = folded_cards(state, session.read(cx), in_strip, ui);
+    state.all_folded &= folded.len() > 1;
+    let height = state.chat_height(window);
+    let beside = room_beside(folded.len(), height, state.all_folded);
+    state.crowded = !folded.is_empty() && !beside.1;
+    let room = (!folded.is_empty()).then_some(beside.0);
+    let others = render_folded(state, &folded, height, ui, cx);
     let cards: Vec<AnyElement> = model
         .pending
         .iter()
         .filter(|pending| in_strip != Some(pending.id.as_str()))
+        .filter(|pending| folded.iter().all(|folded| folded.id != pending.id))
         .map(|pending| {
             let keyboard = state.keyboard.as_deref() == Some(pending.id.as_str());
             let plugin_card = session
@@ -66,7 +108,17 @@ pub fn render(
                     render_plugin_card(&pending.id, &tool, &card, keyboard, &focus, ui, cx)
                 }
                 None => render_card(
-                    state, session, pending, model, keyboard, &focus, ui, window, cx,
+                    state,
+                    session,
+                    pending,
+                    model,
+                    folded.len(),
+                    room,
+                    keyboard,
+                    &focus,
+                    ui,
+                    window,
+                    cx,
                 ),
             }
         })
@@ -83,13 +135,75 @@ pub fn render(
             .min_w_0()
             .flex()
             .flex_col()
-            .gap(px(16.))
-            .pb(px(14.))
+            .gap(px(if state.tight { 8. } else { 16. }))
+            .pb(px(if state.tight { 6. } else { 14. }))
+            .children(others)
             .children(cards)
             .children(tasks)
             .children(background)
             .into_any_element(),
     )
+}
+
+/// The questions but the one with the keys, while one about a run is among them.
+fn folded_cards(
+    state: &CardsState,
+    session: &AgentSession,
+    in_strip: Option<&str>,
+    ui: UiColors,
+) -> Vec<FoldedCard> {
+    let pending = &session.model().pending;
+    let asked = pending
+        .iter()
+        .filter(|asked| in_strip != Some(asked.id.as_str()));
+    let asked = asked.map(|asked| (asked.id.as_str(), session.approval(&asked.id).is_some()));
+    let others = folded(&asked.collect::<Vec<_>>(), state.keyboard.as_deref());
+    let others = pending
+        .iter()
+        .filter(|asked| others.contains(&asked.id.as_str()));
+    others
+        .map(|asked| folded_card(asked, session, ui))
+        .collect()
+}
+
+/// A question in a line: what asks, in the words of its card, and what about.
+fn folded_card(asked: &Pending, session: &AgentSession, ui: UiColors) -> FoldedCard {
+    let id = asked.id.clone();
+    if let Some(approval) = session.approval(&id) {
+        let (glyph, title) = run_title(&approval.tool).unwrap_or((IconName::Shield, ""));
+        return FoldedCard {
+            id,
+            glyph,
+            color: ui.warning,
+            title: title.into(),
+            detail: approval.code.clone(),
+            code: true,
+        };
+    }
+    if let Some((_, card)) = session.plugin_tools().card(&id) {
+        return FoldedCard {
+            id,
+            glyph: IconName::Plug,
+            color: ui.accent,
+            title: card.title.to_string(),
+            detail: card.text.to_string(),
+            code: false,
+        };
+    }
+    let (glyph, color) = question_mark(&asked.kind, ui);
+    let detail = match &asked.kind {
+        PendingKind::Tool => tool_details(asked, &session.model().info.cwd).0,
+        PendingKind::Questions(questions) => questions.first().map(|it| it.question.clone()),
+        PendingKind::Edit(_) | PendingKind::Plan { .. } => None,
+    };
+    FoldedCard {
+        id,
+        glyph,
+        color,
+        title: request_title_for(asked, &session.descriptor().name),
+        detail: detail.unwrap_or_default(),
+        code: matches!(asked.kind, PendingKind::Tool),
+    }
 }
 
 /// Keeps the per-card state in step with the session: new questions get state (and the keyboard,

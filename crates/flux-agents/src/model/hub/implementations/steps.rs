@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use flux_agent::{EntryId, EntryKind, Session, ToolEntry};
 use flux_plugin::claude_remote::{RemoteSteps, TranscriptItem};
 
@@ -39,7 +37,7 @@ pub(in crate::model::hub) fn group_steps(
     let lines: Vec<String> = group
         .iter()
         .filter_map(|entry| match &entry.kind {
-            EntryKind::Tool(tool) => Some(step_line(tool, &model.info.cwd, &model.tasks)),
+            EntryKind::Tool(tool) => Some(step_line(tool, model)),
             _ => None,
         })
         .collect();
@@ -58,12 +56,14 @@ pub(in crate::model::hub) fn group_steps(
 }
 
 /// A step as the chat's row says it: «Read src/config.rs».
-fn step_line(tool: &ToolEntry, root: &Path, tasks: &[flux_agent::TaskItem]) -> String {
-    let summary = crate::transcript::tool_summary(tool, root, tasks);
+fn step_line(tool: &ToolEntry, model: &Session) -> String {
+    let summary = crate::transcript::tool_summary(tool, &model.info.cwd, &model.tasks);
+    let config = crate::model::transcript::config_of(model, tool).map(|(name, _)| name);
+    let detail = config.unwrap_or(summary.detail);
     let mut line = summary.title.to_string();
-    if !summary.detail.is_empty() {
+    if !detail.is_empty() {
         line.push(' ');
-        line.push_str(&summary.detail);
+        line.push_str(&detail);
     }
     if let Some(meta) = summary.meta {
         line.push_str(" — ");

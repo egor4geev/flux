@@ -6,7 +6,7 @@ use flux_agent::{Entry, EntryKind, Session, ToolCall, ToolEntry, ToolState};
 use super::step_rows::is_action;
 use super::tool_labels::edited_paths;
 use crate::model::transcript::{
-    ActionSummary, BackgroundRun, CallPath, agent_running, background_run, exit_code,
+    ActionSummary, BackgroundRun, CallPath, agent_running, background_run, exit_code, was_declined,
 };
 
 impl ActionSummary {
@@ -82,6 +82,9 @@ pub(crate) fn action_status(model: &Session, tool: &ToolEntry) -> (ToolState, Op
         || tool.result.as_ref().is_some_and(|result| result.is_error)
     {
         state = ToolState::Failed;
+    }
+    if was_declined(tool) {
+        state = ToolState::Denied;
     }
     (state, exit)
 }

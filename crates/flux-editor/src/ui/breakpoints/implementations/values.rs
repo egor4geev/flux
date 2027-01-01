@@ -44,18 +44,14 @@ pub(in crate::ui::breakpoints) fn value_pills(
         if room < px(LEAST * scale) {
             continue;
         }
-        let (color, back, border) = match value.changed {
-            true => (
-                ui.amber,
-                UiColors::tint(ui.amber, 0.12),
-                UiColors::tint(ui.amber, 0.3),
-            ),
-            false => (
-                ui.text_muted,
-                UiColors::tint(ui.foreground, 0.05),
-                ui.divider,
-            ),
+        let (color, shade, border) = match value.changed {
+            true => (ui.amber, UiColors::tint(ui.amber, 0.08), 0.45),
+            false => (ui.text_muted, UiColors::tint(ui.foreground, 0.05), 0.2),
         };
+        // The back is the editor's own: over the amber of the line where the program stands, the
+        // text wouldn't be read.
+        let back = ui.editor.blend(shade);
+        let border = UiColors::tint(color, border);
         let font = font(theme::code_font());
         let text_size = px(TEXT * scale);
         let mut runs = vec![TextRun {

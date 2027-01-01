@@ -33,10 +33,11 @@ const HALO_ALPHA: f32 = 0.2;
 
 const RING: f32 = 1.6;
 
-/// How opaque a breakpoint is when it is turned off, when all are muted, and when it isn't set yet.
-const OFF: f32 = 0.55;
+/// How opaque a breakpoint is when it is turned off, when all are muted, and when it isn't set yet. The
+/// ring of one that is off is thin: any paler, it isn't seen on a light background.
+const OFF: f32 = 0.72;
 
-const MUTED: f32 = 0.4;
+const MUTED: f32 = 0.45;
 
 const SHADOW: f32 = 0.35;
 

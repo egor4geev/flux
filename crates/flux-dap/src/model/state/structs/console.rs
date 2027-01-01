@@ -4,6 +4,8 @@ use std::collections::VecDeque;
 #[derive(Default, Debug)]
 pub struct Console {
     pub(in crate::model::state) lines: VecDeque<ConsoleLine>,
+    /// Bytes of plain text gone from the beginning, evicted or cleared.
+    pub(in crate::model::state) gone: usize,
     pub(in crate::model::state) bytes: usize,
     pub(in crate::model::state) next: u64,
     pub(in crate::model::state) partial: bool,

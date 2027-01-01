@@ -20,7 +20,7 @@ import subprocess
 import sys
 
 # The window's inside in points; the title bar comes on top of it. The picture is larger than the
-# window: a system with another title bar shows a little more or less of the lake.
+# window: a system with another title bar shows a little more or less of what is under the island.
 WIDTH, HEIGHT, TITLE_BAR = 660, 400, 28
 ICON, TEXT = 128, 13
 PLACES = {"Flux.app": (172, 190), "Applications": (488, 190)}

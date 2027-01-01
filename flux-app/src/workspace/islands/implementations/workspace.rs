@@ -245,8 +245,11 @@ impl Workspace {
         self.bottom_glide
             .frame(bottom_tool, window)
             .and_then(|frame| {
-                let max =
-                    f32::from(window.viewport_size().height) * ui::BottomIslandHeight::MAX_SHARE;
+                let window_height = f32::from(window.viewport_size().height);
+                let max = match frame.tool {
+                    BottomTool::Debug => ui::BottomIslandHeight::most_beside_code(window_height),
+                    _ => window_height * ui::BottomIslandHeight::MAX_SHARE,
+                };
                 let height = self.bottom_height.get_within(max);
                 let animating = frame.open < 1. || frame.replaced.is_some();
                 let tool = self.render_bottom_tool(frame.tool, (!animating).then_some(height))?;

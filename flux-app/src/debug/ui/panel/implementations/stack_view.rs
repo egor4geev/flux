@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use flux_dap::StackFrame;
+use flux_dap::{Place, StackFrame};
 use gpui::prelude::*;
 use gpui::{
     AnyElement, ClickEvent, Context, Div, FontWeight, MouseButton, Stateful, Window, div, px,
@@ -19,9 +19,6 @@ use crate::debug::ui::panel::DebugPanel;
 use crate::i18n::{tr, trn};
 
 const ROW: f32 = 26.;
-
-/// A call that isn't of the project.
-const LIBRARY: f32 = 0.6;
 
 impl DebugPanel {
     pub(in crate::debug::ui::panel) fn render_stack(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -124,7 +121,6 @@ fn render_thread(
         false => IconName::ChevronRight,
     };
     render_row(index, ui)
-        .when(!stands, |row| row.opacity(LIBRARY + 0.1))
         .child(div().flex_none().size(px(11.)).when(stands, |place| {
             place.child(icon(chevron, ui.dim).size(px(11.)))
         }))
@@ -136,7 +132,7 @@ fn render_thread(
                 .min_w_0()
                 .truncate()
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(ui.foreground)
+                .text_color(if stands { ui.foreground } else { ui.text_muted })
                 .tooltip(ui::tooltip(name.clone(), None))
                 .child(name),
         )
@@ -159,8 +155,11 @@ fn render_call(index: usize, frame: &StackFrame, ui: UiColors) -> Stateful<Div> 
     };
     render_row(index, ui)
         .pl(px(24.))
-        .when(frame.library, |row| row.opacity(LIBRARY))
-        .text_color(ui.text_soft)
+        // A call that isn't of the project is quieter.
+        .text_color(match frame.library {
+            true => ui.text_muted,
+            false => ui.foreground,
+        })
         .tooltip(ui::tooltip(about, None))
         .font_family(theme::code_font())
         .child(
@@ -185,13 +184,16 @@ fn render_call(index: usize, frame: &StackFrame, ui: UiColors) -> Stateful<Div> 
 /// `orders.js:18`, or that the call is in no file.
 pub(super) fn place(frame: &StackFrame) -> String {
     match (&frame.place, &frame.source) {
-        (Some(place), _) => {
-            let name = place.path.file_name().unwrap_or_default();
-            format!("{}:{}", name.to_string_lossy(), place.line + 1)
-        }
+        (Some(place), _) => spot(place),
         (None, Some(source)) => source.clone(),
         (None, None) => tr("no source code").to_string(),
     }
+}
+
+/// `orders.js:18`.
+pub(super) fn spot(place: &Place) -> String {
+    let name = place.path.file_name().unwrap_or_default();
+    format!("{}:{}", name.to_string_lossy(), place.line + 1)
 }
 
 fn render_fold(index: usize, count: usize, ui: UiColors) -> Stateful<Div> {

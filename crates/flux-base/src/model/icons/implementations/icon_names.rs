@@ -95,6 +95,7 @@ icons! {
     Gemini => "gemini",
     GitLog => "git-log",
     Globe => "globe",
+    Hand => "hand",
     Hash => "hash",
     Hidden => "hidden",
     History => "history",

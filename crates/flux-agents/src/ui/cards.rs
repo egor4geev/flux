@@ -19,7 +19,10 @@
 
 /// Structs, one per file.
 mod structs {
+    pub(super) mod card_fit;
+    pub(super) mod card_parts;
     pub(super) mod cards_state;
+    pub(super) mod folded_card;
 }
 /// Methods, trait implementations and free functions.
 mod implementations {
@@ -27,10 +30,13 @@ mod implementations {
     pub(super) mod answers;
     pub(super) mod bindings;
     pub(super) mod buttons;
+    mod card_fit;
     pub(super) mod details;
+    pub(super) mod folded;
     pub(super) mod interaction;
     pub(super) mod preview;
     pub(super) mod questions;
+    pub(super) mod run_card;
     pub(super) mod selection;
     pub(super) mod tasks;
 }
@@ -46,11 +52,13 @@ pub(crate) use implementations::bindings::{
 };
 pub(crate) use implementations::buttons::{answer_key, ringed};
 use implementations::buttons::{answer_keys, render_buttons};
-use implementations::details::NOTE_MAX_HEIGHT;
 use implementations::details::render_header;
 use implementations::details::render_tool_details;
+use implementations::details::{NOTE_MAX_HEIGHT, code_box, question_mark};
+use implementations::folded::{folded_fit, render_folded, room_beside};
 pub use implementations::interaction::has_focus;
 pub use implementations::interaction::render;
+pub(crate) use implementations::interaction::show_question;
 pub use implementations::interaction::take_focus;
 use implementations::interaction::takes_picks;
 use implementations::interaction::type_into_message;
@@ -64,10 +72,14 @@ use implementations::questions::{
     render_answered, render_hints, render_options, render_question_footer, render_question_text,
     render_strip,
 };
+use implementations::run_card::{FACTS, NAMES, VALUES, render_run_card, run_card_fit, take_keys};
 use implementations::selection::PREVIEW_MAX_HEIGHT;
 use implementations::selection::ROWS_CONTEXT;
 use implementations::selection::render_card;
 use implementations::selection::render_plugin_card;
 use implementations::tasks::render_background;
 use implementations::tasks::render_tasks;
+use structs::card_fit::CardFit;
+use structs::card_parts::CardParts;
 pub use structs::cards_state::CardsState;
+use structs::folded_card::FoldedCard;

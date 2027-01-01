@@ -3,6 +3,7 @@ use std::path::Path;
 use flux_dap::{Console, ConsoleLine, OutputKind};
 
 use crate::debug::model::console_text::{Voice, Written};
+use crate::i18n::tr;
 
 const RESET: &str = "\x1b[0m";
 const RED: &str = "\x1b[31m";
@@ -12,11 +13,12 @@ const MUTED: &str = "\x1b[90m";
 impl Voice {
     pub(crate) fn of(line: &ConsoleLine) -> Self {
         match line.kind {
-            OutputKind::Stdout => Self::Program,
+            // A build that fails says why there, and not every one has colors of its own.
+            OutputKind::Stdout | OutputKind::Build => Self::Program,
             OutputKind::Stderr => Self::Error,
             OutputKind::Console if line.place.is_some() => Self::Message,
             OutputKind::Important => Self::Message,
-            OutputKind::Console | OutputKind::Build => Self::Aside,
+            OutputKind::Console => Self::Aside,
         }
     }
 
@@ -24,7 +26,7 @@ impl Voice {
         match self {
             Self::Program | Self::Answer | Self::Message => "",
             Self::Error | Self::Refusal => RED,
-            Self::Question => BLUE,
+            Self::Question | Self::AgentQuestion => BLUE,
             Self::Aside => MUTED,
         }
     }
@@ -72,6 +74,9 @@ impl Written {
             // Of the line as it came: what is still to come continues that one.
             self.bytes = line.text.len();
             text.push_str(said.color());
+            if said == Voice::AgentQuestion && !old {
+                text.push_str(&format!("{} ", tr("agent")));
+            }
             text.push_str(fragment);
             if said == Voice::Message && !old {
                 text.push_str(&place(line, root));
@@ -134,7 +139,7 @@ mod tests {
         for (kind, voice) in [
             (OutputKind::Stdout, Voice::Program),
             (OutputKind::Stderr, Voice::Error),
-            (OutputKind::Build, Voice::Aside),
+            (OutputKind::Build, Voice::Program),
             (OutputKind::Console, Voice::Message),
             (OutputKind::Console, Voice::Answer),
         ] {
@@ -184,6 +189,15 @@ mod tests {
     }
 
     #[test]
+    fn what_the_agent_asks_has_its_sign() {
+        let (mut state, mut written) = (DebugState::default(), Written::default());
+        say(&mut state, OutputKind::Console, "> tokens.len()");
+        let voice = |_: &ConsoleLine| Voice::AgentQuestion;
+        let text = written.next(state.console(), Path::new("/p"), voice, |text| text);
+        assert_eq!(text, format!("{BLUE}agent > tokens.len(){RESET}"));
+    }
+
+    #[test]
     fn errors_are_red_and_a_message_has_its_line() {
         let (mut state, mut written) = (DebugState::default(), Written::default());
         say(&mut state, OutputKind::Stderr, "bad\n");
@@ -191,9 +205,7 @@ mod tests {
         say(&mut state, OutputKind::Build, "Compiling");
         assert_eq!(
             next(&mut written, &state),
-            format!(
-                "{RED}bad{RESET}\r\nsum=3  {MUTED}web/a.js:12{RESET}\r\n{MUTED}Compiling{RESET}"
-            )
+            format!("{RED}bad{RESET}\r\nsum=3  {MUTED}web/a.js:12{RESET}\r\nCompiling")
         );
     }
 

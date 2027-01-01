@@ -8,7 +8,7 @@ use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, Theme};
 use crate::debug::api::DebugPanelEvent;
-use crate::debug::model::core_words::core_words;
+use crate::debug::model::core_words::{core_words, in_lines};
 use crate::debug::model::failures::{Failure, WayOut, failure};
 use crate::debug::ui::panel::{DebugPanel, WordsScreen};
 use crate::i18n::tr;
@@ -138,7 +138,8 @@ impl DebugPanel {
         let screen = TerminalView::display(self.root.clone(), window, cx);
         let lines: Vec<_> = words.lines().map(core_words).collect();
         let rows = screen.update(cx, |screen, cx| {
-            screen.show_text(&lines.join("\n"), columns, LINES, cx)
+            let text = in_lines(&lines.join("\n"), columns);
+            screen.show_text(&text, columns, LINES, cx)
         });
         self.words = Some(WordsScreen {
             words,
@@ -201,8 +202,9 @@ impl DebugPanel {
                             .text_color(ui.text_muted)
                             .child(failure.advice.clone()),
                     )
-                    .children(words)
-                    .child(self.render_ways(failure, cx).mt_1()),
+                    // Before the debugger's words: those are long, and a low panel ends in them.
+                    .child(self.render_ways(failure, cx).my_1())
+                    .children(words),
             )
             .into_any_element()
     }

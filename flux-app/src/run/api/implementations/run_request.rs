@@ -1,6 +1,6 @@
 use flux_run::{RunConfig, RunTarget, TestId};
 
-use crate::run::api::RunRequest;
+use crate::run::api::{RunRequest, StartedBy};
 
 impl RunRequest {
     pub(crate) fn configuration(config: RunConfig) -> Self {
@@ -9,6 +9,7 @@ impl RunRequest {
             from_mark: false,
             asked: None,
             only: Vec::new(),
+            by: StartedBy::Person,
         }
     }
 
@@ -18,13 +19,16 @@ impl RunRequest {
             from_mark: true,
             asked: target.test,
             only: Vec::new(),
+            by: StartedBy::Person,
         }
     }
 
-    /// The same with these of its tests only; without any, with all of them.
+    /// The same with these of its tests only; without any, with all of them. A button of the panel
+    /// asks for it: whoever started the run before, a person does now.
     pub(in crate::run) fn with_only(&self, tests: Vec<TestId>) -> Self {
         Self {
             only: tests,
+            by: StartedBy::Person,
             ..self.clone()
         }
     }
@@ -39,7 +43,7 @@ impl RunRequest {
 
     /// The same thing to run: its tab is reused. The ids of the project's configurations go by
     /// their place in the file, so the name counts as well.
-    pub(in crate::run) fn is_same(&self, other: &Self) -> bool {
+    pub(crate) fn is_same(&self, other: &Self) -> bool {
         self.from_mark == other.from_mark
             && self.config.id == other.config.id
             && self.config.name == other.config.name

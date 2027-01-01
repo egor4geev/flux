@@ -224,6 +224,7 @@ fn handle_connection<R: BufRead>(
         return;
     }
 
+    let connection = NEXT_BRIDGE_ID.fetch_add(1, Ordering::Relaxed);
     let writer = Arc::new(Mutex::new(writer));
     let mut active_ids: Vec<String> = Vec::new();
     let mut line = String::new();
@@ -244,7 +245,7 @@ fn handle_connection<R: BufRead>(
         // Handle MCP `notifications/cancelled` so in-flight plugin confirmation cards close.
         if message["method"].as_str() == Some("notifications/cancelled") {
             if let Some(cancelled_id) = message["params"].get("requestId") {
-                let cancelled_key = mcp_request_key(cancelled_id);
+                let cancelled_key = mcp_request_key(connection, cancelled_id);
                 if lock(pending).remove(&cancelled_key).is_some() {
                     let _ = events.unbounded_send(AgentEvent::McpCallCancelled {
                         request_id: cancelled_key,
@@ -267,7 +268,7 @@ fn handle_connection<R: BufRead>(
                 arguments,
                 tool_use_id,
             } => {
-                let request_id = mcp_request_key(&id);
+                let request_id = mcp_request_key(connection, &id);
                 active_ids.push(request_id.clone());
                 lock(pending).insert(
                     request_id.clone(),
@@ -295,12 +296,12 @@ fn handle_connection<R: BufRead>(
     }
 }
 
-fn mcp_request_key(id: &Value) -> String {
-    let seq = NEXT_BRIDGE_ID.fetch_add(1, Ordering::Relaxed);
+/// A call's name for Flux. An agent has a connection for itself and one for each of its own agents,
+/// and every one of them counts its calls from the beginning.
+fn mcp_request_key(connection: u64, id: &Value) -> String {
     match id {
-        Value::String(s) => format!("mcp-{s}"),
-        Value::Number(n) => format!("mcp-{n}"),
-        _ => format!("mcp-{seq}"),
+        Value::String(s) => format!("mcp-{connection}-s{s}"),
+        id => format!("mcp-{connection}-{id}"),
     }
 }
 
@@ -324,4 +325,66 @@ pub(in crate::services::mcp_bridge) fn generate_token() -> String {
         .as_nanos();
     let pid = std::process::id();
     format!("{pid:x}-{seq:x}-{nanos:x}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ToolSpec;
+    use serde_json::json;
+
+    /// Two agents of one session call a tool, each as its call number 1.
+    #[test]
+    fn the_same_number_in_two_connections_is_two_calls() {
+        let server = Arc::new(McpServer::new(vec![ToolSpec {
+            name: "run_execute".into(),
+            title: String::new(),
+            description: String::new(),
+            input_schema: json!({ "type": "object" }),
+            read_only: false,
+            self_confirm: true,
+        }]));
+        let pending = Arc::new(Mutex::new(HashMap::new()));
+        let (sender, mut events) = mpsc::unbounded();
+        let connect = || {
+            let (reader, mut writer) = io::pipe().unwrap();
+            let call = json!({
+                "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "run_execute" }
+            });
+            writeln!(writer, "AUTH secret\n{call}").unwrap();
+            let (server, pending, events) = (server.clone(), pending.clone(), sender.clone());
+            let connection = thread::spawn(move || {
+                let reader = BufReader::new(reader);
+                let answers = Box::new(io::sink());
+                handle_connection(reader, answers, "secret", &server, &pending, &events);
+            });
+            (writer, connection)
+        };
+        let (first, first_connection) = connect();
+        let (second, second_connection) = connect();
+        let mut called = |count: usize| -> Vec<String> {
+            let mut calls = Vec::new();
+            while calls.len() < count {
+                match futures::executor::block_on(futures::StreamExt::next(&mut events)).unwrap() {
+                    AgentEvent::McpToolCall { request_id, .. } => calls.push(request_id),
+                    AgentEvent::McpCallCancelled { request_id } => calls.push(request_id),
+                    event => panic!("{event:?}"),
+                }
+            }
+            calls
+        };
+        let calls = called(2);
+        assert_ne!(calls[0], calls[1]);
+        assert_eq!(lock(&pending).len(), 2);
+        // One of the agents has gone: only its own call is taken back.
+        drop(second);
+        second_connection.join().unwrap();
+        let gone = called(1);
+        assert!(calls.contains(&gone[0]));
+        assert_eq!(lock(&pending).len(), 1);
+        assert!(!lock(&pending).contains_key(&gone[0]));
+        drop(first);
+        first_connection.join().unwrap();
+        assert!(lock(&pending).is_empty());
+    }
 }

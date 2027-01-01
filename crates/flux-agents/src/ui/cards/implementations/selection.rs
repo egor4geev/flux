@@ -16,8 +16,8 @@ use crate::ui::blocks::{AnswerLook, answer_button, answer_row};
 use crate::ui::cards::{
     CardsState, Confirm, Dismiss, NOTE_MAX_HEIGHT, TakeRecommended, answer_key, answer_keys,
     render_answered, render_buttons, render_edit_preview, render_header, render_hints,
-    render_options, render_plan, render_question_footer, render_question_text, render_strip,
-    render_tool_details, takes_picks, type_into_message,
+    render_options, render_plan, render_question_footer, render_question_text, render_run_card,
+    render_strip, render_tool_details, run_card_fit, takes_picks, type_into_message,
 };
 use flux_base::components as ui;
 use flux_base::icons::{IconName, IconSource, icon, source_icon};
@@ -25,6 +25,13 @@ use flux_base::theme::{self, UiColors};
 
 /// How much of the window a plan takes before it scrolls.
 const PLAN_SHARE: f32 = 0.42;
+
+/// What a card has besides its body: the head, the answers and the gaps.
+const AROUND_BODY: f32 = 112.;
+/// A body lower than this says nothing.
+const BODY_LEAST: f32 = 84.;
+/// The same of a command, an edit or a plan, whose answers may take three rows.
+const DETAILS_LEAST: f32 = 60.;
 
 /// The rows of the card with the keyboard.
 pub(in crate::ui::cards) const ROWS_CONTEXT: &str = "ClaudeCardRows";
@@ -39,6 +46,8 @@ pub(in crate::ui::cards) fn render_card(
     session: &Entity<AgentSession>,
     pending: &Pending,
     model: &Session,
+    folded: usize,
+    room: Option<f32>,
     keyboard: bool,
     focus: &FocusHandle,
     ui: UiColors,
@@ -50,27 +59,48 @@ pub(in crate::ui::cards) fn render_card(
     let agent_name = session.read(cx).descriptor().name.clone();
     let mode = mode_label(&model.info.available_modes, &model.info.mode);
     let focused = keyboard && focus.is_focused(window);
+    if let Some(approval) = session.read(cx).approval(id).cloned() {
+        let fit = run_card_fit(state, pending, &approval, model, folded, window);
+        state.crowded |= keyboard && !fit.strip;
+        state.tight |= fit.tight;
+        let sight = keyboard.then(|| (state.sight.clone(), state.chat.clone()));
+        let card = &*state.cards.entry(pending.id.clone()).or_default();
+        return render_run_card(
+            pending, &approval, model, card, fit, sight, focus, ui, window, cx,
+        );
+    }
     let card = &*state.cards.entry(pending.id.clone()).or_default();
     let header = render_header(pending, &agent_name, &mode, card.step, &cwd, ui, cx);
+    // Beside folded questions the body gives way, so that the answers stay in sight.
+    let body_most = room.map(|room| body_beside(room, &pending.kind));
     let body: Option<AnyElement> = match &pending.kind {
         PendingKind::Tool => render_tool_details(pending, &cwd, ui),
         PendingKind::Edit(proposal) => Some(render_edit_preview(proposal, ui)),
         PendingKind::Plan { .. } => {
             let height = window.viewport_size().height * PLAN_SHARE;
+            let height = body_most.map_or(height, |most| height.min(px(most)));
             let plan = state.plans.get(id);
             plan.map(|blocks| render_plan(id, blocks, height, cx))
         }
         PendingKind::Questions(_) => None,
     };
+    let body = match (body_most, &pending.kind) {
+        (Some(most), PendingKind::Tool | PendingKind::Edit(_)) => {
+            body.map(|body| scrolling(id, body, most))
+        }
+        _ => body,
+    };
     let answers = answer_keys(id, keyboard, focus, cx);
     let answers = match &pending.kind {
         PendingKind::Questions(questions) => {
-            render_questions_section(id, questions, card, focused, answers, ui, window, cx)
+            let ordinary = (f32::from(window.viewport_size().height) - 375.).clamp(84., 460.);
+            let most = body_most.map_or(ordinary, |most| ordinary.min(most));
+            render_questions_section(id, questions, card, focused, answers, most, ui, cx)
         }
         _ => {
             let rows = rows(pending, &cwd);
             answers
-                .child(render_buttons(pending, &rows, card, focused, ui, cx))
+                .child(render_buttons(pending, &rows, card, focused, None, ui, cx))
                 .into_any_element()
         }
     };
@@ -109,6 +139,29 @@ pub(in crate::ui::cards) fn render_card(
         .into_any_element()
 }
 
+/// How high the body of a card is with `room` for the whole of it.
+fn body_beside(room: f32, kind: &PendingKind) -> f32 {
+    let least = match kind {
+        PendingKind::Questions(_) => BODY_LEAST,
+        _ => DETAILS_LEAST,
+    };
+    (room - AROUND_BODY).max(least)
+}
+
+fn scrolling(id: &str, body: AnyElement, most: f32) -> AnyElement {
+    div()
+        .id(SharedString::from(format!("claude-card-body-{id}")))
+        .flex_none()
+        .w_full()
+        .min_w_0()
+        .max_h(px(most))
+        .overflow_y_scroll()
+        .flex()
+        .flex_col()
+        .child(div().flex_none().w_full().min_w_0().child(body))
+        .into_any_element()
+}
+
 /// Scrollable question body (answered steps, current prompt, options, preview) paired with a
 /// pinned footer so short/scaled windows always keep the composer and action buttons reachable.
 #[allow(clippy::too_many_arguments)]
@@ -118,12 +171,11 @@ fn render_questions_section(
     card: &crate::model::cards::CardState,
     focused: bool,
     answers: Stateful<Div>,
+    body_max_h: f32,
     ui: UiColors,
-    window: &Window,
     cx: &mut Context<AgentChat>,
 ) -> AnyElement {
     let done = render_answered(id, questions, card, ui, cx);
-    let body_max_h = (f32::from(window.viewport_size().height) - 375.).clamp(84., 460.);
     let scroll_id = SharedString::from(format!("claude-q-body-{id}-{}", card.step));
     let question_el = questions.get(card.step).map(|question| {
         let options = match question.multi_select {

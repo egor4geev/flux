@@ -47,6 +47,7 @@ mod implementations {
     mod agent_card;
     mod answered;
     pub(super) mod attachments;
+    mod blocked_card;
     pub(super) mod classification;
     pub(super) mod controls;
     mod decoded_thumb;

@@ -275,7 +275,7 @@ impl Renderer<'_> {
             ToolCall::Subagent { .. } if depth == 0 => self.agent_card(id, tool),
             ToolCall::ExitPlanMode { .. } => self.plan(id, tool),
             ToolCall::AskUserQuestion { .. } => self.questions(id, tool),
-            _ => self.tool(id, tool),
+            _ => self.tool_or_blocked(id, tool),
         };
         match self.state.highlighted(id) {
             Some(elapsed) => self.highlight(id, element, elapsed),

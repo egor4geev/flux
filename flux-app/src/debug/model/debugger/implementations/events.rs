@@ -29,6 +29,11 @@ impl Session {
     /// Applies a batch and notes which lines of the console are answers.
     pub(super) fn apply(&mut self, events: Vec<DebugEvent>) -> Vec<DebugCommand> {
         for event in &events {
+            if let DebugEvent::Evaluated { request, result } = event
+                && let Some(reply) = self.evaluations.remove(request)
+            {
+                let _ = reply.send(result.clone());
+            }
             self.empty_scopes.hear(event);
         }
         let answers = |event: &DebugEvent| matches!(event, DebugEvent::Evaluated { .. });
@@ -207,6 +212,7 @@ impl Debugger {
 
     /// The session has ended by itself, or for the next one to begin.
     fn over(&mut self, cx: &mut Context<Self>) {
+        self.keep_points_of(None, cx);
         if self.begin_again(cx) {
             cx.emit(DebuggerEvent::Moved);
             return;

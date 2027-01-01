@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use flux_term::Transcript;
 use gpui::SharedString;
 
 /// How a terminal starts: the user's shell by default; a plugin's terminal (part 8.2) also gets a
@@ -25,4 +26,7 @@ pub struct SpawnSpec {
     ///
     /// [`TerminalViewEvent::RestartRequested`]: crate::api::TerminalViewEvent::RestartRequested
     pub hosted: bool,
+    /// Takes what the program prints as plain text, for its owner to read; none — only the screen
+    /// has it.
+    pub transcript: Option<Transcript>,
 }

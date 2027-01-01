@@ -1,9 +1,11 @@
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::FocusHandle;
+use gpui::{Bounds, FocusHandle, Pixels};
 
-use crate::model::cards::CardState;
+use crate::model::cards::{CardState, Sight};
 use flux_base::markdown::Block;
 use flux_base::motion::Disclosure;
 
@@ -12,6 +14,16 @@ use flux_base::motion::Disclosure;
 #[derive(Default)]
 pub struct CardsState {
     pub(in crate::ui::cards) cards: HashMap<String, CardState>,
+    /// Where the chat was drawn: with a panel under it, it is much lower than the window.
+    pub(crate) chat: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// Where the last frame drew the end of the open card about a run, by its request.
+    pub(in crate::ui::cards) sight: Rc<RefCell<Option<(String, Sight)>>>,
+    /// A card has no room to spare: the strip over the message field gives way to it.
+    pub(crate) crowded: bool,
+    /// The card about a run is tight: the gaps around the cards shrink with its own.
+    pub(in crate::ui::cards) tight: bool,
+    /// The other questions are all in sight ("3 more questions").
+    pub(in crate::ui::cards) all_folded: bool,
     /// The pending requests of the last frame: a new one takes the keyboard.
     pub(in crate::ui::cards) seen: HashSet<String>,
     /// The card the keys go to (a request id).

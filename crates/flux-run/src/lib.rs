@@ -42,6 +42,7 @@ pub use model::config::{
 };
 pub use model::detect::{detect_project, load_all};
 pub use model::launch::{test_command, test_launch};
+pub use model::parsing::clean;
 pub use model::targets::{detect_targets, may_have_targets};
 pub use model::test_run::{
     Failure, FailureSnapshot, OutputLog, TestRun, TestStatuses, failure_snapshot, locate_test,

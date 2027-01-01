@@ -3,10 +3,10 @@ use std::time::Duration;
 use gpui::{AnyWindowHandle, App, AsyncApp, Keystroke, Modifiers};
 
 use crate::app::services::scenario::{
-    ANSWERS, SHOT_PAUSE, TARGET, auto_prompt, background, capture_later, debug_step, drag_files,
-    drop_files, flows_step, frame_log, gallery_step, headless, hub_step, let_the_mouse_through,
-    memory_report_step, pinch_at, pointer_step, post_click, post_mouse, pump_frames,
-    request_terminate, scroll_at, shift_drag, target,
+    ANSWERS, SHOT_PAUSE, TARGET, agent_step, auto_prompt, background, capture_later, debug_step,
+    drag_files, drop_files, flows_step, frame_log, gallery_step, headless, hub_step,
+    let_the_mouse_through, memory_report_step, pinch_at, pointer_step, post_click, post_mouse,
+    pump_frames, request_terminate, scroll_at, shift_drag, target,
 };
 use crate::base::region_guard;
 
@@ -46,6 +46,7 @@ pub fn run(window: AnyWindowHandle, cx: &mut App) {
             let target = current_target(window, cx);
             let pause = gallery_step(step, target, cx)
                 .or_else(|| debug_step(step, target, cx))
+                .or_else(|| agent_step(step, target, cx))
                 .unwrap_or_else(|| run_step(step, target, cx));
             cx.background_executor().timer(pause).await;
         }

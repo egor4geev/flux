@@ -10,37 +10,57 @@ use crate::run::model::toolbar::MovedConfig;
 const MAX_TABS: usize = 8;
 
 impl RunTabs {
-    /// The tab for a new run of `request`, in front from now on: the one of its last run; for a mark
-    /// in the code, one of an ended run from a mark; else a new one. `closed` are the tabs that
-    /// went to make room.
+    /// The tab for a new run of `request`: the one of its last run; for a mark in the code, one of an
+    /// ended run from a mark; else a new one. It is in front from now on, unless an agent started
+    /// the run: the tab the user has there stays. `closed` are the tabs that went to make room, the
+    /// agents' first.
     pub(in crate::run) fn open(&mut self, request: RunRequest) -> (u64, Vec<u64>) {
+        let front = request.by.agent().is_none() || self.active.is_none();
+        self.opened += 1;
         let reused = self
             .list
             .iter()
             .position(|tab| tab.request.is_same(&request))
             .or_else(|| {
-                self.list
-                    .iter()
-                    .position(|tab| request.from_mark && tab.request.from_mark && !tab.is_active())
+                self.list.iter().position(|tab| {
+                    request.by == tab.request.by
+                        && request.from_mark
+                        && tab.request.from_mark
+                        && !tab.is_active()
+                })
             });
         if let Some(index) = reused {
             let tab = &mut self.list[index];
             // The tests stay in sight until the new ones are known.
-            let tests = tab.tests.take();
+            let tests = if request.by.agent().is_none() {
+                tab.tests.take()
+            } else {
+                None
+            };
             *tab = RunTab {
                 tests,
+                serial: self.opened,
                 ..RunTab::new(tab.id, request)
             };
-            self.active = Some(tab.id);
+            if front {
+                self.active = Some(tab.id);
+            }
             return (tab.id, Vec::new());
         }
-        self.opened += 1;
         let id = self.opened;
         self.list.push(RunTab::new(id, request));
-        self.active = Some(id);
+        if front {
+            self.active = Some(id);
+        }
         let mut closed = Vec::new();
         while self.list.len() > MAX_TABS
-            && let Some(oldest) = self.list.iter().position(|tab| !tab.is_active())
+            && let Some(oldest) = self
+                .list
+                .iter()
+                .enumerate()
+                .filter(|(_, tab)| !tab.is_active() && Some(tab.id) != self.active)
+                .min_by_key(|(_, tab)| (tab.request.by.agent().is_none(), tab.serial))
+                .map(|(index, _)| index)
         {
             closed.push(self.list.remove(oldest).id);
         }
@@ -78,6 +98,17 @@ impl RunTabs {
 
     pub(in crate::run) fn get_mut(&mut self, id: u64) -> Option<&mut RunTab> {
         self.list.iter_mut().find(|tab| tab.id == id)
+    }
+
+    /// The run with this serial number, unless another one has taken its tab.
+    pub(crate) fn run(&self, serial: u64) -> Option<&RunTab> {
+        self.list.iter().find(|tab| tab.serial == serial)
+    }
+
+    /// What goes on in the place of `request`.
+    pub(crate) fn going(&self, request: &RunRequest) -> Option<&RunTab> {
+        let mut going = self.list.iter().filter(|tab| tab.is_active());
+        going.find(|tab| tab.request.is_same(request))
     }
 
     /// The tab in front.
@@ -209,6 +240,21 @@ mod tests {
         assert_eq!(tabs.open(configuration("proj-1", "Server")).0, server);
         // The id of a deleted configuration went to another one.
         assert_ne!(tabs.open(configuration("proj-1", "Client")).0, server);
+    }
+
+    #[test]
+    fn background_runs_do_not_displace_the_user() {
+        let mut tabs = RunTabs::default();
+        let person = tabs.open(configuration("person", "Person")).0;
+        let mut request = configuration("agent", "Tests");
+        request.by = crate::run::api::StartedBy::Agent(gpui::EntityId::from(1u64));
+        let agent = tabs.open(request.clone()).0;
+        let old = tabs.get(agent).unwrap().serial;
+        assert_eq!(tabs.active().unwrap().id, person);
+        tabs.end(agent, RunState::Exited { code: Some(0) });
+        tabs.open(request);
+        assert_ne!(tabs.get(agent).unwrap().serial, old);
+        assert_eq!(tabs.active().unwrap().id, person);
     }
 
     #[test]

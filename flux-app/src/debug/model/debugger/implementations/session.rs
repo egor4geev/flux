@@ -181,6 +181,17 @@ impl Session {
         }
     }
 
+    /// The line the program itself stands at, whichever call the user looks at: of its innermost call
+    /// that has one.
+    pub(crate) fn stands_in(&self) -> Option<Place> {
+        let calls = match (self.pace, &self.held.stack) {
+            (Pace::Pale | Pace::Gone, _) => return None,
+            (_, Some(held)) => held.calls.get(&held.thread?)?.as_slice(),
+            (_, None) => self.state.frames(self.state.selected_thread()?),
+        };
+        calls.iter().find_map(|call| call.place.clone())
+    }
+
     /// The file on the disk isn't the one the program was built from.
     pub(crate) fn was_saved_since(&self, path: &Path) -> bool {
         self.saved.contains(path)

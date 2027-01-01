@@ -316,6 +316,6 @@ impl Render for RunPanel {
                 "run-test-menu",
                 self.menu.as_ref().map(|menu| (&menu.menu, menu.position)),
             ));
-        Self::list_actions(Self::actions(root, cx), cx)
+        Self::agent_actions(Self::list_actions(Self::actions(root, cx), cx), cx)
     }
 }

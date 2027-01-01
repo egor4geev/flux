@@ -45,6 +45,70 @@ fn the_program_goes_on_when_its_breakpoints_are_set() {
 }
 
 #[test]
+fn an_adapter_that_is_silent_about_breakpoints_does_not_keep_the_program() {
+    let mut r = start("silent-points");
+    r.paused();
+    r.send(DebugCommand::Breakpoints(vec![point(1), point(3)]));
+    let since = Instant::now();
+    r.send(DebugCommand::Step(r.thread(), Step::Over));
+    r.until(|r| r.log().lines().any(|line| line == "next"));
+    let took = since.elapsed();
+    assert!(took >= Duration::from_secs(2), "{took:?}");
+    assert!(took < Duration::from_secs(8), "{took:?}");
+    r.until(|r| {
+        let mut lines = r.state.console().lines().iter();
+        lines.any(|line| line.text.contains("hasn't confirmed the breakpoints"))
+    });
+    r.stop();
+}
+
+#[test]
+fn a_pause_takes_back_what_has_not_begun() {
+    let mut r = start("silent-points");
+    r.paused();
+    r.send(DebugCommand::Breakpoints(vec![point(1), point(3)]));
+    r.send(DebugCommand::Continue(r.thread()));
+    r.send(DebugCommand::Pause(r.thread()));
+    thread::sleep(Duration::from_millis(2500));
+    let log = r.log();
+    assert!(log.lines().any(|line| line == "pause"), "{log}");
+    assert!(!log.lines().any(|line| line == "continue"), "{log}");
+    r.stop();
+}
+
+#[test]
+fn values_are_read_past_the_events() {
+    let mut r = start("normal");
+    r.paused();
+    let frame = r.state.selected_frame().unwrap().id;
+    r.until(|r| !r.state.variables().is_empty());
+    let rows = r.state.variables().to_vec();
+    let session = r.session.as_ref().unwrap();
+    let read = |command| futures::executor::block_on(session.inspect(command));
+    let Ok(DebugEvent::Scopes { scopes, .. }) = read(DebugCommand::Scopes(frame)) else {
+        panic!("no scopes");
+    };
+    let of = scopes[0].variables;
+    let Ok(DebugEvent::Variables { variables, .. }) =
+        read(DebugCommand::Variables { of, page: None })
+    else {
+        panic!("no variables");
+    };
+    assert!(!variables.unwrap().is_empty());
+    // What isn't there any more has no answer.
+    let gone = VariablesRef(u64::MAX);
+    assert!(
+        read(DebugCommand::Variables {
+            of: gone,
+            page: None
+        })
+        .is_err()
+    );
+    assert_eq!(r.state.variables(), rows);
+    r.stop();
+}
+
+#[test]
 fn a_stop_of_another_thread_interrupts_a_step() {
     for reason in [
         "breakpoint",

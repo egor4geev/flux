@@ -392,8 +392,8 @@ impl Render for DebugPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.resizing &= cx.has_active_drag();
         self.prepare(window, cx);
-        let max_height =
-            f32::from(window.viewport_size().height) * ui::BottomIslandHeight::MAX_SHARE;
+        let window_height = f32::from(window.viewport_size().height);
+        let max_height = ui::BottomIslandHeight::most_beside_code(window_height);
         let height = self.height.get_within(max_height);
         let height_cell = self.height.clone();
         let center = ui::resize_handle_center(ui::style(cx));

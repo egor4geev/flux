@@ -1,4 +1,4 @@
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 use std::path::PathBuf;
 
 use crate::services::process::ProcessEntry;
@@ -173,6 +173,24 @@ pub fn executable(pid: u32) -> Option<PathBuf> {
     }
 }
 
+/// The full path of a process's executable (see the Windows version).
+#[cfg(target_os = "macos")]
+pub fn executable(pid: u32) -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStringExt;
+    let pid = libc::pid_t::try_from(pid).ok()?;
+    let mut path = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    // SAFETY: the kernel writes at most the buffer's length into it and returns how much it wrote.
+    let written = unsafe { libc::proc_pidpath(pid, path.as_mut_ptr().cast(), path.len() as u32) };
+    path.truncate(usize::try_from(written).ok().filter(|&it| it > 0)?);
+    Some(PathBuf::from(std::ffi::OsString::from_vec(path)))
+}
+
+/// The full path of a process's executable (see the Windows version).
+#[cfg(target_os = "linux")]
+pub fn executable(pid: u32) -> Option<PathBuf> {
+    std::fs::read_link(format!("/proc/{pid}/exe")).ok()
+}
+
 /// The processes `ancestor` started, the ones they started, and so on. A link counts only when the
 /// child started after its parent (`started`; unknown — it doesn't): a process whose parent ended
 /// may name an id Windows has given to a newer process since.
@@ -260,7 +278,7 @@ mod tests {
         assert_eq!(sleep.name, "sleep");
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     #[test]
     fn this_process_has_its_executable() {
         let path = executable(std::process::id()).expect("the test's executable");
@@ -268,5 +286,6 @@ mod tests {
             path.file_name(),
             std::env::current_exe().unwrap().file_name()
         );
+        assert_eq!(executable(4_000_000_000), None);
     }
 }

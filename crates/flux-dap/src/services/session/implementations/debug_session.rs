@@ -1,8 +1,11 @@
-use super::super::{Batch, Control, DebugSession, Preparing, World};
+use super::super::{Batch, Control, DebugSession, Order, Preparing, World};
 use super::{adapter, lifecycle};
 use crate::api::*;
 use flux_platform::process;
-use futures::channel::mpsc::{Receiver, channel};
+use futures::channel::{
+    mpsc::{Receiver, channel},
+    oneshot,
+};
 use std::{
     sync::{Arc, atomic::Ordering, mpsc},
     thread,
@@ -67,8 +70,31 @@ impl DebugSession {
                 self.control.force.store(true, Ordering::Release)
             }
         } else {
-            let _ = self.commands.send(command);
+            let _ = self.commands.send(Order {
+                command,
+                reply: None,
+            });
         }
+        self.wake()
+    }
+    /// Reads the scopes of a frame or the parts of a value past the session's events, so that nothing
+    /// changes for whoever follows them. No answer comes when the program has moved on; other
+    /// commands have none.
+    pub fn inspect(&self, command: DebugCommand) -> oneshot::Receiver<DebugEvent> {
+        let (reply, answer) = oneshot::channel();
+        if matches!(
+            command,
+            DebugCommand::Scopes(_) | DebugCommand::Variables { .. }
+        ) {
+            let _ = self.commands.send(Order {
+                command,
+                reply: Some(reply),
+            });
+            self.wake()
+        }
+        answer
+    }
+    fn wake(&self) {
         if let Some(actor) = self.control.actor.get() {
             actor.unpark()
         }

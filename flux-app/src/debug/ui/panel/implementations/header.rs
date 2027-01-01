@@ -3,25 +3,33 @@
 use flux_dap::{DebugStatus, Step};
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Bounds, Context, Div, FontWeight, MouseButton, Pixels, Window, canvas, div, px,
+    AnyElement, App, Bounds, Context, Div, FontWeight, MouseButton, Pixels, Stateful, Window,
+    canvas, div, px,
 };
 
+use super::stack_view::spot;
 use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, Theme, UiColors};
 use crate::debug::Session;
 use crate::debug::actions::{Continue, HidePanel, Pause, Restart, StepInto, StepOut, StepOver};
 use crate::debug::api::DebugPanelEvent;
-use crate::debug::ui::panel::{BarCommand, DebugPanel};
-use crate::i18n::tr;
+use crate::debug::ui::panel::{BarCommand, DebugPanel, DriverFit, PanelFit};
+use crate::i18n::{tr, trf};
 use crate::run::StopActive;
 
 const BAR: f32 = 38.;
+
+/// The state is no wider than this, whatever the file is called.
+const STATE: f32 = 260.;
+
+const RESTART: &str = "debug-restart";
 
 impl DebugPanel {
     pub(in crate::debug::ui::panel) fn render_bar(&self, cx: &mut Context<Self>) -> AnyElement {
         let (ui, fit) = (Theme::ui(cx), self.fit());
         let measure = self.measure(cx).into_any_element();
+        let driver = self.render_driver(fit, cx);
         let session = self.debugger.read(cx).session();
         let adapter = session.map(|it| it.adapter_name().to_string());
         let title = session.map(|it| it.title().to_string());
@@ -33,14 +41,16 @@ impl DebugPanel {
             .pr(px(8.))
             .flex()
             .items_center()
-            .gap(px(7.))
+            .gap(px(if fit.tight { 4. } else { 7. }))
             .border_b_1()
             .border_color(ui.divider)
             .whitespace_nowrap()
             .text_size(px(theme::TEXT_SM))
             .text_color(ui.foreground)
             .child(measure)
-            .child(icon(IconName::Bug, ui.accent).flex_none().size(px(15.)))
+            .when(!fit.tight, |bar| {
+                bar.child(icon(IconName::Bug, ui.accent).flex_none().size(px(15.)))
+            })
             .when(fit.word || session.is_none(), |bar| {
                 bar.child(
                     div()
@@ -54,7 +64,8 @@ impl DebugPanel {
                     .filter(|name| fit.adapter && !name.is_empty())
                     .map(|name| ui::badge(name, ui.text_muted).font_family(theme::code_font())),
             )
-            .children(session.map(|session| render_state(session, ui)))
+            .children(session.map(|session| render_state(session, self.driver.is_some(), fit, ui)))
+            // The agent that debugs matters more than the name of what it debugs.
             .children(title.filter(|_| fit.title).map(|title| {
                 div()
                     .id("debug-title")
@@ -66,7 +77,12 @@ impl DebugPanel {
                     .child(title)
             }))
             .child(div().flex_1())
-            .children(session.map(|session| render_commands(&self.commands(session, ui), ui, cx)))
+            .children(driver)
+            .children(session.map(|session| {
+                let commands = self.commands(session, ui);
+                let shown = commands.iter().filter(|it| !fit.tight || it.id != RESTART);
+                render_commands(shown, ui, cx)
+            }))
             .child(
                 ui::icon_button("debug-hide", IconName::Close, ui)
                     .tooltip(ui::tooltip(
@@ -157,7 +173,7 @@ impl DebugPanel {
                 |debugger, _| debugger.step(Step::Out),
             ),
             BarCommand {
-                id: "debug-restart",
+                id: RESTART,
                 icon: IconName::Refresh,
                 color: ui.foreground,
                 name: tr("Restart Debugging"),
@@ -182,8 +198,9 @@ impl DebugPanel {
     }
 }
 
-/// The pill with what the session is doing. It doesn't pulse on a pause: nothing goes on.
-fn render_state(session: &Session, ui: UiColors) -> Div {
+/// The pill with what the session is doing. It doesn't pulse on a pause: nothing goes on. Beside who
+/// drives the program (`driven`) it says where the program stands, and why in its tooltip.
+fn render_state(session: &Session, driven: bool, fit: PanelFit, ui: UiColors) -> Stateful<Div> {
     let (color, busy) = match session.status() {
         _ if session.looks_standing() => (ui.warning, false),
         DebugStatus::Starting(_) => (ui.accent, true),
@@ -200,17 +217,38 @@ fn render_state(session: &Session, ui: UiColors) -> Div {
             .bg(color)
             .into_any_element(),
     };
-    let words = session.words();
+    let place = session.execution().filter(|_| session.looks_standing());
+    let place = place.map(|(place, _)| spot(&place));
+    let words = match &place {
+        Some(place) if driven && fit.place => trf("Paused · {0}", &[place]),
+        _ if driven && session.looks_standing() => tr("Paused").to_string(),
+        _ => session.words(),
+    };
+    let about = [Some(session.words()), place].into_iter().flatten();
+    let about = about.collect::<Vec<_>>().join("\n");
+    // With names beside it that can be cut, the state stays whole.
+    let whole = fit.title || (driven && fit.driver == DriverFit::Whole);
     ui::badge("", color)
+        .id("debug-state-pill")
+        .tooltip(ui::tooltip(about, None))
         .gap(px(5.))
-        .flex_initial()
+        .map(|pill| match whole {
+            true => pill.flex_none().max_w(px(STATE)),
+            false => pill.flex_initial(),
+        })
         .min_w(px(20.))
         .overflow_hidden()
         .child(dot)
-        .child(div().min_w_0().truncate().child(words))
+        .when(fit.state, |pill| {
+            pill.child(div().min_w_0().truncate().child(words))
+        })
 }
 
-fn render_commands(commands: &[BarCommand], ui: UiColors, cx: &Context<DebugPanel>) -> Div {
+fn render_commands<'a>(
+    commands: impl Iterator<Item = &'a BarCommand>,
+    ui: UiColors,
+    cx: &Context<DebugPanel>,
+) -> Div {
     let mut group = div()
         .flex_none()
         .p(px(2.))
@@ -222,7 +260,7 @@ fn render_commands(commands: &[BarCommand], ui: UiColors, cx: &Context<DebugPane
         .border_1()
         .border_color(ui.divider);
     for command in commands {
-        if command.id == "debug-restart" {
+        if command.id == RESTART {
             group = group.child(div().w(px(1.)).h(px(14.)).mx(px(2.)).bg(ui.divider));
         }
         let (enabled, run) = (command.unavailable.is_none(), command.run);

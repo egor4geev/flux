@@ -239,6 +239,28 @@ fn console_keeps_numbers_and_partial_lines() {
 }
 
 #[test]
+fn a_failed_expression_says_why_without_the_frames_of_the_runtime() {
+    let mut state = DebugState::default();
+    state.evaluate("y");
+    let told = "Uncaught ReferenceError: y is not defined\n    at total (/p/orders.js:12:3)\n    \
+                at <anonymous> (<node_internals>/internal/modules/cjs/loader:1282:12)\n    \
+                at node:internal/main/run_main_module:36:49\n";
+    state.apply(vec![DebugEvent::Evaluated {
+        request: 1,
+        result: Err(told.into()),
+    }]);
+    let lines: Vec<&str> = state.console().lines().iter().map(|l| &*l.text).collect();
+    assert_eq!(
+        lines,
+        [
+            "> y",
+            "Uncaught ReferenceError: y is not defined",
+            "    at total (/p/orders.js:12:3)"
+        ]
+    );
+}
+
+#[test]
 fn output_batch_cost() {
     let mut s = DebugState::default();
     let mut samples = vec![];
@@ -397,4 +419,51 @@ fn long_unfinished_line_has_amortized_eviction() {
     if !cfg!(debug_assertions) {
         assert!(elapsed < Duration::from_millis(2))
     }
+}
+
+#[test]
+fn the_console_as_plain_text_keeps_its_places() {
+    let mut state = DebugState::default();
+    state.apply(vec![output("\x1b[31mone\x1b[0m\r\ntwo\n"), output("thr")]);
+    let printed = state.console().printed();
+    assert_eq!((printed.gone, printed.text.as_str()), (0, "one\ntwo\nthr"));
+    state.clear_console();
+    state.apply(vec![output("ee\n")]);
+    let printed = state.console().printed();
+    assert_eq!((printed.gone, printed.text.as_str()), (11, "ee\n"));
+    // Whatever goes from the beginning, what stays is where it was.
+    let mut whole = String::from("one\ntwo\nthree\n");
+    for number in 0..10_050 {
+        let line = format!("\x1b[1m{number}\x1b[0m\n");
+        whole.push_str(&format!("{number}\n"));
+        state.apply(vec![output(&line)]);
+    }
+    let printed = state.console().printed();
+    assert!(printed.gone > 11);
+    assert_eq!(whole[printed.gone..], printed.text);
+}
+
+#[test]
+fn an_expression_is_evaluated_in_its_frame_and_seen_in_the_console() {
+    let mut state = DebugState::default();
+    state.apply(stop(7, "here"));
+    let (request, command) = state.evaluate_in(FrameId(8), "a + 1");
+    let DebugCommand::Evaluate { frame, context, .. } = command else {
+        panic!("{command:?}");
+    };
+    // The words of a console entry may be a command of the debugger itself.
+    assert_eq!((frame, context), (Some(FrameId(8)), EvaluateContext::Watch));
+    let result = Err("no such name".into());
+    state.apply(vec![DebugEvent::Evaluated { request, result }]);
+    let lines: Vec<_> = state
+        .console()
+        .lines()
+        .iter()
+        .map(|line| line.text.as_str())
+        .collect();
+    assert_eq!(lines, ["> a + 1", "no such name"]);
+    assert_eq!(
+        state.selected_frame().map(|frame| frame.id),
+        Some(FrameId(7))
+    );
 }

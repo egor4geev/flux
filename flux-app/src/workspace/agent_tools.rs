@@ -49,6 +49,7 @@ use crate::editor::navigation::canonical;
 pub(super) fn call(
     workspace: &mut Workspace,
     caller: gpui::EntityId,
+    request: &str,
     tool: &str,
     input: &Value,
     window: &mut Window,
@@ -60,6 +61,12 @@ pub(super) fn call(
         }
         name if crate::agents::tools::is_subagent_tool(name) => {
             super::subagent_tools::call(workspace, caller, name, input, window, cx)
+        }
+        name if crate::agents::tools::is_run_tool(name) => {
+            super::run_tools::call(workspace, caller, request, name, input, window, cx)
+        }
+        name if crate::agents::tools::is_debug_tool(name) => {
+            super::debug_tools::call(workspace, caller, request, name, input, window, cx)
         }
         "get_diagnostics" => get_diagnostics(workspace, input, cx),
         "open_file" => open_file(workspace, input, window, cx),

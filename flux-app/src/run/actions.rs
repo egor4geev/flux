@@ -31,7 +31,14 @@ actions!(
 // The panel: the key brings it with the keyboard in it, the button on the strip only shows it.
 actions!(
     run_panel,
-    [TogglePanel, SwitchPanel, FocusEditor, HidePanel]
+    [
+        TogglePanel,
+        SwitchPanel,
+        FocusEditor,
+        HidePanel,
+        // The chat of the agent that has started the run in front.
+        OpenAgentChat
+    ]
 );
 
 // The list of tests: its keys, then the menu of a test.

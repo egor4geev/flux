@@ -241,7 +241,7 @@ impl AgentSession {
     pub(in crate::model::session) fn deny_child_write(&mut self, p: &Pending) -> bool {
         if !self.read_only_child()
             || matches!(p.kind, PendingKind::Questions(_))
-            || super::permissions::is_pure_read_builtin_tool(&p.tool)
+            || super::agent_tools::is_pure_read_builtin_tool(&p.tool)
         {
             return false;
         }

@@ -78,6 +78,7 @@ ICONS = {
   "clock": (S, '<circle cx="8" cy="8" r="6.25"/><path d="M8 4.75V8l2.25 1.5"/>'),
   # The field's panel of emoji, stickers and GIFs (FluxGram part 4).
   "smile": (S, '<circle cx="8" cy="8" r="6.25"/><path d="M5.5 9.5a3 3 0 0 0 5 0M6 6.25v.5M10 6.25v.5"/>'),
+  "hand": (S, '<path d="M5.5 8.2V4a1 1 0 1 1 2 0v3.2M7.5 7.2V3.2a1 1 0 1 1 2 0v4M9.5 7.2V4.3a1 1 0 1 1 2 0v4.3c0 2.8-1.6 4.8-4.1 4.8-1.8 0-3.1-1-3.9-2.8L2.7 8.8a1 1 0 0 1 1.7-1l1.1 1.5"/>'),
   "hash": (S, '<path d="M6.5 2.5 5.25 13.5M10.75 2.5 9.5 13.5M2.75 5.75h10.75M2.25 10.25H13"/>'),
   "warning": (S, '<path d="M7.13 2.5a1 1 0 0 1 1.74 0l5.55 9.75a1 1 0 0 1-.87 1.5H2.45a1 1 0 0 1-.87-1.5z"/><path d="M8 6.25v3"/><circle cx="8" cy="11.25" r=".4" fill="#000"/>'),
   "error": (S, '<circle cx="8" cy="8" r="6.25"/><path d="M5.75 5.75l4.5 4.5M10.25 5.75l-4.5 4.5"/>'),

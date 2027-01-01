@@ -1,5 +1,6 @@
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
+use std::time::Duration;
 
 use futures::channel::mpsc::UnboundedReceiver;
 
@@ -52,6 +53,12 @@ pub trait AgentFactory: Send + Sync {
     /// `false`.
     fn supports_private_sessions(&self) -> bool {
         true
+    }
+
+    /// How long the agent waits for the answer of one MCP tool, when that is less than a person may
+    /// take to answer a question: Flux ends such a call itself, before the agent forgets it.
+    fn tool_call_limit(&self) -> Option<Duration> {
+        None
     }
 
     /// Preferred shell executable for `!` commands run in this agent's sessions (`None` uses the

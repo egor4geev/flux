@@ -162,6 +162,7 @@ mod tests {
             EnvelopeKind::SubagentReply,
         ] {
             let envelope = Envelope {
+                foreign: None,
                 kind,
                 from_label: "Review \"UI\"".into(),
                 from_session_id: "abc".into(),
@@ -213,6 +214,7 @@ mod tests {
             ),
         ] {
             let (input, prompt) = AgentPrompt::mailbox(Envelope {
+                foreign: None,
                 kind,
                 from_label: "Lead".into(),
                 from_session_id: "abc".into(),

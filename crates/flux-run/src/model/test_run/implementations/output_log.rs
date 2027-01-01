@@ -1,3 +1,6 @@
+use flux_platform::Printed;
+
+use crate::model::parsing::clean;
 use crate::model::test_run::OutputLog;
 
 impl OutputLog {
@@ -12,9 +15,10 @@ impl OutputLog {
             .iter()
             .position(|&byte| byte == b'\n')
             .map_or(self.text.len(), |line| excess + line + 1);
+        let plain = clean(&self.text[..cut], false);
         // The retained log starts on a complete line, possibly inside a PEM block.
         if self.inside_key || self.text[..cut].contains("PRIVATE KEY-----") {
-            for line in crate::model::parsing::clean(&self.text[..cut], false).lines() {
+            for line in plain.lines() {
                 if line.contains("PRIVATE KEY-----") {
                     if line.contains("-----BEGIN ") {
                         self.inside_key = true
@@ -25,8 +29,17 @@ impl OutputLog {
                 }
             }
         }
+        self.plain_dropped += plain.len();
         self.text.drain(..cut);
         self.dropped += cut;
+    }
+
+    /// What is kept without its styles; places in it are counted from the very beginning.
+    pub fn printed(&self) -> Printed {
+        Printed {
+            text: clean(&self.text, false),
+            gone: self.plain_dropped,
+        }
     }
 
     /// What is kept: whole lines, unless the text is one endless line.
@@ -79,6 +92,16 @@ mod tests {
         let end = log.end();
         log.push("last\n", 100);
         assert_eq!(log.since(end), Some("last\n"));
+
+        // Without the styles as well, a place counted from the beginning stays good.
+        let mut log = OutputLog::default();
+        let mut whole = String::new();
+        for line in 0..40 {
+            log.push(&format!("\x1b[31mline {line}\x1b[0m\n"), 100);
+            whole.push_str(&format!("line {line}\n"));
+            let printed = log.printed();
+            assert_eq!(whole[printed.gone..], printed.text);
+        }
 
         // One endless line: nothing of it can be shown as a line.
         let mut log = OutputLog::default();

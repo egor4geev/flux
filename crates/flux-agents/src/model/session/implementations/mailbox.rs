@@ -3,7 +3,7 @@ use std::time::SystemTime;
 use flux_agent::Status;
 use gpui::Context;
 
-use crate::api::SessionEvent;
+use crate::api::{SessionEvent, TaintSource};
 use crate::model::mailbox::{
     Envelope, EnvelopeKind, TurnInitiator, extract_turn_reply, plain_answer,
     should_reply_to_parent, turn_was_interrupted, user_turn_follows,
@@ -66,6 +66,9 @@ impl AgentSession {
         self.retried_child = false;
         self.interrupted_by = None;
         self.mail_number += 1;
+        if let Some(name) = &envelope.foreign {
+            self.note_foreign_text(TaintSource::Agent(name.clone()), cx);
+        }
         match envelope.kind {
             EnvelopeKind::ParentTask | EnvelopeKind::ParentFollowUp => {
                 self.turn_initiator = TurnInitiator::Parent {
@@ -112,6 +115,7 @@ impl AgentSession {
         {
             let parent = should_reply_to_parent(&self.turn_initiator)?.to_owned();
             let envelope = Envelope {
+                foreign: None,
                 from_session_id: parent,
                 from_label: "Flux".into(),
                 body:
@@ -166,6 +170,7 @@ impl AgentSession {
             body = format!("[Read-only tool denied: {tool}]\n{body}");
         }
         let envelope = Envelope {
+            foreign: self.taint().map(|_| self.title().to_string()),
             from_session_id: self.cli_id().unwrap_or_default().to_string(),
             from_label: self.title().to_string(),
             answer: plain_answer(&self.model, &body),

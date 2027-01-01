@@ -1,12 +1,23 @@
 use std::time::{Duration, Instant};
 
 use flux_run::{RunKind, RunState, TestId, TestStatus};
+use flux_term::Transcript;
 
-use crate::run::api::RunRequest;
+use crate::run::api::{RunRequest, StartedBy, StoppedBy};
 use crate::run::model::tabs::RunTab;
 
+/// How much of what a program prints is kept for the agents, in bytes: those that started it read it
+/// whole.
+const KEPT_OF_AN_AGENT: usize = 1024 * 1024;
+/// The terminal keeps the output of the user's own runs already.
+const KEPT_OF_A_PERSON: usize = 256 * 1024;
+
 impl RunTab {
-    pub(in crate::run::model::tabs) fn new(id: u64, request: RunRequest) -> Self {
+    pub(in crate::run::model) fn new(id: u64, request: RunRequest) -> Self {
+        let kept = match request.by {
+            StartedBy::Person => KEPT_OF_A_PERSON,
+            StartedBy::Agent(_) => KEPT_OF_AN_AGENT,
+        };
         Self {
             id,
             request,
@@ -17,6 +28,10 @@ impl RunTab {
             shown: None,
             stopped_at: None,
             again: None,
+            stopped_by: StoppedBy::default(),
+            timeout: None,
+            serial: id,
+            output: Transcript::new(kept),
             counted: false,
         }
     }
@@ -59,6 +74,7 @@ impl RunTab {
 
     /// The run is over. Of tests a failed one comes to the screen, unless the user looks at another.
     pub(in crate::run) fn end(&mut self, state: RunState) {
+        self.timeout = None;
         self.took = self.started_at.map(|at| at.elapsed());
         self.state = state;
         if let Some(tests) = &self.tests
