@@ -133,21 +133,25 @@ impl AgentSession {
         }
 
         if self.is_subagent() {
-            options.settings.extra_args.clear();
-            options
-                .disallowed_tools
-                .extend(["Agent".into(), "Task".into()]);
-            if self.read_only_child() {
-                options.strip_user_extra_args = true;
-                let prompt = options.system_prompt_append.get_or_insert_default();
-                prompt.push('\n');
-                prompt.push_str(reading_rules(self.factory.capabilities()));
-                options.builtin_tools =
-                    Some(["Read", "Grep", "Glob", "LS"].map(String::from).to_vec());
-                options.mcp_tools.retain(|spec| spec.read_only);
-            }
+            self.limit_child(&mut options);
         }
         options
+    }
+
+    /// What a child may not do, whatever the settings say.
+    fn limit_child(&self, options: &mut SessionStartOptions) {
+        options.settings.extra_args.clear();
+        options
+            .disallowed_tools
+            .extend(["Agent".into(), "Task".into()]);
+        if self.read_only_child() {
+            options.strip_user_extra_args = true;
+            let prompt = options.system_prompt_append.get_or_insert_default();
+            prompt.push('\n');
+            prompt.push_str(reading_rules(self.factory.capabilities()));
+            options.builtin_tools = Some(["Read", "Grep", "Glob", "LS"].map(String::from).to_vec());
+            options.mcp_tools.retain(|spec| spec.read_only);
+        }
     }
 
     /// The notices of the agents' own code, in the user's language.
