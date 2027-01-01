@@ -8,4 +8,5 @@ pub(in crate::model::factory) struct SessionPolicy {
     pub(in crate::model::factory) additional_dirs: Vec<PathBuf>,
     pub(in crate::model::factory) strip_user_extra_args: bool,
     pub(in crate::model::factory) read_only_forced: bool,
+    pub(in crate::model::factory) approvals_refused: bool,
 }

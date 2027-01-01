@@ -114,15 +114,19 @@ impl AgentSession {
             && self.read_only_child()
         {
             let parent = should_reply_to_parent(&self.turn_initiator)?.to_owned();
+            let body = if self.factory.capabilities().reads_with_shell {
+                "The last command was refused: you can only read. Continue the task using only \
+                 commands that change nothing. If blocked, report what you could verify."
+            } else {
+                "The last tool is unavailable in read-only mode. Continue the task using only file \
+                 reads and searches. Do not run shell commands. If blocked, report what you could \
+                 verify."
+            };
             let envelope = Envelope {
                 foreign: None,
                 from_session_id: parent,
                 from_label: "Flux".into(),
-                body:
-                    "The last tool is unavailable in read-only mode. Continue the task using only \
-                       file reads and searches. Do not run shell commands. If blocked, report what \
-                       you could verify."
-                        .into(),
+                body: body.into(),
                 answer: None,
                 created_at: SystemTime::now(),
                 kind: EnvelopeKind::ParentFollowUp,

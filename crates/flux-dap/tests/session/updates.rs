@@ -363,6 +363,25 @@ fn a_stop_right_after_the_start_is_quick() {
 }
 
 #[test]
+fn an_adapter_may_take_long_to_listen() {
+    let mut r = Run::open("slow-port", true, vec![point(1)]);
+    r.paused();
+    r.stop();
+}
+
+#[test]
+fn an_adapter_that_does_not_listen_yet_is_stopped_at_once() {
+    let mut r = Run::open("slow-port", true, vec![]);
+    r.until(|r| r.log().contains("pid "));
+    let at = Instant::now();
+    r.send(DebugCommand::Stop);
+    r.end();
+    assert!(at.elapsed() < Duration::from_millis(1900));
+    let canceled = DebugStatus::Failed(DebugError::Canceled);
+    assert_eq!(r.state.status(), &canceled);
+}
+
+#[test]
 fn a_stack_dropped_by_a_step_is_not_an_error_for_the_person() {
     let mut r = start("canceled-stack");
     r.paused();

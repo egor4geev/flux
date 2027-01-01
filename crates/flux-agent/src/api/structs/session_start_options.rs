@@ -39,6 +39,9 @@ pub struct SessionStartOptions {
     /// When true (automated flow runs), strips user-configured `extra_args` and bypass flags so
     /// user settings cannot override Flux's sandbox or permission policy.
     pub strip_user_extra_args: bool,
+    /// Nobody answers what the agent asks for: Flux refuses it (a child that may only read). ChatGPT
+    /// then reads in its sandbox unasked, where its plan mode asks about every command.
+    pub approvals_refused: bool,
     /// Optional explicit allow-list of built-in CLI tools (`Some(vec![])` disables all built-in
     /// tools, leaving only MCP tools; `None` uses the agent's default built-in tool set).
     pub builtin_tools: Option<Vec<String>>,

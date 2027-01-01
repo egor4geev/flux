@@ -1,3 +1,6 @@
+#[cfg(target_os = "macos")]
+use std::path::Path;
+
 use crate::app::services::leftovers::Leftover;
 #[cfg(target_os = "macos")]
 use crate::app::services::leftovers::{all_pids, coalition_of, info};
@@ -20,35 +23,36 @@ pub fn detached() -> Vec<Leftover> {
         .into_iter()
         .filter(|&pid| pid != me && pid > 1)
         .filter(|&pid| coalition_of(pid) == Some(coalition))
-        // WebKit's XPC helpers are adopted by launchd too. Their lifecycle
-        // belongs to the system and they exit when the web views go away.
-        .filter(|&pid| !webkit_helper(pid))
+        .filter(|&pid| !is_service(pid))
         .filter_map(info)
         .filter(|(_, parent)| *parent == 1)
         .map(|(leftover, _)| leftover)
         .collect()
 }
 
+/// An XPC service or an app extension, macOS's own or of an installed app: launchd starts them for
+/// Flux (Metal's compiler, a web view's helpers, the Open panel and what shows files in it) and
+/// ends them after it. Nobody in Flux started them, and they don't keep it open.
 #[cfg(target_os = "macos")]
-fn webkit_helper(pid: i32) -> bool {
-    let mut buffer = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
-    // SAFETY: proc_pidpath writes at most the length of this local buffer.
-    let len = unsafe { libc::proc_pidpath(pid, buffer.as_mut_ptr().cast(), buffer.len() as u32) };
-    len > 0
-        && std::str::from_utf8(&buffer[..len as usize])
-            .is_ok_and(|s| is_webkit_service(s.trim_end_matches('\0')))
+fn is_service(pid: i32) -> bool {
+    u32::try_from(pid)
+        .ok()
+        .and_then(flux_platform::process::executable)
+        .is_some_and(|executable| in_service_bundle(&executable))
 }
 
+/// `….xpc/Contents/MacOS/…` or `….appex/Contents/MacOS/…`.
 #[cfg(target_os = "macos")]
-fn is_webkit_service(path: &str) -> bool {
-    const ROOT: &str = "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/";
-    let Some((bundle, executable)) = path
-        .strip_prefix(ROOT)
-        .and_then(|path| path.split_once(".xpc/Contents/MacOS/"))
-    else {
+fn in_service_bundle(executable: &Path) -> bool {
+    let Some(folder) = executable.parent() else {
         return false;
     };
-    bundle == executable && bundle.starts_with("com.apple.WebKit.") && !bundle.contains('/')
+    folder.ends_with("Contents/MacOS")
+        && folder
+            .ancestors()
+            .nth(2)
+            .and_then(Path::extension)
+            .is_some_and(|kind| kind == "xpc" || kind == "appex")
 }
 
 #[cfg(target_os = "macos")]
@@ -108,21 +112,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_system_webkit_services_are_excluded() {
-        let root = "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices";
-        for suffix in [
-            "GPU",
-            "Networking",
-            "WebContent",
-            "WebContent.EnhancedSecurity",
+    fn services_and_extensions_are_not_left_behind() {
+        let service = |path: &str| in_service_bundle(Path::new(path));
+        for path in [
+            "/System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/\
+             MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService",
+            "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/\
+             com.apple.WebKit.GPU.xpc/Contents/MacOS/com.apple.WebKit.GPU",
+            "/System/Library/ExtensionKit/Extensions/PhotosPicker.appex/Contents/MacOS/PhotosPicker",
+            "/Applications/Notes.app/Contents/PlugIns/Preview.appex/Contents/MacOS/Preview",
         ] {
-            let name = format!("com.apple.WebKit.{suffix}");
-            let path = format!("{root}/{name}.xpc/Contents/MacOS/{name}");
-            assert!(is_webkit_service(&path));
-            assert!(!is_webkit_service(&format!("/tmp{path}")));
-            assert!(!is_webkit_service(&format!("{path}-copy")));
+            assert!(service(path), "{path}");
         }
-        assert!(!webkit_helper(std::process::id() as i32));
+        for path in [
+            "/Applications/Docker.app/Contents/MacOS/com.docker.backend",
+            "/Applications/Docker.app/Contents/MacOS/Helper.xpc",
+            "/usr/local/bin/node",
+            "/tmp/build.xpc/daemon",
+            "/tmp/build.xpc/Contents/MacOS/bin/daemon",
+            "/",
+        ] {
+            assert!(!service(path), "{path}");
+        }
+        // Started from here, this process is what the question is about.
+        assert!(!is_service(std::process::id() as i32));
     }
 
     #[test]

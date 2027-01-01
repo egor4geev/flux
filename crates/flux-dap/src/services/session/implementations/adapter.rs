@@ -18,6 +18,11 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// How long an adapter may take to listen. It takes a second, but not the first time: an antivirus
+/// reads a debugger that was just unpacked before it lets it run (js-debug took up to 12 s so on
+/// Windows for ARM).
+const LISTENING: Duration = Duration::from_secs(30);
+
 impl Adapter {
     pub(in crate::services::session) fn connect(
         id: u64,
@@ -66,7 +71,7 @@ impl Adapter {
                     if id != 0 {
                         return Err(DebugError::Silent("connect".into()));
                     }
-                    if start.elapsed() > Duration::from_secs(10) {
+                    if start.elapsed() > LISTENING {
                         return Err(DebugError::Silent("connect".into()));
                     }
                     thread::sleep(Duration::from_millis(20));
