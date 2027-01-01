@@ -63,8 +63,7 @@ impl CodexFactory {
                 full_name: "ChatGPT".into(),
                 cli_label: "Codex CLI".into(),
                 icon: AgentIcon::ChatGpt,
-                // Neutral light tint; Part 3 maps `AgentIcon::ChatGpt` to the active theme text
-                // color so the monochrome mark adapts to both Flux Night and Flux Day.
+                // A neutral light tint: the mark itself is drawn in the theme's text color.
                 brand_color: 0xE5E7EB,
                 process_names: vec!["codex".into()],
                 default_blocked_countries: vec!["RU".into()],
@@ -92,6 +91,7 @@ impl CodexFactory {
                 one_shot_ask: true,
                 mcp_tools: true,
                 mid_turn_steer: true,
+                reads_with_shell: true,
             },
             settings_schema: vec![
                 SettingField {

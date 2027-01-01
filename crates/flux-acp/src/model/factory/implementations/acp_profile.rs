@@ -63,6 +63,7 @@ impl AcpProfile {
                 one_shot_ask: true,
                 mcp_tools: true,
                 mid_turn_steer: true,
+                reads_with_shell: false,
             },
             settings_schema: vec![
                 SettingField {

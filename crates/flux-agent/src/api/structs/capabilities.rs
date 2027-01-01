@@ -42,4 +42,6 @@ pub struct Capabilities {
     pub mcp_tools: bool,
     /// Sending a follow-up / steering message while a turn is running.
     pub mid_turn_steer: bool,
+    /// Files are read and searched with shell commands only: it has no tools of its own for that.
+    pub reads_with_shell: bool,
 }
