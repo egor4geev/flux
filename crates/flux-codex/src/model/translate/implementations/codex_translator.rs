@@ -256,7 +256,7 @@ impl CodexTranslator {
             "item/tool/requestUserInput" => self.translate_user_input_request(id, params),
             "mcpServer/elicitation/request" => RequestAction::AutoRespond {
                 rpc_id: id,
-                result: json!({ "action": "decline" }),
+                result: self.answer_elicitation(params),
             },
             _ => RequestAction::EmitEvents(Vec::new()),
         }

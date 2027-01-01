@@ -110,8 +110,9 @@ pub(in crate::model::tools) fn specs() -> Vec<ToolSpec> {
             "test_run",
             "Run Tests",
             "Runs tests in the user's Run panel: a test configuration, the tests of a file, one of \
-             them, or the ones that failed. Give one of config_id, path and failed_of. Answers \
-             with the counts and each failure with its place and message.",
+             them, or the ones that failed. Give one of config_id, path and failed_of. If no \
+             configuration runs the tests, find a file with tests and give its path. Answers with \
+             the counts and each failure with its place and message.",
             false,
             json!({
                 "config_id": config_id("All the tests of a configuration."),

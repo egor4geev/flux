@@ -24,6 +24,8 @@ pub struct CodexTranslator {
     pub(in crate::model::translate) auto_approve_edits: bool,
     /// Auto-approve all approval requests (Flux `BypassPermissions` mode).
     pub(in crate::model::translate) bypass_permissions: bool,
+    /// Flux's tools that need no question of Codex: they only read, or Flux asks the user itself.
+    pub(in crate::model::translate) own_tools: HashSet<String>,
     /// Item IDs already emitted via `ToolStart` or streaming start.
     pub(in crate::model::translate) started_items: HashSet<String>,
     /// Item IDs already finalized via `item/completed` (deduplicates items repeated inside

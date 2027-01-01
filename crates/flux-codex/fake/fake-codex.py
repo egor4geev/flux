@@ -653,10 +653,13 @@ class FakeAppServer:
         approval_policy = params.get("approvalPolicy") or thread.get("approvalPolicy", "on-request")
         sandbox_policy = params.get("sandboxPolicy") or {}
         cwd = thread["cwd"]
+        # Without permissions Codex asks about no tool.
+        sandbox = sandbox_policy.get("type") or thread.get("sandbox")
+        asks = approval_policy != "never" or sandbox not in ("dangerFullAccess", "danger-full-access")
 
         try:
             if os.environ.get("FLUX_FAKE_DELEGATION"):
-                self._scenario_mcp(thread, turn_id, recorded_items, prompt_text)
+                self._scenario_mcp(thread, turn_id, recorded_items, asks, prompt_text)
                 if turn_state["interrupted"]:
                     self._finish_turn(thread, turn_id, "interrupted", recorded_items)
                     return
@@ -680,7 +683,7 @@ class FakeAppServer:
             elif "subagent" in prompt_text:
                 self._scenario_subagent(thread, turn_id, recorded_items)
             elif "call-mcp" in prompt_text:
-                self._scenario_mcp(thread, turn_id, recorded_items)
+                self._scenario_mcp(thread, turn_id, recorded_items, asks)
             elif "ignore-stop" in prompt_text:
                 self._scenario_ignore_stop(tid, turn_id, cwd)
             elif "slow-steer" in prompt_text:
@@ -1137,7 +1140,47 @@ class FakeAppServer:
         self.notify("item/completed", {"threadId": tid, "turnId": turn_id, "item": wait_done})
         self._emit_agent_message(tid, turn_id, "Parent saw CHILD_OK", recorded)
 
-    def _scenario_mcp(self, thread: dict, turn_id: str, recorded: list[dict], delegation_prompt=None) -> None:
+    def _may_call(self, rpc, marks: dict, thread_id: str, turn_id: str, message: dict) -> bool:
+        """The client's word before a tool that isn't marked as read-only, as Codex CLI 0.178 asks for it."""
+        if message.get("method") != "tools/call":
+            return True
+        if not marks:
+            listed = rpc({"jsonrpc": "2.0", "id": "marks", "method": "tools/list"})
+            marks.update({tool["name"]: tool for tool in listed["result"]["tools"]})
+        name, arguments = message["params"]["name"], message["params"].get("arguments") or {}
+        tool = marks.get(name)
+        if tool is None or tool["annotations"]["readOnlyHint"]:
+            return True
+        answer = self.server_request(
+            "mcpServer/elicitation/request",
+            {
+                "threadId": thread_id,
+                "turnId": turn_id,
+                "serverName": "flux",
+                "environmentId": None,
+                "mode": "form",
+                "_meta": {
+                    "codex_approval_kind": "mcp_tool_call",
+                    "persist": ["session", "always"],
+                    "tool_name": name,
+                    "tool_annotations": {"readOnlyHint": False},
+                    "tool_title": tool["title"],
+                    "tool_description": tool["description"],
+                    "tool_params": arguments,
+                    "tool_params_display": [
+                        {"name": key, "value": value, "display_name": key} for key, value in arguments.items()
+                    ],
+                },
+                "message": f'Allow the flux MCP server to run tool "{name}"?',
+                "requestedSchema": {"type": "object", "properties": {}},
+            },
+            thread_id,
+        )
+        return answer.get("action") == "accept"
+
+    def _scenario_mcp(
+        self, thread: dict, turn_id: str, recorded: list[dict], asks: bool, delegation_prompt=None
+    ) -> None:
         tid = thread["id"]
         config = thread.get("config") or {}
         # Flux sends a dotted path (`mcp_servers.flux`), as Codex applies config keys.
@@ -1169,8 +1212,19 @@ class FakeAppServer:
             send(obj)
             return json.loads(proc.stdout.readline())
 
+        marks: dict = {}
+
+        def may_call(message: dict) -> bool:
+            return not asks or self._may_call(rpc, marks, tid, turn_id, message)
+
+        def call(message: dict) -> dict:
+            if may_call(message):
+                return rpc(message)
+            refusal = {"type": "text", "text": "user rejected MCP tool call"}
+            return {"result": {"content": [refusal], "isError": True}}
+
         # For what has no answer: a call to cancel and its cancellation.
-        rpc.send = send
+        call.send = lambda message: may_call(message) and send(message)
 
         if delegation_prompt is not None:
             try:
@@ -1180,7 +1234,7 @@ class FakeAppServer:
                     for phase in ("started", "completed"):
                         self.notify(f"item/{phase}", {"threadId": tid, "turnId": turn_id, "item": item})
                     time.sleep(0.25)
-                reply = delegation(delegation_prompt, rpc, thread["cwd"])
+                reply = delegation(delegation_prompt, call, thread["cwd"])
                 # Told before the bridge ends, as ChatGPT does: the bridge is Flux itself, and while
                 # another Flux starts, macOS takes seconds to load it for a turn that asks nothing.
                 self._emit_agent_message(tid, turn_id, reply, recorded)
@@ -1207,7 +1261,7 @@ class FakeAppServer:
 
         rpc({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}})
         tools_res = rpc({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
-        call_res = rpc(
+        call_res = call(
             {
                 "jsonrpc": "2.0",
                 "id": 3,

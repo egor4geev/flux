@@ -22,8 +22,8 @@ mod structs {
     pub(super) mod turn_tracker;
 }
 /// The code: the methods of the types above (named as their files), the end of a turn, the
-/// approval options, the file change cards, the generated images, the content of items, the
-/// labels of commands and the capped output text.
+/// approval options, Codex's question about Flux's tools, the file change cards, the generated
+/// images, the content of items, the labels of commands and the capped output text.
 mod implementations {
     pub(super) mod approval_options;
     mod codex_translator;
@@ -34,6 +34,7 @@ mod implementations {
     pub(super) mod generated_images;
     pub(super) mod item_content;
     pub(super) mod output_text;
+    mod own_tools;
     mod pending_codex_request;
     pub(super) mod turn_endings;
     mod turn_tracker;
