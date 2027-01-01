@@ -83,7 +83,7 @@ pub fn interrupt_process_group(child: &mut Child) -> io::Result<()> {
     }
 }
 
-/// The process is there (someone else's counts too).
+/// The process is there (someone else's counts too). One that has ended has closed all it had open.
 pub fn alive(pid: u32) -> bool {
     #[cfg(unix)]
     {
@@ -99,21 +99,23 @@ pub fn alive(pid: u32) -> bool {
     }
     #[cfg(windows)]
     {
-        use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, GetLastError};
-        use windows_sys::Win32::System::Threading::{
-            GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        use windows_sys::Win32::Foundation::{
+            CloseHandle, ERROR_ACCESS_DENIED, GetLastError, WAIT_TIMEOUT,
         };
-        /// `GetExitCodeProcess` of a process still running.
-        const STILL_ACTIVE: u32 = 259;
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+        };
+        // Not by its exit code: Windows sets that first and only then closes what the process has
+        // open. A Flux started by an update found the pipe of the Flux it replaces still there,
+        // handed its launch over to it and exited: no window.
         // SAFETY: the handle is checked before use and closed after.
         unsafe {
-            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            let process = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
             if process.is_null() {
                 // Denied: it does, someone else's.
                 return GetLastError() == ERROR_ACCESS_DENIED;
             }
-            let mut code = 0;
-            let running = GetExitCodeProcess(process, &mut code) != 0 && code == STILL_ACTIVE;
+            let running = WaitForSingleObject(process, 0) == WAIT_TIMEOUT;
             CloseHandle(process);
             running
         }
@@ -262,6 +264,63 @@ mod tests {
                 let _ = std::fs::remove_file(&marker);
             }
         }
+    }
+
+    /// Who waited for a process to end may take what it had open. The test runs itself as that
+    /// process: it holds a file nobody else may open and, before it, thousands of others, which
+    /// Windows closes first and for a while.
+    #[cfg(windows)]
+    #[test]
+    fn a_process_that_has_ended_holds_nothing_open() {
+        use std::fs::{File, OpenOptions};
+        use std::io::{BufRead, BufReader, Read, Write};
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::process::Stdio;
+        use std::time::{Duration, Instant};
+        const TEST: &str = "services::process::implementations::lifecycle::tests::a_process_that_has_ended_holds_nothing_open";
+        const HELD: &str = "FLUX_TEST_HELD_FILE";
+        let program = std::env::current_exe().unwrap();
+        if let Some(held) = std::env::var_os(HELD) {
+            let _others: Vec<File> = (0..5000).map(|_| File::open(&program).unwrap()).collect();
+            let _held = OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .share_mode(0)
+                .open(held)
+                .unwrap();
+            std::io::stderr().write_all(b"ready\n").unwrap();
+            std::io::stdin().read_to_end(&mut Vec::new()).unwrap();
+            std::process::exit(0);
+        }
+        let held = std::env::temp_dir().join(format!("flux-platform-held-{}", std::process::id()));
+        for round in 0..10 {
+            let mut child = Command::new(&program)
+                .args(["--exact", TEST, "--test-threads=1"])
+                .env(HELD, &held)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let mut said = String::new();
+            BufReader::new(child.stderr.take().unwrap())
+                .read_line(&mut said)
+                .unwrap();
+            assert_eq!(said, "ready\n");
+            assert!(File::open(&held).is_err(), "the file isn't held");
+            drop(child.stdin.take());
+            let start = Instant::now();
+            while alive(child.id()) {
+                assert!(start.elapsed() < Duration::from_secs(60), "it doesn't end");
+                std::hint::spin_loop();
+            }
+            let taken = File::open(&held);
+            assert!(taken.is_ok(), "round {round}: {taken:?}");
+            drop(taken);
+            child.wait().unwrap();
+        }
+        let _ = std::fs::remove_file(&held);
     }
 
     #[test]
