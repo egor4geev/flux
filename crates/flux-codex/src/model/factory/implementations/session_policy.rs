@@ -6,6 +6,11 @@ use crate::protocol::mode_role_from_id;
 
 // --- Session policy & live connection ---
 
+/// Whether Codex's read-only sandbox keeps a command from changing anything, so that it may run
+/// unasked. Not on Windows: Codex has no sandbox there until the user turns one on, and the one that
+/// needs no administrator let a command delete a file of the project (CLI 0.178.0, Windows x64).
+pub(in crate::model::factory) const SANDBOX_HOLDS: bool = cfg!(not(windows));
+
 impl SessionPolicy {
     pub(in crate::model::factory) fn from_options(options: &SessionStartOptions) -> Self {
         let strip = options.strip_user_extra_args;
@@ -47,6 +52,7 @@ impl SessionPolicy {
             additional_dirs: options.additional_dirs.clone(),
             strip_user_extra_args: strip,
             read_only_forced,
+            approvals_refused: options.approvals_refused,
         }
     }
 
@@ -56,6 +62,12 @@ impl SessionPolicy {
     ) -> (&str, &str) {
         if self.read_only_forced {
             return ("read-only", "untrusted");
+        }
+        // A child that may only read, in whatever mode: with `untrusted` Codex asks about every
+        // command, `cat` too, and Flux refuses all it asks for. So it reads in the sandbox and asks
+        // only for a way out of it.
+        if self.approvals_refused && SANDBOX_HOLDS {
+            return ("read-only", "on-request");
         }
         match mode_role_from_id(mode_id) {
             ModeRole::Plan => ("read-only", "untrusted"),
@@ -169,6 +181,34 @@ mod tests {
             flow.effective_sandbox_and_approval("bypass-permissions"),
             ("workspace-write", "on-request")
         );
+    }
+
+    #[test]
+    fn a_child_that_may_only_read_does_it_unasked_where_the_sandbox_holds() {
+        let mut settings = AgentSettings::default();
+        let custom = [
+            ("sandbox", "danger-full-access"),
+            ("approval_policy", "never"),
+        ];
+        settings
+            .custom
+            .extend(custom.map(|(key, value)| (key.into(), json!(value))));
+        let child = SessionPolicy::from_options(&SessionStartOptions {
+            settings,
+            strip_user_extra_args: true,
+            approvals_refused: true,
+            builtin_tools: Some(vec!["Read".into()]),
+            ..SessionStartOptions::default()
+        });
+        if cfg!(windows) {
+            let plan = child.effective_sandbox_and_approval("plan");
+            assert_eq!(plan, ("read-only", "untrusted"));
+            return;
+        }
+        for mode in ["plan", "default", "accept-edits", "bypass-permissions"] {
+            let policy = child.effective_sandbox_and_approval(mode);
+            assert_eq!(policy, ("read-only", "on-request"), "{mode}");
+        }
     }
 
     #[test]
