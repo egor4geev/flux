@@ -108,6 +108,7 @@ fn main() {
     }
     let root = project_root(dirs);
     i18n::init();
+    flux_codex::gateway::register_key_reader(flux_plugin::agent_api_key);
     // Compiled WebAssembly grammars of plugins: next to the compiled plugins' components.
     flux_syntax::set_wasm_cache_dir(flux_plugin::paths::cache_dir().with_file_name("grammars"));
     // The pictures of agents' transcripts live on disk, not in memory (release 0.9.0, «heap»).

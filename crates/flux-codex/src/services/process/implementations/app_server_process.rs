@@ -23,9 +23,10 @@ impl AppServerProcess {
     pub fn spawn(
         options: &SpawnOptions,
     ) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<ProcessEvent>), AgentError> {
+        let (args, gateway_key) = crate::gateway::prepare_launch(&options.args)?;
         let mut command = Command::new(&options.program);
         command
-            .args(&options.args)
+            .args(&args)
             .current_dir(&options.cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -37,6 +38,11 @@ impl AppServerProcess {
             } else {
                 command.env(key, value);
             }
+        }
+        if let Some(key) = gateway_key {
+            command.env(crate::gateway::key_env(), key);
+        } else {
+            command.env_remove(crate::gateway::key_env());
         }
         flux_platform::process::Background::background(&mut command);
 

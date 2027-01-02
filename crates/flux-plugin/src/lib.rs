@@ -71,4 +71,4 @@ use services::{compiled, host, secrets};
 /// The user's login shell environment (a terminal's `PATH`), read once per process.
 pub use host::login_env;
 pub use model::versions::{API_VERSION, SUPPORTED_API_VERSIONS, supports_api, wit_version};
-pub use services::plugin_secrets::{plugin_secret, set_plugin_secret};
+pub use services::plugin_secrets::{agent_api_key, plugin_secret, set_agent_api_key, set_plugin_secret};

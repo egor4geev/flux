@@ -59,6 +59,7 @@ mod implementations {
     mod agent_country;
     mod agent_detail;
     mod agent_facts;
+    mod agent_gateway;
     mod agent_hero;
     mod agent_params;
     mod agent_parts;

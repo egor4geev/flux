@@ -184,11 +184,7 @@ impl CodexFactory {
         settings: &AgentSettings,
         strip_user_extra_args: bool,
     ) -> Vec<String> {
-        let mut args = vec!["app-server".to_string(), "--stdio".to_string()];
-        if !strip_user_extra_args {
-            args.extend(settings.extra_args.iter().cloned());
-        }
-        args
+        crate::gateway::app_server_args(settings, strip_user_extra_args)
     }
 
     fn bridge_command(&self) -> Option<(String, Vec<String>)> {
@@ -344,6 +340,9 @@ impl AgentFactory for CodexFactory {
     }
 
     fn login_command(&self, settings: &AgentSettings) -> Option<TerminalCommand> {
+        if crate::gateway::configured(settings) {
+            return None;
+        }
         let cli = CodexCli::locate(settings.executable.as_deref())?;
         Some(TerminalCommand {
             program: cli.path,
@@ -353,6 +352,9 @@ impl AgentFactory for CodexFactory {
     }
 
     fn logout(&self, settings: &AgentSettings) -> Result<(), AgentError> {
+        if crate::gateway::configured(settings) {
+            return Err(AgentError::Unsupported("Clear the custom API key in Agent Connections."));
+        }
         let cli =
             CodexCli::locate(settings.executable.as_deref()).ok_or(AgentError::NotInstalled)?;
         let cwd = flux_platform::paths::home().unwrap_or_else(|| PathBuf::from("/"));
@@ -381,6 +383,9 @@ impl AgentFactory for CodexFactory {
         _cwd: &Path,
         session_id: Option<&str>,
     ) -> Option<TerminalCommand> {
+        if crate::gateway::configured(settings) {
+            return None;
+        }
         let cli = CodexCli::locate(settings.executable.as_deref())?;
         let args = match session_id {
             Some(id) if !id.is_empty() => vec!["resume".into(), id.to_string()],
@@ -447,9 +452,8 @@ impl AgentFactory for CodexFactory {
             .or_else(|| options.settings.mode.clone())
             .filter(|m| !m.is_empty())
             .unwrap_or_else(|| "default".to_string());
-        let desired_model = options
-            .model
-            .clone()
+        let desired_model = crate::gateway::model(&options.settings)
+            .or(options.model.clone())
             .or_else(|| options.settings.model.clone())
             .filter(|m| !m.is_empty());
         let desired_effort = options
@@ -818,7 +822,7 @@ impl AgentFactory for CodexFactory {
             let start_val = process
                 .request_sync(
                     "thread/start",
-                    ephemeral_ask_thread_start_params(cwd, model),
+                    ephemeral_ask_thread_start_params(cwd, crate::gateway::model(settings).as_deref().or(model)),
                     RPC_TIMEOUT,
                 )?
                 .map_err(rpc_to_agent_error)?;
@@ -963,6 +967,9 @@ impl AgentFactory for CodexFactory {
     }
 
     fn fetch_limits(&self, settings: &AgentSettings) -> Result<Option<RateLimits>, AgentError> {
+        if crate::gateway::configured(settings) {
+            return Ok(None);
+        }
         let cli =
             CodexCli::locate(settings.executable.as_deref()).ok_or(AgentError::NotInstalled)?;
         let cwd = flux_platform::paths::home().unwrap_or_else(|| PathBuf::from("/"));
