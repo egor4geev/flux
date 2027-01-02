@@ -26,6 +26,8 @@ pub struct Composer {
     pub(in crate::ui::composer) images: Vec<Arc<Image>>,
     /// Why a picture wasn't attached; goes with the next change.
     pub(in crate::ui::composer) notice: Option<SharedString>,
+    pub(in crate::ui::composer) prompt_analysis_task: Option<gpui::Task<()>>,
+    pub(in crate::ui::composer) prompt_analysis: Option<(String, String)>,
     pub(in crate::ui::composer) suggestions: Option<Suggestions>,
     /// Where the token starts that the user closed the list for (Esc): it stays closed while the
     /// word is typed on.

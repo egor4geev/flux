@@ -22,6 +22,7 @@ mod model {
     pub mod hub;
     pub mod mailbox;
     pub mod progress;
+    pub(crate) mod prompt_intelligence;
     pub mod session;
     pub mod status;
     pub mod store;
@@ -62,6 +63,7 @@ mod services {
     pub mod hub;
     #[cfg(feature = "scenario")]
     pub mod hub_fake;
+    pub(crate) mod local_embeddings;
     pub(crate) mod remote_photo;
     pub mod session;
     pub mod store;

@@ -31,6 +31,7 @@ pub(in crate::frame::ui::settings_view) fn agent_params(
     own_proxy: OwnProxy,
 ) -> Vec<Param> {
     let mut params = vec![enabled(facts, store.clone()), path(facts, store.clone())];
+    params.extend(super::agent_gateway::gateway_params(facts, store));
     params.extend(new_sessions(facts));
     params.extend(country(facts));
     params.extend(proxy(facts, own_proxy));
@@ -557,7 +558,7 @@ mod tests {
                 json!("RU")
             );
             let own = facts.factory.settings_schema().len();
-            assert_eq!(params.len(), common.len() + own, "{id}");
+            assert_eq!(params.len(), common.len() + own + if id == "chatgpt" { 3 } else { 0 }, "{id}");
             // The headings come one after another: the page draws each once.
             let mut headings: Vec<&str> =
                 params.iter().map(|param| param.heading.as_ref()).collect();

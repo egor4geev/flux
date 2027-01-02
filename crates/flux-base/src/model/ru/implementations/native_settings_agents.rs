@@ -1,6 +1,16 @@
 //! Release 0.10.0: Settings → Agents, the pages of the agents, Plugins and their pages (part 3V).
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
+    ("Custom OpenAI API", "Собственный API OpenAI"),
+    ("OpenAI API base URL", "Базовый URL API OpenAI"),
+    ("Custom API model ID", "Идентификатор модели API"),
+    ("OpenAI API key", "Ключ API OpenAI"),
+    ("Leave blank to use the existing Codex sign-in. Only Responses-compatible APIs are supported.", "Оставьте пустым для обычного входа Codex. Поддерживаются только API, совместимые с Responses."),
+    ("Enter the exact model identifier offered by your gateway.", "Введите точный идентификатор модели вашего шлюза."),
+    ("Stored securely for this endpoint. New sessions pick up changes.", "Хранится безопасно для этого адреса. Изменения вступают в силу в новых сессиях."),
+    ("Use an HTTPS API base URL or a local HTTP endpoint, without credentials or query parameters.", "Укажите базовый URL HTTPS или локальный HTTP-адрес без учётных данных и параметров запроса."),
+    ("Could not save API key", "Не удалось сохранить ключ API"),
+    ("The secure credential store is unavailable. Please try again.", "Защищённое хранилище недоступно. Повторите попытку."),
     // All agents.
     (
         "Connected agents and shared rules.",

@@ -17,3 +17,17 @@ pub fn set_plugin_secret(plugin: &str, key: &str, value: Option<&str>) -> Result
         None => secrets::delete(&service, key),
     }
 }
+
+/// Built-in agent credentials are in a different namespace from all plugin services.
+const AGENT_SERVICE: &str = "Flux built-in agent connections";
+
+pub fn agent_api_key(base_url: &str) -> Result<Option<String>, String> {
+    secrets::get(AGENT_SERVICE, base_url)
+}
+
+pub fn set_agent_api_key(base_url: &str, value: Option<&str>) -> Result<(), String> {
+    match value {
+        Some(value) => secrets::set(AGENT_SERVICE, base_url, value),
+        None => secrets::delete(AGENT_SERVICE, base_url),
+    }
+}

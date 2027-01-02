@@ -14,6 +14,9 @@ impl Composer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.agent.is_none() && self.editing.is_none() && self.preview_enhancement(body, cx) {
+            return true;
+        }
         let title = parse_rename(body);
         if self.agent.is_some() || title.is_none() && !is_resume(body) {
             return false;

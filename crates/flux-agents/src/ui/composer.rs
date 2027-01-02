@@ -69,6 +69,7 @@ mod implementations {
     mod open_menu;
     mod own_commands;
     mod picker_menu;
+    mod prompt_intelligence;
     pub(super) mod pickers;
     mod queue;
     mod replies;

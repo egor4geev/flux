@@ -77,6 +77,16 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "PNG, JPEG, GIF, WebP up to 10 MB; other files go as mentions.",
         "PNG, JPEG, GIF, WebP до 10 МБ; остальные файлы уйдут упоминанием.",
     ),
+    (
+        "Preview local prompt enhancement",
+        "Предпросмотр локального улучшения запроса",
+    ),
+    ("Prompt to enhance", "Запрос для улучшения"),
+    ("Enter a prompt after /enhance", "Введите запрос после /enhance"),
+    (
+        "Local enhancement unavailable; original prompt preserved",
+        "Локальное улучшение недоступно; исходный запрос сохранён",
+    ),
     // The lists of @ and /.
     ("insert", "вставить"),
     ("No such file in the project", "Такого файла в проекте нет"),

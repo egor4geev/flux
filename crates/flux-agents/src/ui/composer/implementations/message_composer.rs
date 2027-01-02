@@ -127,6 +127,8 @@ impl Composer {
             attachments,
             images: Vec::new(),
             notice: None,
+            prompt_analysis_task: None,
+            prompt_analysis: None,
             suggestions: None,
             dismissed: None,
             model_choice: None,
@@ -203,6 +205,7 @@ impl Composer {
                 self.enter_shell_mode(cx);
                 self.update_suggestions(cx);
                 self.keep_draft_soon(cx);
+                self.analyze_draft(cx);
                 cx.notify();
             }
             PromptInputEvent::SelectionChanged => self.update_suggestions(cx),
@@ -480,7 +483,7 @@ impl Composer {
             message.push(' ');
         }
         message.push_str(body);
-        let written = message.clone();
+        let written = self.enhance_message(&mut message, body);
         // A subagent's view: Claude passes the message on (the CLI has no way to the agent).
         if let Some(agent) = &self.agent {
             message = agent.message(&message);

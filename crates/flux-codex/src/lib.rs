@@ -7,6 +7,7 @@
 mod model {
     pub mod diff;
     pub mod factory;
+    pub mod gateway;
     pub mod protocol;
     pub mod translate;
 }
@@ -18,7 +19,7 @@ mod services {
     pub mod worktree;
 }
 
-pub use model::{diff, factory, protocol, translate};
+pub use model::{diff, factory, gateway, protocol, translate};
 pub use services::{cli, private, process, worktree};
 
 pub use cli::{CODEX_PATH_ENV, CodexCli};

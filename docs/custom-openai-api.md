@@ -1,0 +1,9 @@
+# Custom OpenAI API connection (experimental)
+
+Settings → Agents → ChatGPT → Custom OpenAI API accepts a base URL, exact model ID and masked API key. Use a trusted HTTPS endpoint, or an HTTP server on localhost/127.0.0.1. Use the API root (e.g. https://api.openai.com/v1), not /responses or /chat/completions. Save the key for that URL, then start a new chat. A blank base URL returns to normal Codex sign-in. Clear the key before removing its URL if you want to delete it from the credential store.
+
+Flux stores the key in the existing encrypted store, in a namespace separate from plugins and indexed by endpoint. The settings file contains the URL, model, and a non-secret saved indicator only. The secret is injected into the Codex child environment under FLUX_CODEX_GATEWAY_KEY, not CLI arguments. The local process is trusted; review Codex shell environment policy before granting permissions to untrusted projects. Existing running sessions retain their original configuration until restarted; start a new chat rather than resuming a conversation from a different provider.
+
+Codex uses the streaming Responses API with tool calls, not the legacy Chat Completions API. A provider that exposes only /v1/chat/completions will not work. No automatic fallback to another provider is configured. The model ID is entered manually; this feature does not fetch the gateway's model catalog, verify its billing or prove a key is accepted. Subscription accounting and terminal resume are not offered for the custom provider. A valid connection still requires the installed Codex CLI and gateway support for the protocol.
+
+Verification: build the branch, run cargo test -p flux-codex gateway, run the normal Flux checks, and exhaustively verify UI save/clear, new session tool execution and streaming, failed-key handling, switching to normal sign-in, and legacy session resume behavior. The repository does not contain actual provider credentials.
