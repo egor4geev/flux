@@ -44,12 +44,20 @@ pub(crate) fn command_rows(query: &str, model: &Session) -> Vec<Item> {
         aliases: Vec::new(),
         builtin: true,
     };
-    let commands: Vec<&SlashCommand> = [&resume, &rename]
+    let enhance = SlashCommand {
+        name: "enhance".into(),
+        description: tr("Preview local prompt enhancement").to_string(),
+        argument_hint: Some(tr("Prompt to enhance").to_string()),
+        aliases: Vec::new(),
+        builtin: true,
+    };
+    let commands: Vec<&SlashCommand> = [&resume, &rename, &enhance]
         .into_iter()
         .chain(model.commands.iter().filter(|command| {
             !command.name.starts_with("__")
                 && command.name != RESUME
                 && command.name != RENAME
+                && command.name != "enhance"
                 && !model.info.terminal_commands.contains(&command.name)
         }))
         .collect();
@@ -73,7 +81,7 @@ pub(crate) fn command_rows(query: &str, model: &Session) -> Vec<Item> {
 fn command_rows_keep_flux_commands_once_and_skip_hidden_and_terminal_commands() {
     let mut model = Session::new(flux_agent::AgentId::from("claude"), Default::default());
     model.info.terminal_commands.push("login".into());
-    model.commands = ["resume", "rename", "__internal", "login", "review"]
+    model.commands = ["resume", "rename", "enhance", "__internal", "login", "review"]
         .into_iter()
         .map(|name| SlashCommand {
             name: name.into(),
@@ -86,7 +94,7 @@ fn command_rows_keep_flux_commands_once_and_skip_hidden_and_terminal_commands() 
     let rows = command_rows("", &model);
     assert_eq!(
         rows.iter().map(Item::replacement).collect::<Vec<_>>(),
-        ["/resume ", "/rename ", "/review "]
+        ["/resume ", "/rename ", "/enhance ", "/review "]
     );
 }
 
